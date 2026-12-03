@@ -24,8 +24,6 @@ fi
 
 "$STAGE/rm" -f /private/var/jb
 "$STAGE/ln" -s "$EXPECTED_ROOT" /private/var/jb
-# Data suid remount is done by `runtime start` (firstboot) via apfs_mount_args;
-# the generic mount helper returns EPERM on APFS without fs args, so it is not used.
 /var/jb/usr/libexec/n56-rootless-runtime verify --binding "$BASE/binding.json" --package "$BASE/package.identity" \
     || echo 'n56 rootless: runtime verify failed (continuing)'
 exec /var/jb/bin/sh "$BASE/firstboot.sh"

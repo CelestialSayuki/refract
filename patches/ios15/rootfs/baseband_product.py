@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from core.patch import Patch
-from patches.ios15.impl.rootfs.baseband_firmware import write_json
+from patches.shared.impl.rootfs.baseband_firmware import write_json
 from patches.ios15.impl.rootfs.baseband_product import plan
 
 
@@ -24,7 +24,7 @@ class BasebandProduct(Patch):
         report["trustcache_entries"] = edits["trustcache_entries"]
         write_json(manifest, report)
         ctx.patch_reports[self.id] = {**report, "manifest": str(manifest)}
-        from patches.ios15.impl.rootfs.dyld_cache import apply_edits
+        from patches.shared.impl.rootfs.dyld_cache import apply_edits
         session = ctx.ssh
         session.mount(ctx.t["mounts"]["system_b"], "/mnt6")
         applied = apply_edits(session, "/mnt6", edits)

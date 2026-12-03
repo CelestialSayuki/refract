@@ -35,8 +35,7 @@ TARGET = {
     "ramdisk_dir": "tools/SSHRD_Script/sshramdisk",
     "full_trustcache": True,
     "trustcache_builder": "patches.ios15.impl.rootfs.trustcache",
-    "bootargs": "-v amfi_get_out_of_my_way=1 "
-                "cs_enforcement_disable=1 wdt=-1 serial=3",
+    "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1",
     "source_profiles": {
         "n56": {"build": "16H88", "rootfs_entry": "038-87140-057.dmg",
                 "ipsw": "iPhone_5.5_12.5.8_16H88_Restore.ipsw"},

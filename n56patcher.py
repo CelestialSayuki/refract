@@ -5,7 +5,7 @@
 阶段：
   init          补齐 donor 与 IPSW 派生输入（已有则跳过；all 会自动先跑）
   ramdisk       引导 SSH ramdisk（已在运行时直接沿用）
-  extract-im4m  从设备 NOR 重提本机 IM4M（刷机后必做）
+  extract-im4m  从 LLB 位置重提本机 IM4M，顺带备份原版 LLB（刷机后必做）
   volumes       建 System / Data 卷
   rootfs        清空目标 System 卷并写入系统镜像（需要 root）
   patch-rootfs  写入 overlay 补丁、初始化 Data、设置卷 role
@@ -16,15 +16,18 @@
   list          列出当前选择的补丁
   status        读取设备上各卷的版本与 role（需要 ramdisk）
 
-宗卷（分区用途、donor 快照、识别、格式化…）用 n56patcher.py slots，见 slots --help。
+设备上的每个系统有一条记录（编号如 15-1：版本、System/Data 分区、自己的配置、启动包状态）。
+volumes 到 boot 的阶段都作用于 --system 指定的系统；--system new:<版本> 新建一个，分区取最小空号。
+系统的查看、删除、认领、分区识别、donor 快照用 n56patcher.py slots，见 slots --help。
+LLB 位置（换成 logo 让设备默认进 DFU / 写回原版）用 n56patcher.py llb status|dfu|restore；
+原机 iOS 12 经 DFU 启动用 n56patcher.py slots boot 12。
 
 示例：
-  sudo python3 n56patcher.py all --target n56-ios14              # 按卷名自动选卷
-  python3 n56patcher.py slots --target n56-ios14 identify          # 先识别设备分区
-  python3 n56patcher.py slots assign s4 "14 Sys" && python3 n56patcher.py slots assign s5 "14 Data"
-  python3 n56patcher.py slots protect 14 encrypted
-  sudo python3 n56patcher.py all --slot 14                         # 按宗卷安装，目标随版本
-  python3 n56patcher.py build --target n56-ios14 --with watch --without camera
+  python3 n56patcher.py slots identify                             # 先识别设备分区
+  sudo python3 n56patcher.py all --system new:15                   # 新装一个 iOS 15（分区取最小空号）
+  sudo python3 n56patcher.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
+  python3 n56patcher.py boot --system 15-1                         # 启动已装的系统
+  python3 n56patcher.py build --system 14-1 --with watch --without camera   # 改配置并记住
 """
 import os
 import sys
@@ -33,7 +36,7 @@ sys.dont_write_bytecode = True                  # 仓库里不留 __pycache__（
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
 import argparse
-import subprocess
+import json
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
@@ -57,7 +60,7 @@ def build_parser():
     targets = sorted(fn[:-3].replace("_", "-") for fn in os.listdir(TARGETS_DIR)
                      if fn.endswith(".py") and not fn.startswith("_"))
     p.add_argument("--target", default=None,
-                   help=f"目标清单（{' / '.join(targets)}）；默认：用 --slot 时随版本，否则 n56-ios13")
+                   help=f"目标清单（{' / '.join(targets)}）；用 --system 时随版本，否则默认 n56-ios13")
     p.add_argument("--features", default=None,
                    help="逗号分隔，整体替换清单的 features")
     p.add_argument("--with", dest="with_features", default=None, metavar="FEATURES",
@@ -75,77 +78,159 @@ def build_parser():
                    help="iOS15+ palera1n 布局，默认 rootless；rootful 后端未实现的目标拒绝实跑")
     p.add_argument("--n66-ipsw", default=None, help="目标版本的 iPhone 6s Plus IPSW")
     p.add_argument("--j96-ipsw", default=None, help="目标版本的 iPad mini 4 IPSW")
-    p.add_argument("--system", type=int, default=None, help="独立 System 卷号")
-    p.add_argument("--data", type=int, default=None, help="独立 Data 卷号")
+    p.add_argument("--system", default=None, metavar="ID",
+                   help="系统编号（如 15-1，slots list 查看）或 new:<版本>（新建，分区取最小空号）。"
+                        "卷号、卷名、配置取自系统记录，目标随版本，工作目录 build/systems/<编号>；"
+                        "同时给出的 --features/--with/--without/--jailbreak-mode/--data-protection/--bootargs 会记入该系统"
+                        "（--dry-run 或另指 --workdir 时只在本次生效）")
+    p.add_argument("--slices", default=None, metavar="SYS/DATA",
+                   help="配合 --system new:<版本> 指定分区号，如 4/5")
     p.add_argument("--workdir", default=None, help="产物工作目录")
     p.add_argument("--keep-data", action="store_true",
-                   help="实验性：--slot 安装时不清空 Data 卷（未在设备上验证）")
-    p.add_argument("--slot", default=None, metavar="VERSION",
-                   help="按宗卷槽位安装该版本（13 或 14）：卷号与 Data 保护模式取自宗卷记录"
-                        "（先用 slots assign / protect 设定），目标随版本，默认工作目录 build/slots/<版本>")
+                   help="实验性：安装时不重建 Data 卷（未在设备上验证）")
+    p.add_argument("--llb", choices=("dfu", "restore"), default=None,
+                   help="all：装完、启动前设置开机方式：dfu=开机默认进 DFU，restore=写回原版 LLB（正常开机进 iOS 12）")
     p.add_argument("--allow-manual", action="store_true", help="执行 manual 的 patch")
     p.add_argument("--dry-run", action="store_true", help="只演练，不碰设备/不产出")
     p.add_argument("--no-identity-check", action="store_true", help="boot 时不校验设备身份")
     return p
 
 
+# 作用于某个系统的阶段（必须 --system）
+SYSTEM_STAGES = {"volumes", "rootfs", "patch-rootfs", "install", "all", "build", "boot"}
 # 会读取设备端来源（SystemA）或清空分区的阶段；只有这些阶段需要 donor 门禁。
 SLOT_DEVICE_STAGES = {"volumes", "rootfs", "patch-rootfs", "install", "all"}
 
 
-def slot_binding(version, stage):
-    """读取宗卷记录，检查权限与 donor 门禁，返回 (slot 绑定, donor 目录或 None)。
+def _split(text):
+    return [x.strip() for x in (text or "").split(",") if x.strip()]
 
-    build、boot 只使用记录，不做门禁（它们不碰分区内容）。
-    安装阶段：目标为 s1，或者 s1 已不是原机 12 时，必须有可用快照；否则设备端来源会读到错误的分区。
+
+def resolve_system(args):
+    """--system：取出（或准备新建）系统记录，合上命令行给的配置。
+
+    返回 (编号, 记录, 状态, commit)。记录里的配置已是合并后的；commit() 才真正写入（新建或改配置），
+    由 make_flow 在补丁选择通过之后调用，命令行给错 feature 时不会把错配置记进去。"""
+    from core import slots
+    from core.slots_cli import STATE_PATH
+    spec = args.system
+    state = slots.load_state(STATE_PATH)
+    if spec.startswith("new:"):
+        version = spec[4:]
+        if version not in slots.VERSION_TARGETS:
+            log.die(f"版本 {version} 不可安装（可选 {', '.join(slots.VERSION_TARGETS)}）")
+        if args.dry_run:
+            log.die("演练不新建系统：先去掉 --dry-run 建好，或指定已有编号")
+        if args.slices:
+            try:
+                system, data = (int(x.lstrip("s")) for x in args.slices.split("/"))
+            except ValueError:
+                log.die("--slices 格式应为 4/5")
+        else:
+            identified = state.get("identified")
+            if not identified:
+                log.die("还没识别过设备分区：先运行 n56patcher.py slots identify，或用 --slices 指定")
+            system, data = slots.free_slices(state, identified, 2)
+        config = slots.default_config(version)
+    else:
+        if spec not in state["systems"]:
+            log.die(f"没有系统 {spec}（n56patcher.py slots list 查看）")
+        if args.slices:
+            log.die("--slices 只用于 new:<版本>；已有系统的分区在 slots 里改")
+        config = dict(state["systems"][spec]["config"])
+        version = state["systems"][spec]["version"]
+    features = config["features"]
+    if args.features is not None:
+        features = _split(args.features)
+    if args.with_features:
+        features = list(dict.fromkeys(features + _split(args.with_features)))
+    if args.without_features:
+        drop = set(_split(args.without_features))
+        features = [f for f in features if f not in drop]
+    config["features"] = features
+    if args.jailbreak_mode:
+        config["jailbreak_mode"] = args.jailbreak_mode
+    if args.data_protection:
+        config["data_protection"] = args.data_protection
+    if args.bootargs is not None:
+        config["bootargs"] = args.bootargs
+    try:
+        if spec.startswith("new:"):
+            preview, sid = slots.new_system(state, version, system, data, config)
+
+            def commit():
+                holder = {}
+
+                def create(st):
+                    new, holder["id"] = slots.new_system(st, version, system, data, config)
+                    return new
+                slots.mutate(STATE_PATH, create)
+                if holder["id"] != sid:
+                    log.die(f"编号 {sid} 已被占用，请重试")
+                log.log(f"新建系统 {sid}：System s{system} · Data s{data}")
+        else:
+            sid = spec
+            changed = config != state["systems"][sid]["config"]
+            preview = slots.set_config(state, sid, config) if changed else state
+
+            def commit():
+                # 演练、或另指 --workdir 的试验性构建只在本次生效，不改系统记录
+                if changed and not args.dry_run and args.workdir is None:
+                    slots.mutate(STATE_PATH, lambda st: slots.set_config(st, sid, config))
+                    log.log(f"{sid} 的配置已更新")
+    except slots.SlotError as exc:
+        log.die(str(exc))
+    return sid, preview["systems"][sid], preview, commit
+
+
+def system_binding(sid, record, state, stage):
+    """权限与 donor 门禁。返回 donor 快照目录或 None。build、boot 不碰分区，不做门禁。
+
+    写盘阶段：目标为 s1，或者 s1 已不是原机 12 时，必须有可用快照；否则设备端来源会读到错误的分区。
     """
     from core import slots
-    from core.slots_cli import STATE_PATH, donor_ready, _donor_dir
-    state = slots.load_state(STATE_PATH)
-    if version not in slots.VERSIONS or not slots.VERSIONS[version]["implemented"]:
-        log.die(f"版本 {version} 不可安装")
-    systems = slots.slices_of(state, slots.purpose(version, "Sys"))
-    datas = slots.slices_of(state, slots.purpose(version, "Data"))
-    if not systems or not datas:
-        log.die(f"{version} 的 Sys/Data 用途未同时声明，先在宗卷页面分配分区")
+    from core.slots_cli import donor_ready, _donor_dir
     ready = donor_ready(state)
     if stage in SLOT_DEVICE_STAGES:
-        if not ready and (systems[0] == 1 or state["content"].get("1") != slots.purpose("12", "Sys")):
+        if not ready and (record["system"] == 1 or slots.content_of(state, 1) != slots.purpose("12", "Sys")):
             log.die("需要 donor 快照：目标为 s1，或 s1 上已不是原机 12 系统，设备端来源只能从快照读取")
-        for index in (systems[0], datas[0]):
+        for index in (record["system"], record["data"]):
             try:
                 slots.check_format(state, index, ready)
             except slots.SlotError as exc:
                 log.die(str(exc))
-    donor = _donor_dir(state) if ready else None
-    return {"version": version, "system": systems[0], "data": datas[0]}, donor
+    return _donor_dir(state) if ready else None
 
 
 def make_flow(args):
-    slot = donor = None
+    from core import slots
     workdir = args.workdir
-    if args.target is None:
-        from core import slots
-        args.target = slots.VERSION_TARGETS.get(args.slot, "n56-ios13") if args.slot else "n56-ios13"
-    if args.slot:
-        slot, donor = slot_binding(args.slot, args.stage)
+    sid = record = commit = None
+    if args.system:
+        sid, record, state, commit = resolve_system(args)
+        expected = slots.VERSION_TARGETS[record["version"]]
+        if args.target and args.target != expected:
+            log.die(f"系统 {sid} 是 iOS {record['version']}，对应目标 {expected}，不是 {args.target}")
+        args.target = expected
         if workdir is None:
-            workdir = os.path.join(REPO, "build", "slots", args.slot)
+            workdir = os.path.join(REPO, "build", "systems", sid)
+    elif args.stage in SYSTEM_STAGES:
+        log.die(f"{args.stage} 作用于某个系统：用 --system 指定编号（slots list 查看），或 --system new:<版本> 新建")
+    if args.target is None:
+        args.target = "n56-ios13"
     ctx = Context(args.target, workdir=workdir, dry_run=args.dry_run)
-    if slot:
-        ctx.slot = slot
-        ctx.donor_dir = donor
+    if record:
+        config = record["config"]
+        ctx.slot = {"id": sid, "version": record["version"], "system": record["system"],
+                    "data": record["data"], "names": dict(record["names"])}
+        ctx.donor_dir = system_binding(sid, record, state, args.stage)
         ctx.keep_data = bool(getattr(args, "keep_data", False))
-        ctx.t["volumes"]["min_slice"] = 1
-    if slot:
-        from core import slots
-        from core.slots_cli import STATE_PATH
-        expected = slots.VERSION_TARGETS.get(args.slot)
-        if expected and ctx.t["name"] != expected:
-            log.die(f"宗卷槽位 {args.slot} 对应目标 {expected}，当前目标是 {ctx.t['name']}（加 --target {expected}）")
-        if not args.data_protection:
-            # 宗卷设置里为该版本选定的 Data 保护模式；安装、重建、启动都用它，启动包哈希才一致
-            args.data_protection = slots.data_protection_of(slots.load_state(STATE_PATH), args.slot)
+        ctx.llb_mode = getattr(args, "llb", None)
+        ctx.t["features"] = list(config["features"])
+        args.jailbreak_mode = config.get("jailbreak_mode")
+        args.data_protection = config["data_protection"]
+        args.bootargs = config.get("bootargs") or None
+        args.features = args.with_features = args.without_features = None
     if args.bootargs:
         ctx.t["bootargs"] = args.bootargs
     if args.data_protection:
@@ -157,12 +242,11 @@ def make_flow(args):
     if args.j96_ipsw:
         ctx.set_ipsw_input("j96", args.j96_ipsw)
     if args.features is not None:
-        ctx.t["features"] = [x.strip() for x in args.features.split(",") if x.strip()]
+        ctx.t["features"] = _split(args.features)
     if args.with_features:
-        extra = [x.strip() for x in args.with_features.split(",") if x.strip()]
-        ctx.t["features"] = list(dict.fromkeys(ctx.t.get("features", []) + extra))
+        ctx.t["features"] = list(dict.fromkeys(ctx.t.get("features", []) + _split(args.with_features)))
     if args.without_features:
-        drop = {x.strip() for x in args.without_features.split(",") if x.strip()}
+        drop = set(_split(args.without_features))
         ctx.t["features"] = [f for f in ctx.t.get("features", []) if f not in drop]
     if args.patches is not None:
         ctx.t["kc_patches"] = [x.strip() for x in args.patches.split(",") if x.strip()]
@@ -184,21 +268,18 @@ def make_flow(args):
                         palera1n_active=any(p.id == "kc.palera1n" for p in selection["kc"]))
     except ValueError as exc:
         log.die(str(exc))
+    if commit:
+        commit()
     flow = Flow(ctx, selection, allow_manual=args.allow_manual,
                 identity_check=not args.no_identity_check)
-    if args.system is not None or args.data is not None:
-        if slot:
-            log.die("--slot 与 --system/--data 不能同时使用")
-        if ctx.t.get("volumes", {}).get("mode") != "independent":
-            log.die("--system/--data 用于独立系统目标")
-        from core.installation import bind_volumes
-        bind_volumes(ctx, args.system if args.system is not None else ctx.t["mounts"]["system_b"],
-                     args.data if args.data is not None else ctx.t["mounts"]["data_b"])
     return ctx, selection, flow
 
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] == "llb":
+        from core.llb import main as llb_main
+        return llb_main(argv[1:])
     if argv and argv[0] == "slots":
         from core.slots_cli import main as slots_main
         return slots_main(argv[1:])
@@ -230,16 +311,24 @@ def main(argv=None):
         dispatch[args.stage]()
     finally:
         flow.close()
-    if args.slot and args.stage == "all" and not args.dry_run:
-        # 与 slots install 一致：端到端装完后把该版本记为已装（启动包哈希取本次 build）
-        import argparse as _argparse
-        from core import slots
-        from core.slots_cli import cmd_record
-        try:
-            cmd_record(_argparse.Namespace(version=args.slot))
-        except slots.SlotError as exc:
-            log.warn(f"安装记录未写入：{exc}")
+    if ctx.slot and not args.dry_run:
+        record_stage(ctx, args.stage)
     return 0
+
+
+def record_stage(ctx, stage):
+    """阶段完成后记账：补丁写完即已装；启动包按 boot.json 记下输入哈希。"""
+    from core import slots
+    from core.slots_cli import STATE_PATH, boot_sha
+    sid = ctx.slot["id"]
+    if stage in ("patch-rootfs", "install", "all"):
+        slots.mutate(STATE_PATH, lambda st: slots.record_installed(st, sid))
+        log.log(f"{sid} 已记为已装")
+    boot_json = ctx.wk("boot.json")
+    if stage in ("build", "boot", "all") and os.path.isfile(boot_json):
+        with open(boot_json, encoding="utf-8") as stream:
+            sha = boot_sha(json.load(stream))
+        slots.mutate(STATE_PATH, lambda st: slots.record_boot(st, sid, sha))
 
 
 def _terminate_as_interrupt(signum, frame):
@@ -254,23 +343,21 @@ _MAIN_PID = os.getpid()
 
 
 def _return_ownership(repo):
-    """经 sudo 运行时，生成的文件归 root，之后不经 sudo 的阶段（GUI 的识别、build 等）就写不进去。
-    退出前把 build/、state/、ipsw/、donors/ 下的文件属主还给调用 sudo 的用户（不进入挂载点）。"""
+    """经 sudo 运行时，生成的文件（构建产物、__pycache__、工具编译结果…）归 root，之后不经 sudo 的阶段就写不进去。
+    退出前把整个仓库里的文件属主还给调用 sudo 的用户（不进入挂载点）。"""
     uid, gid = os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")
     if os.geteuid() != 0 or not uid or not gid:
         return
-    for top in ("build", "state", "ipsw", "donors"):
-        top = os.path.join(repo, top)
-        if not os.path.isdir(top):
-            continue
-        for current, dirs, files in os.walk(top):
-            dirs[:] = [d for d in dirs if not os.path.ismount(os.path.join(current, d))]
-            for name in [*dirs, *files, None]:
-                path = current if name is None else os.path.join(current, name)
-                try:
-                    os.lchown(path, int(uid), int(gid))
-                except OSError:
-                    pass
+    uid, gid = int(uid), int(gid)
+    for current, dirs, files in os.walk(repo):
+        dirs[:] = [d for d in dirs if not os.path.ismount(os.path.join(current, d))]
+        for name in [*dirs, *files, None]:
+            path = current if name is None else os.path.join(current, name)
+            try:
+                if os.lstat(path).st_uid != uid:
+                    os.lchown(path, uid, gid)
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

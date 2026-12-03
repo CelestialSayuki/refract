@@ -98,16 +98,8 @@ def verify_boot_package(ctx):
     reports = manifest.get('patches', {})
     if reports.get('dt.platform', {}).get('xart_device_tree_present') is not False:
         raise ValueError('signed DT does not prove native N56/A8 xART hardware policy')
-    if 'rootless' in ctx.t.get('features', ()):
-        mount = reports.get('dt.rootless_data', {})
-        if (mount.get('data_setuid_enabled') is not True or mount.get('data_nodev') is not True
-                or mount.get('system_readonly') is not True):
-            raise ValueError('Data15 rootless setuid/mount policy is missing from the signed DT')
-    if mode == 'rootful':
-        mount = reports.get('dt.rootful_data', {})
-        if (mount.get('data_setuid_enabled') is not True or mount.get('data_nodev') is not True or
-                mount.get('system_readonly') is not False):
-            raise ValueError('signed DT lacks rootful System RW / Data setuid policy')
+    if mode == 'rootful' and reports.get('dt.rootful_data', {}).get('system_readonly') is not False:
+        raise ValueError('signed DT lacks rootful System RW policy')
     kpf, ssv = (reports.get(name, {}) for name in ('kc.palera1n', 'kc.ssv_livefs'))
     if (kpf.get('required_complete') is not True or kpf.get('snapshot_rename') is not False or
             kpf.get('root_remount_rw_patch') is not (mode == 'rootful') or
@@ -147,8 +139,7 @@ def bind_rootless(ctx, infos, boot):
     mapping = dict(system_slice=infos['system']['slice'], data_slice=infos['data']['slice'],
         runtime_data_mount='/private/var', explicit_slices=True,
         system_unsealed=not infos['system']['sealed'], apfs_num_snapshots=infos['system']['snapshot_count'],
-        system_fs_type='ro', data_fs_type='rw', data_nosuid=False, data_nodev=True,
-        data_nosuid_owner='dt.rootless_data',
+        system_fs_type='ro', data_fs_type='rw', data_nodev=True,
         kernel_sha256=ctx.patch_reports['kc.ssv_livefs']['output_sha256'],
         devicetree_sha256=boot['components']['boot_DT.img4'], devicetree_format='signed-img4',
         devicetree_path=ctx.wk('boot_DT.img4'), boot_manifest_sha256=boot['manifest_sha256'],
@@ -187,7 +178,7 @@ def before_system_write(ctx):
     if 'rootless' in ctx.t.get('features', ()):
         bind_rootless(ctx, infos, boot)
     if 'rootful' in ctx.t.get('features', ()):
-        from .rootful_bootstrap import LAYOUT, validate_binding
+        from .rootful_bootstrap.package import LAYOUT, validate_binding
         value = dict(schema=1, build='19H422', layout=LAYOUT, runtime_root='/',
             system_slice=infos['system']['slice'], data_slice=infos['data']['slice'],
             system_uuid=str(uuid.UUID(hex=infos['system']['uuid'])).upper(),

@@ -22,8 +22,8 @@ COMPOSER = 'patches.ios15.impl.rootfs.launchd_cache'
 TRANSFORM_MODULES = {
     'fairplayd': 'patches.ios15.impl.rootfs.fairplayd',
     'companion': 'patches.ios15.impl.rootfs.companion.package',
-    'rootful_bootstrap': 'patches.ios15.impl.rootfs.rootful_bootstrap',
-    'rootless_bootstrap': 'patches.ios15.impl.rootfs.rootless_bootstrap',
+    'rootful_bootstrap': 'patches.ios15.impl.rootfs.rootful_bootstrap.package',
+    'rootless_bootstrap': 'patches.ios15.impl.rootfs.rootless_bootstrap.package',
     'paleinfo_runtime': 'patches.ios15.impl.rootfs.paleinfo_runtime',
 }
 

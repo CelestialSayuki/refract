@@ -5,7 +5,7 @@ CommCenter GsmRadioPersonality::getHardwareConfiguration 的 switch 从 0x1b 开
 Unknown 0x40；N69（0x1b）对应 hardware 3，同样是 Mav10 射频。把这里取 product 的
 bl GetProduct 改成 mov w0,#0x1b。
 """
-from .dyld_cache import plan_edits
+from patches.shared.impl.rootfs.dyld_cache import plan_edits
 
 PATCH_ID = "rootfs.baseband_product"
 EDITS = ((0x1BCE272DC, bytes.fromhex("87510194"), bytes.fromhex("60038052")),)

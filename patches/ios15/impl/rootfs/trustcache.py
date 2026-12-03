@@ -15,7 +15,7 @@ from core import log
 from core.overlay import SourceOverlay, parse_source
 from core.patch import select
 from core.trustcache import TrustCache
-from .dyld_cache import plan_edits
+from patches.shared.impl.rootfs.dyld_cache import plan_edits
 
 
 def combine_cache_plans(source_root, plans):

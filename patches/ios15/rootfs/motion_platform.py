@@ -3,7 +3,7 @@ from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
 from patches.ios15.impl.rootfs import motion_platform as impl
-from patches.ios15.impl.rootfs.dyld_cache import apply_edits
+from patches.shared.impl.rootfs.dyld_cache import apply_edits
 
 
 class MotionPlatform(SourceOverlay):

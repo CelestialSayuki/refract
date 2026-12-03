@@ -9,10 +9,10 @@ import shutil
 import subprocess
 
 from . import plan
-from .cache import CACHE, CacheIndex
-from .dependencies import closure, FORBIDDEN
-from .derive import derive, directory, source_roots, write_json
-from .macho import is_macho, loads
+from patches.shared.impl.rootfs.cache_derive.cache import CACHE, CacheIndex
+from patches.shared.impl.rootfs.cache_derive.dependencies import closure, FORBIDDEN
+from patches.shared.impl.rootfs.cache_derive.derive import derive, directory, source_roots, write_json
+from patches.shared.impl.rootfs.cache_derive.macho import is_macho, loads
 
 
 DATA_MIGRATION_STATE = '/mnt7/mobile/Library/Preferences/com.apple.DataMigration.plist'
@@ -72,7 +72,7 @@ def resources(ctx, roots):
             if not new:
                 break
             extra.update(new)
-            from .dependencies import LIBRARIES
+            from patches.shared.impl.rootfs.cache_derive.dependencies import LIBRARIES
             dependencies = closure(source, target, j96, roots=LIBRARIES + tuple(sorted(extra)))
             dependencies['candidates'] = list(LIBRARIES)
             dependencies['extra_roots'] = sorted(extra)
@@ -178,7 +178,7 @@ def prepare(ctx, *, require_complete=True):
     root, pairs, caches, exists, resource_report, resource_libraries = resources(ctx, roots)
     library_root, entries, dependency_plan = derive(ctx, roots, resource_libraries['added_dependencies'],
                                                    require_complete=require_complete)
-    from .derive import progress
+    from patches.shared.impl.rootfs.cache_derive.derive import progress
     state = progress(dependency_plan, entries, {}, library_root)
     libraries = state['dependency_closed']
     pairs, exists, excluded = closed_resources(root, pairs, roots['j96'], libraries,
@@ -315,8 +315,10 @@ def _resource_identity(roots):
             uuid = stream.read(16).hex()
         result[kind] = dict(root=str(root.resolve()), uuid=uuid, size=path.stat().st_size)
     from patches.shared.impl.rootfs.companion import plan as shared_plan
-    sources = [Path(__file__).with_name(name)
-               for name in ('plan.py', 'dependencies.py', 'macho.py', 'library-plan.json')]
+    from patches.shared.impl.rootfs.cache_derive import dependencies
+    derive_dir = Path(dependencies.__file__).parent
+    sources = [Path(__file__).with_name('plan.py')] + [derive_dir / name
+               for name in ('dependencies.py', 'macho.py', 'library-plan.json')]
     sources.append(Path(shared_plan.__file__))
     result['policy'] = hashlib.sha256(b''.join(p.read_bytes() for p in sources)).hexdigest()
     return result

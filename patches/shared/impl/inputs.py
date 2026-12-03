@@ -44,14 +44,12 @@ def extract(archive, board, build, directory):
 
 @contextmanager
 def mounted(image, directory):
-    directory.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["hdiutil", "attach", "-readonly", "-owners", "on", "-nobrowse",
-                    "-noverify", "-mountpoint", str(directory), str(image)],
-                   check=True, capture_output=True)
+    from core import dmg as dmgs
+    dmgs.attach(image, directory)
     try:
         yield directory
     finally:
-        subprocess.run(["hdiutil", "detach", str(directory)], check=True, capture_output=True)
+        dmgs.detach(directory)
 
 
 def prepare(source, archives, build):

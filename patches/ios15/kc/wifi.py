@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from core.patch import Patch
-from patches.ios15.impl.kc.wifi import adapt_wifi
+from patches.shared.impl.kc.j96.wifi import adapt_wifi
 
 
 class Wifi(Patch):

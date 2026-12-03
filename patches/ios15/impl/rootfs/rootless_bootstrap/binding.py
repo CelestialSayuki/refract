@@ -51,7 +51,7 @@ def validate(ctx, value):
     required = dict(system_slice=result['system_slice'], data_slice=result['data_slice'],
                     runtime_data_mount='/private/var', explicit_slices=True,
                     system_unsealed=True, apfs_num_snapshots=0, system_fs_type='ro', data_fs_type='rw',
-                    data_nosuid=False, data_nodev=True, data_nosuid_owner='dt.rootless_data')
+                    data_nodev=True)
     if any(facts.get(k) != v or type(facts.get(k)) is not type(v) for k, v in required.items()):
         raise ValueError('mapping evidence does not describe this unsealed live System/Data pair')
     for key in ('kernel_sha256', 'devicetree_sha256'):

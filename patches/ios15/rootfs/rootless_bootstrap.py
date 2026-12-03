@@ -9,7 +9,7 @@ class RootlessBootstrap(Patch):
     role = 'finalize'
     feature = 'rootless'
     scope = 'version'
-    checkpoint_version = 'runtime-apfs-suid-remount-v1'
+    checkpoint_version = 'runtime-native-nosuid-v2'
     manual = False
     requires = ('rootfs.finish', 'rootfs.launchd_cache')
     after = ('rootfs.finish', 'rootfs.launchd_cache')

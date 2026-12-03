@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from core.patch import Patch
-from patches.ios15.impl.kc.audio import adapt_audio
+from patches.shared.impl.kc.j96.audio import adapt_audio
 
 
 class Audio(Patch):

@@ -3,7 +3,6 @@
 import argparse
 import json
 from pathlib import Path
-import re
 import struct
 import sys
 
@@ -15,6 +14,7 @@ from patches.shared.impl.dt.dt_patch import load_jsonc
 from patches.shared.impl.dt.boot_volumes import bind_tree, validate_slices
 from patches.shared.impl.kc.sn2400.macho import Kernel
 from patches.shared.impl.kc.sn2400.port import encode_pc
+from patches.shared.impl.kc.cave import allocate_hook
 
 HOOK = 0xfffffff006888af8
 ROLE_LOOKUP = HOOK + 4
@@ -22,20 +22,6 @@ GET_PROPERTY = 0xfffffff0068387bc
 READY = 0xfffffff006888b48
 ERROR = 0xfffffff006888c40
 PROPERTY = b"vol.fs_spec\0"
-
-
-def allocate_hook(kernel, size):
-    host = next(s for s in kernel.segs if s["name"] == "__TEXT_EXEC")
-    start = max(s["addr"] + s["size"] for s in host["sections"])
-    end = host["vm"] + host["fs"]
-    claims = kernel.claims()
-    for gap in re.finditer(rb"\0{%d,}" % size, kernel.read(start, end - start)):
-        address = (start + gap.start() + 15) & ~15
-        while address + size <= start + gap.end():
-            if not any(address < hi and lo < address + size for lo, hi, _ in claims):
-                return address
-            address += 16
-    raise ValueError("内核执行段没有可用的 fstab 补丁空间")
 
 
 def hook_code(address):

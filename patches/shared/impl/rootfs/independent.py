@@ -23,7 +23,25 @@ def deploy_base(ctx):
     session.sh(f"touch /mnt6/.n56-{ctx.t['version']}-rootfs")
 
 
-def finish(ctx):
+def populate_data(ctx):
+    """Data 已挂在 /mnt7：补 systembag，首次时从系统卷复制 var。"""
+    session = ctx.ssh
+    ensure_systembag(ctx)
+    ready = session.sh(f"test -f /mnt7/.n56-{ctx.t['version']}-data && echo yes || true").strip()
+    if ready != b"yes":
+        log.log(f'初始化 Data → s{ctx.t["mounts"]["data_b"]}…')
+        session.copy_tree("/mnt6/private/var", "/mnt7", exclude=("./keybags",))
+        session.sh(f"mkdir -p /mnt7/keybags && touch /mnt7/.n56-{ctx.t['version']}-data")
+
+
+def default_init_data(ctx):
+    # An unencrypted APFS volume does not by itself prove native keybagd can
+    # boot without a systembag, so 14's route always writes one.
+    ctx.installation.mount_data()
+    populate_data(ctx)
+
+
+def finish(ctx, init_data=None):
     installation = ctx.installation
     installation.mount_system()
     session = ctx.ssh
@@ -46,46 +64,7 @@ def finish(ctx):
     session.sh(f"mkdir -p {caches}")
     session.deploy_path(ctx.im4m(), f"{caches}/apticket.der")
     session.sh(f"/usr/sbin/chown 0:0 {caches}/apticket.der && chmod 644 {caches}/apticket.der")
-    if ctx.t.get("version") == "ios15" and ctx.t.get("data_protection") == "encrypted":
-        from patches.ios15.impl.rootfs import keybag_boot
-        facts = keybag_boot._volume_facts(ctx)
-        token = getattr(ctx, "_ios15_new_data", None)
-        authorized = bool(token and token.get("slice") == facts["data"]
-                          and token.get("uuid") == facts["data_uuid"])
-        report = keybag_boot.initialize_data(ctx, allow_create=authorized)
-        ctx.patch_reports["rootfs.data_initialization"] = report
-        ctx._ios15_new_data = None
-        installation.save_layout()
-    else:
-        # Preserve the known 14 route. An unencrypted APFS volume does not by
-        # itself prove native keybagd can boot without a systembag.
-        installation.mount_data()
-        if ctx.t.get("version") == "ios15":
-            from core.apfs import Apfs
-            from patches.ios15.impl.rootfs.keybag_boot import guard_systembag_creation
-            bag_present = session.sh("test -s /mnt7/keybags/systembag.kb && echo yes || true").strip() == b"yes"
-            marker_present = session.sh("test -f /mnt7/.n56-ios15-data && echo yes || true").strip() == b"yes"
-            journal_raw = session.sh("test ! -L /mnt7/.n56-ios15-keybag-init.json && "
-                "{ if [ -f /mnt7/.n56-ios15-keybag-init.json ]; then cat /mnt7/.n56-ios15-keybag-init.json; fi; }")
-            import json
-            journal = json.loads(journal_raw) if journal_raw.strip() else {}
-            token = getattr(ctx, "_ios15_new_data", None)
-            data_index = ctx.t["mounts"]["data_b"]
-            blocks = {v[0]: v[2] for v in Apfs(ctx).volumes()}
-            authorized = bool(token and token.get("slice") == data_index and data_index in blocks
-                              and token.get("uuid") == blocks[data_index][0xf0:0x100].hex())
-            guard_systembag_creation(bag_present=bag_present, marker_present=marker_present,
-                successful_journal=journal.get("data_initialization_complete") is True,
-                allow_create=authorized and not getattr(ctx, "keep_data", False))
-        ensure_systembag(ctx)
-        ready = session.sh(f"test -f /mnt7/.n56-{ctx.t['version']}-data && echo yes || true").strip()
-        if ready != b"yes":
-            log.log(f'初始化 Data → s{ctx.t["mounts"]["data_b"]}…')
-            session.copy_tree("/mnt6/private/var", "/mnt7", exclude=("./keybags",))
-            session.sh(f"mkdir -p /mnt7/keybags && touch /mnt7/.n56-{ctx.t['version']}-data")
-        if ctx.t.get("version") == "ios15":
-            ctx._ios15_new_data = None
-            installation.save_layout()
+    (init_data or default_init_data)(ctx)
     factorydata = "/mnt7/hardware/FactoryData/System/Library/Caches/com.apple.factorydata"
     session.sh(f"mkdir -p {factorydata} /mnt6/System/Library/Caches/com.apple.factorydata")
     if donor:

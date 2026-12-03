@@ -79,12 +79,10 @@ def prepare_artifacts(ctx):
     shutil.copy2(build_helper(ctx), helper)
     ramdisk = Path(ctx.wk("ramdisk12.dmg"))
     mount = Path(ctx.wk("mounts/ramdisk12"))
-    mount.mkdir(parents=True, exist_ok=True)
     subprocess.run([ctx.tool("img4"), "-i", str(Path(REPO) / ctx.t["ramdisk_dir"] / "ramdisk.img4"),
                     "-o", str(ramdisk)], check=True, capture_output=True)
-    subprocess.run(["hdiutil", "attach", "-readonly", "-owners", "on", "-nobrowse",
-                    "-noverify", "-mountpoint", str(mount), str(ramdisk)],
-                   check=True, capture_output=True)
+    from core import dmg as dmgs
+    dmgs.attach(ramdisk, mount)
     framework = bundle / "MobileKeyBag.preserve-BAG1"
     try:
         native = (mount / FRAMEWORK.lstrip("/")).read_bytes()

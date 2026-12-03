@@ -67,7 +67,7 @@ def _inspect(path):
 
 def prepare(ctx):
     manifest_sources = {str(p.relative_to(ROOT)): _sha(p) for p in [Path(__file__),
-        TOOLS / 'runtime.c', TOOLS / 'jsmn.h', TOOLS / 'apfs_mount_args.h', TOOLS / 'UPSTREAM.json',
+        TOOLS / 'runtime.c', TOOLS / 'jsmn.h', TOOLS / 'UPSTREAM.json',
         TOOLS / 'libSystem-ios12.tbd', TOOLS / 'runtime.entitlements']}
     upstream = json.loads((TOOLS / 'UPSTREAM.json').read_text())
     if upstream['sha256'] != _sha(TOOLS / 'jsmn.h'):
@@ -97,7 +97,7 @@ def prepare(ctx):
     cdhash, hash_type = TrustCache._cdhash_any(str(output))
     report.update(path=str(output), device_path=DEVICE_PATH, sha256=_sha(output),
                   cdhash=cdhash.hex(), hash_type=hash_type, sources=manifest_sources,
-                  basic_policy='real UUID/device/ro-rw/suid/nodev/snapshot checks; start does apfs_mount_args suid remount',
+                  basic_policy='real UUID/device/ro-rw/nodev/snapshot checks',
                   sdk_headers='Darwin POSIX headers only; link-only iOS12 libSystem stub',
                   dynamic_tc_provider_supplied=False, signed=True, ready=False, device_access=False)
     manifest.write_text(json.dumps(report, indent=2) + '\n')

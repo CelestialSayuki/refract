@@ -2,6 +2,7 @@
 """Offline SN2400 transplant; never communicates with a device."""
 import argparse
 import base64
+import re
 import copy
 import hashlib
 import json
@@ -74,6 +75,13 @@ def encode_pc(word, pc, target, bits, shift, alignment=4):
         raise ValueError(f'PC-relative immediate out of range: {pc:#x} -> {target:#x}')
     mask = ((1 << bits) - 1) << shift
     return (word & ~mask) | (((delta // alignment) & ((1 << bits) - 1)) << shift)
+
+def _is_prologue(x):
+    s = x.op_str.replace(' ', '')
+    return (x.mnemonic == 'pacibsp'
+            or (x.mnemonic == 'sub' and s.startswith('sp,sp,#'))
+            or (x.mnemonic == 'stp' and s.endswith('!') and ',[sp,#-' in s))
+
 
 def relocate_code(data, va, remap):
     """Follow ADRP aliases through the CFG, reject ambiguous/unsupported uses."""
@@ -162,6 +170,12 @@ def relocate_code(data, va, remap):
                 aliases.update(preserve)
                 if y.mnemonic in ('bl', 'blr'):
                     aliases.difference_update({'x' + str(r) for r in range(19)})
+                    # bl 后紧跟下一个函数的序言：被调者不返回（__stack_chk_fail/panic），别名流到此为止
+                    if i + 1 < len(ins) and _is_prologue(ins[i + 1]):
+                        continue
+                if y.mnemonic == 'b' and (nxt := successors(y, i, lookup)) and _is_prologue(ins[nxt[0]]):
+                    # 尾调用：被调者只按 ABI 读参数寄存器，序言里保存 x19+ 不算使用
+                    aliases.intersection_update({'x' + str(r) for r in range(9)})
                 pending.extend((n, frozenset(aliases)) for n in successors(y, i, lookup))
             if len(pages) != 1:
                 raise ValueError(f'ADRP {x.address:#x} has {len(pages)} relocated target pages')
@@ -289,9 +303,11 @@ def compact_plist(xml):
             element.tail = None
         if element.tag in ('dict', 'array', 'plist') and element.text and not element.text.strip():
             element.text = None
-    return ET.tostring(root, encoding='utf-8', short_empty_elements=False)
+    out = ET.tostring(root, encoding='utf-8', short_empty_elements=False)
+    # 内核 OSUnserializeXML 只认 <true/> / <false/>，<true></true> 是语法错误（整份 prelink plist 作废）
+    return out.replace(b'<true></true>', b'<true/>').replace(b'<false></false>', b'<false/>')
 
-def patch_plist(j, data, info, added_slots, compact_added=False):
+def patch_plist(j, data, info, added_slots, compact_added=False, append=False):
     base = next(s['vm'] for s in j.segs if s['name'] == '__PRELINK_TEXT')
     old_slots = j.slide_slots()
     if len(set(added_slots)) != len(added_slots) or set(old_slots) & set(added_slots):
@@ -308,6 +324,16 @@ def patch_plist(j, data, info, added_slots, compact_added=False):
     if compact_added:
         dictionary = compact_plist(dictionary)
     insert = xml.index(b'<array>', xml.index(b'_PrelinkInfoDictionary')) + 7
+    if append:  # 追加到数组末尾，原有 kext 顺序不变
+        depth, pos = 1, insert
+        for m in re.finditer(rb'<(/?)array>', xml[insert:]):
+            depth += -1 if m.group(1) else 1
+            if depth == 0:
+                pos = insert + m.start()
+                break
+        else:
+            raise ValueError('_PrelinkInfoDictionary 数组没有闭合')
+        insert = pos
     xml = xml[:insert] + dictionary + xml[insert:]
     pi = next(s for s in j.segs if s['name'] == '__PRELINK_INFO')
     if len(xml) > pi['fs']:

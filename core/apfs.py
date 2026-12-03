@@ -11,7 +11,6 @@
 """
 import os
 import struct
-import subprocess
 import time
 import shlex
 
@@ -209,55 +208,6 @@ class Apfs:
         if volume is None or volume[0] != index:
             log.die(f"{name} 的实际卷号与追加位置不符")
         return volume
-
-    def create_volumes(self, names=("SystemB", "DataB"), encrypt_data=False):
-        """若 s4/s5 不存在则建（role 0）。encrypt_data 时给 Data 卷加 -P 开内容保护。
-
-        加密与 role 是独立字段：建卷时 -P 置加密标志，事后照旧 apfs_setrole 改 role，
-        不冲突（见 sep_bringup/20261030/data-encryption/FINDINGS.md 第2点）。
-        iOS12 ramdisk 的 newfs_apfs 中 -P/-E 均进入 "encrypted" 选项分支（已逆向确认）。
-        返回是否新建。
-        """
-        s = self.ssh.slices()
-        if any("disk0s1s5" in x for x in s):
-            log.log(f"s4/s5 已存在，跳过: {' '.join(s)}")
-            return False
-        if any("disk0s1s4" in x for x in s):
-            # 上次建 DataB 中断时会留下 s4，补建 DataB 即可
-            log.warn(f"s4 已存在，只补建 {names[-1]}: {' '.join(s)}")
-            names = names[1:]
-        if encrypt_data:
-            # 未加载 SEP 时 -P 建卷会一直卡住，并锁住整个容器
-            self.ssh.mount(self.ctx.t["mounts"]["system12"], "/mnt1", ro=True)
-            self.ssh.ensure_sep()
-        cmds = []
-        for n in names:
-            flag = " -P" if (encrypt_data and "Data" in n) else ""
-            cmds.append(f"/sbin/newfs_apfs -A{flag} -v {n} /dev/disk0s1")
-            log.log(f"建卷 {n} (role 0{', 加密' if flag else ''})…")
-        try:
-            self.ssh.sh(" && ".join(cmds))
-        except subprocess.TimeoutExpired:
-            log.die("建卷超时，容器可能已被锁住。请重启设备进入 DFU 后重试。")
-        if encrypt_data:
-            self.ssh.umount("/mnt1")
-        log.log(f"当前卷: {' '.join(self.ssh.slices())}")
-        if encrypt_data:
-            self.report_data_encryption(names)
-        return True
-
-    def report_data_encryption(self, names):
-        """建卷后核验 Data 卷的实际加密状态。"""
-        data_name = next((n for n in names if "Data" in n), None)
-        for idx, paddr, sb in self.volumes():
-            nm = sb[NAME_OFF:NAME_OFF + 256].split(b"\0")[0].decode(errors="replace")
-            if nm == data_name:
-                st = self.enc_state(sb)
-                log.log(f"  {nm} 实际加密状态: {st} (apfs_fs_flags=0x{self.fs_flags(sb):x})")
-                if st == "UNENCRYPTED":
-                    log.warn(f"  {nm} 仍为 UNENCRYPTED：当前 ramdisk 的 newfs_apfs 未置加密位，"
-                             "请核对格式器是否支持 -P（见 data-encryption/FINDINGS.md）。")
-                return
 
     # ---- 改 role ----
     def set_roles(self, targets, write=False, allow_duplicates=False):

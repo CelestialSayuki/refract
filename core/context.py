@@ -80,10 +80,12 @@ class Context:
         # donor 快照目录（state/donors/<设备ID>）。设置后所有 device_s1 来源从快照读取，
         # 不再依赖设备上的原 SystemA；覆盖 s1 之后必须使用快照。
         self.donor_dir = None
-        # 宗卷槽位绑定：{'version': '13', 'system': 1, 'data': 2}，由 slots 命令或 --slot 设置。
+        # 系统绑定（n56patcher.py --system）：{'id': '15-1', 'version': '15', 'system': 4, 'data': 5, 'names': {...}}
         self.slot = None
-        # 实验性：槽位安装时不清空 Data 卷（--keep-data）。
+        # 实验性：安装时不重建 Data 卷（--keep-data）。
         self.keep_data = False
+        # 端到端装完、启动前设置的开机方式（--llb）：'dfu' 默认进 DFU / 'restore' 正常开机 / None 不改。
+        self.llb_mode = None
         self._derived_ready = False
 
     # ---- 路径解析 ----
@@ -130,6 +132,10 @@ class Context:
                 os.path.exists(os.path.join(self.derived_root, rel)) for rel in builder.OUTPUTS):
             return
         log.log("从 IPSW 生成构建输入…")
+        if hasattr(builder, "generate_for"):
+            builder.generate_for(self)          # 输入来自 n56/n66/j96 之外的 IPSW 时由目标自己取
+            self._derived_ready = True
+            return
         builder.generate(self.ipsw_input("n56"), self.ipsw_input("n66"),
                          self.ipsw_input("j96"), out=Path(self.derived_root))
         self._derived_ready = True
@@ -274,19 +280,11 @@ class Context:
         if kind in self._source_mounts:
             return self._source_mounts[kind]
         dmg = self.rootfs_dmg(kind)
-        info = subprocess.run(["hdiutil", "info", "-plist"], check=True, capture_output=True)
-        mountpoint = next((entity["mount-point"]
-                           for image in plistlib.loads(info.stdout).get("images", [])
-                           if os.path.realpath(image.get("image-path", "")) == os.path.realpath(dmg)
-                           and not image.get("writeable", True)
-                           for entity in image.get("system-entities", [])
-                           if "mount-point" in entity), None)
+        from . import dmg as dmgs
+        mountpoint = dmgs.reusable(dmg)
         owned = mountpoint is None
         if owned:
-            mountpoint = self.wk(os.path.join("mounts", kind))
-            os.makedirs(mountpoint, exist_ok=True)
-            subprocess.run(["hdiutil", "attach", "-readonly", "-owners", "on", "-nobrowse",
-                            "-mountpoint", mountpoint, dmg], check=True, capture_output=True)
+            mountpoint = dmgs.attach(dmg, self.wk(os.path.join("mounts", kind)), verify=True)
         else:
             log.log(f"复用 {kind} 只读 rootfs：{mountpoint}")
         mounts = subprocess.run(["/sbin/mount"], check=True, capture_output=True, text=True).stdout

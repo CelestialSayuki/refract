@@ -1,0 +1,63 @@
+"""N56 iOS 16.7.16：tvOS 16.6 J42d 内核 + iPhone 8 Plus（D21）16.7.16 用户态，独立 System16/Data16。"""
+from copy import deepcopy
+from targets._n56 import DEVICE, TOOLS
+
+TARGET = {
+    "name": "n56-ios16",
+    "version": "ios16",
+    "os_version": "16.7.16",
+    "build": "20H392",
+    "source_root": "donors",
+    "workdir": "build/n56-ios16-20H392/current",
+    "derived_root": "ipsw/cache/derived/ios16-20H392",
+    "input_builder": "patches.ios16.inputs",
+    "device": deepcopy(DEVICE),
+    "tools": deepcopy(TOOLS),
+    "root_part": None,
+    # xnu 22 的 APFS 卷名是 disk1sN（DT 的 vol.fs_spec 同样由 dt.xnu22 改名）
+    "root_device": "disk1s",
+    "mounts": {"system12": 1, "system_b": None, "data_b": None},
+    "volumes": {
+        "mode": "independent",
+        "names": {"system": "System16", "data": "Data16"},
+        "min_slice": 3,
+        "allow_duplicate_roles": True,
+        "recreate_data": True,
+    },
+    "system_policy": {"jailbreak_layout": "rootless", "bootstrap_storage": "data", "root_readonly": True},
+    "jailbreak_mode": "rootless",
+    "jailbreak_modes": ["rootless", "rootful"],
+    "implemented_jailbreak_modes": ["rootless", "rootful"],
+    "jailbreak_layout_features": {"rootless": ["rootless"], "rootful": ["rootful"]},
+    "data_protection": "encrypted",
+    "data_protection_modes": ["none", "encrypted"],
+    "ramdisk_port": 2223,
+    "ramdisk_password": "alpine",
+    "ramdisk_dir": "tools/SSHRD_Script/sshramdisk",
+    "full_trustcache": True,
+    "trustcache_builder": "patches.ios16.impl.trustcache",
+    "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1",
+    "source_profiles": {
+        "n56": {"build": "16H88", "ipsw": "iPhone_5.5_12.5.8_16H88_Restore.ipsw"},
+        # 设备树底料与 15 共用（N56 原生 + N66 文件系统节点）
+        "n66": {"build": "19H422", "ipsw": "iPhone_5.5_15.8.8_19H422_Restore.ipsw"},
+        "j96": {"build": "19H422", "ipsw": "iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw"},
+        "j42d": {"build": "20M73", "ipsw": "AppleTV5,3_16.6_20M73_Restore.ipsw"},
+        "d21": {"build": "20H392", "ipsw": "iPhone_5.5_P3_16.7.16_20H392_Restore.ipsw"},
+    },
+    "derived": {
+        "ibss_src": "../extracted/n56ap_ios12/iBSS.n56.patched",
+        "ibec_dec": "../extracted/n56ap_ios12/iBEC.n56.dec",
+        "j42d_kernel": "../ios16-20M73/j42d/KernelCache",
+        "j42d_raw": "../ios16-20M73/j42d/kernel.raw",
+        "n56_dt": "../ios15-19H422/n56/DeviceTree.jsonc",
+        "n66_dt": "../ios15-19H422/n66/DeviceTree.jsonc",
+    },
+    "kernel_ref": "j42d_kernel",
+    "bases": {"dt": "dt.base", "kc": "kc.j42d_clean"},
+    "patches": [],
+    "exclude": [],
+    "features": ["core", "ans", "sep", "chestnut", "touch", "charging", "usb", "baseband", "wifi",
+                 "audio", "vibration", "nfc", "camera", "als", "motion", "touchid", "gpu", "bluetooth",
+                 "palera1n", "rootless"],
+}

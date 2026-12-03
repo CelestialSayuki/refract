@@ -1,6 +1,5 @@
-"""分区清单：把统一识别（core/volume_identify.py）的结果整理成清单，供状态显示与旧的独立卷流程使用。
-
-不再自己用角色、名字或卷号猜类型；名字只用于配置里指定的旧卷名检查（verify_legacy_targets）。
+"""分区清单：把统一识别（core/volume_identify.py）的结果整理成清单，供状态显示用。
+不自己用角色、名字或卷号猜类型。
 """
 from dataclasses import dataclass
 
@@ -38,22 +37,6 @@ def inventory(ctx, session, volumes=None, deep=False):
         result.append(VolumeInfo(slice=index, name=info.name, kind=kind, encrypted=info.encrypted,
                                  version=version, build=build, system_slice=system_slice))
     return result
-
-
-def verify_legacy_targets(ctx, session):
-    """旧安装入口写盘前核对目标系统与数据卷：名字必须是配置的卷名；类型未知时只要求名字一致。"""
-    volumes = inventory(ctx, session)
-    mounts = ctx.t["mounts"]
-    expected = ctx.t["source_profiles"]["j96"]["build"]
-    names = ctx.t["volumes"]["create"]
-    for kind, index, name in (("System", mounts["system_b"], names[0]),
-                              ("Data", mounts["data_b"], names[1])):
-        volume = next((v for v in volumes if v.slice == index), None)
-        if volume is None:
-            continue
-        if volume.name != name or volume.kind not in (kind, "Unknown") or volume.build and volume.build != expected:
-            log.die(f"s{index} {volume.name} 为 {volume.kind} iOS {volume.version} ({volume.build})，"
-                    f"目标为 iOS {ctx.t['os_version']}")
 
 
 def print_inventory(volumes):

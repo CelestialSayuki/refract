@@ -13,7 +13,7 @@
 ![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white)
 
-[クイックスタート](#クイックスタート) · [iOS 14.8](#ios-148) · [iOS 15.8.8](#ios-1588) · [機能](#機能) · [高度な使い方](#高度な使い方) · [作者](#作者) · [プロジェクトの支援](#プロジェクトの支援)
+[クイックスタート](#クイックスタート) · [iOS 14.8](#ios-148) · [iOS 15.8.8](#ios-1588) · [iOS 16.7.16](#ios-16716) · [機能](#機能) · [高度な使い方](#高度な使い方) · [作者](#作者) · [プロジェクトの支援](#プロジェクトの支援)
 
 </div>
 
@@ -23,7 +23,7 @@
 
 プロジェクトは最初から最後まで動作を確認済みで、最終的なブートパッケージにはハードウェア対応、DataB の復号、checkra1n が含まれます。技術的な結論は [docs/conclusions/13.md](docs/conclusions/13.md)（中国語）を参照してください。Touch ID は iOS 12 SEP の通信ブリッジで動作します。
 
-iOS 14.8 は起動と脱獄ができ、ハードウェアとシステム機能はすべて動作しています。[iOS 14.8](#ios-148) を参照してください。iOS 15.8.8 も起動と脱獄（palera1n rootless）ができ、ハードウェアとシステム機能はすべて動作しています。[iOS 15.8.8](#ios-1588) を参照してください。
+iOS 14.8 は起動と脱獄ができ、ハードウェアとシステム機能はすべて動作しています。[iOS 14.8](#ios-148) を参照してください。iOS 15.8.8 も起動と脱獄（palera1n rootless）ができ、ハードウェアとシステム機能はすべて動作しています。[iOS 15.8.8](#ios-1588) を参照してください。iOS 16.7.16 は tvOS 16 の A8 カーネルと iPhone 8 Plus のユーザーランドで起動と脱獄ができます。[iOS 16.7.16](#ios-16716) を参照してください。
 
 > [!WARNING]
 > このツールはデバイス上にボリュームを作成し、システムを書き込みます。事前にバックアップを取ってください。本プロジェクトは Apple とは無関係で、現状のまま提供されます。使用に伴うリスクは利用者が負うものとします。
@@ -66,7 +66,8 @@ ipsw/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw    # J96
 初回実行時や復元後は、デバイスを DFU にしてからエンドツーエンドフローを実行するか、Web UI で「端到端」（エンドツーエンド）を選択します：
 
 ```sh
-sudo python3 n56patcher.py all
+python3 n56patcher.py slots identify
+sudo python3 n56patcher.py all --system new:13
 # ローカル Web UI。ディスクへ書き込むステージには sudo が必要です：
 sudo python3 gui.py
 ```
@@ -102,10 +103,11 @@ ipsw/iPhone_5.5_14.8_18H17_Restore.ipsw            # N66
 ipsw/iPad_64bit_TouchID_14.8_18H17_Restore.ipsw    # J96
 ```
 
-iOS 12.5.8 を復元したら、デバイスを DFU にして次のコマンドを一度実行すると、現在の段階まで（checkra1n、Cydia、USB SSH を含む）インストールできます。Web インターフェイスでターゲット `n56-ios14`、ステージ「エンドツーエンド」を選んでも同じです：
+iOS 12.5.8 を復元したら、デバイスを DFU にして次のコマンドを一度実行すると、現在の段階まで（checkra1n、Cydia、USB SSH を含む）インストールできます。Web インターフェイスでシステム「新規 iOS 14.8」、ステージ「エンドツーエンド」を選んでも同じです：
 
 ```sh
-sudo python3 n56patcher.py all --target n56-ios14
+python3 n56patcher.py slots identify
+sudo python3 n56patcher.py all --system new:14
 ```
 
 | 動作済み |
@@ -125,10 +127,11 @@ ipsw/iPhone_5.5_15.8.8_19H422_Restore.ipsw           # N66
 ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw   # J96
 ```
 
-まず `python3 -m patches.ios15.impl.rootfs.rootless_bootstrap` を一度実行し、脱獄用の上流パッケージをダウンロードします。iOS 12.5.8 を復元したら、デバイスを DFU にして次のコマンドを一度実行するとインストールが完了します。Web インターフェイスでターゲット `n56-ios15`、ステージ「エンドツーエンド」を選んでも同じです：
+まず `python3 -m patches.ios15.impl.rootfs.rootless_bootstrap` を一度実行し、脱獄用の上流パッケージをダウンロードします。iOS 12.5.8 を復元したら、デバイスを DFU にして次のコマンドを一度実行するとインストールが完了します。Web インターフェイスでシステム「新規 iOS 15.8.8」、ステージ「エンドツーエンド」を選んでも同じです：
 
 ```sh
-sudo python3 n56patcher.py all --target n56-ios15
+python3 n56patcher.py slots identify
+sudo python3 n56patcher.py all --system new:15
 ```
 
 | 動作済み |
@@ -136,6 +139,28 @@ sudo python3 n56patcher.py all --target n56-ios15
 | タッチ、表示、Wi-Fi、Bluetooth、ベースバンド、オーディオ、振動、充電、センサー、カメラ、ヘルスケア、アクティベーションと iCloud、iCloud バックアップ、NFC/Apple Pay、Apple Watch のペアリング、脱獄（rootless/rootful、Sileo、SSH） |
 
 Touch ID の通信ブリッジは組み込み済みですが、この個体はセンサーが交換済みのため検証できません。現状と技術的な詳細は [docs/conclusions/15.md](docs/conclusions/15.md)（中国語）にまとめています。
+
+## iOS 16.7.16
+
+iOS 16 は A8 の iPhone をサポートしていないため、ターゲット `n56-ios16` は tvOS 16.6 の Apple TV HD（J42d、同じ A8）のカーネルと iPhone 8 Plus 16.7.16 のユーザーランドを使い、足りないドライバは 15 と 8 Plus から移植します。独立した System16 / Data16 ボリュームにインストールし、Data16 はデフォルトで暗号化、脱獄は palera1n rootless です。`ipsw/` には 15.8.8 の 2 つに加えて次を置いてください：
+
+```text
+ipsw/AppleTV5,3_16.6_20M73_Restore.ipsw          # J42d
+ipsw/iPhone_5.5_P3_16.7.16_20H392_Restore.ipsw   # iPhone 8 Plus
+```
+
+脱獄用の上流パッケージは 15 と共通です（`python3 -m patches.ios15.impl.rootfs.rootless_bootstrap`）。デバイスを DFU にして次のコマンドを一度実行するとインストールが完了します。Web インターフェイスでシステム「新規 iOS 16.7.16」、ステージ「エンドツーエンド」を選んでも同じです：
+
+```sh
+python3 n56patcher.py slots identify
+sudo python3 n56patcher.py all --system new:16
+```
+
+| 動作済み |
+| --- |
+| タッチ、表示、GPU、USB、Wi-Fi、Bluetooth、充電、オーディオ、振動、NFC、カメラ、アクティベーション、暗号化 Data、脱獄（rootless、Sileo、SSH） |
+
+ベースバンドのアクティベーションとモーションデータは未検証で、近接センサーは動作しません。現状と技術的な詳細は [docs/conclusions/16.md](docs/conclusions/16.md)（中国語）にまとめています。
 
 ## 機能
 
@@ -159,8 +184,8 @@ Touch ID の通信ブリッジは組み込み済みですが、この個体は�
 <summary><b>ビルドと起動</b></summary>
 
 ```sh
-python3 n56patcher.py build --workdir build/current
-python3 n56patcher.py boot --workdir build/current
+python3 n56patcher.py build --system 13-1
+python3 n56patcher.py boot --system 13-1
 ```
 
 ビルドチェーン：
@@ -179,7 +204,7 @@ Health オーバーレイは、まず N66 17H35 から対象 50 バンドルの�
 
 `ui` オーバーレイは N66 17H35 から Health、電話、Wallet を配置し、不足または内容の異なる iPhone Settings のリソースと設定バンドルのバイナリをすべて上書きして、起動ロゴ、アプリアイコン、壁紙を補います。アプリ本体は N66 iOS 13.7 由来のものだけを受け付けます。
 
-クリーンビルドの KC、iBSS、DeviceTree は実機のブートパッケージとバイト単位で一致します。iBEC は boot-args を内包しており、デフォルトでは `serial=3` を含みません。シリアルログが必要な場合は `--bootargs` で上書きしてください。TrustCache は同じビルドで書き込んだ rootfs と対になるため、インストール済みのデバイスは自身のブートパッケージを使い続けます。詳しくは[技術的な結論](docs/conclusions/13.md#trustcache-配套)（中国語）を参照してください。
+クリーンビルドの KC、iBSS、DeviceTree は実機のブートパッケージとバイト単位で一致します。iBEC は boot-args を内包しており、デフォルトでは `-v` も `serial=3` も含みません。詳細ログやシリアルログが必要な場合は Web のオプションで変更するか、`--bootargs` で上書きしてください。TrustCache は同じビルドで書き込んだ rootfs と対になるため、インストール済みのデバイスは自身のブートパッケージを使い続けます。詳しくは[技術的な結論](docs/conclusions/13.md#trustcache-配套)（中国語）を参照してください。
 
 </details>
 
@@ -190,11 +215,11 @@ Health オーバーレイは、まず N66 17H35 から対象 50 バンドルの�
 # Wi-Fi とオーディオだけを選んだときの実際のパッチ一覧を表示
 python3 n56patcher.py list --patches kc.wifi,kc.audio
 # この 2 つの KC パッチをビルド
-python3 n56patcher.py build --patches kc.wifi,kc.audio --workdir build/wifi-audio
+python3 n56patcher.py build --system 13-1 --patches kc.wifi,kc.audio --workdir build/wifi-audio
 # 機能単位でタッチを選択（PMU と Chestnut は自動で含まれる）
-python3 n56patcher.py build --features core,touch --workdir build/touch
+python3 n56patcher.py build --system 13-1 --features core,touch --workdir build/touch
 # デフォルトの全機能からオーディオを除外
-python3 n56patcher.py build --exclude kc.audio --workdir build/no-audio
+python3 n56patcher.py build --system 13-1 --exclude kc.audio --workdir build/no-audio
 ```
 
 `--patches` は KC を正確に選択し、rootfs は引き続き `--features` の選択に従います。`--patches ''` はベース KC を生成します。GUI では必要な機能にチェックを入れるだけで、実行順序は自動で決まります。
@@ -204,14 +229,14 @@ python3 n56patcher.py build --exclude kc.audio --workdir build/no-audio
 <details>
 <summary><b>段階的なインストール</b></summary>
 
-ボリューム構成は `disk0s1s4` が SystemB、`disk0s1s5` が DataB です。
+System/Data パーティションはシステムの記録で決まります（`slots list` で確認）。クリーンなデバイスで新規作成すると s4/s5 になります。
 
 ```sh
 python3 n56patcher.py ramdisk
 python3 n56patcher.py extract-im4m
-sudo python3 n56patcher.py install --workdir build/current
-python3 n56patcher.py build --workdir build/current
-python3 n56patcher.py boot --workdir build/current
+sudo python3 n56patcher.py install --system 13-1
+python3 n56patcher.py build --system 13-1
+python3 n56patcher.py boot --system 13-1
 ```
 
 DataB はデフォルトで暗号化コンテンツ保護が有効で、インストールフローが systembag を自動作成します。Cydia は `checkra1n` 機能とともにインストールされ、ダウンロードにインターネット接続が必要です。初回起動の約 30 秒後に設定が自動で完了します。
@@ -221,7 +246,7 @@ DataB はデフォルトで暗号化コンテンツ保護が有効で、イン�
 オーバーレイは SystemA と N66/J96 の rootfs から直接生成します。IPSW が `ipsw/` にない場合は、パスを明示的に渡せます：
 
 ```sh
-sudo python3 n56patcher.py install \
+sudo python3 n56patcher.py install --system 13-1 \
   --n66-ipsw /path/to/iPhone_5.5_13.7_17H35_Restore.ipsw \
   --j96-ipsw /path/to/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw
 ```

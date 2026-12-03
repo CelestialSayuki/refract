@@ -1,7 +1,7 @@
 """Publish sbio and connect Mesa through the native iOS 12 SEP transport."""
 from patches.ios14.kc._adapter import Transform
 from patches.ios14.impl.kc.sep_biometric import publish
-from patches.ios14.impl.kc import mesa_bridge
+from patches.shared.impl.kc import mesa_bridge
 
 
 class TouchId(Transform):

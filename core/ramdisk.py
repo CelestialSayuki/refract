@@ -246,16 +246,23 @@ class Ramdisk:
         self.ctx._ssh = self
 
     # ---- 远端命令 ----
-    def sh(self, cmd, data=None, check=True, timeout=120):
-        # 修补 dyld 等阶段会连开几千次短连接，偶发登录阶段被拒（Permission denied，退出码 255）。
-        # 这种拒绝发生在命令执行之前，重试是安全的；命令执行中途的失败不重试。
+    @staticmethod
+    def _login_retry(launch):
+        """launch() 跑一次 ssh，返回 (退出码, stderr, 结果)。
+        修补 dyld 等阶段会连开几千次短连接，偶发登录阶段被拒（Permission denied，退出码 255）。
+        这种拒绝发生在命令执行之前，重试是安全的；命令执行中途的失败不重试。"""
         for attempt in range(5):
-            r = subprocess.run(self._ssh_base + [cmd], input=data,
-                               capture_output=True, timeout=timeout)
-            if r.returncode == 255 and b"Permission denied" in (r.stderr or b"") and attempt < 4:
+            code, err, result = launch()
+            if code == 255 and b"Permission denied" in (err or b"") and attempt < 4:
                 time.sleep(1 + attempt)
                 continue
-            break
+            return result
+
+    def sh(self, cmd, data=None, check=True, timeout=120):
+        def launch():
+            r = subprocess.run(self._ssh_base + [cmd], input=data, capture_output=True, timeout=timeout)
+            return r.returncode, r.stderr, r
+        r = self._login_retry(launch)
         if check and r.returncode != 0:
             log.die(f"远端命令失败({r.returncode}): {cmd}\n"
                     f"{(r.stderr or b'').decode(errors='replace')}")
@@ -574,9 +581,13 @@ class Ramdisk:
 
     def pull_file(self, source, dest):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        with open(dest, "wb") as stream:
-            proc = subprocess.run(self._ssh_base + [f'cat "{source}"'], stdout=stream,
-                                  stderr=subprocess.PIPE)
+
+        def launch():
+            with open(dest, "wb") as stream:
+                r = subprocess.run(self._ssh_base + [f'cat "{source}"'], stdout=stream,
+                                   stderr=subprocess.PIPE)
+            return r.returncode, r.stderr, r
+        proc = self._login_retry(launch)
         if proc.returncode:
             log.die(f"读取设备文件失败: {source}\n"
                     f"{(proc.stderr or b'').decode(errors='replace')}")
@@ -584,9 +595,14 @@ class Ramdisk:
 
     def _deploy_file(self, source, dest):
         command = f'mkdir -p "{os.path.dirname(dest)}"; cat > "{dest}"'
-        with open(source, "rb") as stream:
-            proc = subprocess.Popen(self._ssh_base + [command], stdin=stream, stderr=subprocess.PIPE)
-            _, err = proc.communicate()
+
+
+        def launch():
+            with open(source, "rb") as stream:
+                proc = subprocess.Popen(self._ssh_base + [command], stdin=stream, stderr=subprocess.PIPE)
+                _, err = proc.communicate()
+            return proc.returncode, err, (proc, err)
+        proc, err = self._login_retry(launch)
         if proc.returncode:
             log.die(f"文件流式写入失败: {source} → {dest}\n"
                     f"{(err or b'').decode(errors='replace')}")

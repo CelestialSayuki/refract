@@ -4,7 +4,7 @@ from pathlib import Path
 from core.patch import Patch
 from core.tools import run
 from patches.shared.impl.dt.dt_patch import load_jsonc
-from patches.ios15.impl.dt.rootful_data import configure
+from patches.shared.impl.dt.rootful_data import configure
 
 class RootfulData(Patch):
     id = 'dt.rootful_data'
@@ -12,7 +12,7 @@ class RootfulData(Patch):
     feature = 'rootful'
     requires = ('dt.boot_volumes', 'kc.ssv_livefs')
     after = ('dt.boot_volumes',)
-    note = 'rootful：选定 System15 rw、Data15 setuid/nodev；不创建fakefs，不碰原生卷'
+    note = 'rootful：选定 System15 rw；Data15 保持原生挂载选项；不创建fakefs，不碰原生卷'
 
     def apply(self, ctx, art):
         if ctx.t['system_policy'].get('bootstrap_storage') != 'system':

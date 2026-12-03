@@ -1,4 +1,4 @@
-"""宗卷设备端逻辑：用假 ramdisk 验证识别、删除、建卷、写标记的命令与判定。不需要设备。"""
+"""系统与分区的设备端逻辑：用假 ramdisk 验证识别、删除、建卷、写标记的命令与判定。不需要设备。"""
 import os
 import plistlib
 import shutil
@@ -178,18 +178,19 @@ class VolumeCreationTests(unittest.TestCase):
                 pass
 
             def volumes(self):
-                return [(1, 0, b""), (2, 0, b""), (3, 0, b"")]
+                return [(1, 0, b""), (2, 0, b""), (3, 0, b"")] + [(i, 0, bytes(0x100)) for _, _, i in
+                                                                  [c for c in created if isinstance(c, tuple)]]
 
             def append_volume(self, name, encrypted=False, index=None):
                 created.append((name, encrypted, index))
 
         rd = SimpleNamespace(require_sep=lambda: created.append("sep"))
-        ctx = SimpleNamespace(slot={"version": "13", "system": 4, "data": 5},
+        ctx = SimpleNamespace(slot={"id": "13-1", "version": "13", "system": 4, "data": 5, "names": {"system": "System13-1", "data": "Data13-1"}},
                               t={"data_protection": "encrypted"})
         with mock.patch.object(slots_device, "Apfs", FakeApfs):
             slots_device.ensure_slot_volumes(ctx, rd)
         # 加密的 Data 卷要先起 SEP，否则设备上的 newfs_apfs -P 会一直等（boot95 卡了 180 秒）
-        self.assertEqual(created, [("System13", False, 4), "sep", ("Data13", True, 5)])
+        self.assertEqual(created, [("System13-1", False, 4), "sep", ("Data13-1", True, 5)])
 
     def test_existing_slot_volume_is_not_recreated(self):
         created = []
@@ -199,23 +200,25 @@ class VolumeCreationTests(unittest.TestCase):
                 pass
 
             def volumes(self):
-                return [(1, 0, b""), (4, 0, b"")]
+                return [(1, 0, b""), (4, 0, b"")] + [(5, 0, bytes(0x100))] * bool(created)
 
             def append_volume(self, name, encrypted=False, index=None):
                 created.append(name)
 
-        ctx = SimpleNamespace(slot={"version": "13", "system": 4, "data": 5}, t={})
+        ctx = SimpleNamespace(slot={"id": "13-1", "version": "13", "system": 4, "data": 5, "names": {"system": "System13-1", "data": "Data13-1"}}, t={})
         with mock.patch.object(slots_device, "Apfs", FakeApfs):
             slots_device.ensure_slot_volumes(ctx, None)
-        self.assertEqual(created, ["Data13"])
+        self.assertEqual(created, ["Data13-1"])
 
 
 class MarkerTests(unittest.TestCase):
-    def test_marker_is_written_to_data_root_and_must_be_numeric(self):
+    def test_marker_is_the_system_id(self):
         sent = []
         ssh = SimpleNamespace(sh=lambda cmd, **kw: sent.append(cmd))
-        slots_device.write_data_marker(ssh, "13")
-        self.assertEqual(sent, ["echo 13 > /mnt7/.n56-slot && sync"])
+        slots_device.write_data_marker(ssh, "13-1")
+        self.assertEqual(sent, ["echo 13-1 > /mnt7/.n56-slot && sync"])
+        with self.assertRaises(ValueError):
+            slots_device.write_data_marker(ssh, "13")
         with self.assertRaises(ValueError):
             slots_device.write_data_marker(ssh, "13; rm -rf /")
 
@@ -239,15 +242,15 @@ class AdoptTests(unittest.TestCase):
 
     def test_adopt_data_writes_marker_and_reads_it_back(self):
         rd = FakeRamdisk({5: self.data_root})
-        result = slots_device.adopt_slice(None, rd, 5, "Data", "13", encrypted=False)
-        self.assertEqual(result["marker"], "13")
+        result = slots_device.adopt_slice(None, rd, 5, "Data", "13-1", encrypted=False)
+        self.assertEqual(result["marker"], "13-1")
         with open(os.path.join(self.data_root, ".n56-slot")) as stream:
-            self.assertEqual(stream.read().strip(), "13")
+            self.assertEqual(stream.read().strip(), "13-1")
 
     def test_adopt_encrypted_data_that_cannot_unlock_stops(self):
         rd = FakeRamdisk({5: self.data_root}, encrypted_slices=(5,), unlockable=())
         with self.assertRaises(log.Die):
-            slots_device.adopt_slice(None, rd, 5, "Data", "13", encrypted=True)
+            slots_device.adopt_slice(None, rd, 5, "Data", "13-1", encrypted=True)
         self.assertFalse(os.path.exists(os.path.join(self.data_root, ".n56-slot")))
 
 

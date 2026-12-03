@@ -84,7 +84,7 @@ def launchd_transform(ctx,composed):
     from core.jailbreak_mode import selected_mode
     mode = selected_mode(getattr(ctx, 't', {}))
     if mode == 'rootful':
-        from .rootful_bootstrap import DAEMON, job
+        from .rootful_bootstrap.package import DAEMON, job
     else:
         from .rootless_bootstrap.package import DAEMON,job
     prepare(ctx)

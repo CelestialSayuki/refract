@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from core.patch import Patch
-from patches.ios15.impl.kc.vibration import adapt_vibration
+from patches.shared.impl.kc.j96.vibration import adapt_vibration
 
 
 class Vibration(Patch):

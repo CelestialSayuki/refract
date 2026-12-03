@@ -13,7 +13,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from .dyld_cache import plan_edits
+from patches.shared.impl.rootfs.dyld_cache import plan_edits
 
 PATCH_ID = 'rootfs.motion_platform'
 LOCATIOND = 'usr/libexec/locationd'

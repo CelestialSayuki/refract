@@ -273,11 +273,10 @@ def prepare_framework(ctx):
         work = Path(ctx.wk("keybag/native"))
         work.mkdir(parents=True, exist_ok=True)
         image, mount = work / "ramdisk12.dmg", work / "mount"
-        mount.mkdir(exist_ok=True)
         subprocess.run([ctx.tool("img4"), "-i", str(Path(REPO) / ctx.t["ramdisk_dir"] / "ramdisk.img4"),
                         "-o", str(image)], check=True, capture_output=True)
-        subprocess.run(["hdiutil", "attach", "-readonly", "-owners", "on", "-nobrowse", "-noverify",
-                        "-mountpoint", str(mount), str(image)], check=True, capture_output=True)
+        from core import dmg as dmgs
+        dmgs.attach(image, mount)
         try:
             version = plistlib.loads((mount / "System/Library/CoreServices/SystemVersion.plist").read_bytes())
             if version.get("ProductBuildVersion") != "16H88":
@@ -677,3 +676,34 @@ def initialize_data(ctx, artifacts=None, *, allow_create=False):
                       recovery="inspect native API output/bag and volume identity; never delete bag/BAG1 or repeat creation blindly")
         _write_report(ctx, "runtime-init.failure.json", report)
         raise
+
+
+def init_data(ctx):
+    """15 的 Data 初始化：加密走 keybag 初始化；不加密时先确认允许新建 systembag。"""
+    installation, session = ctx.installation, ctx.ssh
+    if ctx.t.get("data_protection") == "encrypted":
+        facts = _volume_facts(ctx)
+        token = getattr(ctx, "_ios15_new_data", None)
+        authorized = bool(token and token.get("slice") == facts["data"]
+                          and token.get("uuid") == facts["data_uuid"])
+        ctx.patch_reports["rootfs.data_initialization"] = initialize_data(ctx, allow_create=authorized)
+    else:
+        from core.apfs import Apfs
+        from patches.shared.impl.rootfs.independent import populate_data
+        installation.mount_data()
+        bag_present = session.sh("test -s /mnt7/keybags/systembag.kb && echo yes || true").strip() == b"yes"
+        marker_present = session.sh("test -f /mnt7/.n56-ios15-data && echo yes || true").strip() == b"yes"
+        journal_raw = session.sh("test ! -L /mnt7/.n56-ios15-keybag-init.json && "
+            "{ if [ -f /mnt7/.n56-ios15-keybag-init.json ]; then cat /mnt7/.n56-ios15-keybag-init.json; fi; }")
+        journal = json.loads(journal_raw) if journal_raw.strip() else {}
+        token = getattr(ctx, "_ios15_new_data", None)
+        data_index = ctx.t["mounts"]["data_b"]
+        blocks = {v[0]: v[2] for v in Apfs(ctx).volumes()}
+        authorized = bool(token and token.get("slice") == data_index and data_index in blocks
+                          and token.get("uuid") == blocks[data_index][0xf0:0x100].hex())
+        guard_systembag_creation(bag_present=bag_present, marker_present=marker_present,
+            successful_journal=journal.get("data_initialization_complete") is True,
+            allow_create=authorized and not getattr(ctx, "keep_data", False))
+        populate_data(ctx)
+    ctx._ios15_new_data = None
+    installation.save_layout()

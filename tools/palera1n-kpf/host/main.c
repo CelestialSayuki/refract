@@ -99,7 +99,9 @@ void n56_audit_policy(bool ssv, bool livefs, bool arv) {
             (palera1n_flags & palerain_option_rootful) ? "true" : "false",
             (palera1n_flags & palerain_option_rootful) ? "required_by_rootful_flag" : "skipped_by_rootless_policy");
     if (arv) realpanic("optional ARV requires explicit DeviceTree policy, unsupported by XNU21 profile");
-    if (!ssv) realpanic("XNU21 SSV profile: expected upstream SSV detection");
+    /* tvOS < Darwin24 (tvOS <18.2) has no SSV livefs guard string in APFS — that is expected. */
+    if (!ssv && !(xnu_platform() == PLATFORM_TVOS && gKernelVersion.darwinMajor < 24))
+        realpanic("SSV livefs guard not found (required for iOS; absent in tvOS <Darwin24)");
 }
 void n56_audit_finish(void) {
     fprintf(events, "{\"type\":\"finish\",\"darwin\":%u,\"darwin_minor\":%u,\"xnu\":%u,"

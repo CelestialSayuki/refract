@@ -1,6 +1,6 @@
 """iOS15 Health/Watch companion overlay and TrustCache signing inputs."""
 from core.patch import Patch
-from patches.ios15.impl.rootfs.companion.derive import VERSION
+from patches.shared.impl.rootfs.cache_derive.derive import VERSION
 from patches.ios15.impl.rootfs.companion.package import deploy, prepare, signing_inputs
 
 

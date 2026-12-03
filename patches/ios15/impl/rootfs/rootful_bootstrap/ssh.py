@@ -7,7 +7,7 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
-from ..rootless_bootstrap import artifacts as a, macho, sileo
+from patches.shared.impl.rootfs.palera1n_upstream import artifacts as a, macho, sileo
 from ..rootful_runtime import _inspect
 from core.trustcache import TrustCache
 

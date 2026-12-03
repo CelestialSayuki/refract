@@ -1,6 +1,6 @@
 """Actual rootful bootstrap on the independent unsealed System15/Data15 pair."""
 from core.patch import Patch
-from patches.ios15.impl.rootfs import rootful_bootstrap as impl
+from patches.ios15.impl.rootfs.rootful_bootstrap import package as impl
 
 class RootfulBootstrap(Patch):
     id = impl.PATCH_ID

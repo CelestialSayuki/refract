@@ -13,13 +13,12 @@ n56-rootless-runtime verify --binding FILE --package FILE
 n56-rootless-runtime start  --binding FILE --package FILE
 ```
 
-Stage0 runs from System15 and first updates Data15 with
-`/sbin/mount -u -o suid /private/var`. Both runtime modes then check actual
-XNU21.6, root-owned metadata, distinct System/Data UUIDs via getattrlist, BSD
-slices/mountpoints via statfs, System ro, Data rw/suid/nodev, the `/var/jb`
-target on that same Data volume, and no root snapshots via fs_snapshot_list.
-Any remaining `nosuid` is a hard failure before a Data-hosted interpreter runs.
-`start` repeats the check; the explicit bootstrap job owns package configuration
+Both runtime modes check actual XNU21.6, root-owned metadata, distinct
+System/Data UUIDs via getattrlist, BSD slices/mountpoints via statfs, System ro,
+Data rw/nodev, the `/var/jb` target on that same Data volume, and no root
+snapshots via fs_snapshot_list. Data keeps its native `nosuid` flag: setuid
+binaries under /var/jb work regardless (verified on iOS 16), so no remount is
+attempted. `start` repeats the check; the explicit bootstrap job owns package configuration
 and scoped daemon starts.
 
 Binding fields: `build=19H422`, `layout=data-private-preboot-v1`, `system_slice`,

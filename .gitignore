@@ -24,6 +24,7 @@ IM4M*
 __pycache__/
 *.pyc
 .DS_Store
+.irecovery
 
 /tools/bin/
 /tools/checkra1n-kpf/checkra1n/kpf-test/kpf-test.macos

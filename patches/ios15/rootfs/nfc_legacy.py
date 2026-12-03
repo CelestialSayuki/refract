@@ -4,7 +4,7 @@ from pathlib import Path
 
 from core.patch import Patch
 from patches.ios15.impl.rootfs import nfc_legacy as impl
-from patches.ios15.impl.rootfs.dyld_cache import apply_edits
+from patches.shared.impl.rootfs.dyld_cache import apply_edits
 
 
 class NfcLegacy(Patch):

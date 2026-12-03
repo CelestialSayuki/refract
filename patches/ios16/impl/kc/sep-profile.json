@@ -1,0 +1,134 @@
+{
+ "build": "20M73",
+ "source": "build/ios16-probe/kc.kplooshed.raw",
+ "endpoint": {
+  "sks_init": {
+   "address": "0xfffffff00668a0a4",
+   "size": 988,
+   "owner": "com.apple.driver.AppleSEPKeyStore",
+   "sha256": "c28809d82b2f12a39ccbef18bfc27755185178174a1f42030e169b9b2b6d2d67"
+  },
+  "sks_enabled": {
+   "address": "0xfffffff006689e7c",
+   "size": 288,
+   "owner": "com.apple.driver.AppleSEPKeyStore",
+   "sha256": "7d70bb2aaac34b1ecd33fb439257cf2f109ac61c26ec0c55fd7bdd66b9f0cf85"
+  },
+  "sks_manager": {
+   "address": "0xfffffff006689f9c",
+   "size": 264,
+   "owner": "com.apple.driver.AppleSEPKeyStore",
+   "sha256": "231141143709c17429b3c2f8dacfd4842e1f9699b8dd091aaf6efc0cffbf0e45"
+  },
+  "sks_callback": {
+   "address": "0xfffffff00668a480",
+   "size": 316,
+   "owner": "com.apple.driver.AppleSEPKeyStore",
+   "sha256": "60929262fdca68b5ef8a4770f71cf4306708632f48d33546fdd951d3296933c2"
+  },
+  "sks_protocol": {
+   "address": "0xfffffff00668a644",
+   "size": 256,
+   "owner": "com.apple.driver.AppleSEPKeyStore",
+   "sha256": "34ea5a9c05d022fad842e59913f97223e6d53317a4f5e97a9941840c71e08090"
+  },
+  "sks_input_bind_failed": {
+   "address": "0xfffffff0066ad048",
+   "size": 24,
+   "owner": "com.apple.driver.AppleSEPKeyStore",
+   "sha256": "490d4f6fe1083b7a1be6e7937394a309895125133bf9977d4a091a377028f0df"
+  },
+  "sks_output_bind_failed": {
+   "address": "0xfffffff0066ad01c",
+   "size": 24,
+   "owner": "com.apple.driver.AppleSEPKeyStore",
+   "sha256": "0687045b2cd4cfa370f966e2ebdea0c48deb5833f3cf2d47be4746cff234dbb9"
+  },
+  "manager_wake": {
+   "address": "0xfffffff006661a94",
+   "size": 304,
+   "owner": "com.apple.driver.AppleSEPManager",
+   "sha256": "32a24152ecdb95145e2adfa45faaf8c6f447bb2c91945daec063ca232c4b4ba2"
+  },
+  "manager_irq": {
+   "address": "0xfffffff00665fbbc",
+   "size": 368,
+   "owner": "com.apple.driver.AppleSEPManager",
+   "sha256": "92327fae73d9de05678e3481ea92f71946203b79201999b88a1cf62578ee7c46"
+  },
+  "manager_services": {
+   "address": "0xfffffff00665f6f0",
+   "size": 92,
+   "owner": "com.apple.driver.AppleSEPManager",
+   "sha256": "03feb673a63f3d4688ef2c0e40017aae19ba1d212c97d92fb78969d427c12fb3"
+  },
+  "service_factory": {
+   "address": "0xfffffff006647224",
+   "size": 152,
+   "owner": "com.apple.driver.AppleSEPManager",
+   "sha256": "21831172be9cab4ae0c03dc072bcd31107e5951076ecc0497b714ac43e8bf27c"
+  },
+  "service_descriptor_accessors": {
+   "address": "0xfffffff006647438",
+   "size": 264,
+   "owner": "com.apple.driver.AppleSEPManager",
+   "sha256": "ab7cfdccf325ebd02a7226122d23c164bd92e999d8190863f6318ed62ccc0502"
+  },
+  "sep_assert_wait": {
+   "address": "0xfffffff00667b8d0",
+   "size": 12,
+   "owner": "com.apple.driver.AppleSEPManager",
+   "sha256": "e82fd759a1c6a6a70d0ee36e33b969ffe9bae07436de844efeb6921e098346a7"
+  },
+  "sep_thread_block": {
+   "address": "0xfffffff00667bb94",
+   "size": 12,
+   "owner": "com.apple.driver.AppleSEPManager",
+   "sha256": "27d0087c4e106cf07daddb73fdb2e4c030374e833ed356216c82e5e17a04a5c2"
+  },
+  "sep_thread_wakeup": {
+   "address": "0xfffffff00667bbdc",
+   "size": 12,
+   "owner": "com.apple.driver.AppleSEPManager",
+   "sha256": "06799fd8eba8f611f9b462f7daef6b6e0da757533b39685b6069b238415a06fb"
+  },
+  "log_stub": {
+   "address": "0xfffffff00667b528",
+   "size": 12,
+   "owner": "com.apple.driver.AppleSEPManager",
+   "sha256": "2cfdecb89a4ed8d0e8d6084e1842f9563156ed69e5e7dcccf69c3aa202588bca"
+  },
+  "transport_mmio_and_mailbox": {
+   "address": "0xfffffff00663e6f0",
+   "size": 152,
+   "owner": "com.apple.driver.AppleA7IOP",
+   "sha256": "b0cfd2951adaffdacc7ee4708a3c7a347562a031b8da4474d7c84a9d78b145eb"
+  }
+ },
+ "credential": {
+  "perform_command": {
+   "address": "0xfffffff006aec9f8",
+   "size": 44,
+   "owner": "com.apple.driver.AppleSEPCredentialManager",
+   "sha256": "c15c27caf36cd66ad5d009150944f9ce90490e7108bc5b8f8ceca2634c93ee59"
+  },
+  "command_response": {
+   "address": "0xfffffff006aecd3c",
+   "size": 544,
+   "owner": "com.apple.driver.AppleSEPCredentialManager",
+   "sha256": "463afcb714aaa2a53beb0a4a6c8da28f684583a035913830def64353129c1ad0"
+  },
+  "recv_buffer": {
+   "address": "0xfffffff006aeeff4",
+   "size": 68,
+   "owner": "com.apple.driver.AppleSEPCredentialManager",
+   "sha256": "8735bab56bb463798adf224913e6294e0194757dfb0f71e02517b6c386f80c49"
+  },
+  "send_buffer": {
+   "address": "0xfffffff006aef054",
+   "size": 64,
+   "owner": "com.apple.driver.AppleSEPCredentialManager",
+   "sha256": "8916c535d260025483dab562518b1c8118d792ed86c1fba9c60a7ea2de8a488e"
+  }
+ }
+}

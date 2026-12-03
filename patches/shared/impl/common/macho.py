@@ -5,6 +5,8 @@ import struct
 import subprocess
 import xml.etree.ElementTree as ET
 
+SPLIT_KEY = '_N56SplitTextExec'
+
 class Kernel:
     def __init__(self, path):
         self.path = Path(path)
@@ -80,7 +82,12 @@ class Kernel:
         return self.data[off:off + size]
 
     def ksegments(self, bundle):
-        return self.segments(self.offset(self.kexts[bundle]['_PrelinkExecutableLoadAddr']))
+        segs = self.segments(self.offset(self.kexts[bundle]['_PrelinkExecutableLoadAddr']))
+        # 移植时 __TEXT_EXEC 切成几段：头里只写第一段，其余段记在 plist（内核不读这个键）
+        for vm, size in self.kexts[bundle].get(SPLIT_KEY, []):
+            segs.append(dict(name='__TEXT_EXEC', vm=vm, vs=size, fo=self.offset(vm, size), fs=size,
+                             maxp=5, prot=5, sections=[], raw=b''))
+        return segs
 
     def symbols(self):
         process = subprocess.run(['nm', '-n', str(self.path)], capture_output=True, text=True, check=True)

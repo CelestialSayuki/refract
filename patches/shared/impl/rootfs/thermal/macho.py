@@ -1,7 +1,7 @@
 """Mach-O metadata used when embedding the N56 thermal model."""
 import struct
 
-from patches.ios14.impl.rootfs.companion.toolchain import setup
+from patches.shared.impl.rootfs.companion.toolchain import setup
 
 setup()
 from runtime_libraries import commands, segments, bindings, encode_bindings, cstring, read_uleb

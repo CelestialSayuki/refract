@@ -34,7 +34,10 @@ def metadata(target):
     implemented=target.get('implemented_jailbreak_modes',('rootless',))
     return dict(available=available,modes=list(target.get('jailbreak_modes',MODES)) if available else [],
                 default=selected_mode(target) if available else None,
-                implemented=list(implemented) if available else [])
+                implemented=list(implemented) if available else [],
+                # rootless/rootful 等布局 feature 由布局选择决定，不单独勾选
+                layout_features=sorted({f for g in target.get('jailbreak_layout_features',{}).values() for f in g})
+                if available else [])
 
 
 def configure(target,requested=None,*,select_layout_features=True):

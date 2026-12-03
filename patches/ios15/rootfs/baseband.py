@@ -5,7 +5,7 @@ import shlex
 
 from core.context import REPO
 from core.patch import Patch
-from patches.ios15.impl.rootfs.baseband_firmware import (
+from patches.shared.impl.rootfs.baseband_firmware import (
     CARRIER_BUNDLES, DEVICE_FIRMWARE, FIRMWARE_PATHS, PERSONALIZED,
     analyze_resources, build_firmware_root, firmware_report, personalized_files, write_json,
 )

@@ -15,7 +15,6 @@
 #define JSMN_STATIC
 #define JSMN_PARENT_LINKS
 #include "jsmn.h"
-#include "apfs_mount_args.h"
 
 typedef struct { char *text; jsmntok_t tokens[256]; int count; } document;
 
@@ -128,26 +127,8 @@ static int reject_volume(char *error, size_t capacity, const char *path, const c
     return -1;
 }
 
-/* APFS update mounts need the filesystem-specific argument struct; the generic
-   `/sbin/mount -u -o suid` path returns EPERM because it supplies no apfs args.
-   Clear nosuid on the Data volume the way palera1n does: a direct mount(2)
-   MNT_UPDATE with apfs_mount_args. rw + nodev + suid + exec, matching binding. */
-static int remount_data_suid(int slice) {
-    struct statfs fs;
-    if (statfs("/private/var", &fs)) return -1;
-    if (!(fs.f_flags & MNT_NOSUID)) return 0; /* already suid */
-    char device[64];
-    snprintf(device, sizeof(device), "/dev/disk0s1s%d", slice);
-    struct apfs_mount_args args;
-    memset(&args, 0, sizeof(args));
-    args.fspec = device;
-    args.apfs_flags = (uint64_t)(MNT_UPDATE | MNT_NODEV);
-    args.mount_mode = APFS_MOUNT_FILESYSTEM;
-    return mount("apfs", "/private/var", MNT_UPDATE | MNT_NODEV, &args);
-}
-
 static int check_volume(const char *path, int slice, const uint8_t expected[16], int system,
-                        int require_suid, char *error, size_t capacity) {
+                        char *error, size_t capacity) {
     struct statfs fs; uint8_t actual[16]; char device[64];
     snprintf(device, sizeof(device), "/dev/disk0s1s%d", slice);
     if (statfs(path, &fs)) {
@@ -164,9 +145,6 @@ static int check_volume(const char *path, int slice, const uint8_t expected[16],
         return reject_volume(error, capacity, path, "System mount is not read-only", EPERM);
     if (!system && (fs.f_flags & MNT_RDONLY))
         return reject_volume(error, capacity, path, "Data mount is read-only", EPERM);
-    if (!system && require_suid && (fs.f_flags & MNT_NOSUID))
-        return reject_volume(error, capacity, path,
-                             "Data still nosuid after runtime remount", EPERM);
     if (!system && !(fs.f_flags & MNT_NODEV))
         return reject_volume(error, capacity, path, "Data mount lost nodev", EPERM);
     if (volume_uuid(path, actual) || memcmp(actual, expected, 16))
@@ -230,17 +208,14 @@ int main(int argc, char **argv) {
     if (strncmp(runtime, "/private/var/", 13) || strcmp(runtime, resolved)) {
         free(d.text); return failure("foreign /var/jb target");
     }
-    int is_start = !strcmp(argv[1], "start");
-    if (is_start && remount_data_suid(data))
-        fprintf(stderr, "n56 rootless runtime: Data suid remount failed (errno=%d)\n", errno);
     char volume_error[192];
-    if (check_volume("/", system, suuid, 1, 0, volume_error, sizeof(volume_error))) {
+    if (check_volume("/", system, suuid, 1, volume_error, sizeof(volume_error))) {
         free(d.text); return failure(volume_error);
     }
-    if (check_volume("/private/var", data, duuid, 0, is_start, volume_error, sizeof(volume_error))) {
+    if (check_volume("/private/var", data, duuid, 0, volume_error, sizeof(volume_error))) {
         free(d.text); return failure(volume_error);
     }
-    if (check_volume(runtime, data, duuid, 0, is_start, volume_error, sizeof(volume_error))) {
+    if (check_volume(runtime, data, duuid, 0, volume_error, sizeof(volume_error))) {
         free(d.text); return failure(volume_error);
     }
     if (no_root_snapshots()) {

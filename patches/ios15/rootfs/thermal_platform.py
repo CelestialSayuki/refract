@@ -1,6 +1,6 @@
 """N56 native model inside iOS15 thermalmonitord, retaining chained fixups."""
 from core.overlay import SourceItem, SourceOverlay
-from patches.ios15.impl.rootfs.thermal.build import DAEMON, prepare
+from patches.shared.impl.rootfs.thermal_import.build import DAEMON, prepare
 
 
 class ThermalPlatform(SourceOverlay):

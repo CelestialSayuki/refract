@@ -8,30 +8,27 @@ TARGET = {
     "name": "n56-ios13",
     "version": "ios13",
     "os_version": "13.7",
+    "build": "17H35",
     "source_root": "donors",
 
     # ===================== 设备级常量（跨 iOS 版本不变）=====================
     "device": deepcopy(DEVICE),
 
-    # 第二系统根分区号：s4。kairos 把 iBEC 的 root-matching 改成 disk0s1s4。
-    "root_part": 4,
-    # 卷布局：建 s4=SystemB / s5=DataB（role 0），最后改 role。
-    "volumes": {
-        "create": ["SystemB", "DataB"],
-        "roles": {3: 0x80, 4: 0x1, 5: 0x40},     # s4=System, s5=Data（0x1/0x40 在容器内唯一）
-    },
+    # 根分区号与 System/Data 卷号由系统记录绑定（n56patcher.py --system），kairos 据此改 iBEC 的 root-matching
+    "root_part": None,
+    "volumes": {"mode": "independent"},
     # 第二系统 Data 默认启用内容保护。
     "data_protection": "encrypted",
-    "mounts": {"system_b": 4, "data_b": 5, "system12": 1},   # device slices mounted at /mnt6, /mnt7, /mnt1
+    "data_protection_modes": ["none", "encrypted"],
+    "mounts": {"system_b": None, "data_b": None, "system12": 1},   # 挂在 /mnt6、/mnt7、/mnt1
 
     "ramdisk_port": 2222,
     "ramdisk_password": "alpine",
     "ramdisk_dir": "tools/SSHRD_Script/sshramdisk",       # iOS12.5.8 SSHRD 镜像
 
     # ===================== 版本级常量（随 iOS 版本变）=====================
-    # 成功启动链的 boot-args（debug=0x2014e、amfi/cs 放行、root=disk0s1s4）
-    "bootargs": "rd=disk0s1s4 -v amfi_get_out_of_my_way=1 "
-                "cs_enforcement_disable=1 wdt=-1 debug=0x2014e",
+    # 成功启动链的 boot-args（debug=0x2014e、amfi/cs 放行）；rd= 由系统记录绑定时补上
+    "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1 debug=0x2014e",
     "source_profiles": {
         "n56": {"build": "16H88", "ipsw": "iPhone_5.5_12.5.8_16H88_Restore.ipsw"},
         "n66": {"build": "17H35", "rootfs_entry": "038-68134-036.dmg",

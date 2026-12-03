@@ -13,7 +13,7 @@
 ![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white)
 
-[Quick start](#quick-start) · [iOS 14.8](#ios-148) · [iOS 15.8.8](#ios-1588) · [Features](#features) · [Advanced usage](#advanced-usage) · [Author](#author) · [Support the project](#support-the-project)
+[Quick start](#quick-start) · [iOS 14.8](#ios-148) · [iOS 15.8.8](#ios-1588) · [iOS 16.7.16](#ios-16716) · [Features](#features) · [Advanced usage](#advanced-usage) · [Author](#author) · [Support the project](#support-the-project)
 
 </div>
 
@@ -23,7 +23,7 @@ By default, the tool rebuilds the KC from a clean J96 kernel and also generates 
 
 The project has been run end to end. The final boot bundle includes the hardware adaptation, DataB decryption and checkra1n. Technical conclusions are in [docs/conclusions/13.md](docs/conclusions/13.md) (Chinese). Touch ID is connected through the iOS 12 SEP transport bridge.
 
-iOS 14.8 boots and is jailbroken, with all hardware and system features working. See [iOS 14.8](#ios-148). iOS 15.8.8 also boots and is jailbroken (palera1n rootless), with all hardware and system features working. See [iOS 15.8.8](#ios-1588).
+iOS 14.8 boots and is jailbroken, with all hardware and system features working. See [iOS 14.8](#ios-148). iOS 15.8.8 also boots and is jailbroken (palera1n rootless), with all hardware and system features working. See [iOS 15.8.8](#ios-1588). iOS 16.7.16 runs the tvOS 16 A8 kernel with the iPhone 8 Plus userland; it boots and is jailbroken. See [iOS 16.7.16](#ios-16716).
 
 > [!WARNING]
 > This tool creates volumes and writes system files on your device, so back up first. This project is not affiliated with Apple. It is provided as is, and you use it at your own risk.
@@ -66,7 +66,8 @@ The first time a rootfs is needed, the flow extracts the DMG to `ipsw/cache/` an
 On first run or after a restore, put the device in DFU, then run the end-to-end flow or choose “端到端” (end to end) in the web UI:
 
 ```sh
-sudo python3 n56patcher.py all
+python3 n56patcher.py slots identify
+sudo python3 n56patcher.py all --system new:13
 # Local web UI; stages that write to disk need sudo:
 sudo python3 gui.py
 ```
@@ -102,10 +103,11 @@ ipsw/iPhone_5.5_14.8_18H17_Restore.ipsw            # N66
 ipsw/iPad_64bit_TouchID_14.8_18H17_Restore.ipsw    # J96
 ```
 
-After restoring iOS 12.5.8, put the device in DFU and run the command below once. It installs everything up to the current stage, including checkra1n, Cydia and USB SSH. In the web interface, choosing target `n56-ios14` and the End to end stage does the same:
+After restoring iOS 12.5.8, put the device in DFU and run the command below once. It installs everything up to the current stage, including checkra1n, Cydia and USB SSH. In the web interface, choosing system “New iOS 14.8” and the End to end stage does the same:
 
 ```sh
-sudo python3 n56patcher.py all --target n56-ios14
+python3 n56patcher.py slots identify
+sudo python3 n56patcher.py all --system new:14
 ```
 
 | Working |
@@ -125,10 +127,11 @@ ipsw/iPhone_5.5_15.8.8_19H422_Restore.ipsw           # N66
 ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw   # J96
 ```
 
-First run `python3 -m patches.ios15.impl.rootfs.rootless_bootstrap` once to download the upstream jailbreak packages. After restoring iOS 12.5.8, put the device in DFU and run the command below once to install everything. In the web interface, choosing target `n56-ios15` and the End to end stage does the same:
+First run `python3 -m patches.ios15.impl.rootfs.rootless_bootstrap` once to download the upstream jailbreak packages. After restoring iOS 12.5.8, put the device in DFU and run the command below once to install everything. In the web interface, choosing system “New iOS 15.8.8” and the End to end stage does the same:
 
 ```sh
-sudo python3 n56patcher.py all --target n56-ios15
+python3 n56patcher.py slots identify
+sudo python3 n56patcher.py all --system new:15
 ```
 
 | Working |
@@ -136,6 +139,28 @@ sudo python3 n56patcher.py all --target n56-ios15
 | Touch screen, display, Wi-Fi, Bluetooth, baseband, audio, vibration, charging, sensors, camera, Health, activation and iCloud, iCloud backup, NFC/Apple Pay, Apple Watch pairing, jailbreak (rootless/rootful, Sileo, SSH) |
 
 The Touch ID transport bridge is connected; it cannot be verified on this unit because its sensor was replaced. Status and technical details are in [docs/conclusions/15.md](docs/conclusions/15.md) (Chinese).
+
+## iOS 16.7.16
+
+iOS 16 does not support A8 iPhones, so the `n56-ios16` target uses the kernel from tvOS 16.6 for Apple TV HD (J42d, also A8) and the iPhone 8 Plus 16.7.16 userland. Missing drivers are ported from 15 and from the 8 Plus. It installs to separate System16 / Data16 volumes; Data16 is encrypted by default, and the jailbreak is palera1n rootless. In addition to the two 15.8.8 files, put these in `ipsw/`:
+
+```text
+ipsw/AppleTV5,3_16.6_20M73_Restore.ipsw          # J42d
+ipsw/iPhone_5.5_P3_16.7.16_20H392_Restore.ipsw   # iPhone 8 Plus
+```
+
+The upstream jailbreak packages are shared with 15 (`python3 -m patches.ios15.impl.rootfs.rootless_bootstrap`). Put the device in DFU and run the command below once to install everything. In the web interface, choosing system “New iOS 16.7.16” and the End to end stage does the same:
+
+```sh
+python3 n56patcher.py slots identify
+sudo python3 n56patcher.py all --system new:16
+```
+
+| Working |
+| --- |
+| Touch screen, display, GPU, USB, Wi-Fi, Bluetooth, charging, audio, vibration, NFC, camera, activation, encrypted Data, jailbreak (rootless, Sileo, SSH) |
+
+Baseband activation and motion data are not yet verified; the proximity sensor does not work. Status and technical details are in [docs/conclusions/16.md](docs/conclusions/16.md) (Chinese).
 
 ## Features
 
@@ -159,8 +184,8 @@ All features are selected by default. `--features` selects patches across layers
 <summary><b>Build and boot</b></summary>
 
 ```sh
-python3 n56patcher.py build --workdir build/current
-python3 n56patcher.py boot --workdir build/current
+python3 n56patcher.py build --system 13-1
+python3 n56patcher.py boot --system 13-1
 ```
 
 Build chain:
@@ -179,7 +204,7 @@ The Health overlay first deploys all non-Mach-O resources of the 50 target bundl
 
 The `ui` overlay deploys Health, Phone and Wallet from N66 17H35, overwrites every missing or differing iPhone Settings resource and settings bundle binary, and adds the boot logo, app icons and wallpapers. App bodies are only accepted from N66 iOS 13.7.
 
-KC, iBSS and DeviceTree from a clean build are byte-identical to the on-device boot bundle. iBEC embeds the boot-args, which no longer include `serial=3` by default; override them with `--bootargs` when you need serial logs. TrustCache is paired with the rootfs written by the same build, so an installed device keeps using its own boot bundle. See the [technical conclusions](docs/conclusions/13.md#trustcache-配套) (Chinese).
+KC, iBSS and DeviceTree from a clean build are byte-identical to the on-device boot bundle. iBEC embeds the boot-args, which include neither `-v` nor `serial=3` by default; edit them in the web options or pass `--bootargs` when you need verbose boot or serial logs. TrustCache is paired with the rootfs written by the same build, so an installed device keeps using its own boot bundle. See the [technical conclusions](docs/conclusions/13.md#trustcache-配套) (Chinese).
 
 </details>
 
@@ -190,11 +215,11 @@ KC, iBSS and DeviceTree from a clean build are byte-identical to the on-device b
 # Show the actual patch list when selecting only Wi-Fi and audio
 python3 n56patcher.py list --patches kc.wifi,kc.audio
 # Build these two KC patches
-python3 n56patcher.py build --patches kc.wifi,kc.audio --workdir build/wifi-audio
+python3 n56patcher.py build --system 13-1 --patches kc.wifi,kc.audio --workdir build/wifi-audio
 # Select touch by feature; PMU and Chestnut are pulled in automatically
-python3 n56patcher.py build --features core,touch --workdir build/touch
+python3 n56patcher.py build --system 13-1 --features core,touch --workdir build/touch
 # All default features minus audio
-python3 n56patcher.py build --exclude kc.audio --workdir build/no-audio
+python3 n56patcher.py build --system 13-1 --exclude kc.audio --workdir build/no-audio
 ```
 
 `--patches` selects KC patches exactly, while rootfs still follows `--features`. `--patches ''` produces the base KC. In the GUI, tick the features you need and the execution order is arranged automatically.
@@ -204,14 +229,14 @@ python3 n56patcher.py build --exclude kc.audio --workdir build/no-audio
 <details>
 <summary><b>Install another system step by step</b></summary>
 
-The volume layout is `disk0s1s4` SystemB and `disk0s1s5` DataB.
+The System/Data partitions come from the system record (see `slots list`); a new system on a clean device gets s4/s5.
 
 ```sh
 python3 n56patcher.py ramdisk
 python3 n56patcher.py extract-im4m
-sudo python3 n56patcher.py install --workdir build/current
-python3 n56patcher.py build --workdir build/current
-python3 n56patcher.py boot --workdir build/current
+sudo python3 n56patcher.py install --system 13-1
+python3 n56patcher.py build --system 13-1
+python3 n56patcher.py boot --system 13-1
 ```
 
 DataB uses encrypted content protection by default, and the install flow creates the systembag automatically. Cydia is installed with the `checkra1n` feature and needs internet access to download. It finishes configuring itself about 30 seconds after first boot.
@@ -221,7 +246,7 @@ The install flow also corrects how `installd` handles an empty Application conta
 Overlays are generated directly from SystemA and the N66/J96 rootfs. If the IPSWs are not in `ipsw/`, pass their paths explicitly:
 
 ```sh
-sudo python3 n56patcher.py install \
+sudo python3 n56patcher.py install --system 13-1 \
   --n66-ipsw /path/to/iPhone_5.5_13.7_17H35_Restore.ipsw \
   --j96-ipsw /path/to/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw
 ```

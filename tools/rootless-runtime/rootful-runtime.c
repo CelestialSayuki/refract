@@ -124,7 +124,7 @@ static int check_volume(const char *path, int slice, const uint8_t expected[16],
     if (statfs(path, &fs) || strcmp(fs.f_fstypename, "apfs") ||
         strcmp(fs.f_mntfromname, device) || strcmp(fs.f_mntonname, system ? "/" : "/private/var")) return -1;
     if ((fs.f_flags & MNT_RDONLY) && !(system && allow_readonly_root)) return -1;
-    if ((fs.f_flags & MNT_NOSUID) || (!system && !(fs.f_flags & MNT_NODEV))) return -1;
+    if (!system && !(fs.f_flags & MNT_NODEV)) return -1;
     if (volume_uuid(path, actual) || memcmp(actual, expected, 16)) return -1;
     return 0;
 }

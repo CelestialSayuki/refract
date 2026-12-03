@@ -13,20 +13,18 @@ import tarfile
 from types import SimpleNamespace
 from core.patch import select
 
-from . import artifacts as a
+from patches.shared.impl.rootfs.palera1n_upstream import artifacts as a
+from .assets import package_assets
 from . import binding as b
-from . import macho
+from patches.shared.impl.rootfs.palera1n_upstream import macho
 
 PATCH_ID = 'rootfs.rootless_bootstrap'
 LABEL = 'com.n56.ios15.rootless-bootstrap'
 DAEMON = '/System/Library/LaunchDaemons/' + LABEL + '.plist'
 BASE = '/.n56-bootstrap/rootless'
+HERE = Path(__file__).resolve().parent
 COMPOSER = 'patches.ios15.impl.rootfs.launchd_cache'
-DATA_MOUNT_POLICY = dict(
-    runtime_remount='mount(2) MNT_UPDATE apfs_mount_args (runtime start)',
-    runtime_requires_suid=True,
-    nodev_required=True,
-)
+DATA_MOUNT_POLICY = dict(nodev_required=True)
 STAGE_EXECUTABLES = ('tar', 'mkdir', 'rm', 'mv', 'ln', 'readlink')
 STAGE_LIBRARIES = ('libiosexec.1.dylib', 'libintl.8.dylib')
 
@@ -46,10 +44,12 @@ def output(ctx):
 
 
 def fingerprint():
+    """本包与上游包下载（palera1n_upstream）的源码指纹，决定 rootless-final 下的产物目录。"""
     digest = hashlib.sha256()
-    for p in sorted(a.HERE.rglob('*')):
-        if p.is_file() and p.suffix in ('.py', '.json', '.sh') and '__pycache__' not in p.parts:
-            digest.update(str(p.relative_to(a.HERE)).encode()); digest.update(p.read_bytes())
+    for base in (HERE, a.HERE):
+        for p in sorted(base.rglob('*')):
+            if p.is_file() and p.suffix in ('.py', '.json', '.sh') and '__pycache__' not in p.parts:
+                digest.update(str(p.relative_to(base)).encode()); digest.update(p.read_bytes())
     return digest.hexdigest()
 
 
@@ -137,7 +137,7 @@ def runtime_dependency(ctx):
     if inputs != dict(paths=[report['path']], detached=[], cache_plans=[]):
         raise ValueError('main runtime helper signing-input contract changed')
     if report['sha256'] != a.sha(report['path']): raise ValueError('main runtime helper changed')
-    from .macho import inspect
+    from patches.shared.impl.rootfs.palera1n_upstream.macho import inspect
     _, facts = inspect(Path(report['path']).read_bytes())
     if facts['cdhash'] != report['cdhash'] or facts['hash_type'] != report['hash_type']:
         raise ValueError('main runtime helper embedded signature/type mismatch')
@@ -229,13 +229,13 @@ def prepare(ctx):
         package = validate(json.loads(manifest.read_text()), ctx)
     else:
         runtime, runtime_record = runtime_dependency(ctx)
-        assets = a.package_assets(out, getattr(ctx, 'rootless_ssh_public_key', None), runtime)
+        assets = package_assets(out, getattr(ctx, 'rootless_ssh_public_key', None), runtime)
         tools = a.tools(out)
         root = out / 'system-overlay' / BASE.lstrip('/')
         root.mkdir(parents=True, exist_ok=True)
         for name in ('firstboot.sh', 'bootstrap-stage0.sh'):
             script = root / name
-            script.write_bytes((a.HERE / 'scripts' / name).read_bytes()); script.chmod(0o755)
+            script.write_bytes((HERE / 'scripts' / name).read_bytes()); script.chmod(0o755)
         shell = next(r for r in tools if r['runtime_path'].endswith('/usr/bin/mksh'))
         shutil.copyfile(shell['path'], root / 'bootstrap-sh'); (root / 'bootstrap-sh').chmod(0o755)
         shell['runtime_path'] = BASE + '/bootstrap-sh'
@@ -456,8 +456,7 @@ def install_plan(ctx, package):
                 not_a_preboot_volume=True, not_a_palera1n_discovery_layout=True,
                 requires_unsealed_system=True, apfs_num_snapshots=0, root_readonly_at_boot=True,
                 requires_explicit_slices=True, install_after='rootfs.finish',
-                required_boot_fs=dict(system='ro', data='rw', data_nosuid=False, data_nodev=True,
-                                      owner='runtime start apfs remount + statfs verification'),
+                required_boot_fs=dict(system='ro', data='rw', data_nodev=True, owner='runtime statfs verification'),
                 no_native_system12_data12_writes=True, no_device_commands_executed=True,
                 expected_signing_inputs=len(package['signing_records']),
                 basic_firstboot_implemented=True, amfi_policy='palera1n-trustcache-bypass',
@@ -466,7 +465,7 @@ def install_plan(ctx, package):
                 runtime_helper=package['runtime_helper'], ssh=package['ssh'], sileo=package['sileo'],
                 advanced_capabilities=package['advanced'],
                 preparation_steps=[
-                    'Main system_policy binds distinct System/Data UUIDs and explicit slices; runtime start remounts Data suid via apfs_mount_args, then requires rw/suid/nodev before any Data helper runs.',
+                    'Main system_policy binds distinct System/Data UUIDs and explicit slices; runtime verifies Data rw/nodev before any Data helper runs.',
                     'Main: finish genuine Data/systembag initialization and the required palera1n AMFI trustcache matcher before rootless deployment.',
                     'Composer: merge the one System-stage0 bootstrap job into the existing dict; TC registers its final detached seal and every package/helper embedded input.',
                     'Deploy in the already-authorized main installation: validate bound package/TC/UUID/mount proofs; no new approval flag or firstboot token.',

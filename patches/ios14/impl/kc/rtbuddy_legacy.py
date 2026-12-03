@@ -2,7 +2,7 @@
 import struct
 from copy import copy
 from core.assembly import assemble
-from patches.ios14.impl.kc.boot_volumes import allocate_hook
+from patches.shared.impl.kc.cave import allocate_hook
 from patches.shared.impl.kc.sn2400.port import encode_pc
 
 

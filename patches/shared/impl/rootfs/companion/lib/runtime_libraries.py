@@ -246,7 +246,10 @@ class CacheIndex:
         return None
 
 
-def rebuild(source, destination, source_cache, target_cache, image_path):
+def rebuild(source, destination, source_cache, target_cache, image_path, skip_sections=(), nearest_export=False):
+    """skip_sections: [(segment, section)] 不做"像缓存地址就当指针"的扫描（如编在 __data 里的固件）。
+    nearest_export: 源/目标 cache 版本不同时，非导出地址按源镜像里最近的前导导出 + 小偏移绑定（目标要有同名导出），
+    不再按节内偏移套目标布局（只有同版本 cache 才成立）。两者默认关闭，旧产物不变。"""
     original = bytearray(Path(source).read_bytes())
     old = segments(original)
     dyld = next(position for kind, position, _ in commands(original) if kind == 0x80000022)
@@ -270,7 +273,11 @@ def rebuild(source, destination, source_cache, target_cache, image_path):
     for index, segment in enumerate(old):
         if segment['name'] in ('__TEXT', '__LINKEDIT'):
             continue
+        skipped = [(v['vm'] - segment['vm'], v['vm'] - segment['vm'] + v['size']) for v in segment['sections']
+                   if (segment['name'], v['name']) in skip_sections]
         for offset in range(0, segment['filesize'] - 7, 8):
+            if any(lo <= offset < hi for lo, hi in skipped):
+                continue
             position = segment['file'] + offset
             value = struct.unpack_from('<Q', original, position)[0]
             if (index, offset) in bound or any(s['vm'] <= value < s['vm'] + s['size'] for s in old if s['name'] != '__LINKEDIT'):
@@ -286,7 +293,20 @@ def rebuild(source, destination, source_cache, target_cache, image_path):
                 continue
             image, key = location
             matching = [(name, address) for name, address in image.exports.items() if address == value]
-            if image.path in target_cache.images:
+            near = None
+            if nearest_export and not matching and image.path in target_cache.images:
+                below = [(name, address) for name, address in image.exports.items()
+                         if address <= value and source_cache.section_at(address) == location]
+                if below:
+                    name, anchor = max(below, key=lambda row: row[1])
+                    if name in target_cache.images[image.path].exports:
+                        near = (name, value - anchor)
+            if near is not None:
+                name, addend = near
+            elif nearest_export and not matching:
+                unresolved.append((index, offset, value, image.path, key))      # 跨版本不能按节内偏移套
+                continue
+            elif image.path in target_cache.images:
                 target = target_cache.images[image.path]
                 if matching:
                     name, _ = matching[0]

@@ -3,7 +3,7 @@
 Network input preparation only (like patches/ios15/inputs.py for the IPSWs);
 every file is checked against its fixed SHA-256. The build itself is offline.
 """
-from . import artifacts
+from patches.shared.impl.rootfs.palera1n_upstream import artifacts
 
 
 if __name__ == '__main__':

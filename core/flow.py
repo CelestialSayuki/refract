@@ -4,6 +4,7 @@ import subprocess
 import sys
 import json
 import hashlib
+import zipfile
 from pathlib import Path
 
 from . import log
@@ -13,7 +14,7 @@ from .apfs import Apfs
 from .tools import Tools, run
 from .trustcache import TrustCache
 from .installation import IndependentInstallation, bind_volumes, restore_layout
-from .volume_inventory import inventory, print_inventory, verify_legacy_targets
+from .volume_inventory import inventory, print_inventory
 from .jailbreak_mode import ios_major, selected_mode, manifest_mode, require_backend
 
 
@@ -26,13 +27,11 @@ class Flow:
         self.allow_manual = allow_manual
         self.identity_check = identity_check
         if ctx.slot:
-            # 宗卷槽位模式：卷号由槽位给出，独立卷流程接管（见 core/slots.py）。
-            bind_volumes(ctx, ctx.slot["system"], ctx.slot["data"])
-            ctx.installation = IndependentInstallation(ctx)
-        elif ctx.t.get("volumes", {}).get("mode") == "independent":
+            # 系统记录给出卷号与卷名，独立卷流程接管（见 core/slots.py）
+            ctx.t["volumes"] = {**ctx.t.get("volumes", {}), "mode": "independent",
+                                "names": dict(ctx.slot["names"]), "min_slice": 1}
             restore_layout(ctx)
-            if ctx.t["mounts"]["system_b"] is not None and ctx.t["mounts"]["data_b"] is not None:
-                bind_volumes(ctx, ctx.t["mounts"]["system_b"], ctx.t["mounts"]["data_b"])
+            bind_volumes(ctx, ctx.slot["system"], ctx.slot["data"])
             ctx.installation = IndependentInstallation(ctx)
 
     def _jailbreak_guard(self, stage):
@@ -64,7 +63,7 @@ class Flow:
         self.ctx.ensure_derived()
         if ios_major(self.ctx.t) >= 15:
             # rootless/rootful 用到的固定上游包（bootstrap、Sileo…），已有且哈希对得上的跳过
-            from patches.ios15.impl.rootfs.rootless_bootstrap import artifacts
+            from patches.shared.impl.rootfs.palera1n_upstream import artifacts
             log.log("补齐 iOS 15 越狱上游包…")
             artifacts.fetch()
         self._ensure_sshramdisk()
@@ -87,7 +86,7 @@ class Flow:
             log.log("进入 iOS12.5.8 SSH ramdisk…")
             log.log("dry-run：跳过设备发送。")
             return
-        # 宗卷设置要先进 ramdisk 读取实际分区；之后的阶段（含端到端）直接沿用正在运行的 ramdisk。
+        # 识别分区要先进 ramdisk；之后的阶段（含端到端）直接沿用正在运行的 ramdisk。
         if self.rd.ready():
             log.log("ramdisk 已在运行（SSH 已连通），跳过引导。")
             return
@@ -100,7 +99,7 @@ class Flow:
             return
         self.rd.ensure()
         if self.ctx.slot:
-            # 宗卷安装会清空分区：先确认连接的设备就是宗卷记录里的那台。
+            # 安装会清空分区：先确认连接的设备就是记录里的那台。
             from .slots_cli import bind_identity
             from .slots import SlotError
             try:
@@ -125,28 +124,38 @@ class Flow:
         self.ctx._donor_checked = True
 
     def _slot_prepare_volumes(self):
-        """槽位模式的卷准备：缺失的卷按序追加，清空 Sys；Data 默认清空（--keep-data 时保留）。
+        """全新安装的卷准备：Data 删卷重建（--keep-data 时保留），缺的卷按记录的号新建，清空 System。
 
-        每清空一个分区就把它记为已清空并保存记录：中途失败时，记录不会再说它还是原内容。
-        权限与 donor 门禁已在 CLI 入口（make_flow）检查过。
+        加密 Data 的卷密钥由 systembag 保护，只清空文件再建新 systembag，旧卷密钥就解不开了，所以删卷重建。
+        设备上已有的卷，名字必须是这个系统的（s1 原机 System 除外，由 donor 门禁把关），否则一律不碰。
+        每清空一个分区就记一次：中途失败时，记录不会再说它还是原内容。
         """
-        from .slots_device import ensure_slot_volumes, wipe_slice
+        from .installation import volume_name
+        from .slots_device import delete_slice, ensure_slot_volumes, wipe_slice
         from . import slots
         from .slots_cli import STATE_PATH
-        ensure_slot_volumes(self.ctx, self.rd)
         slot = self.ctx.slot
 
         def mark(number):
             slots.mutate(STATE_PATH, lambda s: slots.mark_formatted(s, number))
 
-        wipe_slice(self.ctx, self.rd, slot["system"], encrypted=False)
+        present = {v[0]: v for v in Apfs(self.ctx).volumes()}
+        for index, kind in ((slot["system"], "system"), (slot["data"], "data")):
+            if index in present and index != 1 and volume_name(present[index]) != slot["names"][kind]:
+                log.die(f"s{index} 上的卷是 {volume_name(present[index])}，不是 {slot['names'][kind]}；拒绝使用")
+        keep = getattr(self.ctx, "keep_data", False)
+        if slot["data"] in present and not keep:
+            delete_slice(self.ctx, self.rd, slot["data"])
+            mark(slot["data"])
+        created = ensure_slot_volumes(self.ctx, self.rd)
+        if created and self.ctx.t.get("version") == "ios15":
+            # 15 的 Data 初始化只在这里新建的卷上创建 systembag（keybag_boot.init_data 核对分区号与 UUID）
+            self.ctx._ios15_new_data = {"slice": created[0], "uuid": created[1]}
+        if slot["system"] in present:
+            wipe_slice(self.ctx, self.rd, slot["system"], encrypted=False)
         mark(slot["system"])
-        if getattr(self.ctx, "keep_data", False):
+        if keep:
             log.warn(f"--keep-data：保留 s{slot['data']} 的原数据（实验性，未在设备上验证）")
-            return
-        wipe_slice(self.ctx, self.rd, slot["data"],
-                   encrypted=self.ctx.t.get("data_protection") == "encrypted")
-        mark(slot["data"])
 
     def status(self):
         if self.ctx.dry_run:
@@ -157,7 +166,8 @@ class Flow:
 
     # ============================ extract-im4m =======================
     def extract_im4m(self):
-        """刷机后重提本机 IM4M（APTicket）：经 ramdisk 读 NOR(/dev/disk2) → state/IM4M.bin。
+        """刷机后重提本机 IM4M（APTicket）：从 LLB 位置（/dev/disk2）里的 img4 取出 → state/IM4M.bin，
+        读到原版 LLB 时顺带更新 state/llb/<ECID>/llb.img4 备份。
 
         ⚠ 刷机后 onboard APTicket 变化；所有启动组件用 -M 签名，必须先跑本步产出本地新件，
           否则 build 无法签名。
@@ -166,19 +176,8 @@ class Flow:
             log.log("dry-run：跳过重提 IM4M。")
             return None
         self._need_ramdisk()
-        os.makedirs(STATE_DIR, exist_ok=True)
-        disk2 = os.path.join(STATE_DIR, "disk2.bin")
-        out = os.path.join(STATE_DIR, "IM4M.bin")
-        log.log("从 NOR(/dev/disk2) 读取 4MB 并提取 IM4M…")
-        data = self.rd.sh("dd if=/dev/disk2 bs=256 count=%d 2>/dev/null" % 0x4000, timeout=120)
-        if len(data) < 0x1000:
-            log.die(f"NOR 读取异常，仅 {len(data)} 字节；确认 ramdisk 已就绪且 /dev/disk2 存在")
-        with open(disk2, "wb") as f:
-            f.write(data)
-        run([self.ctx.tool("img4"), "-i", disk2, "-m", out])
-        sz = os.path.getsize(out)
-        log.log(f"新 IM4M: {out} ({sz} 字节)")
-        return out
+        from .llb import Llb
+        return Llb(self.ctx, self.rd).extract_im4m()
 
     # ============================ volumes ============================
     def volumes(self):
@@ -187,26 +186,13 @@ class Flow:
             log.log("dry-run：跳过创建卷。")
             return
         self._need_ramdisk()
-        self._clear_volume_checkpoints()
-        if self.ctx.installation:
-            try:
-                if self.ctx.slot:
-                    self._slot_prepare_volumes()
-                self.ctx.installation.prepare(create=True)
-                Apfs(self.ctx).list()
-            finally:
-                self.ctx.installation.close()
-            return
-        encrypt = self._data_encrypt()
-        verify_legacy_targets(self.ctx, self.rd)
-        apfs = Apfs(self.ctx)
-        created = apfs.create_volumes(self.ctx.t["volumes"]["create"], encrypt_data=encrypt)
-        if created:
-            # 新建卷 role 为 0；此处仅列出，正式改 role 在 patch-rootfs 的 set_roles（卸载后）。
-            apfs.list()
-
-    def _data_encrypt(self):
-        return str(self.ctx.t.get("data_protection", "encrypted")).lower() == "encrypted"
+        self._clear_checkpoints()      # System 会被清空，之前的断点全部作废
+        try:
+            self._slot_prepare_volumes()
+            self.ctx.installation.prepare(create=True)
+            Apfs(self.ctx).list()
+        finally:
+            self.ctx.installation.close()
 
     # ============================ rootfs =============================
     def rootfs(self):
@@ -217,10 +203,8 @@ class Flow:
         self._need_ramdisk()
         self._clear_checkpoints()
         try:
-            if self.ctx.installation and not self.ctx.dry_run:
+            if not self.ctx.dry_run:
                 self.ctx.installation.prepare()
-            elif not self.ctx.dry_run:
-                verify_legacy_targets(self.ctx, self.rd)
             self._run_patches(["stream"])
         finally:
             if self.ctx.installation:
@@ -235,15 +219,24 @@ class Flow:
             require_selection(self.ctx)
         self._need_ramdisk()
         try:
-            if self.ctx.installation and not self.ctx.dry_run:
+            if not self.ctx.dry_run:
                 self.ctx.installation.prepare()
                 if self.ctx.t.get("version") == "ios15":
                     from patches.ios15.impl.rootfs.system_policy import before_system_write
                     before_system_write(self.ctx)
                 self.ctx.installation.mount_system()
-            elif not self.ctx.dry_run:
-                verify_legacy_targets(self.ctx, self.rd)
             self._run_patches(["overlay", "finalize"])
+            if self.ctx.slot and not self.ctx.dry_run:
+                # Data 根目录写系统编号，之后识别分区时据此认出它属于哪个系统。
+                # 已有标记就不动：系统开过机后加密 Data 上的文件在 ramdisk 里读写都是 EPERM（没有解锁的类密钥），
+                # 标记只在 volumes 重建 Data 后缺失，那时是新卷，可以写。
+                from .slots import DATA_MARKER
+                from .slots_device import write_data_marker
+                self.ctx.installation.mount_data()
+                if self.rd.sh(f"test -e /mnt7{DATA_MARKER} && echo yes || true").strip() == b"yes":
+                    log.log("Data 上已有系统标记，保留")
+                else:
+                    write_data_marker(self.rd, self.ctx.slot["id"])
         finally:
             if self.ctx.installation:
                 self.ctx.installation.close()
@@ -271,23 +264,6 @@ class Flow:
             for name in os.listdir(path):
                 if only is None or name in only:
                     os.remove(os.path.join(path, name))
-
-    # Data 侧补丁：只依赖 Data 卷的内容（keybag、Data 初始化、角色）。
-    DATA_SIDE_PATCHES = ("rootfs.keybag_boot", "rootfs.finish", "rootfs.set_roles")
-
-    def _clear_volume_checkpoints(self):
-        """volumes 阶段的清标记范围：System 不存在（会新建）时全清；System 已存在时只清 Data 侧。"""
-        if self.ctx.t.get("version") != "ios15" or not self.ctx.installation:
-            self._clear_checkpoints()
-            return
-        from .installation import named_volume
-        names = self.ctx.t["volumes"]["names"]
-        system_present = named_volume(Apfs(self.ctx).volumes(), names["system"]) is not None
-        if system_present:
-            log.log("System 卷已存在：只清 Data 侧断点，System 侧已完成的补丁保持跳过。")
-            self._clear_checkpoints(only=self.DATA_SIDE_PATCHES)
-        else:
-            self._clear_checkpoints()
 
     def _run_patches(self, roles):
         """跑 rootfs 层中指定 role 的 patch（按注册表已排好的顺序）。
@@ -335,6 +311,7 @@ class Flow:
         self._build_dt(w("boot_DT.img4"))
         self._build_tc(w("boot_TC.img4"))
         self._build_kc(w("boot_KC.img4"))
+        self._build_logo(w("boot_logo.img4"))
         log.log("五个组件构建完成：")
         for n in ("boot_iBSS", "boot_iBEC", "boot_DT", "boot_TC", "boot_KC"):
             f = w(n + ".img4")
@@ -355,6 +332,10 @@ class Flow:
             Path(self.ctx.wk("boot.json")).write_text(json.dumps(manifest, indent=2) + "\n")
         self.ctx.close_source_mounts()
         return self.ctx.work
+
+    def _build_logo(self, out):
+        if not self.ctx.dry_run:
+            build_logo(self.ctx, out)
 
     def _build_ibss(self, out):
         log.log("iBSS…")
@@ -427,7 +408,7 @@ class Flow:
 
     def _pack_kc(self, raw, out):
         """raw 内核 → mkcomplzss → append_watchtower → img4 -R rkrn；roundtrip 校验。"""
-        ref = self.ctx.donor("j96_kernel")
+        ref = self.ctx.donor(self.ctx.t.get("kernel_ref", "j96_kernel"))
         mklzss = self.ctx.wk("mkcomplzss")
         run(["cc", "-O2", "-I", self.ctx.local("tools/img4lib"),
              self.ctx.local("patches/shared/impl/kc/chestnut/mkcomplzss.c"),
@@ -448,7 +429,6 @@ class Flow:
     # ============================ boot ===============================
     def boot(self):
         self._jailbreak_guard("boot")
-        import time
         w = self.ctx.wk
         imgs = {n: w(f"boot_{n}.img4") for n in ("iBSS", "iBEC", "DT", "TC", "KC")}
         if not all(os.path.exists(p) for p in imgs.values()) or not self._boot_matches_layout():
@@ -457,27 +437,38 @@ class Flow:
         if self.ctx.dry_run:
             log.log("dry-run：跳过设备发送。")
             return
+        imgs["logo"] = w("boot_logo.img4")
+        if not os.path.exists(imgs["logo"]):
+            self._build_logo(imgs["logo"])     # 加 logo 之前构建的启动包只补这一个
 
-        irec = self.ctx.tool("irecovery")
-        gaster = self.ctx.tool("gaster")
+        self._reboot_if_auto_dfu()
         self.rd.dfu_ensure()
         self._identity_guard()
+        send_chain(self.ctx, imgs, self.ctx.t.get("os_version", "13.7"))
 
-        log.step(1, 7, "准备 DFU（gaster pwn/reset）")
-        q = run([irec, "-q"], check=False, timeout=10).stdout or b""
-        if b"PWND" not in q:
-            run([gaster, "pwn"], capture=False)
-        run([gaster, "reset"], capture=False, check=False); time.sleep(1)
-        log.step(2, 7, "发送 iBSS"); run([irec, "-f", imgs["iBSS"]], capture=False); time.sleep(3)
-        log.step(3, 7, "发送 iBEC"); run([irec, "-f", imgs["iBEC"]], capture=False); time.sleep(3)
-        log.step(4, 7, "发送 DeviceTree")
-        run([irec, "-f", imgs["DT"]], capture=False); run([irec, "-c", "devicetree"], capture=False); time.sleep(1)
-        log.step(5, 7, "发送 TrustCache")
-        run([irec, "-f", imgs["TC"]], capture=False); run([irec, "-c", "firmware"], capture=False); time.sleep(1)
-        log.step(6, 7, "发送 KernelCache"); run([irec, "-f", imgs["KC"]], capture=False)
-        log.step(7, 7, f"启动 iOS {self.ctx.t.get('os_version', '13.7')}（bootx）")
-        run([irec, "-c", "bootx"], capture=False)
-        log.log("启动链已全部发送，观察设备屏幕。")
+    def _reboot_if_auto_dfu(self):
+        """设备还在 ramdisk、LLB 位置是 logo（开机默认进 DFU）：直接重启，设备自己回到 DFU，不用手动按键。"""
+        q = run([self.ctx.tool("irecovery"), "-q"], check=False, timeout=10).stdout or b""
+        if b"MODE: DFU" in q or not self.rd.ready():
+            return
+        from .llb import Llb
+        kind, _ = Llb(self.ctx, self.rd).current()
+        if kind != "logo":
+            log.log("设备在 ramdisk，LLB 是原版（开机进 iOS 12）：需要手动进 DFU")
+            return
+        log.log("LLB 已设为开机默认进 DFU：重启设备，等它回到 DFU…")
+        # 后台延迟重启，让这条 SSH 先正常返回
+        self.rd.sh("( /bin/sleep 1; /sbin/reboot ) >/dev/null 2>&1 &", check=False, timeout=20)
+
+    def _apply_llb_mode(self):
+        """端到端 --llb：设备还在 ramdisk 时设置开机方式。"""
+        from .llb import Llb
+        self.rd.ensure()
+        llb = Llb(self.ctx, self.rd)
+        if self.ctx.llb_mode == "dfu":
+            llb.dfu()
+        else:
+            llb.restore()
 
     def _boot_matches_layout(self):
         if not self.ctx.installation:
@@ -516,7 +507,7 @@ class Flow:
         derived = [os.path.normpath(os.path.join(self.ctx.derived_root, self.ctx.t["derived"][key]))
                    for key in ("ibss_src", "ibec_dec")]
         if all(os.path.exists(path) for path in derived) and not self.sel.get("ibec"):
-            return      # 已解密：不需要 DFU（设备可能已在 ramdisk 里，宗卷设置先于安装）
+            return      # 已解密：不需要 DFU（设备可能已在 ramdisk 里，识别分区先于安装）
         self.rd.dfu_ensure()
         self.ctx.derived("ibss_src")
         self.ctx.derived("ibec_dec")
@@ -541,6 +532,47 @@ class Flow:
                        ("build", self.build)]
         stages.append(("boot", self.boot))
         for name, run_stage in stages:
+            if name == "boot" and self.ctx.llb_mode and not self.ctx.dry_run:
+                self._apply_llb_mode()
             log.stage(name)
             run_stage()
 
+
+LOGO = "Firmware/all_flash/applelogo@3x~iphone.im4p"
+
+
+def build_logo(ctx, out):
+    """开机 logo：12.5.8 N56 IPSW 的 applelogo@3x，用本机 IM4M 签（APTicket 里有它的摘要）。
+    iBEC 起来后显示，填上进内核之前的黑屏。"""
+    src = ctx.wk("applelogo.im4p")
+    with zipfile.ZipFile(ctx.ipsw_input("n56")) as archive:
+        Path(src).write_bytes(archive.read(LOGO))
+    run([ctx.tool("img4"), "-i", src, "-o", out, "-M", ctx.im4m()])
+
+
+def send_chain(ctx, imgs, os_version):
+    """设备在 DFU：gaster pwn → iBSS → iBEC → DeviceTree → TrustCache → KernelCache → bootx。"""
+    import time
+    irec = ctx.tool("irecovery")
+    gaster = ctx.tool("gaster")
+    log.step(1, 7, "准备 DFU（gaster pwn/reset）")
+    q = run([irec, "-q"], check=False, timeout=10).stdout or b""
+    if b"PWND" not in q:
+        run([gaster, "pwn"], capture=False)
+    run([gaster, "reset"], capture=False, check=False); time.sleep(1)
+    log.step(2, 7, "发送 iBSS"); run([irec, "-f", imgs["iBSS"]], capture=False); time.sleep(3)
+    log.step(3, 7, "发送 iBEC"); run([irec, "-f", imgs["iBEC"]], capture=False); time.sleep(3)
+    if imgs.get("logo") and os.path.exists(imgs["logo"]):
+        # iBEC：setpicture optmask，地址/大小缺省即刚上传的这张。0x1 刷新屏幕，0x4 按 restore 图处理：
+        # 只有带 0x4 时 iBoot 才按设备颜色策略反色（白色机器白底黑苹果），bgcolor 管不到不透明的 logo 图。
+        log.log("显示开机 logo")
+        run([irec, "-f", imgs["logo"]], capture=False, check=False)
+        run([irec, "-c", "setpicture 0x5"], capture=False, check=False)
+    log.step(4, 7, "发送 DeviceTree")
+    run([irec, "-f", imgs["DT"]], capture=False); run([irec, "-c", "devicetree"], capture=False); time.sleep(1)
+    log.step(5, 7, "发送 TrustCache")
+    run([irec, "-f", imgs["TC"]], capture=False); run([irec, "-c", "firmware"], capture=False); time.sleep(1)
+    log.step(6, 7, "发送 KernelCache"); run([irec, "-f", imgs["KC"]], capture=False)
+    log.step(7, 7, f"启动 iOS {os_version}（bootx）")
+    run([irec, "-c", "bootx"], capture=False)
+    log.log("启动链已全部发送，观察设备屏幕。")

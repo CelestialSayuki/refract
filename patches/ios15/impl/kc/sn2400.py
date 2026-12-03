@@ -167,7 +167,7 @@ def _verify(donor, target, candidate, pieces, slots, references, remap, relocate
     added = [remap(address) for address in slots]
     if candidate.slide_slots() != target.slide_slots() + added:
         raise ValueError("KASLR table differs from the original plus donor slots")
-    from .kext_layout import verify_header_chain
+    from patches.shared.impl.kc.j96.kext_layout import verify_header_chain
     verify_header_chain(candidate, [BUNDLE])  # XNU 15 kalloc_type_view_parse reachability
     kmod = expected["_PrelinkKmodInfo"]
     if kmod + 0x9c in candidate.slide_slots():
@@ -243,7 +243,7 @@ def build(input_path, donor_path, output):
     external, dependencies = _dependencies(donor, target)
     # Imported only during apply/build: discovery works before the shared
     # allocator is installed, and no fallback to fixed iOS14 addresses exists.
-    from patches.ios15.impl.kc.kext_layout import allocate_layout
+    from patches.shared.impl.kc.j96.kext_layout import allocate_layout
     split, boundary = None, None
     try:
         locations = allocate_layout(donor, target, BUNDLE, text_host="__PRELINK_TEXT")

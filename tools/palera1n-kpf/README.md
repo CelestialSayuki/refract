@@ -6,7 +6,7 @@ Tools (`clang`, `nm`, `make`) and Python 3.9+; no iPhone SDK/full Xcode/Swift/Go
 
 ```sh
 make -C tools/palera1n-kpf HOST_ARCH=x86_64 PYTHON=python3
-python3 -m patches.ios15.impl.kc.palera1n \
+python3 -m patches.shared.impl.kc.j96.palera1n \
   --stock ipsw/cache/derived/ios15-19H422/j96/kernel.raw \
   --current /path/to/latest-pre-KPF.raw \
   --claims /path/to/existing-patch-report.json \
@@ -47,7 +47,6 @@ from stock plus the latest pre-KPF KC before consuming a successful install proo
 Small synthetic tests only (no real KC/package run):
 
 ```sh
-python3 tools/palera1n-kpf/test_offline.py
 clang -arch x86_64 tools/palera1n-kpf/host/paleinfo-user-test.c -o /tmp/paleinfo-test
 /tmp/paleinfo-test
 ```

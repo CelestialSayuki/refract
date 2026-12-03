@@ -11,7 +11,7 @@ import json
 import struct
 from core.assembly import assemble
 from patches.shared.impl.common.macho import Kernel
-from .palera1n import protected_caves
+from patches.shared.impl.kc.j96.palera1n import protected_caves
 from .sep_support import branch
 
 SOURCE = Path(__file__).with_suffix('.S')

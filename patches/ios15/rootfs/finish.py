@@ -1,5 +1,6 @@
 """原机 SEP、Preboot 固件目录与独立 Data 初始化。"""
 from core.patch import Patch
+from patches.ios15.impl.rootfs.keybag_boot import init_data
 from patches.shared.impl.rootfs.independent import finish
 
 
@@ -11,4 +12,4 @@ class Finish(Patch):
     note = "原机 SEP、Preboot 与 Data 初始化"
 
     def apply(self, ctx, art=None):
-        finish(ctx)
+        finish(ctx, init_data)

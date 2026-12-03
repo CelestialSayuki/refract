@@ -38,6 +38,7 @@ class Patch:
     donors = ()
     note = ""
     manual = False   # True: 需人工/多步部署，flow 默认跳过并打印权威路径，除非显式允许
+    versions = ()    # 共享补丁限定的系统版本（如 ("ios13", "ios14")）；空表示不限
 
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
@@ -73,6 +74,7 @@ def discover(patches_dir=None, *, version="ios13"):
                 spec = importlib.util.spec_from_file_location(name, path)
                 mod = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(mod)
+    _REGISTRY[:] = [cls for cls in _REGISTRY if not cls.versions or version in cls.versions]
     _REGISTRY.sort(key=lambda cls: (cls.layer, cls.__module__.rsplit(".", 1)[-1]))
     return list(_REGISTRY)
 

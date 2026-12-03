@@ -8,7 +8,7 @@ from patches.shared.impl.rootfs.companion.plan import (
     DAEMONS as COMPANION_DAEMONS, SCOPE, ROOTS, STAGED, INSTALLED, LANGUAGES, EXCLUDE,
     _walk, _lproj_allowed, _name, program, phone_apps,
 )
-from .dependencies import FORBIDDEN
+from patches.shared.impl.rootfs.cache_derive.dependencies import FORBIDDEN
 
 DAEMONS = COMPANION_DAEMONS + ('com.apple.healthrecordsd',)
 LAUNCHD = 'System/Library/xpc/launchd.plist'

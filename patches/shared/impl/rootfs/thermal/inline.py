@@ -5,7 +5,7 @@ import json
 import struct
 import subprocess
 
-from patches.ios14.impl.kc.mesa_payload import Payload
+from patches.shared.impl.kc.mesa_payload import Payload
 from patches.shared.impl.kc.sn2400.port import encode_pc
 from .macho import (PAGE, Image, Metadata, align, section_record, code_segment,
                     rebases, function_starts, encode_bindings)

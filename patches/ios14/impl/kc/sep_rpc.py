@@ -4,7 +4,8 @@ from pathlib import Path
 import struct
 import subprocess
 
-from .boot_volumes import REPO, allocate_hook
+from .boot_volumes import REPO
+from patches.shared.impl.kc.cave import allocate_hook
 from patches.shared.impl.kc.sn2400.port import encode_pc, instructions
 
 V0 = {

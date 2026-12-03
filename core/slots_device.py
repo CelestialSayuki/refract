@@ -1,4 +1,4 @@
-"""宗卷的设备端操作：按槽位建卷、清空分区内容（格式化）、删卷、识别分区。需要 ramdisk 会话。
+"""系统卷的设备端操作：按系统记录建卷、清空分区内容（格式化）、删卷、识别分区。需要 ramdisk 会话。
 
 清空（wipe）只删除分区内的文件，不改变 APFS 结构；分区号和卷名保持不变。
 删卷（delete）用 ramdisk 自带的 /sbin/apfs_deletefs，按设备名删除一个 APFS 卷。
@@ -12,22 +12,24 @@ import re
 
 from . import log
 from .apfs import Apfs
-from .slots import DATA_MARKER, VERSION_BY_BUILD
+from .slots import DATA_MARKER, ID_RE, VERSION_BY_BUILD
 from .volume_identify import MOUNT, _read_plist
 
 DELETE_TOOL = "/sbin/apfs_deletefs"
 SYSTEM_VERSION = "System/Library/CoreServices/SystemVersion.plist"
 
 
-def slot_volume_name(version, kind):
-    return f"System{version}" if kind == "Sys" else f"Data{version}"
+def slot_volume_name(slot, kind):
+    """系统记录里的卷名（新装的是 System<编号>/Data<编号>，认领的照设备上原名）。"""
+    return slot["names"]["system" if kind == "Sys" else "data"]
 
 
 def ensure_slot_volumes(ctx, rd):
-    """缺失的槽位卷按计划号建立。号码必须空闲；允许留空洞，但不会占用已释放的号。"""
+    """缺失的卷按记录里的分区号建立。返回新建了 Data 卷时它的 (分区号, UUID)，否则 None。"""
     slot = ctx.slot
     apfs = Apfs(ctx)
     present = {v[0] for v in apfs.volumes()}
+    created_data = None
     for index, kind in ((slot["system"], "Sys"), (slot["data"], "Data")):
         if index in present:
             continue
@@ -35,8 +37,15 @@ def ensure_slot_volumes(ctx, rd):
         if encrypted:
             # newfs_apfs -P 要靠 SEP 的密钥服务；SEP 没起来时它会一直等，不报错（与 Installation.prepare 一致）
             rd.require_sep()
-        apfs.append_volume(slot_volume_name(slot["version"], kind), encrypted=encrypted, index=index)
+        if kind == "Data" and ctx.t.get("version") == "ios15":
+            from patches.ios15.impl.rootfs.keybag_boot import before_protected_create
+            before_protected_create(ctx)
+        apfs.append_volume(slot_volume_name(slot, kind), encrypted=encrypted, index=index)
         present.add(index)
+        if kind == "Data":
+            volume = next(v for v in Apfs(ctx).volumes() if v[0] == index)
+            created_data = (index, volume[2][0xf0:0x100].hex())
+    return created_data
 
 
 def mounted_points(rd, slice_no):
@@ -77,7 +86,7 @@ def delete_slice(ctx, rd, slice_no):
     still = [v for v in Apfs(ctx).volumes() if v[0] == slice_no]
     if still:
         raise RuntimeError(f"s{slice_no} 仍在容器中，删除未生效")
-    log.log(f"s{slice_no} 已删除，号码 s{slice_no} 记入已释放（不复用）")
+    log.log(f"s{slice_no} 已删除")
     return True
 
 
@@ -87,11 +96,11 @@ def identify_slice(ctx, rd, slice_no, encrypted):
     return probe(rd, slice_no, name="", role=0, encrypted=encrypted, deep=True).to_dict()
 
 
-def write_data_marker(ssh, version):
-    """安装收尾时在 Data 卷（/mnt7）写入版本标记，供之后识别。"""
-    if not re.fullmatch(r"[0-9]{1,2}", str(version)):
-        raise ValueError(f"版本号非法: {version}")
-    ssh.sh(f"echo {version} > /mnt7{DATA_MARKER} && sync")
+def write_data_marker(ssh, system_id):
+    """安装收尾时在 Data 卷（/mnt7）写入系统编号，供之后识别。"""
+    if not ID_RE.fullmatch(str(system_id)):
+        raise ValueError(f"系统编号非法: {system_id}")
+    ssh.sh(f"echo {system_id} > /mnt7{DATA_MARKER} && sync")
 
 
 def snapshot_device(ctx, rd, dest, device_id, expected_build):
@@ -103,8 +112,8 @@ __all__ = ["slot_volume_name", "ensure_slot_volumes", "wipe_slice", "delete_slic
            "identify_slice", "write_data_marker", "snapshot_device", "MOUNT"]
 
 
-def adopt_slice(ctx, rd, slice_no, kind, version, encrypted):
-    """认领：Sys 只读检查版本；Data 写入版本标记（加密时用 -o protect 读写挂载）。返回检查结果字典。"""
+def adopt_slice(ctx, rd, slice_no, kind, system_id, encrypted):
+    """认领：Sys 只读检查版本；Data 写入系统编号标记（加密时用 -o protect 读写挂载）。返回检查结果字典。"""
     if kind == "Sys":
         rd.mount(slice_no, MOUNT, ro=True)
         try:
@@ -121,10 +130,12 @@ def adopt_slice(ctx, rd, slice_no, kind, version, encrypted):
     else:
         rd.mount(slice_no, MOUNT, ro=False)
     try:
-        rd.sh(f"echo {version} > {MOUNT}{DATA_MARKER} && sync")
+        if not ID_RE.fullmatch(str(system_id)):
+            raise ValueError(f"系统编号非法: {system_id}")
+        rd.sh(f"echo {system_id} > {MOUNT}{DATA_MARKER} && sync")
         marker = rd.sh(f"cat {MOUNT}{DATA_MARKER}", check=False).decode(errors="replace").strip()
     finally:
         rd.umount(MOUNT)
-    if marker != str(version):
-        raise RuntimeError(f"s{slice_no} 写入的标记读回为 {marker!r}，不是 {version}")
+    if marker != str(system_id):
+        raise RuntimeError(f"s{slice_no} 写入的标记读回为 {marker!r}，不是 {system_id}")
     return {"marker": marker}

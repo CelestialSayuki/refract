@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 from patches.shared.impl.kc.sn2400.macho import Kernel
-from patches.ios14.impl.kc import mesa_bridge
+from patches.shared.impl.kc import mesa_bridge
 
 
 def build(input_path, output):

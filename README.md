@@ -13,17 +13,17 @@
 ![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white)
 
-[快速开始](#快速开始) · [iOS 14.8](#ios-148) · [iOS 15.8.8](#ios-1588) · [功能](#功能) · [进阶用法](#进阶用法) · [作者](#作者) · [支持项目](#支持项目)
+[快速开始](#快速开始) · [iOS 14.8](#ios-148) · [iOS 15.8.8](#ios-1588) · [iOS 16.7.16](#ios-16716) · [功能](#功能) · [进阶用法](#进阶用法) · [作者](#作者) · [支持项目](#支持项目)
 
 </div>
 
 ---
 
-默认从干净 J96 内核重建 KC，同时生成 iBSS、iBEC、DeviceTree、TrustCache 五个启动镜像。内核、设备树与系统补丁按版本放在 `patches/ios13/`、`ios14/`、`ios15/`；共用算法与设备资源放在 `patches/shared/`。
+默认从干净 J96 内核重建 KC，同时生成 iBSS、iBEC、DeviceTree、TrustCache 五个启动镜像。内核、设备树与系统补丁按版本放在 `patches/ios<版本>/`；共用算法与设备资源放在 `patches/shared/`。
 
 iOS 13.7 已跑通，启动包包含硬件适配、DataB 解密和 checkra1n。从零开始执行 `all` 可一次完成全部安装步骤。参见 [13.7 技术结论](docs/conclusions/13.md) 和 [源码结构](docs/patch-layout.md)。Touch ID 已接入 iOS 12 SEP 收发桥。
 
-iOS 14.8 已能进系统并越狱，硬件与系统功能均已可用，见 [iOS 14.8](#ios-148)。iOS 15.8.8 同样已能进系统并越狱（palera1n rootless），硬件与系统功能均已可用，见 [iOS 15.8.8](#ios-1588)。
+iOS 14.8 已能进系统并越狱，硬件与系统功能均已可用，见 [iOS 14.8](#ios-148)。iOS 15.8.8 同样已能进系统并越狱（palera1n rootless），硬件与系统功能均已可用，见 [iOS 15.8.8](#ios-1588)。iOS 16.7.16 用 tvOS 16 的 A8 内核加 iPhone 8 Plus 用户态，已能进系统并越狱，见 [iOS 16.7.16](#ios-16716)。
 
 > [!WARNING]
 > 本工具会在设备上创建卷并写入系统，操作前请自行备份。本项目与 Apple 无关，按现状提供，风险由使用者自行承担。
@@ -72,7 +72,8 @@ ipsw/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw    # J96
 首次运行或刷机后，让设备进入 DFU，再运行端到端流程，或在网页界面选择“端到端”：
 
 ```sh
-sudo .venv/bin/python n56patcher.py all
+.venv/bin/python n56patcher.py slots identify
+sudo .venv/bin/python n56patcher.py all --system new:13
 # 本地网页界面，写盘阶段需要 sudo：
 sudo .venv/bin/python gui.py
 ```
@@ -108,10 +109,11 @@ ipsw/iPhone_5.5_14.8_18H17_Restore.ipsw            # N66
 ipsw/iPad_64bit_TouchID_14.8_18H17_Restore.ipsw    # J96
 ```
 
-刷回 iOS 12.5.8 后，设备进 DFU，执行一次即可装到当前阶段（含 checkra1n、Cydia 和 USB SSH），网页界面里选目标 `n56-ios14`、阶段“端到端”效果相同：
+刷回 iOS 12.5.8 后，设备进 DFU，执行一次即可装到当前阶段（含 checkra1n、Cydia 和 USB SSH），网页界面里系统选“新建 iOS 14.8”、阶段“端到端”效果相同：
 
 ```sh
-sudo .venv/bin/python n56patcher.py all --target n56-ios14
+.venv/bin/python n56patcher.py slots identify
+sudo .venv/bin/python n56patcher.py all --system new:14
 ```
 
 | 已可用 |
@@ -131,10 +133,11 @@ ipsw/iPhone_5.5_15.8.8_19H422_Restore.ipsw           # N66
 ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw   # J96
 ```
 
-先执行一次 `python3 -m patches.ios15.impl.rootfs.rootless_bootstrap` 下载越狱用的上游包。刷回 iOS 12.5.8 后，设备进 DFU，执行一次即可装完，网页界面里选目标 `n56-ios15`、阶段“端到端”效果相同：
+先执行一次 `python3 -m patches.ios15.impl.rootfs.rootless_bootstrap` 下载越狱用的上游包。刷回 iOS 12.5.8 后，设备进 DFU，执行一次即可装完，网页界面里系统选“新建 iOS 15.8.8”、阶段“端到端”效果相同：
 
 ```sh
-sudo python3 n56patcher.py all --target n56-ios15
+python3 n56patcher.py slots identify
+sudo python3 n56patcher.py all --system new:15
 ```
 
 | 已可用 |
@@ -142,6 +145,28 @@ sudo python3 n56patcher.py all --target n56-ios15
 | 触屏、显示、Wi-Fi、蓝牙、基带、音频、震动、充电、传感器、相机、健康、激活与 iCloud、iCloud 备份、NFC/Apple Pay、Apple Watch 配对、越狱（rootless/rootful、Sileo、SSH） |
 
 Touch ID 收发桥已接入；本机传感器换过，无法验证。现状和技术细节见 [docs/conclusions/15.md](docs/conclusions/15.md)。
+
+## iOS 16.7.16
+
+目标 `n56-ios16`：iOS 16 已不支持 A8 iPhone，内核用 tvOS 16.6 Apple TV HD（J42d，同为 A8）的内核，用户态用 iPhone 8 Plus 16.7.16，缺的驱动从 15 和 8 Plus 移植。装在独立的 System16 / Data16 卷上，Data16 默认加密，越狱用 palera1n rootless。`ipsw/` 里除 15.8.8 的两份外另外放：
+
+```text
+ipsw/AppleTV5,3_16.6_20M73_Restore.ipsw          # J42d
+ipsw/iPhone_5.5_P3_16.7.16_20H392_Restore.ipsw   # iPhone 8 Plus
+```
+
+越狱上游包和 15 共用（`python3 -m patches.ios15.impl.rootfs.rootless_bootstrap`）。设备进 DFU，执行一次即可装完，网页界面里系统选“新建 iOS 16.7.16”、阶段“端到端”效果相同：
+
+```sh
+python3 n56patcher.py slots identify
+sudo python3 n56patcher.py all --system new:16
+```
+
+| 已可用 |
+| --- |
+| 触屏、显示、GPU、USB、Wi-Fi、蓝牙、充电、音频、震动、NFC、相机、激活、加密 Data、越狱（rootless、Sileo、SSH） |
+
+基带激活和运动数据待验证，接近传感器不可用。现状和技术细节见 [docs/conclusions/16.md](docs/conclusions/16.md)。
 
 ## 功能
 
@@ -161,14 +186,14 @@ Touch ID 收发桥已接入；本机传感器换过，无法验证。现状和�
 
 ## 进阶用法
 
-多系统分区与启动（宗卷设置、donor 快照、槽位安装）见 [docs/volumes.md](docs/volumes.md)。
+多系统分区与启动（系统与分区、donor 快照、认领）见 [docs/volumes.md](docs/volumes.md)。
 
 <details>
 <summary><b>构建与启动</b></summary>
 
 ```sh
-python3 n56patcher.py build --workdir build/current
-python3 n56patcher.py boot --workdir build/current
+python3 n56patcher.py build --system 13-1
+python3 n56patcher.py boot --system 13-1
 ```
 
 构建链：
@@ -187,7 +212,7 @@ Health 覆盖层先从 N66 17H35 部署 50 个目标 bundle 的全部非 Mach-O 
 
 `ui` 覆盖层从 N66 17H35 部署 Health、电话、Wallet，覆盖所有缺失或内容不同的 iPhone Settings 资源与设置 bundle 二进制，并补齐启动 Logo、App 图标和壁纸。App 本体只接受 N66 iOS 13.7 来源。
 
-干净构建的 KC、iBSS、DeviceTree 与实机启动包逐字节一致；iBEC 内嵌 boot-args，默认已去掉 `serial=3`。需要串口日志时用 `--bootargs` 覆盖。TrustCache 与同一次构建写入的 rootfs 配套，已安装设备继续使用自己的启动包，见[技术结论](docs/conclusions/13.md#trustcache-配套)。
+干净构建的 KC、iBSS、DeviceTree 与实机启动包逐字节一致；iBEC 内嵌 boot-args，默认不带 `-v` 和 `serial=3`。需要滚屏或串口日志时在网页选项里改，或用 `--bootargs` 覆盖。TrustCache 与同一次构建写入的 rootfs 配套，已安装设备继续使用自己的启动包，见[技术结论](docs/conclusions/13.md#trustcache-配套)。
 
 </details>
 
@@ -198,11 +223,11 @@ Health 覆盖层先从 N66 17H35 部署 50 个目标 bundle 的全部非 Mach-O 
 # 查看只选 Wi-Fi、音频时的实际补丁列表
 python3 n56patcher.py list --patches kc.wifi,kc.audio
 # 构建这两项 KC 补丁
-python3 n56patcher.py build --patches kc.wifi,kc.audio --workdir build/wifi-audio
+python3 n56patcher.py build --system 13-1 --patches kc.wifi,kc.audio --workdir build/wifi-audio
 # 按功能选择触摸，自动带入 PMU 和 Chestnut
-python3 n56patcher.py build --features core,touch --workdir build/touch
+python3 n56patcher.py build --system 13-1 --features core,touch --workdir build/touch
 # 默认全功能减去音频
-python3 n56patcher.py build --exclude kc.audio --workdir build/no-audio
+python3 n56patcher.py build --system 13-1 --exclude kc.audio --workdir build/no-audio
 ```
 
 `--patches` 精确选择 KC，rootfs 继续使用 `--features` 的选择。`--patches ''` 生成基础 KC。GUI 中直接勾选需要的功能，执行顺序自动安排。
@@ -212,14 +237,14 @@ python3 n56patcher.py build --exclude kc.audio --workdir build/no-audio
 <details>
 <summary><b>分步安装</b></summary>
 
-卷布局为 `disk0s1s4` SystemB、`disk0s1s5` DataB。
+System/Data 分区由系统记录决定（`slots list` 查看），干净设备上新建时为 s4/s5。
 
 ```sh
 python3 n56patcher.py ramdisk
 python3 n56patcher.py extract-im4m
-sudo python3 n56patcher.py install --workdir build/current
-python3 n56patcher.py build --workdir build/current
-python3 n56patcher.py boot --workdir build/current
+sudo python3 n56patcher.py install --system 13-1
+python3 n56patcher.py build --system 13-1
+python3 n56patcher.py boot --system 13-1
 ```
 
 默认 DataB 启用加密内容保护，安装流程会自动创建 systembag。Cydia 随 `checkra1n` 功能安装，需要联网下载，首次开机约 30 秒后自动完成配置。
@@ -229,7 +254,7 @@ python3 n56patcher.py boot --workdir build/current
 覆盖层直接从 SystemA 与 N66/J96 rootfs 生成。IPSW 不在 `ipsw/` 时可显式传入路径：
 
 ```sh
-sudo python3 n56patcher.py install \
+sudo python3 n56patcher.py install --system 13-1 \
   --n66-ipsw /path/to/iPhone_5.5_13.7_17H35_Restore.ipsw \
   --j96-ipsw /path/to/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw
 ```

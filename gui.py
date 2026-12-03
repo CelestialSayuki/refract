@@ -7,9 +7,9 @@
 
 运行：python3 gui.py            # 默认 http://127.0.0.1:8756
       python3 gui.py --port 9000
-需要 root 的阶段（写 rootfs、安装、端到端、宗卷写操作）：本界面不是 root 时，页面会弹窗要管理员
+需要 root 的阶段（写 rootfs、安装、端到端、系统与分区的写操作）：本界面不是 root 时，页面会弹窗要管理员
 密码，只用来经 sudo 启动那一个阶段，不保存。也可以直接 sudo python3 gui.py 启动，就不再弹窗。
-宗卷设置是主页面里的弹窗（旧地址 /volumes 会跳转过来）。
+系统与分区是主页面里的弹窗（旧地址 /volumes 会跳转过来）。
 仅监听本地回环，不对外。
 """
 import sys
@@ -29,7 +29,7 @@ sys.path.insert(0, REPO)
 
 from core.context import load_target, TARGETS_DIR
 from core import patch as patchmod
-from core.jailbreak_mode import metadata as jailbreak_metadata, configure as configure_jailbreak_mode, require_backend
+from core.jailbreak_mode import metadata as jailbreak_metadata
 
 SUDO_STAGES = {"rootfs", "patch-rootfs", "build", "boot", "install", "all"}
 # 会起 ramdisk（SSH + iproxy）的阶段：残留的 root iproxy 在时，要先问密码
@@ -81,7 +81,7 @@ class Runner:
     def start(self, args, password=None, on_exit=None):
         """password：本界面不是 root 时，用 sudo -S 以管理员身份跑这一个阶段。密码只写进 sudo 的
         stdin 一次，不记录、不保留。sudo 的真实用户仍是本进程用户，stop() 照常能终止它。
-        on_exit(returncode)：阶段结束后回调（如宗卷识别成功后解锁宗卷设置）。"""
+        on_exit(returncode)：阶段结束后回调（如分区识别成功后允许给新系统分配分区）。"""
         if self.running():
             self.put("[!] 有阶段正在运行。\n")
             return False
@@ -149,12 +149,11 @@ def password_ok(password):
     return r.returncode == 0
 
 
-# 宗卷会话：只在本次服务运行期间有效（重启后要重新识别，不沿用旧的默认值）。
-#   identified：本次已从设备读取过实际分区（slots identify 成功退出）
-#   volumes：{目标: {"version", "system", "data", "dp"}}，确认后才允许写盘阶段
-VOL_SESSION = {"identified": False, "volumes": {}}
-# 写盘阶段：必须先完成宗卷设置（会带上 --slot 与 --data-protection）
-VOLUME_STAGES = {"volumes", "rootfs", "patch-rootfs", "install", "all"}
+# 本次服务运行期间是否从设备读取过分区（slots identify 成功退出）。新系统分配分区以它为前提，
+# 重启服务后要重新识别，不拿旧的识别结果给默认值。
+SESSION = {"identified": False}
+# 作用于某个系统的阶段：必须带 --system
+SYSTEM_STAGES = {"volumes", "rootfs", "patch-rootfs", "install", "all", "build", "boot"}
 
 
 def start_privileged(args, body, what, on_exit=None):
@@ -241,7 +240,7 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
 .plate h1{font:650 14px/1.25 var(--mono)}
 .plate div span{display:block;color:var(--mut);font-size:12px;line-height:1.3;white-space:nowrap}
 .tgt{display:flex;align-items:center;gap:8px}
-.tgt .sel{width:150px}
+.tgt .sel{width:330px}
 .tgt .sel.lang{width:112px}
 .readout{display:flex;align-items:center;gap:9px;min-width:0;max-width:400px;height:32px;padding:0 10px;
  background:var(--ink);border:1px solid var(--line);border-radius:2px;font-size:12.5px;color:var(--mut)}
@@ -290,11 +289,18 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
 .t-must .pad{border-color:var(--amber)}
 .t-edit .pad{border-color:var(--amber)}
 .t-danger .pad{border-color:var(--red)}
+.pad.r-pick{background:var(--amber);border-color:var(--amber);border-style:solid}
 .pad.r-ok{background:var(--ok);border-color:var(--ok);border-style:solid}
 .pad.r-dry{color:var(--ok);border-color:var(--ok);border-style:dashed}
 .pad.r-fail{background:var(--red);border-color:var(--red);border-style:solid}
 .pad.r-stop{background:var(--fg);border-color:var(--fg);border-style:solid}
 .pad.r-run{background:var(--amber);border-color:var(--amber);border-style:solid;box-shadow:0 0 10px var(--amber);animation:pulse 1.4s ease-in-out infinite}
+.node .pad{cursor:pointer}
+.node .pad:hover{border-color:var(--amber)}
+.diy{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-top:6px;padding:7px 9px;
+ border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:2px}
+.diy b{display:block;font:12.5px var(--mono);overflow-wrap:anywhere}
+.diy small{display:block;color:var(--mut);font-size:11.5px;line-height:1.35}
 .n-num{font:11px/1.4 var(--mono);color:var(--mut)}
 .n-name{font-size:13.5px;font-weight:600;line-height:1.3}
 .n-id{font:11px/1.45 var(--mono);color:var(--mut);overflow-wrap:anywhere}
@@ -314,6 +320,21 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
 .spec dd{overflow-wrap:anywhere}
 .spec dd.v-ok{color:var(--ok)}.spec dd.v-fail{color:var(--red)}.spec dd.v-run{color:var(--amber)}
 .spec dd.v-warn{color:#ffb7a5}
+#bootpick,#alloc{margin-top:12px}
+#alloc .vform{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:6px}
+#alloc .vform .field:last-child{grid-column:1/-1}
+.bootlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:5px;margin-top:6px}
+.bt{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;align-items:center;padding:6px 8px;
+ border:1px solid var(--line2);border-radius:2px;cursor:pointer;transition:background .12s,border-color .12s}
+.bt input{position:absolute;opacity:0;width:1px;height:1px}
+.bt::before{content:"";grid-row:span 2;width:9px;height:9px;border:1.5px solid var(--mut);border-radius:50%}
+.bt b{font:600 13px var(--mono)}
+.bt small{grid-column:2;color:var(--mut);font:11.5px var(--mono);overflow-wrap:anywhere}
+.bt:hover{border-color:var(--mut)}
+.bt.on{background:var(--amber-a);border-color:rgba(255,176,0,.6)}
+.bt.on::before{background:var(--amber);border-color:var(--amber)}
+.bt:has(input:focus-visible){outline:2px solid var(--amber);outline-offset:2px}
+.bt.dis{opacity:.5;cursor:default}
 #run{width:100%;height:42px;margin-top:14px;font-size:14px;scroll-margin-bottom:96px}
 .stage-danger{position:relative}
 .stage-danger::before{content:"";display:block;height:4px;margin-bottom:10px;background:repeating-linear-gradient(135deg,var(--red-solid) 0 7px,transparent 7px 14px)}
@@ -415,7 +436,7 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
 .dlg dd{font-family:var(--mono);overflow-wrap:anywhere}
 .dlg menu{display:flex;justify-content:flex-end;gap:8px}
 
-/* 宗卷设置弹窗 */
+/* 系统与分区弹窗 */
 .modal{width:min(1000px,calc(100vw - 32px));max-width:none;max-height:min(88dvh,920px);padding:0;color:var(--fg);
  background:var(--plate);border:1px solid var(--line2);border-radius:3px}
 .modal[open]{display:flex;flex-direction:column;animation:pop .14s ease-out}
@@ -531,11 +552,39 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
    <div class="sthead"><span class="stnum" id="stnum"></span><div><h2 id="sttitle"></h2><div class="stmeta" id="stmeta"></div></div></div>
    <p class="stnote" id="stnote"></p>
    <dl class="spec" id="stspec"></dl>
+   <div id="alloc" hidden>
+    <span class="lab" id="alloclab"></span>
+    <div class="vform">
+     <label class="field"><span id="allocSysLab"></span><span class="sel"><select id="allocSys" autocomplete="off"></select></span></label>
+     <label class="field"><span id="allocDataLab"></span><span class="sel"><select id="allocData" autocomplete="off"></select></span></label>
+     <label class="field"><span id="allocDpLab"></span><span class="sel"><select id="allocDp" autocomplete="off"></select></span></label>
+    </div>
+    <p class="hint" id="allocNote"></p>
+   </div>
+   <div id="bootpick" hidden>
+    <span class="lab" id="bootpicklab"></span>
+    <div class="bootlist" id="bootlist" role="radiogroup"></div>
+    <div class="vrow"><span class="lab">LLB</span><span class="tag" id="llbBadge"></span><button type="button" class="btn sm" id="btnLlbStatus"></button><button type="button" class="btn sm" id="btnLlbDfu"></button><button type="button" class="btn sm" id="btnLlbRestore"></button></div>
+    <p class="hint" id="llbHint"></p>
+   </div>
+   <div id="llbmode" hidden>
+    <label class="field"><span data-i18n="llbMode.label"></span>
+     <select id="llbmodesel" autocomplete="off">
+      <option value="" data-i18n="llbMode.keep"></option>
+      <option value="dfu" data-i18n="llbMode.dfu"></option>
+      <option value="restore" data-i18n="llbMode.restore"></option>
+     </select></label>
+    <p class="hint" data-i18n="llbMode.hint"></p>
+   </div>
    <button type="button" class="btn primary" id="run"></button>
   </div>
   <div class="combos">
    <span class="lab" data-i18n="combos"></span>
    <ul id="combos"></ul>
+   <div class="diy" id="diy" hidden><div><b id="diyseq"></b><small id="diynote"></small></div>
+    <button type="button" class="btn sm primary" id="diyrun" data-i18n="diy.run"></button>
+    <button type="button" class="btn sm" id="diyclear" data-i18n="diy.clear"></button></div>
+   <p class="hint" id="diytip" data-i18n="diy.tip"></p>
   </div>
  </section>
 
@@ -558,7 +607,7 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
  <div class="dwh"><h2 id="h-opts" data-i18n="options"></h2><button type="button" class="btn sm" id="closeopts" data-i18n="close"></button></div>
  <div class="dwb">
   <section class="dws" aria-labelledby="h-volsec">
-   <div class="ph"><h2 id="h-volsec" data-i18n="vol.section"></h2><span class="end"><button type="button" class="btn sm" id="openvol"><span class="ic"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-vol"></use></svg></span><span data-i18n="volNav"></span></button></span></div>
+   <div class="ph"><h2 id="h-volsec" data-i18n="sys.section"></h2><span class="end"><button type="button" class="btn sm" id="openvol"><span class="ic"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-vol"></use></svg></span><span data-i18n="sysNav"></span></button></span></div>
    <p class="hint" id="volsum"></p>
   </section>
   <section class="dws" aria-labelledby="h-feat">
@@ -586,6 +635,7 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
    <label class="field"><span>N66 IPSW</span><input type="text" id="n66ipsw" data-i18n-attr="placeholder:ipswPh" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
    <label class="field"><span>J96 IPSW</span><input type="text" id="j96ipsw" data-i18n-attr="placeholder:ipswPh" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
    <label class="field"><span data-i18n="bootargs"></span><input type="text" id="bootargs" data-i18n-attr="placeholder:bootargsPh" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+   <p class="hint" id="bootargsHint"></p>
   </section>
  </div>
 </div></dialog>
@@ -608,30 +658,20 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
 <dialog class="modal" id="vol" aria-labelledby="h-vol"><div class="dw">
  <div class="dwh"><div><h2 id="h-vol" data-v="title"></h2><small data-v="sub"></small></div><button type="button" class="btn sm" id="closevol" data-i18n="close"></button></div>
  <div class="dwb">
-  <section class="dws" id="vgate"><div class="ph"><h2 data-v="gateTitle"></h2><span class="end"><button type="button" class="btn sm" id="btnIdentify" data-v="identify"></button></span></div>
-   <p class="hint" id="vgatenote"></p><p class="hint" id="vunsupported" data-v="unsupported" hidden></p></section>
-  <section class="dws" id="vplanbox" hidden><div class="ph"><h2 id="vplantitle"></h2><span class="end" id="vconfirmed"></span></div>
-   <div class="vform">
-    <label class="field"><span data-v="sysLabel"></span><span class="sel"><select id="vsys" autocomplete="off"></select></span></label>
-    <label class="field"><span data-v="dataLabel"></span><span class="sel"><select id="vdata" autocomplete="off"></select></span></label>
-    <label class="field"><span data-v="dpLabel"></span><span class="sel"><select id="vdp" autocomplete="off"></select></span></label>
-   </div>
-   <p class="hint" id="vplannote"></p>
-   <div class="vrow"><button type="button" class="btn primary" id="btnConfirmVol" data-v="confirmVol"></button></div></section>
-  <div id="vdetails" hidden>
-   <section class="dws"><div class="ph"><h2 data-v="tDevice"></h2></div>
-    <div class="vrow"><code id="deviceText"></code><span class="tag" id="donorBadge"></span><button type="button" class="btn sm" id="btnRebind" data-v="rebind"></button></div>
-    <p class="hint" data-v="deviceHint"></p></section>
-   <section class="dws"><div class="ph"><h2 data-v="tSlices"></h2></div>
-    <div class="tablewrap"><table class="vt"><thead><tr><th data-v="cSlice"></th><th data-v="cPurpose"></th><th data-v="cContent"></th><th data-v="cPerm"></th><th data-v="cAction"></th></tr></thead><tbody id="slices"></tbody></table></div>
-    <div class="vrow"><input type="text" id="newSlice" placeholder="s4" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="sel"><select id="newPurpose" autocomplete="off"></select></span><button type="button" class="btn sm" id="btnAssign" data-v="assign"></button></div>
-    <p class="hint" data-v="tHint"></p></section>
-   <section class="dws"><div class="ph"><h2 data-v="tVersions"></h2></div>
-    <div class="tablewrap"><table class="vt"><thead><tr><th data-v="vVersion"></th><th data-v="vStatus"></th><th data-v="vSlices"></th><th data-v="vAction"></th></tr></thead><tbody id="versions"></tbody></table></div>
-    <pre id="plan" hidden></pre><p class="hint mono" id="pairs"></p></section>
-   <section class="dws"><div class="ph"><h2 data-v="tDonor"></h2><span class="end"><button type="button" class="btn sm" id="btnVerify" data-v="verify"></button><button type="button" class="btn sm" id="btnSnapshot" data-v="snapshot"></button></span></div>
-    <p class="hint" data-v="donorDeviceHint"></p></section>
-  </div>
+  <section class="dws"><div class="ph"><h2 data-v="gateTitle"></h2><span class="end"><button type="button" class="btn sm" id="btnIdentify" data-v="identify"></button></span></div>
+   <p class="hint" id="vgatenote"></p></section>
+  <section class="dws"><div class="ph"><h2 data-v="tSystems"></h2></div>
+   <div class="tablewrap"><table class="vt"><thead><tr><th data-v="cId"></th><th data-v="cSlices"></th><th data-v="cConfig"></th><th data-v="cStatus"></th><th data-v="cAction"></th></tr></thead><tbody id="systems"></tbody></table></div>
+   <p class="hint" data-v="sysHint"></p></section>
+  <section class="dws" id="orphanbox" hidden><div class="ph"><h2 data-v="tOrphans"></h2></div>
+   <div class="tablewrap"><table class="vt"><thead><tr><th data-v="cSystemVol"></th><th data-v="cDataVol"></th><th data-v="cAction"></th></tr></thead><tbody id="orphans"></tbody></table></div>
+   <p class="hint" data-v="orphanHint"></p></section>
+  <section class="dws"><div class="ph"><h2 data-v="tSlices"></h2></div>
+   <div class="tablewrap"><table class="vt"><thead><tr><th data-v="cSlice"></th><th data-v="cVolume"></th><th data-v="cBelongs"></th><th data-v="cContent"></th><th data-v="cAction"></th></tr></thead><tbody id="slices"></tbody></table></div>
+   <p class="hint" data-v="sliceHint"></p></section>
+  <section class="dws"><div class="ph"><h2 data-v="tDevice"></h2><span class="end"><button type="button" class="btn sm" id="btnVerify" data-v="verify"></button><button type="button" class="btn sm" id="btnSnapshot" data-v="snapshot"></button><button type="button" class="btn sm" id="btnRebind" data-v="rebind"></button></span></div>
+   <div class="vrow"><code id="deviceText"></code><span class="tag" id="donorBadge"></span></div>
+   <p class="hint" data-v="deviceHint"></p></section>
  </div>
  <div class="vfoot"><span id="vmsg" role="status"></span><button type="button" class="btn sm" id="vol2console" data-v="toConsole"></button></div>
 </div></dialog>
@@ -640,18 +680,18 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
 const STAGES=%STAGES%;
 const I18N={
  "zh-CN":{
-  volNav:"宗卷设置","vol.section":"宗卷","vol.none":"未设置：执行写盘阶段时会先进入 ramdisk 读取设备分区，再弹出宗卷设置。","notice.volAuto":"正在进入 ramdisk 读取设备分区，读完会弹出宗卷设置，确认后继续{stage}。","notice.volFail":"读取设备分区失败，见控制台。","notice.volCancel":"已取消：{stage} 需要先确认宗卷设置。","dlg.clean":"端到端只适用于干净的设备：刚刷回 iOS 12.5.8，也没手动改过分区。设备上已经装过东西的，请改用分步执行，并先在宗卷设置里核对分区。","vol.summary":"iOS {v}：System s{sys} · Data s{data} · Data {dp}","btn.needVol":"先完成宗卷设置","spec.vol":"宗卷","notice.needVol":"{stage} 需要先完成宗卷设置。","pw.title":"需要输入密码","pw.note":"「{what}」需要管理员权限。本界面不是用 sudo 启动的，请输入这台 Mac 的登录密码。密码只用来启动这一次，不会保存。","pw.label":"密码","pw.go":"确定","pw.bad":"密码不对，请重试。","notice.pwCancel":"已取消：{stage} 需要管理员密码。",
-  sub:"iPhone 6 Plus",lang:"语言",target:"目标",stop:"停止",stopping:"停止中…",
+  sysNav:"系统与分区","sys.section":"系统","notice.volAuto":"正在进入 ramdisk 读取设备分区，读完回到这张卡片确认分区，再执行{stage}。","notice.volFail":"读取设备分区失败，见控制台。","notice.allocReady":"已读取设备分区：在卡片上确认 System/Data 分区后执行{stage}。","notice.needSys":"{stage} 作用于某个系统：先在顶部选一个系统，或选「新建」。","dlg.clean":"端到端会建卷并写入整个系统。设备上已有的其他系统不受影响，但所选分区上的内容会被清空。","sys.summary":"{id} · System s{sys} · Data s{data} · Data {dp}","sys.draft":"新建 iOS {v}：分区在执行写盘阶段时确认","sys.installed":"已装","sys.planned":"未装","sel.new":"新建 iOS {v}","sel.newGroup":"新建","spec.sys":"系统","alloc.title":"新系统 · iOS {v} 的分区","alloc.titleSys":"{id} 的分区（未装，可改）","alloc.sys":"System 分区","alloc.data":"Data 分区","alloc.dp":"Data 加密","alloc.new":"新建","alloc.s1":"覆盖原机 12（需要 donor 快照）","alloc.needIdentify":"执行时会先进入 ramdisk 读取设备分区，读完在这里确认。","alloc.same":"System 与 Data 不能是同一个分区。","alloc.s1note":"s1 上的原机 iOS 12 会被覆盖，需要先有 donor 快照。","alloc.planned":"已装之前都可以改。","alloc.noneDp":"Data 不加密：iCloud 备份等依赖内容保护的功能不可用。","btn.alloc":"确认分区并执行 {name}","btn.draftDry":"演练需要已有系统","boot.stale":"启动包过期","boot.none":"还没有装好的系统。","pw.title":"需要输入密码","pw.note":"「{what}」需要管理员权限。本界面不是用 sudo 启动的，请输入这台 Mac 的登录密码。密码只用来启动这一次，不会保存。","pw.label":"密码","pw.go":"确定","pw.bad":"密码不对，请重试。","notice.pwCancel":"已取消：{stage} 需要管理员密码。","llbMode.label":"装完后的开机方式","llbMode.keep":"保持现状（不改 LLB）","llbMode.dfu":"开机默认进 DFU（启动前自动重启）","llbMode.restore":"正常开机（回原机 iOS 12）","llbMode.hint":"在启动新系统之前、设备还在 ramdisk 时设置。默认进 DFU 时，启动阶段会自动重启设备并等它回到 DFU；正常开机则需要手动进 DFU 才能启动新系统。","dlg.llb":"开机方式","diy.run":"运行","diy.clear":"清空","diy.title":"自定义管线","diy.tip":"点流水线里阶段左上角的方块可以勾选，勾选的阶段按顺序组成自定义管线。","diy.hint":"自定义管线：按顺序依次执行，任何一步失败或停止就不再往下跑。","diy.progress":"自定义管线进行中：第 {n}/{total} 步","diy.padTip":"勾选加入自定义管线","notice.diyStop":"自定义管线在 {stage} 停止（第 {n}/{total} 步），后面的阶段没有执行。","notice.diyDone":"自定义管线 {seq} 全部完成。","notice.diyDraft":"新系统要先单独运行一个写盘阶段，在卡片上确认分区后，才能用自定义管线。",
+  sub:"iPhone 6 Plus",lang:"语言",target:"系统",stop:"停止",stopping:"停止中…",
   chain:"启动链",chainHint:"节点状态只记录本次服务运行期间的结果，不代表设备实际状态",stepAria:"当前步骤",closeNotice:"关闭提示",
   combos:"一键组合",console:"控制台",copy:"复制",copied:"已复制",copyFail:"复制失败",clear:"清屏",clearTitle:"只清空显示，不影响后端缓冲",jump:"回到底部",logEmpty:"尚无输出。选中阶段并点击执行后，日志会显示在这里。",
   openOpts:"打开选项",options:"选项",close:"关闭",restore:"恢复默认",selectAll:"全选",featNone:"未选 feature：仅构建基础层。",featHint:"功能选择用于构建、自动构建启动和安装阶段，真实依赖自动补齐。",
   jbMode:"palera1n 布局",jbRootless:"rootless（推荐）",jbRootful:"rootful",jbHint:"iOS 15 及以上开启 palera1n 后可选；切换模式需重建启动包和 bootstrap。",jbPending:"此目标的 rootful 后端尚未实现：可选择或 dry-run，但禁止实际构建和写盘。",
-  risk:"放宽检查",manualDesc:"执行标记为 manual 的 patch",noid:"不校验设备身份",noidDesc:"boot 时跳过身份检查",input:"输入与覆盖",dp:"Data 加密",dpDefaultEnc:"清单默认",ipswPh:"已导入 DMG 时可留空",bootargs:"boot-args 覆盖",bootargsPh:"留空用清单默认",
+  risk:"放宽检查",manualDesc:"执行标记为 manual 的 patch",noid:"不校验设备身份",noidDesc:"boot 时跳过身份检查",input:"输入与覆盖",dp:"Data 加密",dpDefaultEnc:"清单默认",ipswPh:"已导入 DMG 时可留空",bootargs:"boot-args",bootargsPh:"留空用清单默认",bootargsHint:"清单默认：{d}。启动时自动在前面加 rd=disk0s1s<System 分区>；要滚屏日志加 -v，要串口输出加 serial=3。",
   cancel:"取消",confirm:"确认执行",modified:"改",
   "tag.sudo":"写盘 · sudo","tag.edit":"写设备","tag.must":"刷机后必做","tag.opt":"可选",
   "result.run":"运行中","result.ok":"成功","result.dry":"演练通过（未实际执行）","result.fail":"失败","result.stop":"已停止","result.none":"本次未运行",
   "spec.effect":"影响","spec.need":"前置","spec.perm":"权限","spec.result":"结果",permText:"需要管理员权限：未用 sudo 启动本界面时，执行前会弹窗输入密码（dry-run 不需要）",
-  "btn.running":"运行中 · {stage}","btn.offline":"本地服务断开","btn.loading":"加载 feature…","btn.dry":"演练 {name}","btn.run":"执行 {name}",
+  "btn.running":"运行中 · {stage}","btn.offline":"本地服务断开","btn.loading":"加载 feature…","btn.dry":"演练 {name}","btn.run":"执行 {name}","boot.pick":"启动哪个系统","boot.native":"原机","boot.built":"已构建","boot.unbuilt":"未构建",
   "pill.idle":"空闲","pill.off":"与本地服务断开，重连中…","pill.dryRun":"演练中 · {stage}","pill.run":"运行中 · {stage}","pill.starting":"正在启动…","pill.stage":"阶段","pill.dryOk":"演练通过","pill.ok":"完成","pill.stop":"已停止","pill.fail":"失败","pill.end":"{status} · {stage} · 退出码 {code}",
   "log.gap":"… 更早的 {n} 行已从显示中移除","log.lines":"{n} 行",
   "feat.base":"仅基础层","feat.changed":"已改","feat.loading":"加载中…","feat.loadFail":"feature 加载失败。","feat.none":"该目标没有可选 feature。",flagNoid:"跳过身份校验",
@@ -662,30 +702,30 @@ const I18N={
   s:{
    init:{short:"初始化",note:"补齐 donor（checkra1n、apfsios14）和 IPSW 派生输入，已有的跳过。首次需联网，并把 IPSW 放进 ipsw/。",effect:"只写本地 donors/、ipsw/cache/，不碰设备",need:"无"},
    ramdisk:{short:"进 ramdisk",note:"DFU → gaster → SSH ramdisk 就绪",effect:"引导 SSH ramdisk，不写设备存储",need:"设备处于 DFU"},
-   "extract-im4m":{short:"重提 IM4M",label:"重提 IM4M（刷机后）",note:"读 NOR 重提本机 IM4M。刷机后必须执行，否则组件可能无法通过校验。",effect:"只读设备，写入本地 state/IM4M.bin",need:"ramdisk 已就绪"},
-   volumes:{short:"建系统卷",note:"在容器内新建 System / Data 卷（role 0），卷号接在现有最大卷号之后。",effect:"写设备：新建卷",need:"ramdisk 已就绪"},
+   "extract-im4m":{short:"重提 IM4M",label:"重提 IM4M（刷机后）",note:"从 LLB 位置重提本机 IM4M，并备份原版 LLB。刷机后必须执行，否则组件可能无法通过校验。",effect:"只读设备，写入本地 state/IM4M.bin 和 state/llb/",need:"ramdisk 已就绪"},
+   volumes:{short:"建系统卷",note:"按当前系统的记录准备 System / Data 卷：Data 删卷重建，缺的卷按记录的分区号新建，System 清空。",effect:"写设备：重建 Data、清空 System",need:"ramdisk 已就绪"},
    rootfs:{short:"写 rootfs",note:"清空目标 System 卷后把所选版本的 rootfs 流式写入，约 20–30 分钟。",effect:"写设备：清空目标卷后全量写入",need:"ramdisk 已就绪"},
    "patch-rootfs":{short:"施加 patch",label:"施加 rootfs patch",note:"向系统卷写入 overlay（含越狱与 Cydia），完成收尾并改卷 role。",effect:"写设备：写入文件、改卷 role",need:"ramdisk 已就绪"},
    build:{short:"构建启动镜像",note:"iBSS / iBEC / DT / TC / KC → img4",effect:"只写本地 build 目录",need:"首次构建需设备处于 DFU（解密 iBSS、iBEC）"},
-   boot:{short:"启动系统",note:"经 DFU 发送启动链，缺组件时先 build。",effect:"向设备发送启动链，不写设备存储",need:"设备处于 DFU"},
-   all:{short:"端到端",note:"init（缺 iBSS/iBEC 时顺带解密）+ ramdisk + extract-im4m + volumes + rootfs + patch-rootfs + build + boot",effect:"写设备：清空目标卷后全量写入",need:"干净的设备（刚刷回 12.5.8、没手动改过分区），处于 DFU"},
+   boot:{short:"启动系统",note:"在下面选要启动的系统，经 DFU 发送启动链；缺组件时先 build。",effect:"向设备发送启动链，不写设备存储",need:"设备处于 DFU"},
+   all:{short:"端到端",note:"init（缺 iBSS/iBEC 时顺带解密）+ ramdisk + extract-im4m + volumes + rootfs + patch-rootfs + build + boot",effect:"写设备：清空目标卷后全量写入",need:"设备处于 DFU；所选系统的分区已确认（新系统在卡片上确认）"},
    status:{short:"查看卷 role",note:"各卷 apfs_role · 需 ramdisk"},
    list:{short:"列出选挂",note:"当前选挂的 patch"}
   }
  },
  "en":{
-  volNav:"Volumes","vol.section":"Volumes","vol.none":"Not set: disk-writing stages first enter ramdisk to read the device partitions, then open Volume settings.","notice.volAuto":"Entering ramdisk to read the device partitions. Volume settings will open when done; confirm them to continue with {stage}.","notice.volFail":"Reading the device partitions failed. See the console.","notice.volCancel":"Cancelled: {stage} needs confirmed volume settings.","dlg.clean":"End to end is only for a clean device: freshly restored to iOS 12.5.8, with no second system installed before and no manual partition changes. If the device already has anything installed, run the stages one by one and check the partitions in Volume settings first.","vol.summary":"iOS {v}: System s{sys} · Data s{data} · Data {dp}","btn.needVol":"Set up volumes first","spec.vol":"Volumes","notice.needVol":"{stage} needs volume settings first.","pw.title":"Password required","pw.note":"\"{what}\" needs administrator rights. This UI was not started with sudo, so enter the login password for this Mac. It is used only to start this run and is not stored.","pw.label":"Password","pw.go":"OK","pw.bad":"Incorrect password. Try again.","notice.pwCancel":"Cancelled: {stage} needs the administrator password.",
-  sub:"iPhone 6 Plus",lang:"Language",target:"Target",stop:"Stop",stopping:"Stopping…",
+  sysNav:"Systems and partitions","sys.section":"System","notice.volAuto":"Entering ramdisk to read the device partitions. When done, confirm the partitions on this card, then run {stage}.","notice.volFail":"Reading the device partitions failed. See the console.","notice.allocReady":"Device partitions read: confirm the System/Data partitions on the card, then run {stage}.","notice.needSys":"{stage} works on a system: pick one in the top menu, or pick “New”.","dlg.clean":"End to end creates the volumes and writes the whole system. Other systems on the device are untouched, but the content of the chosen partitions is erased.","sys.summary":"{id} · System s{sys} · Data s{data} · Data {dp}","sys.draft":"New iOS {v}: partitions are confirmed when a disk-writing stage runs","sys.installed":"installed","sys.planned":"not installed","sel.new":"New iOS {v}","sel.newGroup":"New","spec.sys":"System","alloc.title":"Partitions for new iOS {v}","alloc.titleSys":"Partitions of {id} (not installed, editable)","alloc.sys":"System partition","alloc.data":"Data partition","alloc.dp":"Data encryption","alloc.new":"new","alloc.s1":"overwrite stock iOS 12 (needs donor snapshot)","alloc.needIdentify":"Running first enters ramdisk to read the device partitions; confirm them here afterwards.","alloc.same":"System and Data must be different partitions.","alloc.s1note":"The stock iOS 12 on s1 will be overwritten; a donor snapshot is required first.","alloc.planned":"Editable until installed.","alloc.noneDp":"Data unencrypted: features that need content protection, such as iCloud backup, will not work.","btn.alloc":"Confirm partitions and run {name}","btn.draftDry":"Dry run needs an existing system","boot.stale":"boot chain outdated","boot.none":"No installed system yet.","pw.title":"Password required","pw.note":"\"{what}\" needs administrator rights. This UI was not started with sudo, so enter the login password for this Mac. It is used only to start this run and is not stored.","pw.label":"Password","pw.go":"OK","pw.bad":"Incorrect password. Try again.","notice.pwCancel":"Cancelled: {stage} needs the administrator password.","llbMode.label":"Power-on behavior after install","llbMode.keep":"Keep as is (LLB unchanged)","llbMode.dfu":"Start in DFU by default (auto reboot before booting)","llbMode.restore":"Normal boot (back to stock iOS 12)","llbMode.hint":"Applied before booting the new system, while the device is still in ramdisk. With DFU by default, the boot stage reboots the device and waits for DFU automatically; with normal boot you must enter DFU by hand to boot the new system.","dlg.llb":"Power-on","diy.run":"Run","diy.clear":"Clear","diy.title":"Custom pipeline","diy.tip":"Click the square at the top left of a pipeline stage to tick it; ticked stages form a custom pipeline in order.","diy.hint":"Custom pipeline: runs in order and stops at the first stage that fails or is stopped.","diy.progress":"Custom pipeline running: step {n}/{total}","diy.padTip":"Tick to add to the custom pipeline","notice.diyStop":"Custom pipeline stopped at {stage} (step {n}/{total}); the remaining stages were not run.","notice.diyDone":"Custom pipeline {seq} finished.","notice.diyDraft":"For a new system, run one disk-writing stage on its own and confirm the partitions on the card before using a custom pipeline.",
+  sub:"iPhone 6 Plus",lang:"Language",target:"System",stop:"Stop",stopping:"Stopping…",
   chain:"Boot chain",chainHint:"Node status only reflects results from this server session, not the actual device state",stepAria:"Current step",closeNotice:"Dismiss notice",
   combos:"Combos",console:"Console",copy:"Copy",copied:"Copied",copyFail:"Copy failed",clear:"Clear",clearTitle:"Clears the display only, not the server buffer",jump:"Back to bottom",logEmpty:"No output yet. Select a stage and run it to see logs here.",
   openOpts:"Open options",options:"Options",close:"Close",restore:"Restore defaults",selectAll:"Select all",featNone:"No features selected: only the base layer is built.",featHint:"Feature selection applies to the build, auto-build boot and install stages. Real dependencies are added automatically.",
   jbMode:"palera1n layout",jbRootless:"rootless (recommended)",jbRootful:"rootful",jbHint:"Available with palera1n on iOS 15+. Changing layout requires rebuilding boot artifacts and bootstrap.",jbPending:"Rootful is not implemented for this target: selection/dry-run is available, real builds and device writes are blocked.",
-  risk:"Relaxed checks",manualDesc:"Run patches marked as manual",noid:"Skip device identity check",noidDesc:"Skips the identity check during boot",input:"Inputs and overrides",dp:"Data encryption",dpDefaultEnc:"Manifest default",ipswPh:"Optional if the DMG is already imported",bootargs:"boot-args override",bootargsPh:"Leave empty for the manifest default",
+  risk:"Relaxed checks",manualDesc:"Run patches marked as manual",noid:"Skip device identity check",noidDesc:"Skips the identity check during boot",input:"Inputs and overrides",dp:"Data encryption",dpDefaultEnc:"Manifest default",ipswPh:"Optional if the DMG is already imported",bootargs:"boot-args",bootargsPh:"Leave empty for the manifest default",bootargsHint:"Manifest default: {d}. rd=disk0s1s<System slice> is prepended at boot; add -v for verbose boot, serial=3 for serial output.",
   cancel:"Cancel",confirm:"Run",modified:"edited",
   "tag.sudo":"Writes · sudo","tag.edit":"Writes device","tag.must":"Required after restore","tag.opt":"Optional",
   "result.run":"Running","result.ok":"Succeeded","result.dry":"Dry run passed (nothing executed)","result.fail":"Failed","result.stop":"Stopped","result.none":"Not run this session",
   "spec.effect":"Effect","spec.need":"Requires","spec.perm":"Permission","spec.result":"Result",permText:"Needs administrator rights: if this UI was not started with sudo, you will be asked for your password before it runs (not needed for dry-run)",
-  "btn.running":"Running · {stage}","btn.offline":"Local server disconnected","btn.loading":"Loading features…","btn.dry":"Dry run: {name}","btn.run":"Run: {name}",
+  "btn.running":"Running · {stage}","btn.offline":"Local server disconnected","btn.loading":"Loading features…","btn.dry":"Dry run: {name}","btn.run":"Run: {name}","boot.pick":"System to boot","boot.native":"stock","boot.built":"built","boot.unbuilt":"not built",
   "pill.idle":"Idle","pill.off":"Disconnected from local server, reconnecting…","pill.dryRun":"Dry run · {stage}","pill.run":"Running · {stage}","pill.starting":"Starting…","pill.stage":"Stage","pill.dryOk":"Dry run passed","pill.ok":"Done","pill.stop":"Stopped","pill.fail":"Failed","pill.end":"{status} · {stage} · exit code {code}",
   "log.gap":"… {n} earlier lines removed from the display","log.lines":"{n} lines",
   "feat.base":"Base layer only","feat.changed":"edited","feat.loading":"Loading…","feat.loadFail":"Failed to load features.","feat.none":"This target has no optional features.",flagNoid:"Identity check skipped",
@@ -696,30 +736,30 @@ const I18N={
   s:{
    init:{short:"Initialize",note:"Prepares donors (checkra1n, apfsios14) and IPSW-derived inputs, skipping what already exists. First run needs network access and the IPSWs in ipsw/.",effect:"Writes only local donors/ and ipsw/cache/; does not touch the device",need:"Nothing"},
    ramdisk:{short:"Enter ramdisk",note:"DFU → gaster → SSH ramdisk ready",effect:"Boots the SSH ramdisk without writing device storage",need:"Device in DFU"},
-   "extract-im4m":{short:"Re-extract IM4M",label:"Re-extract IM4M (after restore)",note:"Reads NOR to re-extract this device's IM4M. Required after a restore, or components may fail validation.",effect:"Reads the device and writes local state/IM4M.bin",need:"Ramdisk ready"},
-   volumes:{short:"Create volumes",label:"Create System/Data volumes",note:"Creates the second system's System and Data volumes (role 0) after the highest existing volume number.",effect:"Writes device: creates volumes",need:"Ramdisk ready"},
+   "extract-im4m":{short:"Re-extract IM4M",label:"Re-extract IM4M (after restore)",note:"Re-extracts this device's IM4M from the LLB area and backs up the stock LLB. Required after a restore, or components may fail validation.",effect:"Reads the device and writes local state/IM4M.bin and state/llb/",need:"Ramdisk ready"},
+   volumes:{short:"Create volumes",label:"Create System/Data volumes",note:"Prepares the current system's System and Data volumes from its record: Data is recreated, missing volumes are created at the recorded partition numbers, and System is erased.",effect:"Writes device: recreates Data, erases System",need:"Ramdisk ready"},
    rootfs:{short:"Write rootfs",note:"Wipes the target System volume, then streams the selected version's rootfs. Takes about 20–30 minutes.",effect:"Writes device: wipes the target volume, then writes everything",need:"Ramdisk ready"},
    "patch-rootfs":{short:"Apply patches",label:"Apply rootfs patches",note:"Writes overlays (including the jailbreak and Cydia) to the second-system volumes, finishes setup and changes volume roles.",effect:"Writes device: writes files and changes volume roles",need:"Ramdisk ready"},
    build:{short:"Build images",label:"Build boot images",note:"iBSS / iBEC / DT / TC / KC → img4",effect:"Writes the local build directory only",need:"First build needs the device in DFU (to decrypt iBSS and iBEC)"},
-   boot:{short:"Boot second system",note:"Sends the boot chain through DFU, building first if components are missing.",effect:"Sends the boot chain without writing device storage",need:"Device in DFU"},
-   all:{short:"End to end",note:"init (also decrypts iBSS/iBEC if missing) + ramdisk + extract-im4m + volumes + rootfs + patch-rootfs + build + boot",effect:"Writes device: wipes the target volume, then writes everything",need:"A clean device (freshly restored to 12.5.8, no second system, no manual partition changes) in DFU"},
+   boot:{short:"Boot system",note:"Pick the system below; sends its boot chain through DFU, building first if components are missing.",effect:"Sends the boot chain without writing device storage",need:"Device in DFU"},
+   all:{short:"End to end",note:"init (also decrypts iBSS/iBEC if missing) + ramdisk + extract-im4m + volumes + rootfs + patch-rootfs + build + boot",effect:"Writes device: wipes the target volume, then writes everything",need:"Device in DFU; the selected system's partitions are confirmed (for a new system, on the card)"},
    status:{short:"Volume roles",note:"apfs_role of each volume · needs ramdisk"},
    list:{short:"List selection",note:"Currently selected patches"}
   }
  },
  "zh-TW":{
-  volNav:"宗卷設定","vol.section":"宗卷","vol.none":"未設定：執行寫入磁碟的階段時會先進入 ramdisk 讀取裝置分區，再彈出宗卷設定。","notice.volAuto":"正在進入 ramdisk 讀取裝置分區，讀完會彈出宗卷設定，確認後繼續{stage}。","notice.volFail":"讀取裝置分區失敗，見主控台。","notice.volCancel":"已取消：{stage} 需要先確認宗卷設定。","dlg.clean":"端到端只適用於乾淨的裝置：剛刷回 iOS 12.5.8，也沒手動改過分區。裝置上已經裝過東西的，請改用分步執行，並先在宗卷設定裡核對分區。","vol.summary":"iOS {v}：System s{sys} · Data s{data} · Data {dp}","btn.needVol":"先完成宗卷設定","spec.vol":"宗卷","notice.needVol":"{stage} 需要先完成宗卷設定。","pw.title":"需要輸入密碼","pw.note":"「{what}」需要管理員權限。本介面不是用 sudo 啟動的，請輸入這台 Mac 的登入密碼。密碼只用來啟動這一次，不會儲存。","pw.label":"密碼","pw.go":"確定","pw.bad":"密碼不正確，請重試。","notice.pwCancel":"已取消：{stage} 需要管理員密碼。",
-  sub:"iPhone 6 Plus",lang:"語言",target:"目標",stop:"停止",stopping:"停止中…",
+  sysNav:"系統與分區","sys.section":"系統","notice.volAuto":"正在進入 ramdisk 讀取裝置分區，讀完回到這張卡片確認分區，再執行{stage}。","notice.volFail":"讀取裝置分區失敗，見主控台。","notice.allocReady":"已讀取裝置分區：在卡片上確認 System/Data 分區後執行{stage}。","notice.needSys":"{stage} 作用於某個系統：先在頂部選一個系統，或選「新建」。","dlg.clean":"端到端會建卷並寫入整個系統。裝置上已有的其他系統不受影響，但所選分區上的內容會被清空。","sys.summary":"{id} · System s{sys} · Data s{data} · Data {dp}","sys.draft":"新建 iOS {v}：分區在執行寫入磁碟的階段時確認","sys.installed":"已安裝","sys.planned":"未安裝","sel.new":"新建 iOS {v}","sel.newGroup":"新建","spec.sys":"系統","alloc.title":"新系統 · iOS {v} 的分區","alloc.titleSys":"{id} 的分區（未安裝，可改）","alloc.sys":"System 分區","alloc.data":"Data 分區","alloc.dp":"Data 加密","alloc.new":"新建","alloc.s1":"覆寫原機 12（需要 donor 快照）","alloc.needIdentify":"執行時會先進入 ramdisk 讀取裝置分區，讀完在這裡確認。","alloc.same":"System 與 Data 不能是同一個分區。","alloc.s1note":"s1 上的原機 iOS 12 會被覆寫，需要先有 donor 快照。","alloc.planned":"安裝之前都可以改。","alloc.noneDp":"Data 不加密：iCloud 備份等依賴內容保護的功能無法使用。","btn.alloc":"確認分區並執行 {name}","btn.draftDry":"演練需要已有系統","boot.stale":"啟動包過期","boot.none":"還沒有安裝好的系統。","pw.title":"需要輸入密碼","pw.note":"「{what}」需要管理員權限。本介面不是用 sudo 啟動的，請輸入這台 Mac 的登入密碼。密碼只用來啟動這一次，不會儲存。","pw.label":"密碼","pw.go":"確定","pw.bad":"密碼不正確，請重試。","notice.pwCancel":"已取消：{stage} 需要管理員密碼。","llbMode.label":"安裝後的開機方式","llbMode.keep":"保持現狀（不改 LLB）","llbMode.dfu":"開機預設進 DFU（啟動前自動重新開機）","llbMode.restore":"正常開機（回原機 iOS 12）","llbMode.hint":"在啟動新系統之前、裝置仍在 ramdisk 時設定。預設進 DFU 時，啟動階段會自動重新開機並等它回到 DFU；正常開機則需要手動進 DFU 才能啟動新系統。","dlg.llb":"開機方式","diy.run":"執行","diy.clear":"清空","diy.title":"自訂管線","diy.tip":"點流水線裡階段左上角的方塊即可勾選，勾選的階段依順序組成自訂管線。","diy.hint":"自訂管線：依序執行，任何一步失敗或停止就不再往下執行。","diy.progress":"自訂管線進行中：第 {n}/{total} 步","diy.padTip":"勾選加入自訂管線","notice.diyStop":"自訂管線在 {stage} 停止（第 {n}/{total} 步），後面的階段沒有執行。","notice.diyDone":"自訂管線 {seq} 全部完成。","notice.diyDraft":"新系統要先單獨執行一個寫入磁碟的階段，在卡片上確認分區後，才能使用自訂管線。",
+  sub:"iPhone 6 Plus",lang:"語言",target:"系統",stop:"停止",stopping:"停止中…",
   chain:"啟動鏈",chainHint:"節點狀態只記錄本次服務執行期間的結果，不代表裝置實際狀態",stepAria:"目前步驟",closeNotice:"關閉提示",
   combos:"一鍵組合",console:"主控台",copy:"複製",copied:"已複製",copyFail:"複製失敗",clear:"清除",clearTitle:"只清除顯示，不影響後端緩衝",jump:"回到底部",logEmpty:"尚無輸出。選取階段並點擊執行後，日誌會顯示在這裡。",
   openOpts:"開啟選項",options:"選項",close:"關閉",restore:"恢復預設",selectAll:"全選",featNone:"未選 feature：僅建置基礎層。",featHint:"功能選擇用於建置、自動建置啟動和安裝階段，實際相依項目自動補齊。",
   jbMode:"palera1n 佈局",jbRootless:"rootless（建議）",jbRootful:"rootful",jbHint:"iOS 15 以上啟用 palera1n 後可選；切換模式需重建啟動包與 bootstrap。",jbPending:"此目標的 rootful 後端尚未實作：可選擇或 dry-run，但禁止實際建置與寫入。",
-  risk:"放寬檢查",manualDesc:"執行標記為 manual 的 patch",noid:"不驗證裝置身分",noidDesc:"boot 時略過身分檢查",input:"輸入與覆蓋",dp:"Data 加密",dpDefaultEnc:"清單預設",ipswPh:"已匯入 DMG 時可留空",bootargs:"boot-args 覆蓋",bootargsPh:"留空使用清單預設",
+  risk:"放寬檢查",manualDesc:"執行標記為 manual 的 patch",noid:"不驗證裝置身分",noidDesc:"boot 時略過身分檢查",input:"輸入與覆蓋",dp:"Data 加密",dpDefaultEnc:"清單預設",ipswPh:"已匯入 DMG 時可留空",bootargs:"boot-args",bootargsPh:"留空使用清單預設",bootargsHint:"清單預設：{d}。啟動時自動在前面加上 rd=disk0s1s<System 分割區>；要捲動日誌加 -v，要序列埠輸出加 serial=3。",
   cancel:"取消",confirm:"確認執行",modified:"改",
   "tag.sudo":"寫入磁碟 · sudo","tag.edit":"寫入裝置","tag.must":"刷機後必做","tag.opt":"選用",
   "result.run":"執行中","result.ok":"成功","result.dry":"演練通過（未實際執行）","result.fail":"失敗","result.stop":"已停止","result.none":"本次未執行",
   "spec.effect":"影響","spec.need":"前置","spec.perm":"權限","spec.result":"結果",permText:"需要管理員權限：未用 sudo 啟動本介面時，執行前會彈窗輸入密碼（dry-run 不需要）",
-  "btn.running":"執行中 · {stage}","btn.offline":"本機服務已中斷","btn.loading":"載入 feature…","btn.dry":"演練 {name}","btn.run":"執行 {name}",
+  "btn.running":"執行中 · {stage}","btn.offline":"本機服務已中斷","btn.loading":"載入 feature…","btn.dry":"演練 {name}","btn.run":"執行 {name}","boot.pick":"啟動哪個系統","boot.native":"原機","boot.built":"已建置","boot.unbuilt":"未建置",
   "pill.idle":"閒置","pill.off":"與本機服務中斷，重新連線中…","pill.dryRun":"演練中 · {stage}","pill.run":"執行中 · {stage}","pill.starting":"正在啟動…","pill.stage":"階段","pill.dryOk":"演練通過","pill.ok":"完成","pill.stop":"已停止","pill.fail":"失敗","pill.end":"{status} · {stage} · 結束代碼 {code}",
   "log.gap":"… 更早的 {n} 行已從顯示中移除","log.lines":"{n} 行",
   "feat.base":"僅基礎層","feat.changed":"已改","feat.loading":"載入中…","feat.loadFail":"feature 載入失敗。","feat.none":"此目標沒有可選 feature。",flagNoid:"略過身分驗證",
@@ -730,30 +770,30 @@ const I18N={
   s:{
    init:{short:"初始化",note:"補齊 donor（checkra1n、apfsios14）和 IPSW 衍生輸入，已有的會跳過。首次需連網，並把 IPSW 放進 ipsw/。",effect:"只寫入本機 donors/、ipsw/cache/，不碰裝置",need:"無"},
    ramdisk:{short:"進入 ramdisk",note:"DFU → gaster → SSH ramdisk 就緒",effect:"引導 SSH ramdisk，不寫入裝置儲存空間",need:"裝置處於 DFU"},
-   "extract-im4m":{short:"重新提取 IM4M",label:"重新提取 IM4M（刷機後）",note:"讀取 NOR 重新提取本機 IM4M。刷機後必須執行，否則元件可能無法通過驗證。",effect:"唯讀裝置，寫入本機 state/IM4M.bin",need:"ramdisk 已就緒"},
-   volumes:{short:"建立系統磁碟區",label:"建立 System/Data 磁碟區",note:"在容器內新建 System / Data 磁碟區（role 0），編號接在現有最大編號之後。",effect:"寫入裝置：新建磁碟區",need:"ramdisk 已就緒"},
+   "extract-im4m":{short:"重新提取 IM4M",label:"重新提取 IM4M（刷機後）",note:"從 LLB 位置重新提取本機 IM4M，並備份原版 LLB。刷機後必須執行，否則元件可能無法通過驗證。",effect:"唯讀裝置，寫入本機 state/IM4M.bin 和 state/llb/",need:"ramdisk 已就緒"},
+   volumes:{short:"建立系統磁碟區",label:"建立 System/Data 磁碟區",note:"依目前系統的記錄準備 System / Data 磁碟區：Data 刪除重建，缺少的磁碟區依記錄的分區號新建，System 清空。",effect:"寫入裝置：重建 Data、清空 System",need:"ramdisk 已就緒"},
    rootfs:{short:"寫入 rootfs",note:"清空目標 System 磁碟區後把所選版本的 rootfs 串流寫入，約 20–30 分鐘。",effect:"寫入裝置：清空目標磁碟區後全量寫入",need:"ramdisk 已就緒"},
    "patch-rootfs":{short:"套用 patch",label:"套用 rootfs patch",note:"向系統磁碟區寫入 overlay（含越獄與 Cydia），完成收尾並變更磁碟區 role。",effect:"寫入裝置：寫入檔案、變更磁碟區 role",need:"ramdisk 已就緒"},
    build:{short:"建置啟動映像",note:"iBSS / iBEC / DT / TC / KC → img4",effect:"只寫入本機 build 目錄",need:"首次建置需裝置處於 DFU（解密 iBSS、iBEC）"},
-   boot:{short:"啟動系統",note:"經 DFU 傳送啟動鏈，缺元件時先 build。",effect:"向裝置傳送啟動鏈，不寫入裝置儲存空間",need:"裝置處於 DFU"},
-   all:{short:"端到端",note:"init（缺 iBSS/iBEC 時順帶解密）+ ramdisk + extract-im4m + volumes + rootfs + patch-rootfs + build + boot",effect:"寫入裝置：清空目標磁碟區後全量寫入",need:"乾淨的裝置（剛刷回 12.5.8、沒手動改過分區），處於 DFU"},
+   boot:{short:"啟動系統",note:"在下方選擇要啟動的系統，經 DFU 傳送啟動鏈；缺元件時先 build。",effect:"向裝置傳送啟動鏈，不寫入裝置儲存空間",need:"裝置處於 DFU"},
+   all:{short:"端到端",note:"init（缺 iBSS/iBEC 時順帶解密）+ ramdisk + extract-im4m + volumes + rootfs + patch-rootfs + build + boot",effect:"寫入裝置：清空目標磁碟區後全量寫入",need:"裝置處於 DFU；所選系統的分區已確認（新系統在卡片上確認）"},
    status:{short:"查看磁碟區 role",note:"各磁碟區 apfs_role · 需要 ramdisk"},
    list:{short:"列出選取項目",note:"目前選取的 patch"}
   }
  },
  "ja":{
-  volNav:"ボリューム設定","vol.section":"ボリューム","vol.none":"未設定：書き込みステージの実行時に、まず ramdisk に入ってパーティションを読み取り、ボリューム設定を開きます。","notice.volAuto":"ramdisk に入ってデバイスのパーティションを読み取っています。終わるとボリューム設定が開きます。確定すると{stage}を続行します。","notice.volFail":"パーティションの読み取りに失敗しました。コンソールを確認してください。","notice.volCancel":"キャンセルしました：{stage} にはボリューム設定の確定が必要です。","dlg.clean":"エンドツーエンドはクリーンなデバイス専用です：iOS 12.5.8 を復元したばかりで、パーティションを手動で変更していないこと。すでに何か入っている場合は、ステージを一つずつ実行し、先にボリューム設定でパーティションを確認してください。","vol.summary":"iOS {v}：System s{sys} · Data s{data} · Data {dp}","btn.needVol":"先にボリューム設定","spec.vol":"ボリューム","notice.needVol":"{stage} の前にボリューム設定が必要です。","pw.title":"パスワードが必要です","pw.note":"「{what}」には管理者権限が必要です。この画面は sudo で起動されていないため、この Mac のログインパスワードを入力してください。パスワードは今回の起動にだけ使い、保存しません。","pw.label":"パスワード","pw.go":"OK","pw.bad":"パスワードが違います。もう一度入力してください。","notice.pwCancel":"キャンセルしました：{stage} には管理者パスワードが必要です。",
-  sub:"iPhone 6 Plus",lang:"言語",target:"ターゲット",stop:"停止",stopping:"停止中…",
+  sysNav:"システムとパーティション","sys.section":"システム","notice.volAuto":"ramdisk に入ってデバイスのパーティションを読み取っています。終わったらこのカードでパーティションを確定し、{stage}を実行します。","notice.volFail":"パーティションの読み取りに失敗しました。コンソールを確認してください。","notice.allocReady":"パーティションを読み取りました：カードで System/Data パーティションを確定してから{stage}を実行します。","notice.needSys":"{stage} はシステムに対して実行します。上部のメニューでシステムを選ぶか、「新規」を選んでください。","dlg.clean":"エンドツーエンドはボリュームを作成し、システム全体を書き込みます。デバイス上の他のシステムには影響しませんが、選んだパーティションの内容は消去されます。","sys.summary":"{id} · System s{sys} · Data s{data} · Data {dp}","sys.draft":"新規 iOS {v}：パーティションは書き込みステージの実行時に確定します","sys.installed":"インストール済み","sys.planned":"未インストール","sel.new":"新規 iOS {v}","sel.newGroup":"新規","spec.sys":"システム","alloc.title":"新しい iOS {v} のパーティション","alloc.titleSys":"{id} のパーティション（未インストール、変更可）","alloc.sys":"System パーティション","alloc.data":"Data パーティション","alloc.dp":"Data の暗号化","alloc.new":"新規","alloc.s1":"純正 iOS 12 を上書き（donor スナップショットが必要）","alloc.needIdentify":"実行するとまず ramdisk に入ってパーティションを読み取り、その後ここで確定します。","alloc.same":"System と Data は別のパーティションにしてください。","alloc.s1note":"s1 の純正 iOS 12 は上書きされます。先に donor スナップショットが必要です。","alloc.planned":"インストールするまで変更できます。","alloc.noneDp":"Data を暗号化しません：iCloud バックアップなど、コンテンツ保護が必要な機能は使えません。","btn.alloc":"パーティションを確定して{name}","btn.draftDry":"ドライランには既存のシステムが必要です","boot.stale":"ブートチェーンが古い","boot.none":"インストール済みのシステムはまだありません。","pw.title":"パスワードが必要です","pw.note":"「{what}」には管理者権限が必要です。この画面は sudo で起動されていないため、この Mac のログインパスワードを入力してください。パスワードは今回の起動にだけ使い、保存しません。","pw.label":"パスワード","pw.go":"OK","pw.bad":"パスワードが違います。もう一度入力してください。","notice.pwCancel":"キャンセルしました：{stage} には管理者パスワードが必要です。","llbMode.label":"インストール後の起動方法","llbMode.keep":"現状のまま（LLB を変更しない）","llbMode.dfu":"既定で DFU に入る（起動前に自動再起動）","llbMode.restore":"通常起動（純正 iOS 12 に戻す）","llbMode.hint":"新しいシステムを起動する前、デバイスがまだ ramdisk にある間に設定します。既定で DFU の場合、起動ステージがデバイスを再起動して DFU に戻るのを自動で待ちます。通常起動の場合は、新しいシステムを起動するには手動で DFU に入る必要があります。","dlg.llb":"起動方法","diy.run":"実行","diy.clear":"クリア","diy.title":"カスタムパイプライン","diy.tip":"パイプラインの各ステージ左上の四角をクリックするとチェックでき、チェックしたステージが順にカスタムパイプラインになります。","diy.hint":"カスタムパイプライン：順に実行し、失敗または停止したステージで止まります。","diy.progress":"カスタムパイプライン実行中：{n}/{total} ステップ目","diy.padTip":"カスタムパイプラインに追加","notice.diyStop":"カスタムパイプラインは {stage} で停止しました（{n}/{total} ステップ目）。残りのステージは実行していません。","notice.diyDone":"カスタムパイプライン {seq} がすべて完了しました。","notice.diyDraft":"新しいシステムは、まず書き込みステージを単独で実行してカードでパーティションを確定してから、カスタムパイプラインを使ってください。",
+  sub:"iPhone 6 Plus",lang:"言語",target:"システム",stop:"停止",stopping:"停止中…",
   chain:"ブートチェーン",chainHint:"ノードの状態はこのサーバー実行中の結果のみで、デバイスの実際の状態ではありません",stepAria:"現在のステップ",closeNotice:"通知を閉じる",
   combos:"ワンクリック",console:"コンソール",copy:"コピー",copied:"コピーしました",copyFail:"コピー失敗",clear:"クリア",clearTitle:"表示のみクリアし、サーバーのバッファには影響しません",jump:"一番下へ",logEmpty:"出力はまだありません。ステージを選択して実行すると、ここにログが表示されます。",
   openOpts:"オプションを開く",options:"オプション",close:"閉じる",restore:"デフォルトに戻す",selectAll:"すべて選択",featNone:"feature 未選択：ベースレイヤーのみビルドします。",featHint:"機能の選択はビルド、自動ビルド起動、インストールの各ステージに適用され、依存関係は自動で補完されます。",
   jbMode:"palera1n レイアウト",jbRootless:"rootless（推奨）",jbRootful:"rootful",jbHint:"iOS 15 以降で palera1n を有効にすると選択できます。変更時は起動ファイルと bootstrap の再ビルドが必要です。",jbPending:"このターゲットの rootful バックエンドは未実装です。選択と dry-run は可能ですが、実ビルドと書き込みは拒否されます。",
-  risk:"チェックの緩和",manualDesc:"manual と指定された patch を実行",noid:"デバイス ID を検証しない",noidDesc:"boot 時に ID チェックをスキップ",input:"入力と上書き",dp:"Data 暗号化",dpDefaultEnc:"マニフェスト既定",ipswPh:"DMG をインポート済みなら空欄可",bootargs:"boot-args の上書き",bootargsPh:"空欄でマニフェスト既定を使用",
+  risk:"チェックの緩和",manualDesc:"manual と指定された patch を実行",noid:"デバイス ID を検証しない",noidDesc:"boot 時に ID チェックをスキップ",input:"入力と上書き",dp:"Data 暗号化",dpDefaultEnc:"マニフェスト既定",ipswPh:"DMG をインポート済みなら空欄可",bootargs:"boot-args",bootargsPh:"空欄でマニフェスト既定を使用",bootargsHint:"マニフェスト既定：{d}。起動時に rd=disk0s1s<System スライス> が先頭に付きます。詳細ログは -v、シリアル出力は serial=3 を追加。",
   cancel:"キャンセル",confirm:"実行する",modified:"変更",
   "tag.sudo":"書き込み · sudo","tag.edit":"デバイス書き込み","tag.must":"復元後に必須","tag.opt":"任意",
   "result.run":"実行中","result.ok":"成功","result.dry":"ドライラン成功（実行なし）","result.fail":"失敗","result.stop":"停止しました","result.none":"今回は未実行",
   "spec.effect":"影響","spec.need":"前提","spec.perm":"権限","spec.result":"結果",permText:"管理者権限が必要：この画面を sudo で起動していない場合は、実行前にパスワードの入力を求めます（dry-run では不要）",
-  "btn.running":"実行中 · {stage}","btn.offline":"ローカルサーバーから切断","btn.loading":"feature を読み込み中…","btn.dry":"ドライラン：{name}","btn.run":"実行：{name}",
+  "btn.running":"実行中 · {stage}","btn.offline":"ローカルサーバーから切断","btn.loading":"feature を読み込み中…","btn.dry":"ドライラン：{name}","btn.run":"実行：{name}","boot.pick":"起動するシステム","boot.native":"純正","boot.built":"ビルド済み","boot.unbuilt":"未ビルド",
   "pill.idle":"待機中","pill.off":"ローカルサーバーから切断、再接続中…","pill.dryRun":"ドライラン中 · {stage}","pill.run":"実行中 · {stage}","pill.starting":"起動中…","pill.stage":"ステージ","pill.dryOk":"ドライラン成功","pill.ok":"完了","pill.stop":"停止しました","pill.fail":"失敗","pill.end":"{status} · {stage} · 終了コード {code}",
   "log.gap":"… 以前の {n} 行を表示から削除しました","log.lines":"{n} 行",
   "feat.base":"ベースレイヤーのみ","feat.changed":"変更あり","feat.loading":"読み込み中…","feat.loadFail":"feature の読み込みに失敗しました。","feat.none":"このターゲットに選択可能な feature はありません。",flagNoid:"ID 検証をスキップ",
@@ -764,13 +804,13 @@ const I18N={
   s:{
    init:{short:"初期化",note:"donor（checkra1n、apfsios14）と IPSW 由来の入力を用意します。既にあるものはスキップ。初回はネット接続と ipsw/ への IPSW 配置が必要です。",effect:"ローカルの donors/ と ipsw/cache/ のみ書き込み、デバイスには触れません",need:"なし"},
    ramdisk:{short:"ramdisk に入る",note:"DFU → gaster → SSH ramdisk 準備完了",effect:"SSH ramdisk を起動。デバイスのストレージには書き込みません",need:"デバイスが DFU 状態"},
-   "extract-im4m":{short:"IM4M を再抽出",label:"IM4M を再抽出（復元後）",note:"NOR を読み取り、このデバイスの IM4M を再抽出します。復元後は必須で、実行しないとコンポーネントが検証を通らない場合があります。",effect:"デバイスは読み取りのみ。ローカルの state/IM4M.bin に書き込みます",need:"ramdisk 準備完了"},
-   volumes:{short:"ボリュームを作成",label:"System/Data ボリュームを作成",note:"コンテナ内に System / Data ボリューム（role 0）を、既存の最大番号の後ろに作成します。",effect:"デバイス書き込み：ボリュームを作成",need:"ramdisk 準備完了"},
+   "extract-im4m":{short:"IM4M を再抽出",label:"IM4M を再抽出（復元後）",note:"LLB 領域からこのデバイスの IM4M を再抽出し、純正 LLB をバックアップします。復元後は必須で、実行しないとコンポーネントが検証を通らない場合があります。",effect:"デバイスは読み取りのみ。ローカルの state/IM4M.bin と state/llb/ に書き込みます",need:"ramdisk 準備完了"},
+   volumes:{short:"ボリュームを作成",label:"System/Data ボリュームを作成",note:"現在のシステムの記録に従って System / Data ボリュームを準備します。Data は作り直し、足りないボリュームは記録のパーティション番号で作成し、System は消去します。",effect:"デバイス書き込み：Data を作り直し、System を消去",need:"ramdisk 準備完了"},
    rootfs:{short:"rootfs を書き込み",note:"ターゲットの System ボリュームを消去し、選択したバージョンの rootfs をストリーム書き込みします。約 20〜30 分かかります。",effect:"デバイス書き込み：ターゲットボリュームを消去して全量書き込み",need:"ramdisk 準備完了"},
    "patch-rootfs":{short:"patch を適用",label:"rootfs patch を適用",note:"ボリュームに overlay（脱獄と Cydia を含む）を書き込み、仕上げを行ってボリューム role を変更します。",effect:"デバイス書き込み：ファイル書き込み、ボリューム role の変更",need:"ramdisk 準備完了"},
    build:{short:"イメージをビルド",label:"ブートイメージをビルド",note:"iBSS / iBEC / DT / TC / KC → img4",effect:"ローカルの build ディレクトリのみ書き込み",need:"初回ビルドではデバイスを DFU にする必要があります（iBSS、iBEC の復号）"},
-   boot:{short:"システムを起動",note:"DFU 経由でブートチェーンを送信します。コンポーネントが不足していれば先に build します。",effect:"ブートチェーンを送信。デバイスのストレージには書き込みません",need:"デバイスが DFU 状態"},
-   all:{short:"エンドツーエンド",note:"init（iBSS/iBEC がなければ復号も）+ ramdisk + extract-im4m + volumes + rootfs + patch-rootfs + build + boot を実行",effect:"デバイス書き込み：ターゲットボリュームを消去して全量書き込み",need:"クリーンなデバイス（12.5.8 を復元したばかり、パーティション未変更）が DFU 状態"},
+   boot:{short:"システムを起動",note:"下で起動するシステムを選び、DFU 経由でブートチェーンを送信します。コンポーネントが不足していれば先に build します。",effect:"ブートチェーンを送信。デバイスのストレージには書き込みません",need:"デバイスが DFU 状態"},
+   all:{short:"エンドツーエンド",note:"init（iBSS/iBEC がなければ復号も）+ ramdisk + extract-im4m + volumes + rootfs + patch-rootfs + build + boot を実行",effect:"デバイス書き込み：ターゲットボリュームを消去して全量書き込み",need:"デバイスが DFU 状態で、選んだシステムのパーティションが確定済み（新規システムはカード上で確定）"},
    status:{short:"ボリューム role",note:"各ボリュームの apfs_role · ramdisk が必要"},
    list:{short:"選択を一覧表示",note:"現在選択中の patch"}
   }
@@ -818,9 +858,11 @@ const META={
  status:{group:'query'},
  list:{group:'query'}
 };
-const VOL_GATED=new Set(['volumes','rootfs','patch-rootfs','install','all']);
-let volCfg=null;
-let pendingRun=null;   // 等宗卷设置确认后继续执行的阶段 {stage, body}
+// 作用于某个系统的阶段（带 --system）；新建系统要先在卡片上确认分区
+const SYSTEM_STAGES=new Set(['volumes','rootfs','patch-rootfs','install','all','build','boot']);
+let pendingRun=null;   // 读完设备分区后要回到的阶段 {stage}
+let VS=null;           // /api/slots：系统、分区、设备
+let pendingSelect=null;
 const FEATURE_STAGES=new Set(['build','boot','patch-rootfs','install','all','list']);
 const RESULT_TEXT={run:'v-run',ok:'v-ok',dry:'v-ok',fail:'v-fail',stop:''};
 const MAX_LINES=5000;
@@ -850,13 +892,62 @@ async function j(u,o){
 /* ---------- 运行状态：全部从日志流推导，刷新页面后也能恢复 ---------- */
 const FLOW=STAGES.filter(id=>(META[id]||{}).group==='flow');
 const state={active:null,sub:null,activeDry:false,pending:false,stopping:false,online:true,startedAt:0,last:null,results:{}};
-let stopTimer=0,selected=FLOW[0],replaying=true,stepKey='';
+let stopTimer=0,selected=FLOW[0],replaying=true,stepKey='',bootKey=null,bootPickKey='';   // bootKey：null 跟随顶部目标，'12' 为原机
 const RUN_LINE=/^\$ .*n56patcher\.py (\S+)/,END_LINE=/阶段结束，退出码 (-?\d+)/,SUB_LINE=/^\[>\] (\S+)/;
 const label=id=>st(id,'label')||st(id,'short')||id;
 const rows={};
 const title=id=>st(id,'short')||id;
 const tagEl=m=>h('span',{class:'tag '+TAG_CLASS_OF[m.tag]},t('tag.'+m.tag));
 
+// 自定义管线：点阶段方块勾选，按流水线顺序依次执行；失败或停止即中断
+const diy=new Set(JSON.parse(localStorage.getItem('n56-diy')||'[]').filter(id=>FLOW.includes(id)));
+let queue=null;   // {stages,i}
+function diyList(){return FLOW.filter(id=>diy.has(id))}
+function diySeq(stages){return stages.map(id=>rows[id]?rows[id].num:id).join(' → ')}
+function saveDiy(){localStorage.setItem('n56-diy',JSON.stringify([...diy]))}
+function toggleDiy(id){
+ if(queue)return;
+ diy.has(id)?diy.delete(id):diy.add(id);
+ saveDiy();render();
+}
+function renderDiy(){
+ const list=diyList();
+ $('diy').hidden=!list.length;
+ $('diytip').hidden=!!list.length;
+ if(!list.length)return;
+ $('diyseq').textContent=t('diy.title')+' · '+diySeq(list);
+ $('diynote').textContent=queue?t('diy.progress',{n:queue.i+1,total:queue.stages.length}):t('diy.hint');
+ $('diyrun').disabled=isBusy()||!!queue||(list.some(s=>FEATURE_STAGES.has(s))&&!featsReady);
+ $('diyclear').disabled=!!queue;
+}
+async function runDiy(){
+ const stages=diyList();
+ if(!stages.length||isBusy()||queue)return;
+ if(isDraft()&&stages.some(s=>SYSTEM_STAGES.has(s))){notice('notice.diyDraft');return}
+ const body=payload(stages[0]);
+ const risky=stages.map(s=>META[s]||{}).filter(m=>m.confirm);
+ if(risky.length&&!body.dry&&!(await confirmRun(body,risky.find(m=>m.sev!=='edit')||risky[0],stages)))return;
+ queue={stages,i:0};
+ if(!(await launch(stages[0],body)))queue=null;
+ render();
+}
+function diyAdvance(stage,kind){
+ const q=queue;
+ if(!q||stage!==q.stages[q.i])return;
+ if(kind!=='ok'){
+  queue=null;
+  notice('notice.diyStop',{stage:label(stage),n:q.i+1,total:q.stages.length});
+  return;
+ }
+ if(++q.i>=q.stages.length){queue=null;notice('notice.diyDone',{seq:diySeq(q.stages)});return}
+ const next=q.stages[q.i];
+ selected=next;
+ setTimeout(async()=>{if(!(await launch(next,payload(next))))queue=null;render()},0);
+}
+$('diyrun').addEventListener('click',runDiy);
+$('llbmodesel').value=localStorage.getItem('n56-llbmode')||'';
+$('llbmodesel').addEventListener('change',()=>localStorage.setItem('n56-llbmode',$('llbmodesel').value));
+$('diyclear').addEventListener('click',()=>{diy.clear();saveDiy();render()});
 function nextFlow(id){
  const i=FLOW.indexOf(id);
  if(i<0)return null;
@@ -901,11 +992,13 @@ function finish(code){
  // 成功后选中下一步（只选中，不运行）；用户已切到别的阶段时不打扰
  if(kind==='ok'&&stage===selected){const n=nextFlow(stage);if(n)selected=n}
  vload();
- // 自动读分区的那次识别结束：成功就弹出宗卷设置，失败就放弃这次执行
+ // 新系统自动读分区的那次识别结束：成功就回到原阶段，在卡片上确认分区
  if(pendingRun&&stage==='slots'&&!replaying){
-  if(code===0)openVol();
-  else{pendingRun=null;notice('notice.volFail')}
+  const p=pendingRun;pendingRun=null;
+  if(code===0){selected=p.stage;notice('notice.allocReady',{stage:label(p.stage)})}
+  else notice('notice.volFail');
  }
+ if(!replaying)diyAdvance(stage,kind);
 }
 function isBusy(){return state.pending||!!state.active||!state.online||!$('target').value}
 function fmtTime(ms){
@@ -917,7 +1010,7 @@ function tickTimer(){
 }
 function setPad(pad,res){
  pad.className='pad'+(res?' r-'+res:'');
- const name={ok:'check',dry:'check',fail:'x',stop:'stop'}[res];
+ const name={ok:'check',dry:'check',pick:'check',fail:'x',stop:'stop'}[res];
  if(pad.dataset.ic!==(name||'')){
   pad.dataset.ic=name||'';
   pad.replaceChildren(...(name?[icon(name)]:[]));
@@ -925,7 +1018,7 @@ function setPad(pad,res){
 }
 function renderStep(){
  const m=META[selected]||{},res=state.results[selected];
- const key=lang+'|'+selected+'|'+res+'|'+volText();
+ const key=lang+'|'+selected+'|'+res+'|'+sysText();
  if(key!==stepKey){
   stepKey=key;
   const idx=FLOW.indexOf(selected);
@@ -936,25 +1029,206 @@ function renderStep(){
   $('stnote').textContent=st(selected,'note');
   const specs=[[t('spec.effect'),st(selected,'effect'),m.tone==='danger'?'v-warn':''],[t('spec.need'),st(selected,'need'),'']];
   if(m.sudo)specs.push([t('spec.perm'),t('permText'),'']);
-  if(VOL_GATED.has(selected))specs.push([t('spec.vol'),volText(),'']);
+  if(SYSTEM_STAGES.has(selected))specs.push([t('spec.sys'),sysText(),'']);
   specs.push([t('spec.result'),t('result.'+(res in RESULT_TEXT?res:'none')),RESULT_TEXT[res]||'']);
   $('stspec').replaceChildren(...specs.flatMap(([k,v,c])=>[h('dt',null,k),h('dd',{class:c},v)]));
  }
  const busy=isBusy(),notReady=FEATURE_STAGES.has(selected)&&!featsReady,dry=$('dry').checked,btn=$('run');
- btn.disabled=busy||notReady;
+ renderAlloc(busy);renderBootPick(busy);
+ const boot=selected==='boot'?bootEntry():null,name=title(selected)+(boot?' · '+boot.name:'');
+ const draft=isDraft()&&SYSTEM_STAGES.has(selected);
+ btn.disabled=busy||notReady||(selected==='boot'&&(!boot||boot.native&&dry))||(draft&&dry);
  btn.className='btn '+(m.tone==='danger'&&!dry?'danger':'primary');
- const text=state.active?t('btn.running',{stage:activeName()}):!state.online?t('btn.offline'):notReady?t('btn.loading'):t(dry?'btn.dry':'btn.run',{name:title(selected)});
+ const text=state.active?t('btn.running',{stage:activeName()}):!state.online?t('btn.offline'):notReady?t('btn.loading'):draft&&dry?t('btn.draftDry'):draft&&VS&&VS.session_identified?t('btn.alloc',{name}):t(dry?'btn.dry':'btn.run',{name});
  if(btn.dataset.text!==text){
   btn.dataset.text=text;
   btn.replaceChildren(icon('play'),h('span',null,text));
  }
 }
+// ---- 当前系统：顶部下拉的值是系统编号，或 new:<版本>（还没建的新系统）----
+function selVal(){return $('target').value}
+function isDraft(){return selVal().startsWith('new:')}
+function curSystem(){const v=selVal();return v&&!isDraft()&&VS&&VS.systems[v]?v:null}
+function curRecord(){const s=curSystem();return s?VS.systems[s]:null}
+function curVersion(){const v=selVal();if(!v||!VS)return null;return isDraft()?v.slice(4):(VS.systems[v]||{}).version||null}
+function curTarget(){const v=curVersion();return v&&VS?VS.versions[v].target:''}
+function defaultBootargs(){const v=curVersion();return v&&VS?VS.versions[v].bootargs||'':''}
+function bootargsValue(){const v=$('bootargs').value.trim();return v===defaultBootargs()?'':v}
+function fillBootargs(){
+ const rec=curRecord(),d=defaultBootargs();
+ $('bootargs').value=(rec&&rec.config.bootargs)||d;
+ $('bootargsHint').textContent=d?t('bootargsHint',{d}):'';
+}
+function idKey(id){return id.split('-').map(Number)}
+function sortedIds(){return Object.keys((VS&&VS.systems)||{}).sort((a,b)=>{const x=idKey(a),y=idKey(b);return x[0]-y[0]||x[1]-y[1]})}
+function sysLabel(id){
+ const r=VS.systems[id];
+ return [id,'iOS '+r.os_version,'s'+r.system+'/s'+r.data,r.config.jailbreak_mode,t(r.installed?'sys.installed':'sys.planned')].filter(Boolean).join(' · ');
+}
+function sysText(){
+ const r=curRecord();
+ if(r)return t('sys.summary',{id:curSystem(),sys:r.system,data:r.data,dp:r.config.data_protection})+' · '+t(r.installed?'sys.installed':'sys.planned');
+ const v=curVersion();
+ return v?t('sys.draft',{v:VS.versions[v].os_version}):'—';
+}
+function fillSystems(){
+ const sel=$('target');
+ let want=pendingSelect||sel.value;
+ if(!want){try{want=localStorage.getItem('n56-system')||''}catch(e){want=''}}
+ pendingSelect=null;
+ const ids=sortedIds(),vers=Object.keys(VS.versions);
+ sel.replaceChildren(...ids.map(id=>h('option',{value:id},sysLabel(id))),
+  h('optgroup',{label:t('sel.newGroup')},...vers.map(v=>h('option',{value:'new:'+v},t('sel.new',{v:VS.versions[v].os_version})))));
+ const values=[...ids,...vers.map(v=>'new:'+v)];
+ const before=sel.dataset.cur||'';
+ sel.value=values.includes(want)?want:(ids[0]||'new:'+vers[vers.length-1]);
+ sel.dataset.cur=sel.value;
+ return sel.value!==before;
+}
+function systemChanged(){
+ $('target').dataset.cur=selVal();
+ try{localStorage.setItem('n56-system',selVal())}catch(e){}
+ bootKey=null;allocKey='';loadFeats();renderVolSummary();render();
+}
+
+// ---- 新系统（或还没装的系统）的分区分配：直接在阶段卡片上选，不弹窗 ----
+let allocKey='';
+function allocOptions(current,forSystem){
+ const nums=new Set([...(VS.free||[]),...current.filter(Boolean)]);
+ const taken=new Set(Object.entries(VS.systems).filter(([id])=>id!==curSystem()).flatMap(([,r])=>[r.system,r.data]));
+ if(forSystem&&VS.native12&&!taken.has(1))nums.add(1);
+ return [...nums].sort((a,b)=>a-b).map(n=>{
+  const idn=(VS.identified||{})[n];
+  const desc=n===1?t('alloc.s1'):idn?(idn.name||idn.kind||'?'):t('alloc.new');
+  return h('option',{value:String(n)},'s'+n+' · '+desc);
+ });
+}
+function renderAlloc(busy){
+ const box=$('alloc'),r=curRecord();
+ const show=!!VS&&SYSTEM_STAGES.has(selected)&&(isDraft()||(r&&!r.installed));
+ box.hidden=!show;
+ if(!show)return;
+ const editable=!!VS.session_identified;
+ const key=[lang,selVal(),editable,JSON.stringify(VS.free),r?[r.system,r.data,r.config.data_protection].join():''].join('|');
+ if(key!==allocKey){
+  allocKey=key;
+  const v=curVersion(),info=VS.versions[v];
+  $('alloclab').textContent=r?t('alloc.titleSys',{id:curSystem()}):t('alloc.title',{v:info.os_version});
+  $('allocSysLab').textContent=t('alloc.sys');$('allocDataLab').textContent=t('alloc.data');$('allocDpLab').textContent=t('alloc.dp');
+  const free=VS.free||[];
+  const sysVal=r?r.system:free[0],dataVal=r?r.data:free[1];
+  $('allocSys').replaceChildren(...allocOptions([sysVal],true));
+  $('allocData').replaceChildren(...allocOptions([dataVal],false));
+  if(sysVal)$('allocSys').value=String(sysVal);
+  if(dataVal)$('allocData').value=String(dataVal);
+  $('allocDp').replaceChildren(...info.dp_modes.map(m=>h('option',{value:m},m+(m===info.dp?' ('+t('dlg.manifest')+')':''))));
+  $('allocDp').value=r?r.config.data_protection:info.dp;
+ }
+ for(const id of ['allocSys','allocData','allocDp'])$(id).disabled=busy||!editable;
+ allocNote();
+}
+function allocNote(){
+ const notes=[];
+ if(!VS.session_identified)notes.push(t('alloc.needIdentify'));
+ else{
+  const sys=+$('allocSys').value,data=+$('allocData').value;
+  if(sys===data)notes.push(t('alloc.same'));
+  if(sys===1)notes.push(t('alloc.s1note'));
+  if(!isDraft())notes.push(t('alloc.planned'));
+ }
+ if($('allocDp').value==='none')notes.push(t('alloc.noneDp'));
+ $('allocNote').textContent=notes.join(' ');
+}
+// 已建但未装的系统：改分区、改加密直接记入
+async function allocSave(){
+ allocNote();
+ const sid=curSystem();
+ if(!sid)return;
+ const r=await j('/api/systems/update',post({id:sid,system:+$('allocSys').value,data:+$('allocData').value,
+  config:{data_protection:$('allocDp').value}}));
+ if(!r.ok)notice('notice.req',{msg:r.error||''});
+ vload();
+}
+for(const id of ['allocSys','allocData','allocDp'])$(id).addEventListener('change',allocSave);
+function draftConfig(){
+ return {features:selectedFeats(),jailbreak_mode:selectedJailbreakMode()||null,
+  data_protection:$('allocDp').value,bootargs:bootargsValue()};
+}
+async function createDraft(){
+ const sys=+$('allocSys').value,data=+$('allocData').value;
+ if(!sys||!data||sys===data){notice('notice.req',{msg:t('alloc.same')});return false}
+ const r=await j('/api/systems/new',post({version:curVersion(),system:sys,data,config:draftConfig()}));
+ if(!r.ok){notice('notice.req',{msg:r.error||''});return false}
+ pendingSelect=r.id;
+ await vload();
+ return true;
+}
+
+// ---- 07 启动系统：原机 12 加全部系统，卡片内一组单选，按列自动换行；选中即切换当前系统 ----
+function bootEntries(){
+ if(!VS)return [];
+ const list=VS.native12?[{key:'12',label:'iOS 12.5.8',name:'iOS 12.5.8',meta:t('boot.native')+' · s1',native:true,ok:true}]:[];
+ for(const id of sortedIds()){
+  const r=VS.systems[id],b=r.boot;
+  const state=!r.installed?t('sys.planned'):!b?t('boot.unbuilt'):b.stale?t('boot.stale'):t('boot.built');
+  list.push({key:id,label:'iOS '+r.os_version,name:id+' · iOS '+r.os_version,ok:r.installed,
+   meta:[id,'s'+r.system+'/s'+r.data,r.config.jailbreak_mode,state].filter(Boolean).join(' · ')});
+ }
+ return list;
+}
+function bootChoice(){return bootKey||selVal()}
+function bootEntry(){return bootEntries().find(b=>b.key===bootChoice()&&b.ok)}
+function pickBoot(key){
+ if(key==='12')bootKey='12';
+ else{bootKey=null;if(selVal()!==key){$('target').value=key;systemChanged()}}
+ render();
+}
+function renderBootPick(busy){
+ const box=$('bootpick');
+ box.hidden=selected!=='boot';
+ if(box.hidden)return;
+ const list=bootEntries();
+ if(bootKey&&!list.some(b=>b.key===bootKey))bootKey=null;
+ const cur=bootChoice(),key=[lang,cur,busy,JSON.stringify(list),VS&&VS.llb_backup].join('|');
+ if(key===bootPickKey)return;
+ bootPickKey=key;
+ $('bootpicklab').textContent=t('boot.pick');
+ $('bootlist').replaceChildren(...(list.length?list.map(b=>{
+  const off=busy||!b.ok;
+  const input=h('input',{type:'radio',name:'bootsys',value:b.key,onchange:()=>pickBoot(b.key)});
+  input.checked=b.key===cur;input.disabled=off;
+  return h('label',{class:'bt'+(b.key===cur?' on':'')+(off?' dis':'')},input,h('b',null,b.label),h('small',null,b.meta));
+ }):[h('p',{class:'hint'},t('boot.none'))]));
+ const lb=$('llbBadge');
+ lb.textContent=vt(VS&&VS.llb_backup?'llbOk':'llbNo');
+ lb.className='tag '+(VS&&VS.llb_backup?'okt':'edit');
+ for(const [id,k] of [['btnLlbStatus','llb-status'],['btnLlbDfu','llb-dfu'],['btnLlbRestore','llb-restore']]){$(id).textContent=vt(k);$(id).disabled=busy}
+ if(!(VS&&VS.llb_backup))$('btnLlbRestore').disabled=true;
+ $('llbHint').textContent=vt('llbHint');
+}
+// 卡片上的设备操作（LLB）：和弹窗的 vact 一样交给 n56patcher.py，消息走主界面提示
+async function mact(body,confirmSpec){
+ if(isBusy())return;
+ if(confirmSpec&&!(await ask(...confirmSpec)))return;
+ notice();state.pending=true;render();
+ try{
+  const r=await postRoot('/api/slots/run',{...body,target:curTarget()},vt(body.action));
+  if(r.reason==='cancelled')notice('notice.pwCancel',{stage:vt(body.action)});
+  else if(!r.ok)notice('notice.req',{msg:r.reason||'busy'});
+ }catch(e){notice('notice.req',{msg:e.message})}
+ await pull();await pull();
+ state.pending=false;render();
+}
+$('btnLlbStatus').addEventListener('click',()=>mact({action:'llb-status'}));
+$('btnLlbDfu').addEventListener('click',()=>mact({action:'llb-dfu'},[vt('llb-dfu'),vt('llbDfuConfirm'),'edit']));
+$('btnLlbRestore').addEventListener('click',()=>mact({action:'llb-restore'},[vt('llb-restore'),vt('llbRestoreConfirm'),'edit']));
 function render(){
  const busy=isBusy();
  const combo=[...((META[selected]||{}).members||[]),...((META[state.active]||{}).members||[])];
  for(const id in rows){
   const {btn,pad,li}=rows[id],res=state.results[id],running=state.active===id||state.sub===id,on=selected===id;
-  if(pad)setPad(pad,running?'run':res==='run'?'':res);
+  // 运行中优先；勾进自定义管线的显示黄底对号；其余显示本次结果
+  if(pad)setPad(pad,running?'run':li&&diy.has(id)?'pick':res==='run'?'':res);
   if(btn.classList.contains('q')){
    btn.disabled=busy||(FEATURE_STAGES.has(id)&&!featsReady);
    btn.dataset.r=res==='run'?'':res||'';
@@ -970,6 +1244,9 @@ function render(){
   }
  }
  renderStep();
+ renderDiy();
+ $('llbmode').hidden=selected!=='all';
+ $('llbmodesel').disabled=busy;
  $('stop').disabled=!state.active||state.stopping||!state.online;
  $('stoptext').textContent=t(state.stopping?'stopping':'stop');
  let s='idle',text=t('pill.idle');
@@ -1136,14 +1413,16 @@ function renderFlags(){
  if(mode)flags.push(['palera1n · '+mode,jailbreakMeta.implemented.includes(mode)?'info':'risk']);
  if($('manual').checked)flags.push(['allow-manual','risk']);
  if($('noid').checked)flags.push([t('flagNoid'),'risk']);
- if(volCfg)flags.push(['s'+volCfg.system+'/s'+volCfg.data+' · '+volCfg.dp,volCfg.dp==='none'?'risk':'info']);
- if($('bootargs').value.trim())flags.push(['boot-args','info']);
+ const rec=curRecord();
+ if(rec)flags.push([curSystem()+' · s'+rec.system+'/s'+rec.data+' · '+rec.config.data_protection,rec.config.data_protection==='none'?'risk':'info']);
+ if(bootargsValue())flags.push(['boot-args','info']);
  if($('n66ipsw').value.trim())flags.push(['N66 IPSW','info']);
  if($('j96ipsw').value.trim())flags.push(['J96 IPSW','info']);
  $('flags').replaceChildren(...flags.map(([t,c])=>h('span',{class:'flag '+c},t)));
 }
 async function loadFeats(){
- const t=$('target').value,tok=++featToken,box=$('feats');
+ const t=curTarget(),tok=++featToken,box=$('feats');
+ if(!t)return;
  featsReady=false;
  jailbreakMeta={available:false,modes:[],default:'rootless',implemented:[]};
  setFeatMsg('feat.loading');
@@ -1152,14 +1431,18 @@ async function loadFeats(){
  try{d=await j('/api/features?target='+encodeURIComponent(t))}
  catch(e){if(tok===featToken){setFeatMsg('feat.loadFail');refreshFeats()}return}
  if(tok!==featToken)return;
- featDefault=d.sel;featMsg='';
  jailbreakMeta=d.jailbreak||{available:false,modes:[],default:'rootless',implemented:[]};
- const preferred=jailbreakPrefs[t]||jailbreakMeta.default||'rootless';
+ const layout=new Set(jailbreakMeta.layout_features||[]);
+ featDefault=d.sel.filter(f=>!layout.has(f));featMsg='';
+ // 已有系统：勾选、越狱方式、boot-args 都是它自己记住的配置；新系统用目标默认值
+ const rec=curRecord(),chosen=rec?rec.config.features:d.sel;
+ const preferred=(rec&&rec.config.jailbreak_mode)||jailbreakPrefs[selVal()]||jailbreakMeta.default||'rootless';
  $('jailbreakmode').value=jailbreakMeta.modes.includes(preferred)?preferred:'rootless';
- const names=[...new Set([...d.all,...d.sel])].filter(f=>!(jailbreakMeta.available&&f==='rootless')).sort();
+ fillBootargs();
+ const names=[...new Set([...d.all,...d.sel,...chosen])].filter(f=>!layout.has(f)).sort();
  box.replaceChildren(...names.map(f=>{
-  const input=h('input',{type:'checkbox','data-f':f,autocomplete:'off',onchange:refreshFeats});
-  input.checked=d.sel.includes(f);
+  const input=h('input',{type:'checkbox','data-f':f,autocomplete:'off',onchange:()=>{refreshFeats();saveConfigSoon()}});
+  input.checked=chosen.includes(f);
   return h('label',{class:'chip'},input,h('span',null,f));
  }));
  if(!names.length)setFeatMsg('feat.none');
@@ -1167,19 +1450,33 @@ async function loadFeats(){
  refreshFeats();render();
 }
 async function loadTargets(){
- const ts=await j('/api/targets');
- $('target').replaceChildren(...ts.map(t=>h('option',null,t)));
+ await vload();
+ if(!VS)return;
  targetsLoaded=true;
- render();
- loadFeats();
- vload();
+ systemChanged();
 }
-function setAllFeats(fn){for(const c of featInputs())c.checked=fn(c.dataset.f);refreshFeats()}
-$('target').addEventListener('change',()=>{loadFeats();vload()});
+// 已有系统：抽屉里的改动（feature、越狱方式、boot-args）记进它的配置，启动包随之过期、启动时自动重建
+let saveTimer=0;
+function saveConfigSoon(){
+ const sid=curSystem();
+ if(!sid||!featsReady)return;
+ clearTimeout(saveTimer);
+ saveTimer=setTimeout(async()=>{
+  try{
+   const r=await j('/api/systems/update',post({id:sid,config:{features:selectedFeats(),
+    jailbreak_mode:selectedJailbreakMode()||null,bootargs:bootargsValue()}}));
+   if(!r.ok)notice('notice.req',{msg:r.error||''});
+  }catch(e){notice('notice.req',{msg:e.message})}
+  vload();
+ },400);
+}
+function setAllFeats(fn){for(const c of featInputs())c.checked=fn(c.dataset.f);refreshFeats();saveConfigSoon()}
+$('target').addEventListener('change',systemChanged);
+$('bootargs').addEventListener('change',()=>{if(!$('bootargs').value.trim())$('bootargs').value=defaultBootargs();saveConfigSoon()});
 $('featall').addEventListener('click',()=>setAllFeats(()=>true));
 $('featdef').addEventListener('click',()=>setAllFeats(f=>featDefault.includes(f)));
 $('dry').addEventListener('change',render);
-$('jailbreakmode').addEventListener('change',()=>{jailbreakPrefs[$('target').value]=$('jailbreakmode').value;syncJailbreakMode();renderFlags()});
+$('jailbreakmode').addEventListener('change',()=>{jailbreakPrefs[selVal()]=$('jailbreakmode').value;syncJailbreakMode();renderFlags();saveConfigSoon()});
 const drawer=$('drawer');
 for(const id of ['fsum','openopts'])$(id).addEventListener('click',()=>drawer.showModal());
 $('closeopts').addEventListener('click',()=>drawer.close());
@@ -1195,11 +1492,13 @@ function mkStages(){
   const m=META[id]||{},g=m.group||'query';
   if(g==='flow'){
    const pad=h('span',{class:'pad'}),num=String(++flowNum).padStart(2,'0');
-   const btn=h('button',{type:'button',class:'node'+(m.tone?' t-'+m.tone:''),onclick:()=>select(id)},pad,
+   pad.title=t('diy.padTip');
+   const btn=h('button',{type:'button',class:'node'+(m.tone?' t-'+m.tone:''),
+    onclick:e=>{if(e.target.closest('.pad'))toggleDiy(id);else select(id)}},pad,
     h('span',{class:'n-num'},num),h('b',{class:'n-name'},title(id)),h('span',{class:'n-id'},id),
     m.tag?tagEl(m):null);
    const li=h('li',null,btn);
-   rows[id]={btn,pad,li};
+   rows[id]={btn,pad,li,num};
    $('chain').append(li);
   }else if(g==='combo'){
    const pad=h('span',{class:'pad'});
@@ -1215,22 +1514,26 @@ function mkStages(){
  }
 }
 function payload(stage){
- return {stage,target:$('target').value,features:selectedFeats(),
+ const system=stage==='boot'&&bootKey==='12'?'12':(curSystem()||'');
+ return {stage,target:curTarget(),system,features:selectedFeats(),
   dry:$('dry').checked,manual:$('manual').checked,noid:$('noid').checked,
-  bootargs:$('bootargs').value,dp:'',jailbreak_mode:selectedJailbreakMode(),
-  n66ipsw:$('n66ipsw').value,j96ipsw:$('j96ipsw').value};
+  jailbreak_mode:selectedJailbreakMode(),n66ipsw:$('n66ipsw').value,j96ipsw:$('j96ipsw').value,
+  llb_mode:stage==='all'?$('llbmodesel').value:''};
 }
-function confirmRun(body,meta){
- const edit=meta.sev==='edit',dlg=$('dlg'),items=[[t('dlg.stage'),body.stage],[t('dlg.target'),body.target]];
+function confirmRun(body,meta,seq){
+ const stages=seq||[body.stage];
+ const edit=meta.sev==='edit',dlg=$('dlg'),rec=curRecord(),items=[[t('dlg.stage'),seq?stages.map(s=>(rows[s]?rows[s].num+' ':'')+s).join(' → '):body.stage],[t('dlg.target'),body.target]];
  dlg.dataset.sev=edit?'edit':'wipe';
- if(FEATURE_STAGES.has(body.stage))items.push(['features',body.features.join(', ')||t('feat.base')]);
- if(body.jailbreak_mode)items.push([t('jbMode'),body.jailbreak_mode]);
- if(VOL_GATED.has(body.stage))items.push([t('spec.vol'),volText()]);
- items.push(['boot-args',body.bootargs.trim()||t('dlg.manifest')]);
+ if(stages.some(s=>SYSTEM_STAGES.has(s)))items.push([t('spec.sys'),sysText()]);
+ if(stages.some(s=>FEATURE_STAGES.has(s)))items.push(['features',(rec?rec.config.features:body.features).join(', ')||t('feat.base')]);
+ const mode=rec?rec.config.jailbreak_mode:body.jailbreak_mode;
+ if(mode)items.push([t('jbMode'),mode]);
+ items.push(['boot-args',(rec&&rec.config.bootargs)||(defaultBootargs()+' ('+t('dlg.manifest')+')')]);
  if(body.n66ipsw.trim())items.push(['N66 IPSW',body.n66ipsw.trim()]);
  if(body.j96ipsw.trim())items.push(['J96 IPSW',body.j96ipsw.trim()]);
+ if(body.llb_mode)items.push([t('dlg.llb'),t('llbMode.'+body.llb_mode)]);
  if(body.manual)items.push(['allow-manual',t('dlg.on')]);
- $('dlgtitle').textContent=t(edit?'dlg.titleEdit':'dlg.titleWipe',{name:label(body.stage)});
+ $('dlgtitle').textContent=t(edit?'dlg.titleEdit':'dlg.titleWipe',{name:seq?t('diy.title'):label(body.stage)});
  $('dlgnote').textContent=(body.stage==='all'?t('dlg.clean')+' ':'')+t(edit?'dlg.noteEdit':'dlg.noteWipe',{ready:t(meta.ready)});
  $('dlgrows').replaceChildren(...items.flatMap(([k,v])=>[h('dt',null,k),h('dd',null,v)]));
  $('dlgrows').hidden=false;
@@ -1248,18 +1551,21 @@ $('noticex').addEventListener('click',()=>notice());
 $('run').addEventListener('click',()=>run(selected));
 async function run(stage){
  if(isBusy()||(FEATURE_STAGES.has(stage)&&!featsReady))return;
+ // 新系统：本次还没读过设备分区就先进 ramdisk 读，读完回到这张卡片确认分区；确认即建系统记录
+ if(SYSTEM_STAGES.has(stage)&&isDraft()&&stage!=='boot'){
+  if(!VS.session_identified){await readPartitionsThen(stage);return}
+  if(!(await createDraft()))return;
+ }
  const body=payload(stage),meta=META[stage]||{};
  if(meta.confirm&&!body.dry&&!(await confirmRun(body,meta)))return;
- // 还没有宗卷设置：先进 ramdisk 读分区，读完自动弹出宗卷设置，确认后再继续这个阶段
- if(VOL_GATED.has(stage)&&!body.dry&&!volCfg){await readPartitionsThen(stage,body);return}
  await launch(stage,body);
 }
-async function readPartitionsThen(stage,body){
- pendingRun={stage,body};
+async function readPartitionsThen(stage){
+ pendingRun={stage};
  notice('notice.volAuto',{stage:label(stage)});
  state.pending=true;render();
  try{
-  const r=await postRoot('/api/slots/run',{action:'identify',target:body.target},vt('identify'));
+  const r=await postRoot('/api/slots/run',{action:'identify',target:curTarget()},vt('identify'));
   if(r.reason==='cancelled'){pendingRun=null;notice('notice.pwCancel',{stage:label(stage)})}
   else if(!r.ok){pendingRun=null;notice('notice.volFail')}
  }catch(e){pendingRun=null;notice('notice.req',{msg:e.message})}
@@ -1267,19 +1573,23 @@ async function readPartitionsThen(stage,body){
  state.pending=false;render();
 }
 async function launch(stage,body){
+ let started=false;
  notice();
  state.pending=true;render();
  if(matchMedia('(max-width:999px)').matches)$('logpanel').scrollIntoView();
  try{
   const r=await postRoot('/api/run',body,label(stage));
   if(r.reason==='cancelled')notice('notice.pwCancel',{stage:label(stage)});
-  else if(r.reason==='need-volumes'){volCfg=null;await readPartitionsThen(stage,body);return}
+  else if(r.reason==='need-system')notice('notice.needSys',{stage:label(stage)});
+  else if(!r.ok&&r.error)notice('notice.req',{msg:r.error});
+  started=!!r.ok;
  }catch(e){
   notice('notice.req',{msg:e.message});
  }
  // 起跑那一行已在后端入缓冲；再拉两次（第一次可能复用发请求前的那轮）后才解除 pending
  await pull();await pull();
  state.pending=false;render();
+ return started;
 }
 $('stop').addEventListener('click',async()=>{
  state.stopping=true;render();
@@ -1292,62 +1602,66 @@ $('stop').addEventListener('click',async()=>{
 });
 
 const VT={
-"zh-CN":{title:"宗卷设置",gateTitle:"读取设备分区",gate:"宗卷设置以设备上的实际分区为准，识别完成前不给任何默认值。设备进入 ramdisk 后点「识别分区（设备）」（设备在 DFU 时会先自动进入 ramdisk）。",gateDone:"已识别设备分区。分区有变动（格式化、删除、刷机）后请重新识别。",unsupported:"当前目标不支持宗卷安装。",planTitle:"本次安装 · iOS {v}（{target}）",sysLabel:"System 分区",dataLabel:"Data 分区",dpLabel:"Data 加密",newVol:"新建",overwrite12:"覆盖 iOS 12，需要 donor 快照",confirmVol:"确认宗卷设置",confirmAndRun:"确认并继续：{stage}",confirmedTag:"已确认",volSaved:"宗卷设置已确认，现在可以安装。",noteNew:"{list} 会在安装时新建。",noteExisting:"所选分区上的现有内容会在安装时清空。",noteNone:"Data 不加密：iCloud 备份等依赖内容保护的功能不可用。",sameSlice:"System 与 Data 不能是同一个分区。",sub:"分区先声明用途再建立；s3 基带永不格式化；s1、s2 只能格式化后另作他用",back:"← 返回主界面",
- tDevice:"设备",rebind:"改绑",deviceUnbound:"未绑定（连接设备后自动绑定）",rebindConfirm:"改绑会把宗卷记录切换到当前连接的设备，原快照保留。确认？",keepData:"保留 Data 原数据",keepExp:"实验性",keepHint:"实验性：不清空 Data 卷，依赖 iOS 13 对原有 keybag 的兼容，未在设备上验证。",confirmKeep:"安装 iOS {v}（保留 Data 原数据，实验性）？Sys 仍会被清空。",donorOk:"donor 快照可用",donorNo:"donor 快照不可用",
- deviceHint:"设备 ID 是 DFU 阶段读取的 ECID，自动绑定，不再手动填写。快照按它分目录保存在 state/donors/。",
- tSlices:"分区与用途",cSlice:"分区",cPurpose:"用途",cContent:"实际内容",cPerm:"权限",cAction:"操作",
- format:"格式化",clear:"清除用途",delete:"删除",assign:"设定",confirmDelete:"确认删除 {s}？号码将释放，不再复用。",confirmPair:"{s} 属于已装版本：将同时删除该版本的 Sys 与 Data，号码释放且不再复用。继续？",
- tHint:"用途是你的声明；实际内容是分区上物理存在的东西。覆盖原机 12 System 前必须先完成 donor 快照。",
- tVersions:"版本",vVersion:"版本",vStatus:"状态",vSlices:"分区",vAction:"操作",
- plan:"计划",install:"安装",boot:"启动此系统",rebuild:"重建启动包",
- statusNone:"未装",statusOk:"已装",statusStale:"启动包过期",statusBlocked:"不可安装",
- tIdent:"分区识别",identify:"识别分区（设备）",identHint:"需要设备进入 SSH ramdisk（sudo）。System 看 SystemVersion，Data 看安装时写入的标记。",tDonor:"donor 快照",verify:"校验快照",snapshot:"从设备生成快照",donorDeviceHint:"快照需要设备进入 SSH ramdisk（需要 sudo）。",
- tLog:"输出",stop:"停止",running:"已开始，输出见下方控制台。",busy:"有阶段正在运行，等它结束后再试。",cancelled:"已取消：需要管理员密码。",toConsole:"查看控制台",
- wrongSlice:"分区号格式应为 s4 这样",none:"（清除）",noDevice:"先设置设备ID",
- confirmFormat:"确认清空 {s} 的全部内容？此操作不可撤销。",confirmInstall:"确认安装 iOS {v}？将清空对应分区。",
- confirmBoot:"启动会重新发送启动链，设备需进入 DFU。继续？",adopt:"认领",confirmAdopt:"认领 iOS {v}：会检查 Sys 版本，并在 Data 卷写入版本标记。继续？",planBlocked:"阻塞：",ready:"可执行",installed:"已记录为已装",notCommitted:"未提交，仅可建空分区"},
-"en":{title:"Volume settings",gateTitle:"Read device partitions",gate:"Volume settings follow the partitions actually on the device; no defaults are offered until they are identified. With the device in ramdisk, click Identify (device). A device in DFU enters ramdisk first.",gateDone:"Device partitions identified. Identify again after formatting, deleting or restoring.",unsupported:"This target does not support slot installs.",planTitle:"This install · iOS {v} ({target})",sysLabel:"System partition",dataLabel:"Data partition",dpLabel:"Data encryption",newVol:"new",overwrite12:"overwrites iOS 12; needs a donor snapshot",confirmVol:"Confirm volume settings",confirmAndRun:"Confirm and continue: {stage}",confirmedTag:"Confirmed",volSaved:"Volume settings confirmed. You can install now.",noteNew:"{list} will be created during install.",noteExisting:"Existing content on the chosen partitions is erased during install.",noteNone:"Data unencrypted: features that need content protection, such as iCloud backup, will not work.",sameSlice:"System and Data must be different partitions.",sub:"Declare each partition's purpose first; s3 baseband is never formatted; s1 and s2 can only be formatted and repurposed",back:"← Back",
- tDevice:"Device",rebind:"Rebind",deviceUnbound:"not bound (bound automatically when the device connects)",rebindConfirm:"Rebinding switches the volume record to the connected device. The existing snapshot is kept. Continue?",keepData:"Keep Data contents",keepExp:"experimental",keepHint:"Experimental: Data is not erased. Depends on iOS 13 accepting the original keybag; not verified on a device.",confirmKeep:"Install iOS {v} keeping Data contents (experimental)? Sys is still erased.",donorOk:"donor snapshot ready",donorNo:"donor snapshot not ready",
- deviceHint:"The device ID is the ECID read in DFU and bound automatically. Snapshots are stored per ID under state/donors/.",
- tSlices:"Partitions and purposes",cSlice:"Slice",cPurpose:"Purpose",cContent:"Actual content",cPerm:"Permissions",cAction:"Actions",
- format:"Format",clear:"Clear purpose",delete:"Delete",assign:"Set",confirmDelete:"Delete {s}? Its number is released and never reused.",confirmPair:"{s} belongs to an installed version: both its Sys and Data will be deleted; numbers are released and never reused. Continue?",
- tHint:"Purpose is your declaration; content is what is physically on the partition. Overwriting the original 12 System needs a donor snapshot first.",
- tVersions:"Versions",vVersion:"Version",vStatus:"Status",vSlices:"Slices",vAction:"Actions",
- plan:"Plan",install:"Install",boot:"Boot this system",rebuild:"Rebuild boot pack",
- statusNone:"not installed",statusOk:"installed",statusStale:"boot pack stale",statusBlocked:"not installable",
- tIdent:"Identify partitions",identify:"Identify (device)",identHint:"Needs the device in SSH ramdisk (sudo). System is read from SystemVersion; Data from the marker written at install.",tDonor:"donor snapshot",verify:"Verify snapshot",snapshot:"Snapshot from device",donorDeviceHint:"Snapshotting needs the device in SSH ramdisk (sudo).",
- tLog:"Output",stop:"Stop",running:"Started. Output is in the console below.",busy:"A stage is running. Try again when it finishes.",cancelled:"Cancelled: the administrator password is required.",toConsole:"Show console",
- wrongSlice:"Slice must look like s4",none:"(clear)",noDevice:"Set device ID first",
- confirmFormat:"Erase all content of {s}? This cannot be undone.",confirmInstall:"Install iOS {v}? The matching partitions will be erased.",
- confirmBoot:"Boot re-sends the boot chain; the device must be in DFU. Continue?",adopt:"Adopt",confirmAdopt:"Adopt iOS {v}: checks the Sys version and writes a version marker on Data. Continue?",planBlocked:"Blocked: ",ready:"ready",installed:"recorded as installed",notCommitted:"not committed; empty volume only"},
-"zh-TW":{title:"宗卷設定",gateTitle:"讀取裝置分區",gate:"宗卷設定以裝置上的實際分區為準，識別完成前不提供任何預設值。裝置進入 ramdisk 後點「識別分區（裝置）」（裝置在 DFU 時會先自動進入 ramdisk）。",gateDone:"已識別裝置分區。分區有變動（格式化、刪除、刷機）後請重新識別。",unsupported:"目前目標不支援宗卷安裝。",planTitle:"本次安裝 · iOS {v}（{target}）",sysLabel:"System 分區",dataLabel:"Data 分區",dpLabel:"Data 加密",newVol:"新建",overwrite12:"覆寫 iOS 12，需要 donor 快照",confirmVol:"確認宗卷設定",confirmAndRun:"確認並繼續：{stage}",confirmedTag:"已確認",volSaved:"宗卷設定已確認，現在可以安裝。",noteNew:"{list} 會在安裝時新建。",noteExisting:"所選分區上的現有內容會在安裝時清空。",noteNone:"Data 不加密：iCloud 備份等依賴內容保護的功能無法使用。",sameSlice:"System 與 Data 不能是同一個分區。",sub:"分區先宣告用途再建立；s3 基頻永不格式化；s1、s2 只能格式化後另作他用",back:"← 返回主介面",
- tDevice:"裝置",rebind:"改綁",deviceUnbound:"未綁定（連接裝置後自動綁定）",rebindConfirm:"改綁會把宗卷記錄切換到目前連接的裝置，原快照保留。確認？",keepData:"保留 Data 原資料",keepExp:"實驗性",keepHint:"實驗性：不清空 Data 卷，依賴 iOS 13 對原有 keybag 的相容性，未在裝置上驗證。",confirmKeep:"安裝 iOS {v}（保留 Data 原資料，實驗性）？Sys 仍會被清空。",donorOk:"donor 快照可用",donorNo:"donor 快照不可用",
- deviceHint:"裝置 ID 是 DFU 階段讀取的 ECID，自動綁定。快照依它分目錄存放在 state/donors/。",
- tSlices:"分區與用途",cSlice:"分區",cPurpose:"用途",cContent:"實際內容",cPerm:"權限",cAction:"操作",
- format:"格式化",clear:"清除用途",delete:"刪除",assign:"設定",confirmDelete:"確認刪除 {s}？號碼將釋放，不再復用。",confirmPair:"{s} 屬於已裝版本：將同時刪除該版本的 Sys 與 Data，號碼釋放且不再復用。繼續？",
- tHint:"用途是你的宣告；實際內容是分區上實際存在的東西。覆寫原機 12 System 前必須先完成 donor 快照。",
- tVersions:"版本",vVersion:"版本",vStatus:"狀態",vSlices:"分區",vAction:"操作",
- plan:"計畫",install:"安裝",boot:"啟動此系統",rebuild:"重建啟動包",
- statusNone:"未裝",statusOk:"已裝",statusStale:"啟動包過期",statusBlocked:"不可安裝",
- tIdent:"分區識別",identify:"識別分區（裝置）",identHint:"需要裝置進入 SSH ramdisk（sudo）。System 看 SystemVersion，Data 看安裝時寫入的標記。",tDonor:"donor 快照",verify:"校驗快照",snapshot:"從裝置生成快照",donorDeviceHint:"快照需要裝置進入 SSH ramdisk（需要 sudo）。",
- tLog:"輸出",stop:"停止",running:"已開始，輸出見下方主控台。",busy:"有階段正在執行，等它結束後再試。",cancelled:"已取消：需要管理員密碼。",toConsole:"查看主控台",
- wrongSlice:"分區號格式應為 s4",none:"（清除）",noDevice:"先設定裝置ID",
- confirmFormat:"確認清空 {s} 的全部內容？此操作無法復原。",confirmInstall:"確認安裝 iOS {v}？對應分區將被清空。",
- confirmBoot:"啟動會重新發送啟動鏈，裝置需進入 DFU。繼續？",adopt:"認領",confirmAdopt:"認領 iOS {v}：會檢查 Sys 版本，並在 Data 卷寫入版本標記。繼續？",planBlocked:"阻塞：",ready:"可執行",installed:"已記錄為已裝",notCommitted:"未提交，僅可建空分區"},
-"ja":{title:"ボリューム設定",gateTitle:"デバイスのパーティションを読み取る",gate:"ボリューム設定はデバイス上の実際のパーティションに基づきます。識別するまで既定値は表示しません。デバイスを ramdisk にしてから「識別（デバイス）」を押してください（DFU のデバイスは先に ramdisk に入ります）。",gateDone:"デバイスのパーティションを識別済みです。フォーマット・削除・復元の後はもう一度識別してください。",unsupported:"このターゲットはボリュームインストールに対応していません。",planTitle:"今回のインストール · iOS {v}（{target}）",sysLabel:"System パーティション",dataLabel:"Data パーティション",dpLabel:"Data の暗号化",newVol:"新規",overwrite12:"iOS 12 を上書き。donor スナップショットが必要",confirmVol:"ボリューム設定を確定",confirmAndRun:"確定して続行：{stage}",confirmedTag:"確定済み",volSaved:"ボリューム設定を確定しました。インストールできます。",noteNew:"{list} はインストール時に作成されます。",noteExisting:"選んだパーティションの既存の内容はインストール時に消去されます。",noteNone:"Data を暗号化しません：iCloud バックアップなど、コンテンツ保護が必要な機能は使えません。",sameSlice:"System と Data は別のパーティションにしてください。",sub:"パーティションは用途を宣言してから作成します。s3 ベースバンドは決してフォーマットしません。s1・s2 はフォーマットして別用途にのみ使えます",back:"← 戻る",
- tDevice:"デバイス",rebind:"付け替え",deviceUnbound:"未バインド（接続時に自動でバインド）",rebindConfirm:"付け替えると宗卷記録が接続中のデバイスに切り替わります。既存のスナップショットは残ります。続けますか？",keepData:"Data の内容を保持",keepExp:"実験的",keepHint:"実験的：Data を消去しません。元の keybag を iOS 13 が受け入れることに依存し、デバイスでは未検証です。",confirmKeep:"Data の内容を保持して iOS {v} をインストール（実験的）？Sys は引き続き消去されます。",donorOk:"donor スナップショット利用可",donorNo:"donor スナップショット未準備",
- deviceHint:"デバイスIDは DFU で読み取った ECID を自動でバインドします。スナップショットは state/donors/ に保存されます。",
- tSlices:"パーティションと用途",cSlice:"パーティション",cPurpose:"用途",cContent:"実際の内容",cPerm:"権限",cAction:"操作",
- format:"フォーマット",clear:"用途をクリア",delete:"削除",assign:"設定",confirmDelete:"{s} を削除しますか？番号は解放され、再利用されません。",confirmPair:"{s} はインストール済みバージョンに属します。その Sys と Data を両方削除します。番号は解放され再利用されません。続けますか？",
- tHint:"用途はあなたの宣言、実際の内容はパーティション上の実体です。元の 12 System を上書きするには先に donor スナップショットが必要です。",
- tVersions:"バージョン",vVersion:"バージョン",vStatus:"状態",vSlices:"パーティション",vAction:"操作",
- plan:"計画",install:"インストール",boot:"このシステムを起動",rebuild:"ブートパックを再構築",
- statusNone:"未インストール",statusOk:"インストール済み",statusStale:"ブートパック失効",statusBlocked:"インストール不可",
- tIdent:"パーティション識別",identify:"識別（デバイス）",identHint:"デバイスを SSH ramdisk にする必要があります（sudo）。System は SystemVersion、Data はインストール時のマーカーで判定します。",tDonor:"donor スナップショット",verify:"スナップショットを検証",snapshot:"デバイスから作成",donorDeviceHint:"作成にはデバイスを SSH ramdisk にする必要があります（sudo）。",
- tLog:"出力",stop:"停止",running:"開始しました。出力は下のコンソールに表示されます。",busy:"ステージが実行中です。終わってからもう一度試してください。",cancelled:"キャンセルしました：管理者パスワードが必要です。",toConsole:"コンソールを表示",
- wrongSlice:"パーティション番号は s4 の形式で",none:"（クリア）",noDevice:"先にデバイスIDを設定",
- confirmFormat:"{s} の内容をすべて消去しますか？元に戻せません。",confirmInstall:"iOS {v} をインストールしますか？対応するパーティションは消去されます。",
- confirmBoot:"起動はブートチェーンを再送します。デバイスは DFU である必要があります。続けますか？",adopt:"引き取り",confirmAdopt:"iOS {v} を引き取ります：System のバージョンを確認し、Data にマーカーを書き込みます。続けますか？",planBlocked:"ブロック：",ready:"実行可能",installed:"インストール済みとして記録",notCommitted:"未提出。空のボリュームのみ"}
+"zh-CN":{title:"系统与分区",sub:"每个系统占一对分区（System + Data），编号与分区号都取最小空号；s3 基带永不格式化，s2 原机 Data 不给系统用",
+ gateTitle:"读取设备分区",gate:"还没在本次读取设备分区。新建系统、认领前先点「识别分区（设备）」（设备在 DFU 时会先自动进入 ramdisk）。",gateDone:"本次已读取设备分区。分区有变动（删除、刷机）后请重新识别。",identify:"识别分区（设备）",
+ tSystems:"系统",cId:"系统",cSlices:"分区",cConfig:"配置",cStatus:"状态",cAction:"操作",
+ installed:"已装",planned:"未装",adopted:"认领",configUnknown:"配置未知（按目标默认）",bootNone:"启动包未构建",bootStale:"启动包过期",bootBuilt:"启动包已构建",
+ select:"切换到它",boot:"启动",rebuild:"重建启动包",delete:"删除",noSystems:"还没有系统。在顶部选「新建 iOS …」，执行写盘阶段时会在卡片上分配分区。",
+ sysHint:"新建系统在主界面顶部下拉里选；配置（feature、越狱方式、boot-args）在选项抽屉里改，改完自动记入当前系统。",
+ confirmBoot:"启动会重新发送启动链，设备需进入 DFU。继续？",confirmDelete:"删除 {id}：设备上的 s{sys}、s{data} 两个卷会被删除（s1 只清空），记录与启动包一并删除。不可撤销，继续？",
+ tOrphans:"设备上未记录的系统",cSystemVol:"System 卷",cDataVol:"Data 卷",adopt:"认领",orphanHint:"识别到的系统卷不属于任何记录（例如旧版本装的）。认领时会检查 System 版本，并在 Data 卷写入新系统编号。",
+ confirmAdopt:"认领 iOS {v}：检查 System 版本，并在 Data 卷写入系统编号。继续？",
+ tSlices:"分区明细",cSlice:"分区",cVolume:"设备上的卷",cBelongs:"属于",cContent:"实际内容",empty:"（空）",format:"格式化",needDonor:"覆盖原机 12 System 前必须先完成 donor 快照",
+ confirmFormat:"确认清空 {s} 的全部内容？此操作不可撤销。",sliceHint:"分区随系统一起分配和删除；这里只读，只有 s1/s2 原机分区可以单独格式化。",
+ tDevice:"设备与 donor 快照",rebind:"改绑",deviceUnbound:"未绑定（连接设备后自动绑定）",rebindConfirm:"改绑会把记录切换到当前连接的设备，原快照保留。确认？",donorOk:"donor 快照可用",donorNo:"donor 快照不可用",
+ verify:"校验快照",snapshot:"从设备生成快照",deviceHint:"设备 ID 是 DFU 阶段读取的 ECID，自动绑定。快照按它分目录保存在 state/donors/，覆盖 s1 前必须有。",
+ running:"已开始，输出见下方控制台。",busy:"有阶段正在运行，等它结束后再试。",cancelled:"已取消：需要管理员密码。",toConsole:"查看控制台",
+ llbOk:"已备份原版",llbNo:"无原版备份","llb-status":"查看","llb-dfu":"默认进 DFU","llb-restore":"恢复正常开机",llbHint:"「默认进 DFU」把 LLB 位置换成开机 logo，之后每次开机都停在 DFU，任何系统（含原机 12）都在上面选了再启动。原版 LLB 在重提 IM4M 时自动备份到 state/llb/，「恢复正常开机」写回它。",llbDfuConfirm:"LLB 位置将换成 logo：之后开机默认进 DFU，任何系统（含 iOS 12）都要经本工具启动。继续？",llbRestoreConfirm:"LLB 位置将写回本机原版备份，恢复正常开机。继续？"},
+"en":{title:"Systems and partitions",sub:"Each system takes a pair of partitions (System + Data); IDs and partition numbers use the lowest free number; s3 baseband is never formatted and s2 (stock Data) is never given to a system",
+ gateTitle:"Read device partitions",gate:"Device partitions have not been read in this session. Click Identify (device) before creating or adopting a system (a device in DFU enters ramdisk first).",gateDone:"Device partitions read in this session. Identify again after deleting volumes or restoring.",identify:"Identify (device)",
+ tSystems:"Systems",cId:"System",cSlices:"Partitions",cConfig:"Configuration",cStatus:"Status",cAction:"Actions",
+ installed:"installed",planned:"not installed",adopted:"adopted",configUnknown:"configuration unknown (target defaults)",bootNone:"boot chain not built",bootStale:"boot chain outdated",bootBuilt:"boot chain built",
+ select:"Switch to it",boot:"Boot",rebuild:"Rebuild boot chain",delete:"Delete",noSystems:"No systems yet. Pick “New iOS …” in the top menu; partitions are assigned on the stage card when a disk-writing stage runs.",
+ sysHint:"Create systems from the top menu. Its configuration (features, jailbreak mode, boot-args) is edited in the Options drawer and saved to the current system automatically.",
+ confirmBoot:"Boot re-sends the boot chain; the device must be in DFU. Continue?",confirmDelete:"Delete {id}: volumes s{sys} and s{data} are deleted on the device (s1 is only erased), together with its record and boot chain. This cannot be undone. Continue?",
+ tOrphans:"Unrecorded systems on the device",cSystemVol:"System volume",cDataVol:"Data volume",adopt:"Adopt",orphanHint:"These system volumes belong to no record (for example, installed by an older version). Adopting checks the System version and writes the new system ID on the Data volume.",
+ confirmAdopt:"Adopt iOS {v}: checks the System version and writes the system ID on Data. Continue?",
+ tSlices:"Partition details",cSlice:"Partition",cVolume:"Volume on device",cBelongs:"Belongs to",cContent:"Content",empty:"(empty)",format:"Format",needDonor:"A donor snapshot is required before overwriting the stock iOS 12 System",
+ confirmFormat:"Erase all content of {s}? This cannot be undone.",sliceHint:"Partitions are assigned and deleted together with their system. This list is read-only; only the stock partitions s1/s2 can be formatted on their own.",
+ tDevice:"Device and donor snapshot",rebind:"Rebind",deviceUnbound:"Not bound (binds automatically when a device connects)",rebindConfirm:"Rebinding switches the record to the connected device. The old snapshot is kept. Continue?",donorOk:"donor snapshot ready",donorNo:"no donor snapshot",
+ verify:"Verify snapshot",snapshot:"Snapshot from device",deviceHint:"The device ID is the ECID read in DFU and is bound automatically. Snapshots are stored per ID under state/donors/ and are required before overwriting s1.",
+ running:"Started. Output is in the console below.",busy:"A stage is running. Try again when it finishes.",cancelled:"Cancelled: the administrator password is required.",toConsole:"Show console",
+ llbOk:"stock backed up",llbNo:"no stock backup","llb-status":"Check","llb-dfu":"Default to DFU","llb-restore":"Restore normal boot",llbHint:"“Default to DFU” replaces the LLB area with the boot logo, so the device stops in DFU on every power-on; pick any system above (stock iOS 12 included) and boot it. The stock LLB is backed up to state/llb/ whenever the IM4M is re-extracted; “Restore normal boot” writes it back.",llbDfuConfirm:"The LLB area will be replaced with the logo: the device will start in DFU by default and every system (including iOS 12) must be booted by this tool. Continue?",llbRestoreConfirm:"The LLB area will be restored from this device's stock backup, restoring normal boot. Continue?"},
+"zh-TW":{title:"系統與分區",sub:"每個系統佔一對分區（System + Data），編號與分區號都取最小空號；s3 基頻永不格式化，s2 原機 Data 不給系統使用",
+ gateTitle:"讀取裝置分區",gate:"本次尚未讀取裝置分區。新建系統、認領前先點「識別分區（裝置）」（裝置在 DFU 時會先自動進入 ramdisk）。",gateDone:"本次已讀取裝置分區。分區有變動（刪除、刷機）後請重新識別。",identify:"識別分區（裝置）",
+ tSystems:"系統",cId:"系統",cSlices:"分區",cConfig:"設定",cStatus:"狀態",cAction:"操作",
+ installed:"已安裝",planned:"未安裝",adopted:"認領",configUnknown:"設定未知（依目標預設）",bootNone:"啟動包未建置",bootStale:"啟動包過期",bootBuilt:"啟動包已建置",
+ select:"切換到它",boot:"啟動",rebuild:"重建啟動包",delete:"刪除",noSystems:"還沒有系統。在頂部選「新建 iOS …」，執行寫入磁碟的階段時會在卡片上分配分區。",
+ sysHint:"新建系統在主介面頂部下拉選單裡選；設定（feature、越獄方式、boot-args）在選項抽屜裡改，改完自動記入目前系統。",
+ confirmBoot:"啟動會重新發送啟動鏈，裝置需進入 DFU。繼續？",confirmDelete:"刪除 {id}：裝置上的 s{sys}、s{data} 兩個卷會被刪除（s1 只清空），記錄與啟動包一併刪除。無法復原，繼續？",
+ tOrphans:"裝置上未記錄的系統",cSystemVol:"System 卷",cDataVol:"Data 卷",adopt:"認領",orphanHint:"識別到的系統卷不屬於任何記錄（例如舊版本安裝的）。認領時會檢查 System 版本，並在 Data 卷寫入新系統編號。",
+ confirmAdopt:"認領 iOS {v}：檢查 System 版本，並在 Data 卷寫入系統編號。繼續？",
+ tSlices:"分區明細",cSlice:"分區",cVolume:"裝置上的卷",cBelongs:"屬於",cContent:"實際內容",empty:"（空）",format:"格式化",needDonor:"覆寫原機 12 System 前必須先完成 donor 快照",
+ confirmFormat:"確認清空 {s} 的全部內容？此操作無法復原。",sliceHint:"分區隨系統一起分配與刪除；這裡唯讀，只有 s1/s2 原機分區可以單獨格式化。",
+ tDevice:"裝置與 donor 快照",rebind:"改綁",deviceUnbound:"未綁定（連接裝置後自動綁定）",rebindConfirm:"改綁會把記錄切換到目前連接的裝置，原快照保留。確認？",donorOk:"donor 快照可用",donorNo:"donor 快照不可用",
+ verify:"校驗快照",snapshot:"從裝置生成快照",deviceHint:"裝置 ID 是 DFU 階段讀取的 ECID，自動綁定。快照依它分目錄存放在 state/donors/，覆寫 s1 前必須有。",
+ running:"已開始，輸出見下方主控台。",busy:"有階段正在執行，等它結束後再試。",cancelled:"已取消：需要管理員密碼。",toConsole:"查看主控台",
+ llbOk:"已備份原版",llbNo:"無原版備份","llb-status":"查看","llb-dfu":"預設進 DFU","llb-restore":"恢復正常開機",llbHint:"「預設進 DFU」把 LLB 位置換成開機 logo，之後每次開機都停在 DFU，任何系統（含原機 12）都在上方選好再啟動。原版 LLB 在重新提取 IM4M 時自動備份到 state/llb/，「恢復正常開機」寫回它。",llbDfuConfirm:"LLB 位置將換成 logo：之後開機預設進 DFU，任何系統（含 iOS 12）都要經本工具啟動。繼續？",llbRestoreConfirm:"LLB 位置將寫回本機原版備份，恢復正常開機。繼續？"},
+"ja":{title:"システムとパーティション",sub:"各システムはパーティションを 1 組（System + Data）使います。番号とパーティション番号は空いている最小のものを使います。s3 ベースバンドは決してフォーマットせず、s2（純正 Data）はシステムに使いません",
+ gateTitle:"デバイスのパーティションを読み取る",gate:"このセッションではまだパーティションを読み取っていません。システムの新規作成や引き取りの前に「識別（デバイス）」を押してください（DFU のデバイスは先に ramdisk に入ります）。",gateDone:"このセッションでパーティションを読み取り済みです。削除や復元の後はもう一度識別してください。",identify:"識別（デバイス）",
+ tSystems:"システム",cId:"システム",cSlices:"パーティション",cConfig:"構成",cStatus:"状態",cAction:"操作",
+ installed:"インストール済み",planned:"未インストール",adopted:"引き取り",configUnknown:"構成不明（ターゲット既定）",bootNone:"ブートチェーン未ビルド",bootStale:"ブートチェーンが古い",bootBuilt:"ブートチェーンビルド済み",
+ select:"これに切り替え",boot:"起動",rebuild:"ブートチェーンを再ビルド",delete:"削除",noSystems:"まだシステムがありません。上部のメニューで「新規 iOS …」を選ぶと、書き込みステージの実行時にカード上でパーティションを割り当てます。",
+ sysHint:"システムの新規作成は上部のメニューから。構成（feature、脱獄方式、boot-args）はオプションのドロワーで変更し、現在のシステムに自動で保存されます。",
+ confirmBoot:"起動はブートチェーンを再送します。デバイスは DFU である必要があります。続けますか？",confirmDelete:"{id} を削除：デバイス上の s{sys} と s{data} を削除し（s1 は消去のみ）、記録とブートチェーンも削除します。元に戻せません。続けますか？",
+ tOrphans:"記録のないシステム",cSystemVol:"System ボリューム",cDataVol:"Data ボリューム",adopt:"引き取る",orphanHint:"どの記録にも属さないシステムボリュームです（旧バージョンでインストールしたものなど）。引き取ると System のバージョンを確認し、Data に新しいシステム番号を書き込みます。",
+ confirmAdopt:"iOS {v} を引き取ります：System のバージョンを確認し、Data にシステム番号を書き込みます。続けますか？",
+ tSlices:"パーティション詳細",cSlice:"パーティション",cVolume:"デバイス上のボリューム",cBelongs:"所属",cContent:"実際の内容",empty:"（空）",format:"フォーマット",needDonor:"純正 iOS 12 の System を上書きする前に donor スナップショットが必要です",
+ confirmFormat:"{s} の内容をすべて消去しますか？元に戻せません。",sliceHint:"パーティションはシステムと一緒に割り当て・削除されます。ここは読み取り専用で、単独でフォーマットできるのは純正の s1/s2 だけです。",
+ tDevice:"デバイスと donor スナップショット",rebind:"再バインド",deviceUnbound:"未バインド（デバイス接続時に自動バインド）",rebindConfirm:"再バインドすると記録を接続中のデバイスに切り替えます。古いスナップショットは残ります。続けますか？",donorOk:"donor スナップショットあり",donorNo:"donor スナップショットなし",
+ verify:"スナップショットを検証",snapshot:"デバイスから作成",deviceHint:"デバイス ID は DFU で読み取った ECID で、自動でバインドされます。スナップショットは ID ごとに state/donors/ に保存され、s1 を上書きする前に必要です。",
+ running:"開始しました。出力は下のコンソールに表示されます。",busy:"ステージが実行中です。終わってからもう一度試してください。",cancelled:"キャンセルしました：管理者パスワードが必要です。",toConsole:"コンソールを表示",
+ llbOk:"純正をバックアップ済み",llbNo:"純正バックアップなし","llb-status":"確認","llb-dfu":"既定で DFU 起動","llb-restore":"通常起動に戻す",llbHint:"「既定で DFU 起動」は LLB 領域を起動ロゴに置き換え、電源を入れるたびに DFU で止まるようにします。どのシステム（純正 iOS 12 を含む）も上で選んで起動します。純正 LLB は IM4M 再抽出時に state/llb/ へ自動バックアップされ、「通常起動に戻す」で書き戻します。",llbDfuConfirm:"LLB 領域をロゴに置き換えます。以後は既定で DFU に入り、どのシステム（iOS 12 を含む）もこのツールで起動する必要があります。続けますか？",llbRestoreConfirm:"LLB 領域をこのデバイスの純正バックアップで書き戻し、通常起動に戻します。続けますか？"},
 };
 /* ---------- 管理员密码（未以 sudo 启动时） ---------- */
 function askPassword(what,bad){
@@ -1393,13 +1707,12 @@ function ask(title,note,sev){
  return new Promise(res=>dlg.addEventListener('close',()=>res(dlg.returnValue==='go'),{once:true}));
 }
 
-/* ---------- 宗卷设置（弹窗） ---------- */
+/* ---------- 系统与分区（弹窗） ---------- */
 function vt(k,vars){
  const s=(VT[lang]||{})[k]??VT['zh-CN'][k]??k;
  return vars?s.replace(/\{(\w+)\}/g,(m,x)=>x in vars?vars[x]:m):s;
 }
 const vol=$('vol');
-let VS=null;
 function applyVol(){for(const e of vol.querySelectorAll('[data-v]'))e.textContent=vt(e.dataset.v)}
 function vbtn(text,onclick,disabled,title){
  const b=h('button',{type:'button',class:'btn sm'},text);
@@ -1408,206 +1721,100 @@ function vbtn(text,onclick,disabled,title){
  b.addEventListener('click',onclick);
  return b;
 }
-function purposeLabel(p){return p.value+(p.installable?'':' ('+vt('notCommitted')+')')}
 function vmsg(text){$('vmsg').textContent=text||''}
 async function vload(){
- try{VS=await j('/api/slots?target='+encodeURIComponent($('target').value));volCfg=VS.session.config;renderVolSummary();vrender();render()}
- catch(e){vmsg(t('notice.req',{msg:e.message}))}
+ try{
+  VS=await j('/api/slots');
+  const changed=fillSystems();
+  if(changed&&targetsLoaded)systemChanged();
+  renderVolSummary();vrender();render();
+ }catch(e){vmsg(t('notice.req',{msg:e.message}))}
 }
 function vrender(){
  if(!VS)return;
- const sess=VS.session;
- $('vgatenote').textContent=vt(sess.identified?'gateDone':'gate');
- $('vunsupported').hidden=sess.supported;
- $('vdetails').hidden=!sess.identified;
- $('vplanbox').hidden=!(sess.identified&&sess.proposal);
- if(!sess.identified)return;
+ $('vgatenote').textContent=vt(VS.session_identified?'gateDone':'gate');
  $('deviceText').textContent=VS.device_id||vt('deviceUnbound');
  const db=$('donorBadge');
  db.textContent=vt(VS.donor_ready?'donorOk':'donorNo');
  db.className='tag '+(VS.donor_ready?'okt':'edit');
- // 分区与用途
- const rowsS=[];
- for(const k of Object.keys(VS.slices).sort((a,b)=>a-b)){
-  const purpose=VS.slices[k],content=VS.content[k],rule=VS.protection[k]||{format:false,delete:false,why:''};
-  const sel=h('select',{'aria-label':vt('cPurpose')+' s'+k,autocomplete:'off'},h('option',{value:''},vt('none')),
-   ...VS.purposes.map(p=>h('option',{value:p.value},purposeLabel(p))));
-  sel.value=purpose||'';
-  sel.disabled=k==='3';
-  sel.addEventListener('change',()=>vassign('s'+k,sel.value||null));
-  const idn=(VS.identified||{})[k];
-  let text=content||'—';
-  if(idn&&!idn.skipped&&idn.kind)text+='  ·  '+idn.kind+(idn.build?' '+idn.build:'')+(idn.marker?' [marker '+idn.marker+']':'');
-  const blockedFormat=!rule.format||(content==='12 Sys'&&!VS.donor_ready);
-  rowsS.push(h('tr',null,
-   h('td',{class:'mono'},'s'+k),
-   h('td',null,h('span',{class:'sel'},sel)),
-   h('td',{class:'mono'},text),
-   h('td',{class:'v-mut'},(rule.format?'✓ ':'✗ ')+vt('format')+' · '+(rule.delete?'✓ ':'✗ ')+vt('delete')),
+ // 系统
+ const rows=sortedIds().map(id=>{
+  const r=VS.systems[id],c=r.config,b=r.boot;
+  let status=r.installed?vt('installed'):vt('planned');
+  if(r.adopted)status+=' · '+vt('adopted');
+  if(r.installed)status+=' · '+(!b?vt('bootNone'):b.stale?vt('bootStale'):vt('bootBuilt'));
+  if(r.pair&&r.pair.status&&r.pair.status!=='ok')status+=' · '+(r.pair.status==='unknown'?'? ':'! ')+r.pair.note;
+  const conf=[c.data_protection,c.jailbreak_mode,c.features.length+' features',c.bootargs?'boot-args':'',r.config_unknown?vt('configUnknown'):''].filter(Boolean).join(' · ');
+  return h('tr',null,
+   h('td',{class:'mono'},id+' · iOS '+r.os_version),
+   h('td',{class:'mono'},'s'+r.system+' / s'+r.data),
+   h('td',{class:'v-mut'},conf),
+   h('td',{class:r.installed?(b&&!b.stale?'v-ok':'v-warn'):'v-mut'},status),
    h('td',{class:'vacts'},
-    vbtn(vt('format'),()=>vformat(k),blockedFormat,rule.why),
-    vbtn(vt('clear'),()=>vassign('s'+k,null),k==='1'||k==='2'||k==='3'),
-    vbtn(vt('delete'),()=>vdelete(k),!rule.delete,rule.why))));
- }
- $('slices').replaceChildren(...rowsS);
- $('pairs').textContent=Object.entries(VS.pairs||{}).map(([v,p])=>'iOS '+v+': '+p.note).join('\n');
- const np=$('newPurpose'),keep=np.value;
- np.replaceChildren(...VS.purposes.map(p=>h('option',{value:p.value},purposeLabel(p))));
- if(keep)np.value=keep;
- // 版本
- const rowsV=[];
- for(const v of Object.keys(VS.versions)){
-  const info=VS.versions[v],rec=VS.installed[v],boot=VS.boot[v],pair=(VS.pairs||{})[v];
-  let status=rec?(boot&&boot.stale?vt('statusStale'):vt('statusOk')):(info.implemented?vt('statusNone'):vt('statusBlocked'));
-  if(pair&&pair.status!=='ok'&&rec)status+=' · '+(pair.status==='unknown'?'?':'!')+' '+pair.note;
-  if(!info.implemented)status+=' · '+(info.reason||'');
-  const cls=rec?(boot&&boot.stale?'v-warn':'v-ok'):'v-mut';
-  const keepBox=h('input',{type:'checkbox',id:'keep-'+v,autocomplete:'off'});
-  const acts=[
-   vbtn(vt('plan'),()=>vplan(v)),
-   vbtn(vt('install'),()=>vinstall(v),!info.implemented||!!rec),
-   h('label',{class:'vkeep',title:vt('keepHint')},keepBox,h('span',null,vt('keepData')+' ('+vt('keepExp')+')')),
-   vbtn(vt('boot'),()=>vact({action:'boot',version:v},[vt('boot')+' · iOS '+v,vt('confirmBoot'),'edit']),!rec),
-   vbtn(vt('rebuild'),()=>vact({action:'rebuild',version:v}),!rec)];
-  if(!rec)acts.push(vbtn(vt('adopt'),()=>vact({action:'adopt',version:v},[vt('adopt')+' · iOS '+v,vt('confirmAdopt',{v}),'edit']),
-   !Object.values(VS.slices).includes(v+' Sys')));
-  rowsV.push(h('tr',null,
-   h('td',{class:'mono'},'iOS '+v),
-   h('td',{class:cls},status),
-   h('td',{class:'mono'},rec?'s'+rec.system+' / s'+rec.data:'—'),
-   h('td',{class:'vacts'},...acts)));
- }
- $('versions').replaceChildren(...rowsV);
- renderPlanCard();
+    vbtn(vt('select'),()=>{vol.close();$('target').value=id;systemChanged()},selVal()===id),
+    vbtn(vt('boot'),()=>vact({action:'boot',id},[vt('boot')+' · '+id,vt('confirmBoot'),'edit']),!r.installed),
+    vbtn(vt('rebuild'),()=>vact({action:'rebuild',id}),!r.installed),
+    vbtn(vt('delete'),()=>vact({action:'delete',id},[vt('delete')+' · '+id,vt('confirmDelete',{id,sys:r.system,data:r.data}),'wipe']))));
+ });
+ $('systems').replaceChildren(...(rows.length?rows:[h('tr',null,h('td',{colspan:'5',class:'v-mut'},vt('noSystems')))]));
+ // 设备上有、但不属于任何系统的系统卷：可以认领
+ const owned=new Set(Object.values(VS.systems).flatMap(r=>[r.system,r.data]));
+ const ident=VS.identified||{};
+ const loose=Object.keys(ident).map(Number).filter(n=>n>3&&!owned.has(n)||n===1&&!VS.native12&&!owned.has(1));
+ const sysVols=loose.filter(n=>ident[n].kind==='System'&&VS.versions[ident[n].version]);
+ const dataVols=loose.filter(n=>ident[n].kind!=='System');
+ $('orphanbox').hidden=!sysVols.length;
+ $('orphans').replaceChildren(...sysVols.map(n=>{
+  const v=ident[n].version,name=ident[n].name||'';
+  const guess=dataVols.find(m=>(ident[m].name||'')===name.replace(/^System/,'Data'))??dataVols.find(m=>m===n+1)??dataVols[0];
+  const sel=h('select',{autocomplete:'off','aria-label':vt('cDataVol')},
+   ...dataVols.map(m=>h('option',{value:String(m)},'s'+m+' · '+(ident[m].name||ident[m].kind||'?'))));
+  if(guess!==undefined)sel.value=String(guess);
+  return h('tr',null,
+   h('td',{class:'mono'},'s'+n+' · '+name+' · iOS '+VS.versions[v].os_version),
+   h('td',null,h('span',{class:'sel'},sel)),
+   h('td',{class:'vacts'},vbtn(vt('adopt'),()=>vact({action:'adopt',version:v,system:'s'+n,data:'s'+sel.value},
+    [vt('adopt')+' · s'+n,vt('confirmAdopt',{v:VS.versions[v].os_version}),'edit']),!dataVols.length)));
+ }));
+ // 分区明细（只读）；只有 s1/s2 原机分区保留格式化
+ $('slices').replaceChildren(...VS.slices.map(row=>{
+  const n=row.slice,idn=ident[n]||{};
+  const vol=[idn.name,idn.kind&&idn.kind!==idn.name?idn.kind:'',idn.build,idn.marker?'['+idn.marker+']':''].filter(Boolean).join(' · ')||'—';
+  const blocked=row.content==='12 Sys'&&!VS.donor_ready;
+  return h('tr',null,
+   h('td',{class:'mono'},'s'+n),
+   h('td',{class:'mono'},vol),
+   h('td',{class:'mono'},row.belongs||'—'),
+   h('td',{class:'mono'},row.known?(row.content||vt('empty')):'—'),
+   h('td',{class:'vacts'},...(n===1||n===2?[vbtn(vt('format'),()=>vact({action:'format',slice:'s'+n},
+    [vt('format')+' · s'+n,vt('confirmFormat',{s:'s'+n}),'wipe']),blocked,blocked?vt('needDonor'):row.protection.why)]:[])));
+ }));
 }
-async function vassign(slice,value){
- try{
-  const r=await j('/api/slots/assign',post({slice,purpose:value}));
-  vmsg(r.ok?'':(r.error||''));
-  if(r.ok)vload();
- }catch(e){vmsg(t('notice.req',{msg:e.message}))}
-}
-function vformat(k){vact({action:'format',slice:'s'+k},[vt('format')+' · s'+k,vt('confirmFormat',{s:'s'+k}),'wipe'])}
-function vinstall(v){
- const keep=!!($('keep-'+v)||{}).checked;
- vact({action:'install',version:v,keep},[vt('install')+' · iOS '+v,vt(keep?'confirmKeep':'confirmInstall',{v}),'wipe']);
-}
-function vdelete(k){
- const pair=Object.values(VS.installed||{}).some(r=>r.system===Number(k)||r.data===Number(k));
- vact({action:'delete',slice:'s'+k,pair},[vt('delete')+' · s'+k,vt(pair?'confirmPair':'confirmDelete',{s:'s'+k}),'wipe']);
-}
-async function vplan(v){
- const p=$('plan');
- p.hidden=false;
- let r;
- try{r=await j('/api/slots/plan',post({version:v}))}
- catch(e){p.textContent=t('notice.req',{msg:e.message});return}
- if(r.error){p.textContent=r.error;return}
- const lines=[vt('plan')+' · iOS '+v+' · '+(r.status==='ready'?vt('ready'):r.status)];
- if(r.blocked)lines.push(vt('planBlocked')+r.blocked);
- if(r.note)lines.push(r.note);
- if(r.capacity_note)lines.push(r.capacity_note);
- for(const s of r.steps||[])lines.push('  '+s.op+(s.slice!==undefined?' s'+s.slice:'')+(s.purpose?'  ('+s.purpose+')':'')+(s.from?'  from '+s.from:''));
- p.textContent=lines.join('\n');
-}
-// 宗卷操作也是交给 n56patcher.py 的一个阶段：输出进主控制台，结束后刷新本弹窗
+// 设备操作交给 n56patcher.py slots：输出进主控制台，结束后刷新
 async function vact(body,confirmSpec){
  if(isBusy()){vmsg(vt('busy'));return}
- body={...body,target:$('target').value};
+ body={...body,target:curTarget()};
  if(confirmSpec&&!(await ask(...confirmSpec)))return;
  let r;
- try{r=await postRoot('/api/slots/run',body,vt(body.action==='rebind'?'rebind':body.action==='identify'?'identify':body.action==='snapshot'?'snapshot':body.action))}
+ try{r=await postRoot('/api/slots/run',body,vt(body.action))}
  catch(e){vmsg(t('notice.req',{msg:e.message}));return}
  if(r.reason==='cancelled'){vmsg(vt('cancelled'));return}
  vmsg(r.ok?vt('running'):r.reason==='busy'?vt('busy'):(r.reason||''));
  await pull();
 }
 $('btnRebind').addEventListener('click',()=>vact({action:'rebind'},[vt('rebind'),vt('rebindConfirm'),'edit']));
-$('btnAssign').addEventListener('click',()=>{
- const s=$('newSlice').value.trim();
- if(!/^s\d+$/.test(s)){vmsg(vt('wrongSlice'));return}
- vassign(s,$('newPurpose').value);
-});
 $('btnVerify').addEventListener('click',()=>vact({action:'verify'}));
 $('btnSnapshot').addEventListener('click',()=>vact({action:'snapshot'}));
 $('btnIdentify').addEventListener('click',()=>vact({action:'identify'}));
 $('vol2console').addEventListener('click',()=>{vol.close();$('logpanel').scrollIntoView({block:'nearest'})});
 $('openvol').addEventListener('click',()=>{drawer.close();openVol()});
-// ---- 宗卷优先：本次安装卡片、摘要、打开入口 ----
-function volText(){
- return volCfg?t('vol.summary',{v:volCfg.version,sys:volCfg.system,data:volCfg.data,dp:volCfg.dp}):t('vol.none');
-}
-function renderVolSummary(){$('volsum').textContent=volText();renderFlags()}
+function renderVolSummary(){$('volsum').textContent=VS?sysText():'';renderFlags()}
 function openVol(){vmsg('');if(!vol.open)vol.showModal();vload()}
-let planKey='';
-// 设备上没有（识别结果里不存在）的号，安装时新建
-function isNewSlice(n){return !((VS.identified||{})[n])}
-function sliceOptions(p,cfg){
- // 候选：建议值、已确认值 + 设备上识别到的卷（s2 原机 Data、s3 基带除外）
- const ident=VS.identified||{};
- const nums=new Set([...p.new,p.system,p.data,...(cfg?[cfg.system,cfg.data]:[]),...Object.keys(ident).map(Number)]);
- return [...nums].filter(n=>n!==2&&n!==3).sort((a,b)=>a-b).map(n=>{
-  const v=ident[n]||{};
-  let desc=isNewSlice(n)?vt('newVol'):[v.name,v.kind!==v.name?v.kind:'',v.version?'iOS '+v.version:'',v.marker?'['+v.marker+']':''].filter(Boolean).join(' · ');
-  if(n===1)desc+=' · '+vt('overwrite12');
-  return [n,'s'+n+' · '+desc];
- });
-}
-function renderPlanCard(){
- const sess=VS.session,p=sess.proposal,cfg=sess.config;
- if(!p)return;
- $('vplantitle').textContent=vt('planTitle',{v:p.version,target:p.target});
- const key=JSON.stringify([p,cfg,lang]);
- if(key!==planKey){
-  planKey=key;
-  const opts=sliceOptions(p,cfg);
-  for(const [id,val] of [['vsys',cfg?cfg.system:p.system],['vdata',cfg?cfg.data:p.data]]){
-   $(id).replaceChildren(...opts.map(([n,label])=>h('option',{value:String(n)},label)));
-   $(id).value=String(val);
-  }
-  $('vdp').replaceChildren(...p.dp_modes.map(m=>h('option',{value:m},m+(m===p.dp_default?' ('+t('dlg.manifest')+')':''))));
-  $('vdp').value=cfg?cfg.dp:p.dp;
- }
- updatePlanNote();
-}
-function updatePlanNote(){
- const p=VS.session.proposal,cfg=VS.session.config;
- const sys=+$('vsys').value,data=+$('vdata').value,dp=$('vdp').value;
- const fresh=[sys,data].filter(isNewSlice);
- const notes=[];
- if(fresh.length)notes.push(vt('noteNew',{list:fresh.map(n=>'s'+n).join('、')}));
- if(fresh.length<2)notes.push(vt('noteExisting'));
- if(dp==='none')notes.push(vt('noteNone'));
- if(sys===data)notes.push(vt('sameSlice'));
- $('vplannote').textContent=notes.join(' ');
- const same=cfg&&cfg.system===sys&&cfg.data===data&&cfg.dp===dp;
- $('vconfirmed').replaceChildren(...(same?[h('span',{class:'tag okt'},vt('confirmedTag'))]:[]));
- $('btnConfirmVol').disabled=sys===data||isBusy();
- $('btnConfirmVol').textContent=pendingRun?vt('confirmAndRun',{stage:label(pendingRun.stage)}):vt('confirmVol');
-}
-for(const id of ['vsys','vdata','vdp'])$(id).addEventListener('change',updatePlanNote);
-$('btnConfirmVol').addEventListener('click',async()=>{
- const body={target:$('target').value,system:+$('vsys').value,data:+$('vdata').value,dp:$('vdp').value};
- try{
-  const r=await j('/api/slots/confirm',post(body));
-  if(!r.ok){vmsg(r.error||'');return}
-  planKey='';
-  await vload();
-  vmsg(vt('volSaved'));
-  if(pendingRun){
-   const next=pendingRun;
-   pendingRun=null;
-   vol.close();
-   await launch(next.stage,next.body);
-  }
- }catch(e){vmsg(t('notice.req',{msg:e.message}))}
-});
 
 $('closevol').addEventListener('click',()=>vol.close());
 vol.addEventListener('click',e=>{if(e.target===vol)vol.close()});
 vol.addEventListener('close',()=>{
  if(location.hash==='#volumes')history.replaceState(null,'',location.pathname);
- if(pendingRun){notice('notice.volCancel',{stage:label(pendingRun.stage)});pendingRun=null}
 });
 
 /* ---------- 启动 ---------- */
@@ -1624,163 +1831,92 @@ $('lang').addEventListener('change',e=>{
  applyStatic();mkStages();
  if(featMsg)$('feats').textContent=t(featMsg);
  refreshFeats();renderFlags();renderLogMeta();renderNotice();render();
- applyVol();vrender();renderVolSummary();
+ applyVol();if(VS)fillSystems();allocKey='';vrender();renderVolSummary();render();
 });
 applyStatic();applyVol();mkStages();render();refreshFeats();loop();
-vload();
 if(location.hash==='#volumes')openVol();
 setInterval(tickTimer,250);
 </script></body></html>"""
 
 
-# ---------------------------------------------------------------- 宗卷设置（主页面里的弹窗）
-# 分区用途声明、权限、donor 快照、安装与启动包。所有写操作要么直接改宗卷记录（不碰设备），
-# 要么交给 n56patcher.py slots / boot / build 执行，输出进主控制台。
+# ---------------------------------------------------------------- 系统与分区
+# 系统记录（core/slots.py）的读写。改记录不碰设备；设备操作交给 n56patcher.py slots 执行，输出进主控制台。
 
-
-
-def target_version(target):
+def systems_payload():
     from core import slots
-    return next((v for v, t in slots.VERSION_TARGETS.items() if t == target), None)
-
-
-def volume_proposal(state, target):
-    """按目标给出宗卷默认值（只在本次已识别设备分区后调用）。
-
-    宗卷记录里已有该版本的 Sys/Data 优先；其次是设备上识别到的同版本卷（System 按系统版本，
-    Data 按安装标记或卷名）；都没有就在设备与记录里最大的分区号之后新建。
-    Data 保护模式：记录里选过的优先，否则用目标默认值。
-    """
-    from core import slots
-    from core.context import load_target
-    version = target_version(target)
-    if version is None:
-        return None
-    identified = {int(k): v for k, v in state.get("identified", {}).items()}
-    sys_value, data_value = slots.purpose(version, "Sys"), slots.purpose(version, "Data")
-    system = (slots.slices_of(state, sys_value) or [None])[0]
-    data = (slots.slices_of(state, data_value) or [None])[0]
-    if system is None:
-        system = next((k for k, v in sorted(identified.items()) if k not in (2, 3)
-                       and v.get("kind") == "System" and v.get("version") == version), None)
-    if data is None:
-        data = next((k for k, v in sorted(identified.items()) if k not in (2, 3)
-                     and v.get("kind") == "Data" and v.get("marker") == version), None)
-    if data is None:
-        data = next((k for k, v in sorted(identified.items()) if v.get("name") == f"Data{version}"), None)
-    taken = set(identified) | {int(k) for k in state["slices"]} | {int(k) for k in state.get("content", {})}
-    taken |= set(state.get("released", [])) | {3}
-    following = max(taken) + 1
-    new = []
-    if system is None:
-        system = following
-        following += 1
-        new.append(system)
-    if data is None:
-        data = following
-        new.append(data)
-    default_dp = load_target(target).get("data_protection", "encrypted")
-    return {"version": version, "target": target, "system": system, "data": data, "new": new,
-            "dp": slots.data_protection_of(state, version, default_dp), "dp_default": default_dp,
-            "dp_modes": load_target(target).get("data_protection_modes", ["encrypted"])}
-
-
-def volume_confirm(body):
-    """确认宗卷设置：把 Sys/Data 用途声明到所选分区、记下 Data 保护模式，并解锁写盘阶段。"""
-    from core import slots
-    from core.slots_cli import STATE_PATH
-    target = body.get("target", "")
-    version = target_version(target)
-    try:
-        if not VOL_SESSION["identified"]:
-            raise slots.SlotError("先识别设备分区")
-        if version is None:
-            raise slots.SlotError(f"{target} 不支持宗卷安装")
-        system, data = int(body["system"]), int(body["data"])
-        if system == data:
-            raise slots.SlotError("System 与 Data 不能是同一个分区")
-        if 3 in (system, data) or 2 in (system, data):
-            raise slots.SlotError("s2（原机 Data）与 s3（基带）不能用作安装目标")
-        dp = body.get("dp") or ""
-
-        def apply(state):
-            for value, index in ((slots.purpose(version, "Sys"), system), (slots.purpose(version, "Data"), data)):
-                for other in slots.slices_of(state, value):
-                    if other != index:
-                        state = slots.assign(state, other, None)
-                if state["slices"].get(str(index)) != value:
-                    state = slots.assign(state, index, value)
-            return slots.set_data_protection(state, version, dp)
-        slots.mutate(STATE_PATH, apply)
-    except (slots.SlotError, KeyError, ValueError) as exc:
-        return {"ok": False, "error": str(exc)}
-    VOL_SESSION["volumes"][target] = {"version": version, "system": system, "data": data, "dp": dp}
-    RUNNER.put(f"[*] 宗卷设置：{target} → System s{system}、Data s{data}，Data {dp}\n")
-    return {"ok": True}
-
-
-def slots_state_payload(target=None):
-    """宗卷弹窗的状态：只读记录，不访问设备。未识别时不给建议，界面也不显示记录里的默认值。"""
-    from core import slots
-    from core.slots_cli import STATE_PATH, donor_ready, _donor_dir
+    from core.slots_cli import STATE_PATH, donor_ready
     state = slots.load_state(STATE_PATH)
-    rules = {k: slots.protection(int(k), v) for k, v in state["slices"].items()}
-    identified = {int(k): v for k, v in state.get("identified", {}).items()}
-    pairs = {}
-    for version in state["installed"]:
-        status, note = slots.pair_status(state, version, identified)
-        pairs[version] = {"status": status, "note": note}
+    identified = state.get("identified", {})
+    by_index = {int(k): v for k, v in identified.items()}
+    versions = {}
+    for version, name in slots.VERSION_TARGETS.items():
+        t = load_target(name)
+        versions[version] = {"target": name, "os_version": t.get("os_version", ""),
+                             "dp": t.get("data_protection", "encrypted"),
+                             "dp_modes": t.get("data_protection_modes", ["encrypted"]),
+                             "bootargs": t.get("bootargs", "")}
+    systems = {}
+    for sid, record in state["systems"].items():
+        status, note = (slots.pair_status(state, sid, by_index)
+                        if record["installed"] and identified else ("", ""))
+        systems[sid] = {**record, "target": slots.VERSION_TARGETS[record["version"]],
+                        "os_version": versions[record["version"]]["os_version"],
+                        "pair": {"status": status, "note": note}}
+    device_id = state.get("device_id")
     return {
-        "device_id": state.get("device_id"),
+        "device_id": device_id,
         "donor_ready": donor_ready(state),
-        "identified": state.get("identified", {}),
-        "pairs": pairs,
-        "slices": state["slices"],
-        "content": state["content"],
-        "protection": rules,
-        "purposes": slots.purpose_options(),
-        "installed": state["installed"],
-        "boot": state["boot"],
-        "released": state["released"],
-        "versions": {v: {"implemented": info["implemented"], "reason": info.get("reason", "")}
-                     for v, info in slots.VERSIONS.items()},
-        "session": {
-            "identified": VOL_SESSION["identified"],
-            "config": VOL_SESSION["volumes"].get(target),
-            "proposal": volume_proposal(state, target) if VOL_SESSION["identified"] and target else None,
-            "supported": target_version(target) is not None if target else False,
-        },
+        "llb_backup": bool(device_id) and os.path.exists(os.path.join(REPO, "state", "llb", device_id, "llb.img4")),
+        "session_identified": SESSION["identified"],
+        "identified": identified,
+        "native12": slots.content_of(state, 1) == slots.purpose(slots.NATIVE, "Sys"),
+        "systems": systems,
+        "slices": slots.slice_table(state, identified),
+        "free": slots.free_slices(state, identified, 6) if identified else [],
+        "versions": versions,
     }
 
 
-def slots_assign(body):
+def systems_new(body):
+    """新建系统记录（卡片上确认分区时）。分区必须基于本次服务里读到的设备分区。"""
     from core import slots
     from core.slots_cli import STATE_PATH
+    if not SESSION["identified"]:
+        return {"ok": False, "error": "先读取设备分区"}
+    holder = {}
     try:
-        raw = (body.get("slice") or "").strip()
-        if not raw.startswith("s") or not raw[1:].isdigit():
-            raise slots.SlotError("分区号格式应为 sN")
-        value = body.get("purpose") or None
-        slots.mutate(STATE_PATH, lambda st: slots.assign(st, int(raw[1:]), value))
-        return {"ok": True}
-    except slots.SlotError as exc:
+        version = str(body.get("version", ""))
+        config = {**slots.default_config(version), **(body.get("config") or {})}
+
+        def apply(state):
+            new, holder["id"] = slots.new_system(state, version, int(body["system"]), int(body["data"]), config)
+            return new
+        slots.mutate(STATE_PATH, apply)
+    except (slots.SlotError, KeyError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}
+    return {"ok": True, "id": holder["id"]}
 
 
-def slots_plan(body):
+def systems_update(body):
+    """改系统：未装时可改分区；配置（feature、越狱方式、boot-args、未装时的 Data 加密）随时可改。"""
     from core import slots
-    from core.slots_cli import STATE_PATH, donor_ready
+    from core.slots_cli import STATE_PATH
+    sid = body.get("id", "")
     try:
-        state = slots.load_state(STATE_PATH)
-        result = slots.plan_install(state, body.get("version", ""), donor_ready(state))
-        result["capacity_note"] = "APFS 槽位容量在安装时由设备检查（离线预览不检查）"
-        return result
-    except slots.SlotError as exc:
-        return {"error": str(exc)}
+        def apply(state):
+            if "system" in body and "data" in body:
+                state = slots.set_slices(state, sid, int(body["system"]), int(body["data"]))
+            if body.get("config"):
+                state = slots.set_config(state, sid, body["config"])
+            return state
+        slots.mutate(STATE_PATH, apply)
+    except (slots.SlotError, KeyError, ValueError) as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True}
 
 
-# identify 只读设备、只写本机记录，不需要 root
-SLOT_RUN_SUDO = {"snapshot", "format", "install", "delete", "adopt", "rebind"}
+# identify、verify 只读设备、只写本机记录，不需要 root
+SLOT_RUN_SUDO = {"snapshot", "format", "delete", "adopt", "rebind", "boot", "rebuild"}
 
 
 def slots_run_args(body):
@@ -1789,29 +1925,20 @@ def slots_run_args(body):
     py = sys.executable
     cli = os.path.join(REPO, "n56patcher.py")
     base = [py, cli, "slots"]
-    # 设备操作走当前目标的 ramdisk（端口随目标）；安装、启动、重建按版本自带目标
+    # 设备操作走当前选中系统那个版本的 ramdisk（端口随目标）
     if body.get("target") in slots.VERSION_TARGETS.values():
         base += ["--target", body["target"]]
-    if action == "snapshot":
-        return base + ["snapshot"]
-    if action == "verify":
-        return base + ["verify"]
+    simple = {"snapshot": ["snapshot"], "verify": ["verify"], "rebind": ["rebind-device"], "identify": ["identify"]}
+    if action in simple:
+        return base + simple[action]
     if action == "format":
         return base + ["format", body.get("slice", "")]
-    if action == "install":
-        return base + ["install", body.get("version", "")] + (["--keep-data"] if body.get("keep") else [])
-    if action == "rebind":
-        return base + ["rebind-device"]
-    if action == "identify":
-        return base + ["identify"]
+    if action in ("delete", "boot", "rebuild"):
+        return base + [action, body.get("id", "")]
     if action == "adopt":
-        return base + ["adopt", body.get("version", "")]
-    if action == "delete":
-        return base + ["delete", body.get("slice", "")] + (["--pair"] if body.get("pair") else [])
-    if action == "boot":
-        return base + ["boot", body.get("version", "")]
-    if action == "rebuild":
-        return base + ["rebuild", body.get("version", "")]
+        return base + ["adopt", body.get("version", ""), body.get("system", ""), body.get("data", "")]
+    if action in ("llb-status", "llb-dfu", "llb-restore"):
+        return [py, cli, "llb", action[4:]]
     return None
 
 
@@ -1847,14 +1974,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"lines": lines, "off": total, "started": started,
                                     "running": RUNNER.running()})
         if u.path == "/volumes":
-            # 旧的独立页面：宗卷设置已并入主页面的弹窗
+            # 旧的独立页面：已并入主页面的弹窗
             self.send_response(302)
             self.send_header("Location", "/#volumes")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
         if u.path == "/api/slots":
-            return self._send(200, slots_state_payload(parse_qs(u.query).get("target", [None])[0]))
+            return self._send(200, systems_payload())
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -1862,19 +1989,19 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/stop":
             RUNNER.stop()
             return self._send(200, {"ok": True})
-        if u.path.startswith("/api/slots"):
+        if u.path.startswith("/api/slots") or u.path.startswith("/api/systems"):
             return self._slots_post(u.path)
         if u.path == "/api/run":
             n = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(n) or b"{}")
-            config = VOL_SESSION["volumes"].get(body.get("target"))
-            if body["stage"] in VOLUME_STAGES and not body.get("dry") and not config:
-                return self._send(200, {"ok": False, "reason": "need-volumes"})
-            if config and body["stage"] in VOLUME_STAGES | {"build", "boot"}:
-                # 宗卷设置给出卷号与 Data 保护模式；build/boot 也带上，工作目录与启动包才一致
-                body = {**body, "slot": config["version"], "dp": config["dp"]}
+            if body["stage"] in SYSTEM_STAGES and not body.get("system"):
+                return self._send(200, {"ok": False, "reason": "need-system"})
             try:
-                args = self._build_args(body)
+                # 原机 12 不对应任何系统记录：走 slots boot 12（按当前 IM4M 签 12.5.8 原版组件）
+                native = body["stage"] == "boot" and body.get("system") == "12"
+                if native and body.get("dry"):
+                    raise ValueError("iOS 12 启动没有 dry-run")
+                args = slots_run_args({"action": "boot", "id": "12"}) if native else self._build_args(body)
             except (ValueError, SystemExit) as exc:
                 return self._send(400, {"ok": False, "reason": getattr(exc, "message", str(exc))})
             needs_root = body["stage"] in SUDO_STAGES or (body["stage"] in RAMDISK_STAGES and stale_root_proxies())
@@ -1890,12 +2017,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _slots_post(self, path):
         body = self._json_body()
-        if path == "/api/slots/assign":
-            return self._send(200, slots_assign(body))
-        if path == "/api/slots/plan":
-            return self._send(200, slots_plan(body))
-        if path == "/api/slots/confirm":
-            return self._send(200, volume_confirm(body))
+        if path == "/api/systems/new":
+            return self._send(200, systems_new(body))
+        if path == "/api/systems/update":
+            return self._send(200, systems_update(body))
         if path == "/api/slots/run":
             action = body.get("action")
             tail = slots_run_args(body)
@@ -1904,45 +2029,40 @@ class Handler(BaseHTTPRequestHandler):
             on_exit = None
             if action == "identify":
                 def on_exit(code):
-                    # 识别成功才解锁宗卷设置；重新识别会清掉本次已确认的宗卷（分区可能变了）
-                    VOL_SESSION["identified"] = code == 0
-                    VOL_SESSION["volumes"].clear()
-            if action in SLOT_RUN_SUDO or (action == "identify" and stale_root_proxies()):
+                    # 识别成功才允许给新系统分配分区
+                    SESSION["identified"] = code == 0
+            needs_ramdisk = action == "identify" or action.startswith("llb-")
+            if action in SLOT_RUN_SUDO or (needs_ramdisk and stale_root_proxies()):
                 return self._send(200, start_privileged(tail, body, action, on_exit))
             ok = RUNNER.start(tail, on_exit=on_exit)
             return self._send(200, {"ok": ok, "reason": "" if ok else "busy"})
         return self._send(404, {"error": "not found"})
 
     def _build_args(self, b):
-        a = [sys.executable, os.path.join(REPO, "n56patcher.py"), b["stage"],
-             "--target", b.get("target", "n56-ios13")]
-        if "features" in b and b["stage"] in ("build", "boot", "patch-rootfs", "install", "all", "list"):
-            a += ["--features", ",".join(b["features"])]
-        if b.get("jailbreak_mode") and b["stage"] in ("build", "boot", "patch-rootfs", "install", "all", "list"):
-            target = load_target(b.get("target", "n56-ios13"))
-            if "features" in b:
-                target["features"] = b["features"]
-            configure_jailbreak_mode(target, b["jailbreak_mode"])
-            require_backend(target, b["stage"], dry_run=bool(b.get("dry")))
-            a += ["--jailbreak-mode", b["jailbreak_mode"]]
+        """有系统时只传 --system：feature、越狱方式、Data 加密、boot-args 都取自系统记录。
+        没有系统（新建前的草稿）只跑不作用于系统的阶段，带上抽屉里的 feature 预览。"""
+        a = [sys.executable, os.path.join(REPO, "n56patcher.py"), b["stage"]]
+        if b.get("system"):
+            a += ["--system", b["system"]]
+        else:
+            a += ["--target", b.get("target") or "n56-ios13"]
+            if "features" in b and b["stage"] == "list":
+                a += ["--features", ",".join(b["features"])]
+                if b.get("jailbreak_mode"):
+                    a += ["--jailbreak-mode", b["jailbreak_mode"]]
         if b.get("dry"):
             a.append("--dry-run")
         if b.get("manual"):
             a.append("--allow-manual")
         if b.get("noid"):
             a.append("--no-identity-check")
-        if (b.get("bootargs") or "").strip():
-            a += ["--bootargs", b["bootargs"].strip()]
-        if b.get("dp"):
-            a += ["--data-protection", b["dp"]]
-        if b.get("slot"):
-            a += ["--slot", b["slot"]]
+        if b["stage"] == "all" and b.get("llb_mode") in ("dfu", "restore"):
+            a += ["--llb", b["llb_mode"]]
         if (b.get("n66ipsw") or "").strip():
             a += ["--n66-ipsw", b["n66ipsw"].strip()]
         if (b.get("j96ipsw") or "").strip():
             a += ["--j96-ipsw", b["j96ipsw"].strip()]
         return a
-
 
 def main():
     ap = argparse.ArgumentParser()

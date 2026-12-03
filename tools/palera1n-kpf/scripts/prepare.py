@@ -52,11 +52,12 @@ def main():
                      optional_arv_strings_match != NULL);
     if (is_ssv_required)
         palera1n_flags |= palerain_option_ssv;''')
-    # This host profile is XNU21/iOS15 only. Optional ARV needs a real DT policy;
-    # failing is safer than silently interpreting KPF_TEST's missing DT as false.
+    # XNU21/iOS15 and XNU22/iOS16(tvOS16) are both supported. ARV is excluded by
+    # the host/main.c panic; tvOS 16 is Darwin 22 and ARV only appears on Darwin>=24.
     s = replace_once(s, '    kpf_kernel_version_init(text_const_range);', '''    kpf_kernel_version_init(text_const_range);
-    if (gKernelVersion.darwinMajor != 21 || xnu_platform() != PLATFORM_IOS)
-        panic("n56 offline profile requires XNU21 / PLATFORM_IOS");''')
+    if (!((gKernelVersion.darwinMajor == 21 && xnu_platform() == PLATFORM_IOS) ||
+          (gKernelVersion.darwinMajor == 22 && (xnu_platform() == PLATFORM_IOS || xnu_platform() == PLATFORM_TVOS))))
+        panic("n56 offline profile requires Darwin21/iOS or Darwin22/iOS-tvOS");''')
     start = s.index('    uint64_t matches[count];', s.index('static void kpf_find_shellcode_area('))
     end = s.index('\n}', start)
     s = s[:start] + '''    (void)xnu_text_exec_patchset;

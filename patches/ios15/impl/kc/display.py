@@ -82,7 +82,7 @@ def driver(input_path, donor_path, bundle, output, *, text_host="__PRELINK_TEXT"
         raise ValueError("display donor and target XNU builds differ")
     # Lazy import keeps patch discovery usable while the common second-batch
     # allocator is being integrated. Never substitute fixed iOS14 locations.
-    from patches.ios15.impl.kc.kext_layout import allocate_layout
+    from patches.shared.impl.kc.j96.kext_layout import allocate_layout
 
     locations = allocate_layout(donor, target, bundle, text_host=text_host)
     layout = validate_layout(donor, target, bundle, locations, text_host)
@@ -101,7 +101,7 @@ def driver(input_path, donor_path, bundle, output, *, text_host="__PRELINK_TEXT"
     )
     output.write_bytes(data)
     if text_host == "__PRELINK_TEXT":
-        from patches.ios15.impl.kc.kext_layout import verify_header_chain
+        from patches.shared.impl.kc.j96.kext_layout import verify_header_chain
         verify_header_chain(Kernel(output), [bundle])  # XNU 15 kalloc_type_view_parse reachability
     output.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
     return report

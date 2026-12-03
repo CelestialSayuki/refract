@@ -1,0 +1,6074 @@
+{
+  "native_code_guard": {
+    "start": "0xfffffff0086efd38",
+    "end": "0xfffffff0086f6660",
+    "sha256": "52ff0ea74c51e7e2d86761b52b5ff2c380c45995b15266f71ad5894bfd295ea8"
+  },
+  "entries": [
+    {
+      "old": 18446744005114270992,
+      "new": 18446744005108730000,
+      "identity": "['_memcpy']",
+      "kind": "public symbol",
+      "symbols": [
+        "_memcpy",
+        "_memmove"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005114546320,
+      "new": 18446744005108972880,
+      "identity": "['_clock_delay_until']",
+      "kind": "public symbol",
+      "symbols": [
+        "_clock_delay_until"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005114547208,
+      "new": 18446744005108973696,
+      "identity": "['_clock_interval_to_deadline']",
+      "kind": "public symbol",
+      "symbols": [
+        "_clock_interval_to_deadline"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005119869304,
+      "new": 18446744005113491848,
+      "identity": "['_snprintf']",
+      "kind": "public symbol",
+      "symbols": [
+        "_snprintf"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120845108,
+      "new": 18446744005114377548,
+      "identity": "['__ZN7OSArray12withCapacityEj']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN7OSArray12withCapacityEj"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120845360,
+      "new": 18446744005114377652,
+      "identity": "['__ZN7OSArray11withObjectsEPPK8OSObjectjj']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN7OSArray11withObjectsEPPK8OSObjectjj"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120989980,
+      "new": 18446744005114512124,
+      "identity": "['__ZN8OSNumber10withNumberEyj']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN8OSNumber10withNumberEyj"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120999364,
+      "new": 18446744005114518860,
+      "identity": "['__Znam']",
+      "kind": "public symbol",
+      "symbols": [
+        "__Znam"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120999476,
+      "new": 18446744005114518888,
+      "identity": "['__ZdaPv']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZdaPv"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005121029180,
+      "new": 18446744005114538328,
+      "identity": "['__ZN8OSSymbol11withCStringEPKc']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN8OSSymbol11withCStringEPKc"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005121068100,
+      "new": 18446744005114572764,
+      "identity": "['__os_log_internal']",
+      "kind": "public symbol",
+      "symbols": [
+        "__os_log_internal"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005121131700,
+      "new": 18446744005114685744,
+      "identity": "['_IOSleep']",
+      "kind": "public symbol",
+      "symbols": [
+        "_IOSleep"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005121438844,
+      "new": 18446744005114922468,
+      "identity": "['__ZN22IOInterruptEventSource20interruptEventSourceEP8OSObjectPFvS1_PS_iEP9IOServicei']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN22IOInterruptEventSource20interruptEventSourceEP8OSObjectPFvS1_PS_iEP9IOServicei"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005121467280,
+      "new": 18446744005114939084,
+      "identity": "['__ZN18IOTimerEventSource16timerEventSourceEP8OSObjectPFvS1_PS_E']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN18IOTimerEventSource16timerEventSourceEP8OSObjectPFvS1_PS_E"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120822624,
+      "new": 18446744005114362808,
+      "identity": "['__ZN11OSMetaClassC2EPKcPKS_j']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN11OSMetaClassC2EPKcPKS_j"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120825960,
+      "new": 18446744005114364736,
+      "identity": "['__ZN11OSMetaClassD2Ev']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN11OSMetaClassD2Ev"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120838244,
+      "new": 18446744005114371764,
+      "identity": "['__ZN8OSObjectdlEPvm']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN8OSObjectdlEPvm"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120838484,
+      "new": 18446744005114371892,
+      "identity": "['__ZN8OSObjectnwEm']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN8OSObjectnwEm"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120828596,
+      "new": 18446744005114366548,
+      "identity": "['__ZNK11OSMetaClass19instanceConstructedEv']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZNK11OSMetaClass19instanceConstructedEv"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005120823028,
+      "new": 18446744005114363216,
+      "identity": "['__ZN15OSMetaClassBase12safeMetaCastEPKS_PK11OSMetaClass']",
+      "kind": "public symbol",
+      "symbols": [
+        "__ZN15OSMetaClassBase12safeMetaCastEPKS_PK11OSMetaClass"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005114271552,
+      "new": 18446744005108730560,
+      "identity": "['_memset']",
+      "kind": "public symbol",
+      "symbols": [
+        "_memset"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005114573416,
+      "new": 18446744005115583444,
+      "identity": "['_panic']",
+      "kind": "public symbol",
+      "symbols": [
+        "_panic"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005121131924,
+      "new": 18446744005114685784,
+      "identity": "['_IOLog']",
+      "kind": "public symbol",
+      "symbols": [
+        "_IOLog"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005114332752,
+      "new": 18446744005108795340,
+      "identity": "['___stack_chk_fail']",
+      "kind": "public symbol",
+      "symbols": [
+        "___stack_chk_fail"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005135153500,
+      "new": 18446744005116172940,
+      "identity": "['__os_log_default']",
+      "kind": "public symbol",
+      "symbols": [
+        "__os_log_default"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005134852224,
+      "new": 18446744005115858944,
+      "identity": "['___stack_chk_guard']",
+      "kind": "public symbol",
+      "symbols": [
+        "___stack_chk_guard"
+      ],
+      "evidence": null
+    },
+    {
+      "old": 18446744005135181896,
+      "owner": "com.apple.driver.AppleEmbeddedAudio",
+      "segment": "__DATA",
+      "offset": 1528,
+      "guard_size": 16,
+      "sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+      "identity": "AppleCSSPIAudio",
+      "kind": "metaclass registration",
+      "evidence": null
+    },
+    {
+      "old": 18446744005135182584,
+      "owner": "com.apple.driver.AppleCSEmbeddedAudio",
+      "segment": "__DATA",
+      "offset": 720,
+      "guard_size": 16,
+      "sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+      "identity": "AppleCSHTDCodecMikey",
+      "kind": "metaclass registration",
+      "evidence": null
+    },
+    {
+      "old": 18446744005135355288,
+      "owner": "com.apple.driver.AppleCS42L81Audio",
+      "segment": "__DATA",
+      "offset": 424,
+      "guard_size": 16,
+      "sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+      "identity": "AppleCSCodecLineOutMikeyBus",
+      "kind": "metaclass registration",
+      "evidence": null
+    },
+    {
+      "old": 18446744005107531776,
+      "new": 18446744005107531776,
+      "identity": "None",
+      "kind": "kernel Mach-O header",
+      "symbols": [],
+      "evidence": null
+    },
+    {
+      "old": 18446744005124488212,
+      "owner": "com.apple.driver.AppleEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 69548,
+      "guard_size": 16,
+      "sha256": "b57d9197f8212e2065be6a4c192d4f4266d9adac2ceb7d4853aa9451479c4032",
+      "identity": "AppleCSSPIAudio::C2",
+      "kind": "private function",
+      "evidence": {
+        "class_name": "AppleCSSPIAudio",
+        "parent_class": "AppleEmbeddedAudio",
+        "physical_constructor_parent": "AppleEmbeddedAudio",
+        "abstract_ancestors_skip_C2": true,
+        "native_vtable": "0xfffffff0075360a8",
+        "ios15_vtable": "0xfffffff006d8ed20",
+        "native_getter": "0xfffffff00802fc44",
+        "ios15_getter": "0xfffffff005cb6fd8",
+        "no_child_field_writes": true,
+        "instance_delta_NOT_applied": true
+      }
+    },
+    {
+      "old": 18446744005124488248,
+      "owner": "com.apple.driver.AppleEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 69580,
+      "guard_size": 16,
+      "sha256": "2cc02ee8ae4aea672d2ca8c0fe93fb2398759a99b31ce568d3eaca159f0f5189",
+      "identity": "AppleCSSPIAudio::D2",
+      "kind": "private function",
+      "evidence": {
+        "class_name": "AppleCSSPIAudio",
+        "parent_class": "AppleEmbeddedAudio",
+        "physical_constructor_parent": "AppleEmbeddedAudio",
+        "abstract_ancestors_skip_C2": true,
+        "native_vtable": "0xfffffff0075360a8",
+        "ios15_vtable": "0xfffffff006d8ed20",
+        "native_getter": "0xfffffff00802fc44",
+        "ios15_getter": "0xfffffff005cb6fd8",
+        "no_child_field_writes": true,
+        "instance_delta_NOT_applied": true
+      }
+    },
+    {
+      "old": 18446744005120823008,
+      "new": 18446744005114363196,
+      "identity": "OSMetaClassBase::_ptmf2ptf",
+      "kind": "public ABI-equivalent entry",
+      "symbols": [
+        "__ZN15OSMetaClassBase9_ptmf2ptfEPKS_MS_FvvE"
+      ],
+      "evidence": {
+        "symbol": "__ZN15OSMetaClassBase9_ptmf2ptfEPKS_MS_FvvE",
+        "registers": "x0=this, x1=pmf, w2.bit0=virtual",
+        "full_body_equivalent": true
+      }
+    },
+    {
+      "old": 18446744005122640544,
+      "owner": "com.apple.driver.AppleARMPlatform",
+      "segment": "__TEXT_EXEC",
+      "offset": 17928,
+      "guard_size": 16,
+      "sha256": "dcf66c511662d9315675fbd956b355f470873f53e5a5caba7334f4f8a60eb3c4",
+      "identity": "AppleARMPlatform::getFunction",
+      "kind": "private function",
+      "evidence": {
+        "full_target_body_bytes": 84,
+        "unique_match": true,
+        "sole_inserted_instruction": "mov x2, #-1 (internal default timeout)",
+        "symbol_factory_verified": true,
+        "unchanged_release_slot": 5,
+        "clock_lifecycle_NOT_bridged": true
+      }
+    },
+    {
+      "old": 18446744005135152752,
+      "new": 18446744005116172072,
+      "identity": "OSObject::gMetaClass",
+      "kind": "kernel metaclass",
+      "symbols": [
+        "__ZN8OSObject10gMetaClassE"
+      ],
+      "evidence": {
+        "symbol": "__ZN8OSObject10gMetaClassE",
+        "native_registration": "0xfffffff007cb4720",
+        "native_name_verified": true
+      }
+    },
+    {
+      "old": 18446744005135152952,
+      "new": 18446744005116161920,
+      "identity": "OSData::gMetaClass",
+      "kind": "kernel metaclass",
+      "symbols": [
+        "__ZN6OSData10gMetaClassE"
+      ],
+      "evidence": {
+        "symbol": "__ZN6OSData10gMetaClassE",
+        "native_registration": "0xfffffff007cba6d0",
+        "native_name_verified": true
+      }
+    },
+    {
+      "old": 18446744005124568844,
+      "owner": "com.apple.driver.AppleCSEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 24720,
+      "guard_size": 16,
+      "sha256": "2e48959054d0aeaebe1f888d9a0337dfdd3e376c804def93cef5e198807db925",
+      "identity": "AppleCSHTDCodecMikey::C2",
+      "kind": "private function",
+      "evidence": {
+        "class_name": "AppleCSHTDCodecMikey",
+        "parent_class": "AppleCSDS911CodecMikey",
+        "physical_constructor_parent": "AppleMikeyReceiver",
+        "abstract_ancestors_skip_C2": true,
+        "native_vtable": "0xfffffff00753ab58",
+        "ios15_vtable": "0xfffffff006d969e8",
+        "native_getter": "0xfffffff00804373c",
+        "ios15_getter": "0xfffffff005cd10bc",
+        "no_child_field_writes": true,
+        "instance_delta_NOT_applied": true
+      }
+    },
+    {
+      "old": 18446744005124568880,
+      "owner": "com.apple.driver.AppleCSEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 24752,
+      "guard_size": 16,
+      "sha256": "24b11f3f52ba40970cf9752620a6a8bf099926238814d90bd1be7cc922ea4f13",
+      "identity": "AppleCSHTDCodecMikey::D2",
+      "kind": "private function",
+      "evidence": {
+        "class_name": "AppleCSHTDCodecMikey",
+        "parent_class": "AppleCSDS911CodecMikey",
+        "physical_constructor_parent": "AppleMikeyReceiver",
+        "abstract_ancestors_skip_C2": true,
+        "native_vtable": "0xfffffff00753ab58",
+        "ios15_vtable": "0xfffffff006d969e8",
+        "native_getter": "0xfffffff00804373c",
+        "ios15_getter": "0xfffffff005cd10bc",
+        "no_child_field_writes": true,
+        "instance_delta_NOT_applied": true
+      }
+    },
+    {
+      "old": 18446744005124403124,
+      "owner": "com.apple.iokit.IOAudio2Family",
+      "segment": "__TEXT_EXEC",
+      "offset": 1060,
+      "guard_size": 16,
+      "sha256": "9793e5bb7f221e3b08e9c1072036fee6d8b6757bd0b6574757a5b2ed2397f93e",
+      "identity": "IOAudio2 scalar control dictionary factory",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005e80424",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124403528,
+      "owner": "com.apple.iokit.IOAudio2Family",
+      "segment": "__TEXT_EXEC",
+      "offset": 1464,
+      "guard_size": 16,
+      "sha256": "09fdc6668d86dd15b76b4942d4ec4d8c537617003787afffa593eeb3c67befe1",
+      "identity": "IOAudio2 decibel range-map dictionary factory",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005e805b8",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124403828,
+      "owner": "com.apple.iokit.IOAudio2Family",
+      "segment": "__TEXT_EXEC",
+      "offset": 1764,
+      "guard_size": 16,
+      "sha256": "591ebdcbaeb4fd2c376ee67acbc1b47cbc034d41b76ca52861529fff2d839126",
+      "identity": "IOAudio2 boolean control dictionary factory",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005e806e4",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124405824,
+      "owner": "com.apple.iokit.IOAudio2Family",
+      "segment": "__TEXT_EXEC",
+      "offset": 4492,
+      "guard_size": 16,
+      "sha256": "9793e5bb7f221e3b08e9c1072036fee6d8b6757bd0b6574757a5b2ed2397f93e",
+      "identity": "IOAudio2 property-selector updater",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005e8118c",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124434996,
+      "owner": "com.apple.iokit.AppleARMIISAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 29276,
+      "guard_size": 16,
+      "sha256": "d09e208f99ae04dbcceb0a6df2f9fac6a3ff6cf318d2316e45c1562cd2aad612",
+      "identity": "AppleARMIISAudioDevice sample-rate property accessor",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f36e18",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124476300,
+      "owner": "com.apple.driver.AppleEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 50032,
+      "guard_size": 16,
+      "sha256": "31b60927aec1d0427299a24b2bb92183091bba97420e8ab593545b00acdc8e95",
+      "identity": "AppleEmbeddedAudio secondary function action 1",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f49bcc",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124476420,
+      "owner": "com.apple.driver.AppleEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 50232,
+      "guard_size": 16,
+      "sha256": "176ca7548958ff68fee521d928475d9115aab73804a6f6e798fd3003054e2513",
+      "identity": "AppleEmbeddedAudio command-gate action",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f49c94",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124476560,
+      "owner": "com.apple.driver.AppleEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 50460,
+      "guard_size": 16,
+      "sha256": "52ad2bbff2142d6282e887c964c71b26731cea9f0a9e8e4863aba6ffb0f384df",
+      "identity": "AppleEmbeddedAudio secondary function action with result",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f49d78",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124479172,
+      "owner": "com.apple.driver.AppleEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 53156,
+      "guard_size": 16,
+      "sha256": "9793e5bb7f221e3b08e9c1072036fee6d8b6757bd0b6574757a5b2ed2397f93e",
+      "identity": "AppleEmbeddedAudio scalar transfer helper",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f4a7f8",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124560752,
+      "owner": "com.apple.driver.AppleCSEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 15920,
+      "guard_size": 16,
+      "sha256": "1201f56c6be7b8221d9ad950203c03b0fa8ed4cb50cd2fe9fad96feee6a3ddab",
+      "identity": "see native vtable memberships",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f64da4",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124563636,
+      "owner": "com.apple.driver.AppleCSEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 19136,
+      "guard_size": 16,
+      "sha256": "f88e8d41942497426475e4f18ba5ba0b98aea5e53955ef6ec30e4dc330dac254",
+      "identity": "see native vtable memberships",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f659bc",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124566104,
+      "owner": "com.apple.driver.AppleCSEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 21752,
+      "guard_size": 128,
+      "sha256": "59706ae73157a8a589166cb33114347ef34a36cecee666e5abce8094a765b51e",
+      "identity": "AppleCSHTDCodecMikey state refresh dispatcher",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "complete state-refresh wrapper",
+        "reference14_address": "0xfffffff005f663d4",
+        "whole_function_register_constants_strings_checked": true,
+        "target_virtual_getters": [
+          "0x828",
+          "0x830",
+          "0x7d8",
+          "0x7e0"
+        ],
+        "tail_state_update_verified": true
+      }
+    },
+    {
+      "old": 18446744005124569736,
+      "owner": "com.apple.driver.AppleCSEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 25732,
+      "guard_size": 16,
+      "sha256": "10fb35f80d5b12d54e5c7d1aaa700a8bde56b3fbcbda40cf2ee4baef945112d2",
+      "identity": "see native vtable memberships",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f67314",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124597140,
+      "owner": "com.apple.iokit.IOMikeyBusFamily",
+      "segment": "__TEXT_EXEC",
+      "offset": 25232,
+      "guard_size": 16,
+      "sha256": "a43aa916ef025b9a757badec630cd823d07641976afcb0b70f0ef7b2ff028b0e",
+      "identity": "see native vtable memberships",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f1d194",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005131599952,
+      "owner": "com.apple.driver.AppleCS42L81Audio",
+      "segment": "__TEXT_EXEC",
+      "offset": 25076,
+      "guard_size": 16,
+      "sha256": "9c9a8740cec34b328767e6c3cce9df99b9bc70dced66bcb8c72cad7696f737ea",
+      "identity": "see native vtable memberships",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f6e18c",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005131600120,
+      "owner": "com.apple.driver.AppleCS42L81Audio",
+      "segment": "__TEXT_EXEC",
+      "offset": 25248,
+      "guard_size": 16,
+      "sha256": "cfe175139822ad06141b0b7996e772d6a2cee8313ba24780c139a226cca0fc18",
+      "identity": "see native vtable memberships",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f6e238",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005131600128,
+      "owner": "com.apple.driver.AppleCS42L81Audio",
+      "segment": "__TEXT_EXEC",
+      "offset": 25256,
+      "guard_size": 16,
+      "sha256": "c946ae60528b58bbc2142e2b50e2823bdaaa17611a74c1f3dd8a9d0a6c8e18d0",
+      "identity": "see native vtable memberships",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f6e240",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005131600896,
+      "owner": "com.apple.driver.AppleCS42L81Audio",
+      "segment": "__TEXT_EXEC",
+      "offset": 31124,
+      "guard_size": 16,
+      "sha256": "7fcf42418c575715040b556c7ce31994b747c04152ffb5b4ee2c0eb55602f2a9",
+      "identity": "see native vtable memberships",
+      "kind": "14-to15 private entry",
+      "evidence": {
+        "kind": "whole-function unique",
+        "reference14_address": "0xfffffff005f6f8ec",
+        "whole_function_register_constants_strings_checked": true
+      }
+    },
+    {
+      "old": 18446744005124469876,
+      "owner": "com.apple.driver.AppleEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 42308,
+      "guard_size": 92,
+      "sha256": "42aa0d93c80016e1c310e43c6d3d2e9cf2df9e36deea408c3a07ebae2f8679c8",
+      "identity": "AppleEmbeddedAudio configuration array accessor 1",
+      "kind": "guarded native15 opaque-object entry",
+      "evidence": {
+        "reference14_entry": "0xfffffff005f47db0",
+        "complete_signature_checked": true,
+        "changed_fields": {
+          "0x240": "0x270"
+        },
+        "opaque_class": "AppleEmbeddedAudioDevice",
+        "size14": "0x2b8",
+        "size15": "0x2e8",
+        "object_constructed_by_native15": true,
+        "old_object_bytes_NOT_transplanted": true
+      }
+    },
+    {
+      "old": 18446744005124469964,
+      "owner": "com.apple.driver.AppleEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 42400,
+      "guard_size": 92,
+      "sha256": "dd08245236c39e8c545f1f4bac1bca92a7c7e274d3a6ef8e7d95eb83235afffa",
+      "identity": "AppleEmbeddedAudio configuration array accessor 2",
+      "kind": "guarded native15 opaque-object entry",
+      "evidence": {
+        "reference14_entry": "0xfffffff005f47e0c",
+        "complete_signature_checked": true,
+        "changed_fields": {
+          "0x250": "0x280"
+        },
+        "opaque_class": "AppleEmbeddedAudioDevice",
+        "size14": "0x2b8",
+        "size15": "0x2e8",
+        "object_constructed_by_native15": true,
+        "old_object_bytes_NOT_transplanted": true
+      }
+    },
+    {
+      "old": 18446744005124561416,
+      "owner": "com.apple.driver.AppleCSEmbeddedAudio",
+      "segment": "__TEXT_EXEC",
+      "offset": 16724,
+      "guard_size": 232,
+      "sha256": "3155c5374048b2622d588f0cd22f907c544ca408f6cd5a0850952f95fd0a10d9",
+      "identity": "see native vtable memberships",
+      "kind": "guarded native15 opaque-object entry",
+      "evidence": {
+        "reference14_entry": "0xfffffff005f65074",
+        "complete_signature_checked": true,
+        "changed_fields": {
+          "0x178": "0x17c",
+          "0x179": "0x17d"
+        },
+        "opaque_class": "AppleMikeyReceiver",
+        "size14": "0x180",
+        "size15": "0x180",
+        "object_constructed_by_native15": true,
+        "old_object_bytes_NOT_transplanted": true
+      }
+    },
+    {
+      "old": 18446744005131605280,
+      "owner": "com.apple.driver.AppleCS42L81Audio",
+      "segment": "__TEXT_EXEC",
+      "offset": 36012,
+      "guard_size": 112,
+      "sha256": "113b98afe979a9b097730ee5d7449d31c8812634620ed141ea1403f944fa79e6",
+      "identity": "see native vtable memberships",
+      "kind": "guarded native15 opaque-object entry",
+      "evidence": {
+        "reference14_entry": "0xfffffff005f70bdc",
+        "complete_signature_checked": true,
+        "changed_fields": {
+          "0x23c": "0x26c",
+          "0x208": "0x238",
+          "0x244": "0x274",
+          "0x238": "0x268",
+          "0x24e": "0x27e"
+        },
+        "opaque_class": "AppleCSCodecMikeyBusAudio",
+        "size14": "0x258",
+        "size15": "0x288",
+        "object_constructed_by_native15": true,
+        "old_object_bytes_NOT_transplanted": true
+      }
+    },
+    {
+      "old": 18446744005131605392,
+      "owner": "com.apple.driver.AppleCS42L81Audio",
+      "segment": "__TEXT_EXEC",
+      "offset": 36124,
+      "guard_size": 16,
+      "sha256": "ab6baf0400f5c0f5e84d7308060eb366d780ed5ec88eb330221fa3111cf1f5fc",
+      "identity": "see native vtable memberships",
+      "kind": "guarded native15 opaque-object entry",
+      "evidence": {
+        "reference14_entry": "0xfffffff005f70c4c",
+        "complete_signature_checked": true,
+        "changed_fields": {
+          "0x190": "0x1b8"
+        },
+        "opaque_class": "AppleARMIISAudioDevice",
+        "size14": "0x208",
+        "size15": "0x238",
+        "object_constructed_by_native15": true,
+        "old_object_bytes_NOT_transplanted": true
+      }
+    },
+    {
+      "old": 18446744005131600224,
+      "owner": "com.apple.driver.AppleCS42L81Audio",
+      "segment": "__TEXT_EXEC",
+      "offset": 30368,
+      "guard_size": 16,
+      "sha256": "4d0559bc7118f3b3cedb5b787b156e791bd8c0b71641661c4168eea771592d5d",
+      "identity": "AppleCSCodecLineOutMikeyBus::C2",
+      "kind": "private function",
+      "evidence": {
+        "class_name": "AppleCSCodecLineOutMikeyBus",
+        "parent_class": "AppleCSCodecMikeyBus",
+        "physical_constructor_parent": "IOMikeyBusController",
+        "abstract_ancestors_skip_C2": true,
+        "native_vtable": "0xfffffff00762abf8",
+        "ios15_vtable": "0xfffffff006dcfa80",
+        "native_getter": "0xfffffff0086f8190",
+        "ios15_getter": "0xfffffff005db46cc",
+        "no_child_field_writes": true,
+        "instance_delta_NOT_applied": true
+      }
+    },
+    {
+      "old": 18446744005131600260,
+      "owner": "com.apple.driver.AppleCS42L81Audio",
+      "segment": "__TEXT_EXEC",
+      "offset": 30400,
+      "guard_size": 16,
+      "sha256": "1a0c922861bc20fc4cd5c14611617be6c4c618e2085337d2e039b77a25482bc3",
+      "identity": "AppleCSCodecLineOutMikeyBus::D2",
+      "kind": "private function",
+      "evidence": {
+        "class_name": "AppleCSCodecLineOutMikeyBus",
+        "parent_class": "AppleCSCodecMikeyBus",
+        "physical_constructor_parent": "IOMikeyBusController",
+        "abstract_ancestors_skip_C2": true,
+        "native_vtable": "0xfffffff00762abf8",
+        "ios15_vtable": "0xfffffff006dcfa80",
+        "native_getter": "0xfffffff0086f8190",
+        "ios15_getter": "0xfffffff005db46cc",
+        "no_child_field_writes": true,
+        "instance_delta_NOT_applied": true
+      }
+    }
+  ],
+  "classes": [
+    {
+      "name": "AppleCS42L67Audio",
+      "parent": "AppleCSSPIAudio",
+      "old_vtable": 18446744005113973664,
+      "old_meta_vtable": 18446744005113976400,
+      "native_size": 616,
+      "new_size": 632,
+      "parent_size_native": 440,
+      "parent_size_ios15": 456,
+      "slot_count": 348,
+      "overrides": [
+        {
+          "old_slot": 0,
+          "new_slot": 0,
+          "value": 18446744005131566400,
+          "reference14_slot": 0
+        },
+        {
+          "old_slot": 1,
+          "new_slot": 1,
+          "value": 18446744005131566404,
+          "reference14_slot": 1
+        },
+        {
+          "old_slot": 7,
+          "new_slot": 7,
+          "value": 18446744005131566428,
+          "reference14_slot": 7
+        },
+        {
+          "old_slot": 20,
+          "new_slot": 21,
+          "value": 18446744005131566520,
+          "reference14_slot": 21
+        },
+        {
+          "old_slot": 85,
+          "new_slot": 86,
+          "value": 18446744005131567788,
+          "reference14_slot": 86
+        },
+        {
+          "old_slot": 180,
+          "new_slot": 186,
+          "value": 18446744005131567896,
+          "reference14_slot": 185
+        },
+        {
+          "old_slot": 183,
+          "new_slot": 189,
+          "value": 18446744005131568324,
+          "reference14_slot": 188
+        },
+        {
+          "old_slot": 184,
+          "new_slot": 190,
+          "value": 18446744005131577720,
+          "reference14_slot": 189
+        },
+        {
+          "old_slot": 185,
+          "new_slot": 191,
+          "value": 18446744005131578736,
+          "reference14_slot": 190
+        },
+        {
+          "old_slot": 186,
+          "new_slot": 192,
+          "value": 18446744005131578536,
+          "reference14_slot": 191
+        },
+        {
+          "old_slot": 192,
+          "new_slot": 198,
+          "value": 18446744005131578904,
+          "reference14_slot": 197
+        },
+        {
+          "old_slot": 193,
+          "new_slot": 199,
+          "value": 18446744005131579672,
+          "reference14_slot": 198
+        },
+        {
+          "old_slot": 195,
+          "new_slot": 201,
+          "value": 18446744005131578892,
+          "reference14_slot": 200
+        },
+        {
+          "old_slot": 196,
+          "new_slot": 202,
+          "value": 18446744005131579612,
+          "reference14_slot": 201
+        },
+        {
+          "old_slot": 197,
+          "new_slot": 203,
+          "value": 18446744005131579944,
+          "reference14_slot": 202
+        },
+        {
+          "old_slot": 199,
+          "new_slot": 205,
+          "value": 18446744005131580488,
+          "reference14_slot": 204
+        },
+        {
+          "old_slot": 201,
+          "new_slot": 207,
+          "value": 18446744005131581008,
+          "reference14_slot": 206
+        },
+        {
+          "old_slot": 202,
+          "new_slot": 208,
+          "value": 18446744005131581196,
+          "reference14_slot": 207
+        },
+        {
+          "old_slot": 204,
+          "new_slot": 210,
+          "value": 18446744005131579464,
+          "reference14_slot": 209
+        },
+        {
+          "old_slot": 206,
+          "new_slot": 212,
+          "value": 18446744005131579520,
+          "reference14_slot": 211
+        },
+        {
+          "old_slot": 207,
+          "new_slot": 213,
+          "value": 18446744005131579544,
+          "reference14_slot": 212
+        },
+        {
+          "old_slot": 208,
+          "new_slot": 214,
+          "value": 18446744005131586232,
+          "reference14_slot": 213
+        },
+        {
+          "old_slot": 233,
+          "new_slot": 239,
+          "value": 18446744005131581896,
+          "reference14_slot": 238
+        },
+        {
+          "old_slot": 234,
+          "new_slot": 240,
+          "value": 18446744005131581956,
+          "reference14_slot": 239
+        },
+        {
+          "old_slot": 236,
+          "new_slot": 242,
+          "value": 18446744005131582016,
+          "reference14_slot": 241
+        },
+        {
+          "old_slot": 238,
+          "new_slot": 244,
+          "value": 18446744005131582092,
+          "reference14_slot": 243
+        },
+        {
+          "old_slot": 245,
+          "new_slot": 251,
+          "value": 18446744005131581644,
+          "reference14_slot": 250
+        },
+        {
+          "old_slot": 271,
+          "new_slot": 278,
+          "value": 18446744005131588744,
+          "reference14_slot": 276
+        },
+        {
+          "old_slot": 272,
+          "new_slot": 279,
+          "value": 18446744005131588760,
+          "reference14_slot": 277
+        },
+        {
+          "old_slot": 273,
+          "new_slot": 280,
+          "value": 18446744005131588776,
+          "reference14_slot": 278
+        },
+        {
+          "old_slot": 278,
+          "new_slot": 286,
+          "value": 18446744005131582184,
+          "reference14_slot": 284
+        },
+        {
+          "old_slot": 279,
+          "new_slot": 288,
+          "value": 18446744005131584188,
+          "reference14_slot": 286
+        },
+        {
+          "old_slot": 280,
+          "new_slot": 289,
+          "value": 18446744005131586176,
+          "reference14_slot": 287
+        },
+        {
+          "old_slot": 281,
+          "new_slot": 290,
+          "value": 18446744005131586204,
+          "reference14_slot": 288
+        },
+        {
+          "old_slot": 283,
+          "new_slot": 292,
+          "value": 18446744005131584232,
+          "reference14_slot": 290
+        },
+        {
+          "old_slot": 284,
+          "new_slot": 293,
+          "value": 18446744005131584856,
+          "reference14_slot": 291
+        },
+        {
+          "old_slot": 285,
+          "new_slot": 294,
+          "value": 18446744005131568120,
+          "reference14_slot": 292
+        },
+        {
+          "old_slot": 325,
+          "new_slot": 334,
+          "value": 18446744005131588796,
+          "reference14_slot": 332
+        },
+        {
+          "old_slot": 330,
+          "new_slot": 339,
+          "value": 18446744005131566544,
+          "reference14_slot": 337
+        },
+        {
+          "old_slot": 337,
+          "new_slot": 346,
+          "value": 18446744005131578400,
+          "reference14_slot": 344
+        },
+        {
+          "old_slot": 338,
+          "new_slot": 347,
+          "value": 18446744005131578468,
+          "reference14_slot": 345
+        }
+      ]
+    },
+    {
+      "name": "AppleCS42L67Mikey",
+      "parent": "AppleCSHTDCodecMikey",
+      "old_vtable": 18446744005113976616,
+      "old_meta_vtable": 18446744005113978856,
+      "native_size": 432,
+      "new_size": 440,
+      "parent_size_native": 424,
+      "parent_size_ios15": 432,
+      "slot_count": 283,
+      "overrides": [
+        {
+          "old_slot": 0,
+          "new_slot": 0,
+          "value": 18446744005131586956,
+          "reference14_slot": 0
+        },
+        {
+          "old_slot": 1,
+          "new_slot": 1,
+          "value": 18446744005131586960,
+          "reference14_slot": 1
+        },
+        {
+          "old_slot": 7,
+          "new_slot": 7,
+          "value": 18446744005131586984,
+          "reference14_slot": 7
+        },
+        {
+          "old_slot": 167,
+          "new_slot": 168,
+          "value": 18446744005131587076,
+          "reference14_slot": 168
+        },
+        {
+          "old_slot": 206,
+          "new_slot": 209,
+          "value": 18446744005131588812,
+          "reference14_slot": 209
+        },
+        {
+          "old_slot": 209,
+          "new_slot": 212,
+          "value": 18446744005131587164,
+          "reference14_slot": 212
+        },
+        {
+          "old_slot": 235,
+          "new_slot": 239,
+          "value": 18446744005131587576,
+          "reference14_slot": 239
+        },
+        {
+          "old_slot": 244,
+          "new_slot": 250,
+          "value": 18446744005131587216,
+          "reference14_slot": 248
+        },
+        {
+          "old_slot": 265,
+          "new_slot": 271,
+          "value": 18446744005131587248,
+          "reference14_slot": 269
+        },
+        {
+          "old_slot": 266,
+          "new_slot": 272,
+          "value": 18446744005131587272,
+          "reference14_slot": 270
+        },
+        {
+          "old_slot": 267,
+          "new_slot": 273,
+          "value": 18446744005131587296,
+          "reference14_slot": 271
+        },
+        {
+          "old_slot": 268,
+          "new_slot": 274,
+          "value": 18446744005131587320,
+          "reference14_slot": 272
+        },
+        {
+          "old_slot": 269,
+          "new_slot": 275,
+          "value": 18446744005131587344,
+          "reference14_slot": 273
+        },
+        {
+          "old_slot": 270,
+          "new_slot": 276,
+          "value": 18446744005131587368,
+          "reference14_slot": 274
+        },
+        {
+          "old_slot": 271,
+          "new_slot": 277,
+          "value": 18446744005131587392,
+          "reference14_slot": 275
+        },
+        {
+          "old_slot": 272,
+          "new_slot": 278,
+          "value": 18446744005131587492,
+          "reference14_slot": 276
+        },
+        {
+          "old_slot": 273,
+          "new_slot": 279,
+          "value": 18446744005131587532,
+          "reference14_slot": 277
+        }
+      ]
+    },
+    {
+      "name": "AppleCS42L67MikeyBus",
+      "parent": "AppleCSCodecLineOutMikeyBus",
+      "old_vtable": 18446744005113978984,
+      "old_meta_vtable": 18446744005113981560,
+      "native_size": 1264,
+      "new_size": 1264,
+      "parent_size_native": 1256,
+      "parent_size_ios15": 1256,
+      "slot_count": 320,
+      "overrides": [
+        {
+          "old_slot": 0,
+          "new_slot": 0,
+          "value": 18446744005131587692,
+          "reference14_slot": 0
+        },
+        {
+          "old_slot": 1,
+          "new_slot": 1,
+          "value": 18446744005131587696,
+          "reference14_slot": 1
+        },
+        {
+          "old_slot": 7,
+          "new_slot": 7,
+          "value": 18446744005131587720,
+          "reference14_slot": 7
+        },
+        {
+          "old_slot": 172,
+          "new_slot": 173,
+          "value": 18446744005131587812,
+          "reference14_slot": 173
+        },
+        {
+          "old_slot": 199,
+          "new_slot": 200,
+          "value": 18446744005131588020,
+          "reference14_slot": 200
+        },
+        {
+          "old_slot": 221,
+          "new_slot": 222,
+          "value": 18446744005131587972,
+          "reference14_slot": 222
+        },
+        {
+          "old_slot": 223,
+          "new_slot": 224,
+          "value": 18446744005131588824,
+          "reference14_slot": 224
+        },
+        {
+          "old_slot": 307,
+          "new_slot": 308,
+          "value": 18446744005131587900,
+          "reference14_slot": 308
+        },
+        {
+          "old_slot": 312,
+          "new_slot": 313,
+          "value": 18446744005131588176,
+          "reference14_slot": 313
+        },
+        {
+          "old_slot": 313,
+          "new_slot": 314,
+          "value": 18446744005131588316,
+          "reference14_slot": 314
+        },
+        {
+          "old_slot": 314,
+          "new_slot": 315,
+          "value": 18446744005131588436,
+          "reference14_slot": 315
+        },
+        {
+          "old_slot": 318,
+          "new_slot": 319,
+          "value": 18446744005131587908,
+          "reference14_slot": 319
+        }
+      ]
+    }
+  ],
+  "aliases": [
+    {
+      "old": 18446744005112980304,
+      "classname": "AppleCSSPIAudio",
+      "slot": 86
+    },
+    {
+      "old": 18446744005112981064,
+      "classname": "AppleCSSPIAudio",
+      "slot": 186
+    },
+    {
+      "old": 18446744005112981512,
+      "classname": "AppleCSSPIAudio",
+      "slot": 242
+    },
+    {
+      "old": 18446744005112981528,
+      "classname": "AppleCSSPIAudio",
+      "slot": 244
+    },
+    {
+      "old": 18446744005112982272,
+      "classname": "AppleCSSPIAudio",
+      "slot": 340
+    },
+    {
+      "old": 18446744005112998728,
+      "classname": "AppleCSHTDCodecMikey",
+      "slot": -2
+    },
+    {
+      "old": 18446744005113981928,
+      "classname": "AppleCSCodecLineOutMikeyBus",
+      "slot": -2
+    },
+    {
+      "old": 18446744005112351016,
+      "symbol": "__ZN6OSData9metaClassE"
+    }
+  ],
+  "patches": [
+    {
+      "address": 18446744005131566416,
+      "old_word": 1384140033,
+      "new_word": 1384140545,
+      "kind": "CS42L67 instance size 0x268 -> 0x270",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566452,
+      "old_word": 1384140032,
+      "new_word": 1384140544,
+      "kind": "CS42L67 instance size 0x268 -> 0x270",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566636,
+      "old_word": 4177602144,
+      "new_word": 4177604192,
+      "kind": "CS42L67 private field 0x248 -> 0x250",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566648,
+      "old_word": 4181833992,
+      "new_word": 4181835016,
+      "kind": "AppleCS42L67Audio virtual slot 110 -> 111",
+      "proof": {
+        "reference14_slot": 111,
+        "current15_slot": 111,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131566660,
+      "old_word": 4181796449,
+      "new_word": 4181798497,
+      "kind": "CS42L67 private field 0x248 -> 0x250",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566668,
+      "old_word": 4181740808,
+      "new_word": 4181741832,
+      "kind": "IOWorkLoop virtual slot 19 -> 20",
+      "proof": {
+        "reference14_slot": 20,
+        "current15_slot": 20,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131566680,
+      "old_word": 4181756168,
+      "new_word": 4181757192,
+      "kind": "IOService virtual slot 34 -> 35",
+      "proof": {
+        "reference14_slot": 35,
+        "current15_slot": 35,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131566708,
+      "old_word": 956772968,
+      "new_word": 956789352,
+      "kind": "CS42L67 private field 0x1cc -> 0x1d4",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566716,
+      "old_word": 4181756168,
+      "new_word": 4181757192,
+      "kind": "IOService virtual slot 34 -> 35",
+      "proof": {
+        "reference14_slot": 35,
+        "current15_slot": 35,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131566744,
+      "old_word": 956773992,
+      "new_word": 956790376,
+      "kind": "CS42L67 private field 0x1cd -> 0x1d5",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566752,
+      "old_word": 4181756168,
+      "new_word": 4181757192,
+      "kind": "IOService virtual slot 34 -> 35",
+      "proof": {
+        "reference14_slot": 35,
+        "current15_slot": 35,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131566780,
+      "old_word": 956771944,
+      "new_word": 956788328,
+      "kind": "CS42L67 private field 0x1cb -> 0x1d3",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566788,
+      "old_word": 4181756168,
+      "new_word": 4181757192,
+      "kind": "IOService virtual slot 34 -> 35",
+      "proof": {
+        "reference14_slot": 35,
+        "current15_slot": 35,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131566816,
+      "old_word": 956770920,
+      "new_word": 956787304,
+      "kind": "CS42L67 private field 0x1ca -> 0x1d2",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566824,
+      "old_word": 4181756168,
+      "new_word": 4181757192,
+      "kind": "IOService virtual slot 34 -> 35",
+      "proof": {
+        "reference14_slot": 35,
+        "current15_slot": 35,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131566852,
+      "old_word": 956776040,
+      "new_word": 956792424,
+      "kind": "CS42L67 private field 0x1cf -> 0x1d7",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566860,
+      "old_word": 4181756168,
+      "new_word": 4181757192,
+      "kind": "IOService virtual slot 34 -> 35",
+      "proof": {
+        "reference14_slot": 35,
+        "current15_slot": 35,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131566888,
+      "old_word": 956775016,
+      "new_word": 956791400,
+      "kind": "CS42L67 private field 0x1ce -> 0x1d6",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566892,
+      "old_word": 4177604223,
+      "new_word": 4177606271,
+      "kind": "CS42L67 private field 0x258 -> 0x260",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566916,
+      "old_word": 4177599072,
+      "new_word": 4177601120,
+      "kind": "CS42L67 private field 0x230 -> 0x238",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566928,
+      "old_word": 956867176,
+      "new_word": 956883560,
+      "kind": "CS42L67 private field 0x228 -> 0x230",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131566952,
+      "old_word": 2433217147,
+      "new_word": 2433233531,
+      "kind": "CS42L67 private field 0x1fc -> 0x204",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567000,
+      "old_word": 4181756168,
+      "new_word": 4181757192,
+      "kind": "IOService virtual slot 34 -> 35",
+      "proof": {
+        "reference14_slot": 35,
+        "current15_slot": 35,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567036,
+      "old_word": 4181740808,
+      "new_word": 4181741832,
+      "kind": "OSData virtual slot 19 -> 20",
+      "proof": {
+        "reference14_slot": 20,
+        "current15_slot": 20,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567056,
+      "old_word": 4181747976,
+      "new_word": 4181749000,
+      "kind": "OSData virtual slot 26 -> 27",
+      "proof": {
+        "reference14_slot": 27,
+        "current15_slot": 27,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567112,
+      "old_word": 4181756168,
+      "new_word": 4181757192,
+      "kind": "IOService virtual slot 34 -> 35",
+      "proof": {
+        "reference14_slot": 35,
+        "current15_slot": 35,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567148,
+      "old_word": 4181740808,
+      "new_word": 4181741832,
+      "kind": "OSData virtual slot 19 -> 20",
+      "proof": {
+        "reference14_slot": 20,
+        "current15_slot": 20,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567168,
+      "old_word": 4181747976,
+      "new_word": 4181749000,
+      "kind": "OSData virtual slot 26 -> 27",
+      "proof": {
+        "reference14_slot": 27,
+        "current15_slot": 27,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567232,
+      "old_word": 956891744,
+      "new_word": 956908128,
+      "kind": "CS42L67 private field 0x240 -> 0x248",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567252,
+      "old_word": 956892768,
+      "new_word": 956909152,
+      "kind": "CS42L67 private field 0x241 -> 0x249",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567256,
+      "old_word": 961061480,
+      "new_word": 961077864,
+      "kind": "CS42L67 private field 0x228 -> 0x230",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567316,
+      "old_word": 4177600118,
+      "new_word": 4177602166,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567320,
+      "old_word": 961086056,
+      "new_word": 961102440,
+      "kind": "CS42L67 private field 0x240 -> 0x248",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567344,
+      "old_word": 4181794422,
+      "new_word": 4181796470,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567364,
+      "old_word": 4181793380,
+      "new_word": 4181795428,
+      "kind": "CS42L67 private field 0x230 -> 0x238",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567372,
+      "old_word": 4182045960,
+      "new_word": 4182046984,
+      "kind": "AppleCSCodecLineOutMikeyBus",
+      "proof": {
+        "reference14_slot": 318,
+        "current15_slot": 318,
+        "parent": "AppleCSCodecLineOutMikeyBus",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567396,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567404,
+      "old_word": 4181830920,
+      "new_word": 4181831944,
+      "kind": "AppleCSCodecLineOutMikeyBus",
+      "proof": {
+        "reference14_slot": 108,
+        "current15_slot": 108,
+        "parent": "AppleCSCodecLineOutMikeyBus",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567420,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567440,
+      "old_word": 4177600127,
+      "new_word": 4177602175,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567444,
+      "old_word": 956867199,
+      "new_word": 956883583,
+      "kind": "CS42L67 private field 0x228 -> 0x230",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567452,
+      "old_word": 4181756168,
+      "new_word": 4181757192,
+      "kind": "IOService virtual slot 34 -> 35",
+      "proof": {
+        "reference14_slot": 35,
+        "current15_slot": 35,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567488,
+      "old_word": 4181747976,
+      "new_word": 4181749000,
+      "kind": "OSData virtual slot 26 -> 27",
+      "proof": {
+        "reference14_slot": 27,
+        "current15_slot": 27,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567500,
+      "old_word": 3103898216,
+      "new_word": 3103902312,
+      "kind": "CS42L67 private field 0x1b8 -> 0x1c0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567540,
+      "old_word": 4177584736,
+      "new_word": 4177586784,
+      "kind": "CS42L67 private field 0x1c0 -> 0x1c8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567552,
+      "old_word": 4181833992,
+      "new_word": 4181835016,
+      "kind": "AppleCS42L67Audio virtual slot 110 -> 111",
+      "proof": {
+        "reference14_slot": 111,
+        "current15_slot": 111,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567564,
+      "old_word": 4181779041,
+      "new_word": 4181781089,
+      "kind": "CS42L67 private field 0x1c0 -> 0x1c8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567572,
+      "old_word": 4181740808,
+      "new_word": 4181741832,
+      "kind": "IOWorkLoop virtual slot 19 -> 20",
+      "proof": {
+        "reference14_slot": 20,
+        "current15_slot": 20,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567580,
+      "old_word": 956768895,
+      "new_word": 956785279,
+      "kind": "CS42L67 private field 0x1c8 -> 0x1d0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567588,
+      "old_word": 3103898239,
+      "new_word": 3103902335,
+      "kind": "CS42L67 private field 0x1b8 -> 0x1c0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567676,
+      "old_word": 4181744904,
+      "new_word": 4181745928,
+      "kind": "OSObject virtual slot 23 -> 24",
+      "proof": {
+        "reference14_slot": 24,
+        "current15_slot": 24,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567712,
+      "old_word": 4182034689,
+      "new_word": 4182035713,
+      "kind": "AppleCS42L67MikeyBus virtual slot 306 -> 307",
+      "proof": {
+        "reference14_slot": 307,
+        "current15_slot": 307,
+        "parent": "AppleCSCodecLineOutMikeyBus",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567772,
+      "old_word": 4181760257,
+      "new_word": 4181761281,
+      "kind": "OSObject virtual slot 38 -> 39",
+      "proof": {
+        "reference14_slot": 39,
+        "current15_slot": 39,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567824,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567836,
+      "old_word": 4181808392,
+      "new_word": 4181809416,
+      "kind": "AppleCSCodecLineOutMikeyBus",
+      "proof": {
+        "reference14_slot": 86,
+        "current15_slot": 86,
+        "parent": "AppleCSCodecLineOutMikeyBus",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131567852,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567872,
+      "old_word": 4177600127,
+      "new_word": 4177602175,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567876,
+      "old_word": 956867199,
+      "new_word": 956883583,
+      "kind": "CS42L67 private field 0x228 -> 0x230",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567968,
+      "old_word": 4177603188,
+      "new_word": 4177605236,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567980,
+      "old_word": 4181741832,
+      "new_word": 4181742856,
+      "kind": "OSObject virtual slot 20 -> 21",
+      "proof": {
+        "reference14_slot": 21,
+        "current15_slot": 21,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568000,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131568008,
+      "old_word": 4181830920,
+      "new_word": 4181831944,
+      "kind": "AppleCSHTDCodecMikey",
+      "proof": {
+        "reference14_slot": 108,
+        "current15_slot": 108,
+        "parent": "AppleCSHTDCodecMikey",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568024,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131568032,
+      "old_word": 4181808392,
+      "new_word": 4181809416,
+      "kind": "AppleCSHTDCodecMikey",
+      "proof": {
+        "reference14_slot": 86,
+        "current15_slot": 86,
+        "parent": "AppleCSHTDCodecMikey",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568048,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131568068,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131568084,
+      "old_word": 4177603199,
+      "new_word": 4177605247,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131568148,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568168,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568192,
+      "old_word": 4182064392,
+      "new_word": 4182073608,
+      "kind": "AppleCS42L67Audio virtual slot 335 -> 342",
+      "proof": {
+        "reference14_slot": 342,
+        "current15_slot": 344,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568228,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568352,
+      "old_word": 4181982472,
+      "new_word": 4181988616,
+      "kind": "AppleCS42L67Audio virtual slot 255 -> 260",
+      "proof": {
+        "reference14_slot": 260,
+        "current15_slot": 261,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568380,
+      "old_word": 4181989640,
+      "new_word": 4181995784,
+      "kind": "AppleCS42L67Audio virtual slot 262 -> 267",
+      "proof": {
+        "reference14_slot": 267,
+        "current15_slot": 268,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568408,
+      "old_word": 4181782792,
+      "new_word": 4181783816,
+      "kind": "AppleCS42L67Audio virtual slot 60 -> 61",
+      "proof": {
+        "reference14_slot": 61,
+        "current15_slot": 61,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568448,
+      "old_word": 4181907720,
+      "new_word": 4181913864,
+      "kind": "AppleCS42L67Audio virtual slot 182 -> 187",
+      "proof": {
+        "reference14_slot": 187,
+        "current15_slot": 188,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568472,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568504,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568528,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568544,
+      "old_word": 956769888,
+      "new_word": 956786272,
+      "kind": "CS42L67 private field 0x1c9 -> 0x1d1",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131568552,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568576,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568604,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568628,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568652,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568676,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568704,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568728,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131568744,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568772,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568796,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568820,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568844,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568872,
+      "old_word": 4181947656,
+      "new_word": 4181953800,
+      "kind": "AppleCS42L67Audio virtual slot 221 -> 226",
+      "proof": {
+        "reference14_slot": 226,
+        "current15_slot": 227,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568892,
+      "old_word": 4181918984,
+      "new_word": 4181925128,
+      "kind": "AppleCS42L67Audio virtual slot 193 -> 198",
+      "proof": {
+        "reference14_slot": 198,
+        "current15_slot": 199,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568928,
+      "old_word": 4181782792,
+      "new_word": 4181783816,
+      "kind": "AppleCS42L67Audio virtual slot 60 -> 61",
+      "proof": {
+        "reference14_slot": 61,
+        "current15_slot": 61,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568964,
+      "old_word": 4182012168,
+      "new_word": 4182021384,
+      "kind": "AppleCS42L67Audio virtual slot 284 -> 291",
+      "proof": {
+        "reference14_slot": 291,
+        "current15_slot": 293,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131568992,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569020,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131569188,
+      "old_word": 961061480,
+      "new_word": 961077864,
+      "kind": "CS42L67 private field 0x228 -> 0x230",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131569196,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131569212,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131569252,
+      "old_word": 4181949704,
+      "new_word": 4181955848,
+      "kind": "AppleCS42L67Audio virtual slot 223 -> 228",
+      "proof": {
+        "reference14_slot": 228,
+        "current15_slot": 229,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569276,
+      "old_word": 4181949704,
+      "new_word": 4181955848,
+      "kind": "AppleCS42L67Audio virtual slot 223 -> 228",
+      "proof": {
+        "reference14_slot": 228,
+        "current15_slot": 229,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569300,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569340,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569368,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569396,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569424,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569448,
+      "old_word": 3108092520,
+      "new_word": 3108096616,
+      "kind": "CS42L67 private field 0x1b8 -> 0x1c0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131569480,
+      "old_word": 956768895,
+      "new_word": 956785279,
+      "kind": "CS42L67 private field 0x1c8 -> 0x1d0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131569484,
+      "old_word": 4181779040,
+      "new_word": 4181781088,
+      "kind": "CS42L67 private field 0x1c0 -> 0x1c8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131569492,
+      "old_word": 4181760264,
+      "new_word": 4181761288,
+      "kind": "IOTimerEventSource virtual slot 38 -> 39",
+      "proof": {
+        "reference14_slot": 39,
+        "current15_slot": 39,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569524,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569540,
+      "old_word": 960963176,
+      "new_word": 960979560,
+      "kind": "CS42L67 private field 0x1c8 -> 0x1d0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131569588,
+      "old_word": 956768895,
+      "new_word": 956785279,
+      "kind": "CS42L67 private field 0x1c8 -> 0x1d0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131569592,
+      "old_word": 4181779040,
+      "new_word": 4181781088,
+      "kind": "CS42L67 private field 0x1c0 -> 0x1c8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131569600,
+      "old_word": 4181760264,
+      "new_word": 4181761288,
+      "kind": "IOTimerEventSource virtual slot 38 -> 39",
+      "proof": {
+        "reference14_slot": 39,
+        "current15_slot": 39,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131569716,
+      "old_word": 2433172072,
+      "new_word": 2433188456,
+      "kind": "CS42L67 private field 0x1d0 -> 0x1d8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131570076,
+      "old_word": 4181912840,
+      "new_word": 4181913864,
+      "kind": "AppleARMIISAudioDevice virtual slot 187 -> 188",
+      "proof": {
+        "reference14_slot": 188,
+        "current15_slot": 188,
+        "parent": "AppleARMIISAudioDevice",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131570132,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131570240,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131570260,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131570388,
+      "old_word": 4182061386,
+      "new_word": 4182070602,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131570864,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131571100,
+      "old_word": 4182061353,
+      "new_word": 4182070569,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131571896,
+      "old_word": 4181944584,
+      "new_word": 4181950728,
+      "kind": "AppleCS42L67Audio virtual slot 218 -> 223",
+      "proof": {
+        "reference14_slot": 223,
+        "current15_slot": 224,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131572080,
+      "old_word": 4181944584,
+      "new_word": 4181950728,
+      "kind": "AppleCS42L67Audio virtual slot 218 -> 223",
+      "proof": {
+        "reference14_slot": 223,
+        "current15_slot": 224,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131572448,
+      "old_word": 4182061386,
+      "new_word": 4182070602,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131572484,
+      "old_word": 4182061353,
+      "new_word": 4182070569,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131572576,
+      "old_word": 4182063368,
+      "new_word": 4182072584,
+      "kind": "AppleCS42L67Audio virtual slot 334 -> 341",
+      "proof": {
+        "reference14_slot": 341,
+        "current15_slot": 343,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131572632,
+      "old_word": 2433172072,
+      "new_word": 2433188456,
+      "kind": "CS42L67 private field 0x1d0 -> 0x1d8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131573228,
+      "old_word": 4181944584,
+      "new_word": 4181950728,
+      "kind": "AppleCS42L67Audio virtual slot 218 -> 223",
+      "proof": {
+        "reference14_slot": 223,
+        "current15_slot": 224,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573536,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573560,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573584,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573608,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573632,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573692,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573728,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573760,
+      "old_word": 4181944584,
+      "new_word": 4181950728,
+      "kind": "AppleCS42L67Audio virtual slot 218 -> 223",
+      "proof": {
+        "reference14_slot": 223,
+        "current15_slot": 224,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573816,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573840,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573864,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131573908,
+      "old_word": 2433172072,
+      "new_word": 2433188456,
+      "kind": "CS42L67 private field 0x1d0 -> 0x1d8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131574008,
+      "old_word": 4181782792,
+      "new_word": 4181783816,
+      "kind": "AppleCS42L67Audio virtual slot 60 -> 61",
+      "proof": {
+        "reference14_slot": 61,
+        "current15_slot": 61,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574072,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574096,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574136,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574160,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574192,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574224,
+      "old_word": 2433172073,
+      "new_word": 2433188457,
+      "kind": "CS42L67 private field 0x1d0 -> 0x1d8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131574280,
+      "old_word": 2433172073,
+      "new_word": 2433188457,
+      "kind": "CS42L67 private field 0x1d0 -> 0x1d8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131574324,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574356,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574452,
+      "old_word": 960966248,
+      "new_word": 960982632,
+      "kind": "CS42L67 private field 0x1cb -> 0x1d3",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131574500,
+      "old_word": 961061480,
+      "new_word": 961077864,
+      "kind": "CS42L67 private field 0x228 -> 0x230",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131574508,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131574616,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574672,
+      "old_word": 4182065449,
+      "new_word": 4182074665,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574720,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574760,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574796,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574832,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574892,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574916,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574944,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131574968,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575000,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575036,
+      "old_word": 4182061353,
+      "new_word": 4182070569,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575080,
+      "old_word": 4182061386,
+      "new_word": 4182070602,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575116,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575144,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575168,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575228,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575268,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575292,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575316,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575348,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575372,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575400,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575424,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575440,
+      "old_word": 961061480,
+      "new_word": 961077864,
+      "kind": "CS42L67 private field 0x228 -> 0x230",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131575448,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131575484,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575512,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575528,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131575540,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131575548,
+      "old_word": 4181920008,
+      "new_word": 4181921032,
+      "kind": "AppleCSCodecLineOutMikeyBus",
+      "proof": {
+        "reference14_slot": 195,
+        "current15_slot": 195,
+        "parent": "AppleCSCodecLineOutMikeyBus",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575572,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131575584,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131575592,
+      "old_word": 4181921032,
+      "new_word": 4181922056,
+      "kind": "AppleCSCodecLineOutMikeyBus",
+      "proof": {
+        "reference14_slot": 196,
+        "current15_slot": 196,
+        "parent": "AppleCSCodecLineOutMikeyBus",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575604,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575660,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575704,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575764,
+      "old_word": 2042886605,
+      "new_word": 2042894797,
+      "kind": "CS42L67 private field 0x1fc -> 0x204",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131575800,
+      "old_word": 2042887630,
+      "new_word": 2042895822,
+      "kind": "CS42L67 private field 0x1fe -> 0x206",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131575836,
+      "old_word": 2042887630,
+      "new_word": 2042895822,
+      "kind": "CS42L67 private field 0x1fe -> 0x206",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131575856,
+      "old_word": 2042887630,
+      "new_word": 2042895822,
+      "kind": "CS42L67 private field 0x1fe -> 0x206",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131575900,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575924,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131575960,
+      "old_word": 2433311330,
+      "new_word": 2433327714,
+      "kind": "CS42L67 private field 0x258 -> 0x260",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131576028,
+      "old_word": 4181798496,
+      "new_word": 4181800544,
+      "kind": "CS42L67 private field 0x258 -> 0x260",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131576040,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576068,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576096,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576124,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576152,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576180,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576208,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576236,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576264,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576344,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576392,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576416,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576452,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576476,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576516,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576540,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576576,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576600,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576624,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576708,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576732,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576772,
+      "old_word": 4182061353,
+      "new_word": 4182070569,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576812,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576840,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576872,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576920,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576944,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576968,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131576992,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577024,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131577060,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577100,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577236,
+      "old_word": 4182065449,
+      "new_word": 4182074665,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577276,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577296,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131577304,
+      "old_word": 4182002952,
+      "new_word": 4182009096,
+      "kind": "AppleCSHTDCodecMikey",
+      "proof": {
+        "reference14_slot": 279,
+        "current15_slot": 281,
+        "parent": "AppleCSHTDCodecMikey",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577324,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577356,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577748,
+      "old_word": 4181797888,
+      "new_word": 4181799936,
+      "kind": "CS42L67 private field 0x258 -> 0x260",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131577756,
+      "old_word": 960963176,
+      "new_word": 960979560,
+      "kind": "CS42L67 private field 0x1c8 -> 0x1d0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131577764,
+      "old_word": 4181779040,
+      "new_word": 4181781088,
+      "kind": "CS42L67 private field 0x1c0 -> 0x1c8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131577772,
+      "old_word": 4181760264,
+      "new_word": 4181761288,
+      "kind": "IOTimerEventSource virtual slot 38 -> 39",
+      "proof": {
+        "reference14_slot": 39,
+        "current15_slot": 39,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577780,
+      "old_word": 956768895,
+      "new_word": 956785279,
+      "kind": "CS42L67 private field 0x1c8 -> 0x1d0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131577796,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577820,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577844,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577868,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577892,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577916,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577940,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577964,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131577988,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578012,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578032,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131578044,
+      "old_word": 4181955848,
+      "new_word": 4181959944,
+      "kind": "AppleCSHTDCodecMikey",
+      "proof": {
+        "reference14_slot": 233,
+        "current15_slot": 233,
+        "parent": "AppleCSHTDCodecMikey",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578076,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131578088,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578120,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578148,
+      "old_word": 4181994760,
+      "new_word": 4182001928,
+      "kind": "AppleCS42L67Audio virtual slot 267 -> 272",
+      "proof": {
+        "reference14_slot": 272,
+        "current15_slot": 274,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578180,
+      "old_word": 4181782792,
+      "new_word": 4181783816,
+      "kind": "AppleCS42L67Audio virtual slot 60 -> 61",
+      "proof": {
+        "reference14_slot": 61,
+        "current15_slot": 61,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578200,
+      "old_word": 4181782792,
+      "new_word": 4181783816,
+      "kind": "AppleCS42L67Audio virtual slot 60 -> 61",
+      "proof": {
+        "reference14_slot": 61,
+        "current15_slot": 61,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578256,
+      "old_word": 4181782792,
+      "new_word": 4181783816,
+      "kind": "AppleCS42L67Audio virtual slot 60 -> 61",
+      "proof": {
+        "reference14_slot": 61,
+        "current15_slot": 61,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578292,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578320,
+      "old_word": 4181994760,
+      "new_word": 4182001928,
+      "kind": "AppleCS42L67Audio virtual slot 267 -> 272",
+      "proof": {
+        "reference14_slot": 272,
+        "current15_slot": 274,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578340,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578364,
+      "old_word": 4181989640,
+      "new_word": 4181995784,
+      "kind": "AppleCS42L67Audio virtual slot 262 -> 267",
+      "proof": {
+        "reference14_slot": 267,
+        "current15_slot": 268,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578420,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578436,
+      "old_word": 4182061315,
+      "new_word": 4182070531,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578488,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578512,
+      "old_word": 4182061315,
+      "new_word": 4182070531,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578560,
+      "old_word": 4182066440,
+      "new_word": 4182075656,
+      "kind": "AppleCS42L67Audio virtual slot 337 -> 344",
+      "proof": {
+        "reference14_slot": 344,
+        "current15_slot": 346,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578592,
+      "old_word": 4182067464,
+      "new_word": 4182076680,
+      "kind": "AppleCS42L67Audio virtual slot 338 -> 345",
+      "proof": {
+        "reference14_slot": 345,
+        "current15_slot": 347,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578640,
+      "old_word": 3108091912,
+      "new_word": 3108096008,
+      "kind": "CS42L67 private field 0x1b8 -> 0x1c0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131578652,
+      "old_word": 960962568,
+      "new_word": 960978952,
+      "kind": "CS42L67 private field 0x1c8 -> 0x1d0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131578660,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131578668,
+      "old_word": 4181934344,
+      "new_word": 4181937416,
+      "kind": "AppleCSHTDCodecMikey",
+      "proof": {
+        "reference14_slot": 211,
+        "current15_slot": 211,
+        "parent": "AppleCSHTDCodecMikey",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578688,
+      "old_word": 4181779040,
+      "new_word": 4181781088,
+      "kind": "CS42L67 private field 0x1c0 -> 0x1c8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131578692,
+      "old_word": 3108092513,
+      "new_word": 3108096609,
+      "kind": "CS42L67 private field 0x1b8 -> 0x1c0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131578700,
+      "old_word": 4181751048,
+      "new_word": 4181752072,
+      "kind": "IOTimerEventSource virtual slot 29 -> 30",
+      "proof": {
+        "reference14_slot": 30,
+        "current15_slot": 30,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578712,
+      "old_word": 956768872,
+      "new_word": 956785256,
+      "kind": "CS42L67 private field 0x1c8 -> 0x1d0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131578764,
+      "old_word": 4182066440,
+      "new_word": 4182075656,
+      "kind": "AppleCS42L67Audio virtual slot 337 -> 344",
+      "proof": {
+        "reference14_slot": 344,
+        "current15_slot": 346,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578776,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578800,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131578820,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578860,
+      "old_word": 4182067464,
+      "new_word": 4182076680,
+      "kind": "AppleCS42L67Audio virtual slot 338 -> 345",
+      "proof": {
+        "reference14_slot": 345,
+        "current15_slot": 347,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578928,
+      "old_word": 4181915912,
+      "new_word": 4181922056,
+      "kind": "AppleCS42L67Audio virtual slot 190 -> 195",
+      "proof": {
+        "reference14_slot": 195,
+        "current15_slot": 196,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131578984,
+      "old_word": 4181915912,
+      "new_word": 4181922056,
+      "kind": "AppleCS42L67Audio virtual slot 190 -> 195",
+      "proof": {
+        "reference14_slot": 195,
+        "current15_slot": 196,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131579040,
+      "old_word": 4181915911,
+      "new_word": 4181922055,
+      "kind": "AppleCS42L67Audio virtual slot 190 -> 195",
+      "proof": {
+        "reference14_slot": 195,
+        "current15_slot": 196,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131579144,
+      "old_word": 4182064392,
+      "new_word": 4182073608,
+      "kind": "AppleCS42L67Audio virtual slot 335 -> 342",
+      "proof": {
+        "reference14_slot": 342,
+        "current15_slot": 344,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131579368,
+      "old_word": 4181750024,
+      "new_word": 4181751048,
+      "kind": "OSObject virtual slot 28 -> 29",
+      "proof": {
+        "reference14_slot": 29,
+        "current15_slot": 29,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131579632,
+      "old_word": 4181945608,
+      "new_word": 4181951752,
+      "kind": "AppleCS42L67Audio virtual slot 219 -> 224",
+      "proof": {
+        "reference14_slot": 224,
+        "current15_slot": 225,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131579916,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131580000,
+      "old_word": 960964872,
+      "new_word": 960981256,
+      "kind": "CS42L67 private field 0x1ca -> 0x1d2",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131580088,
+      "old_word": 960967944,
+      "new_word": 960984328,
+      "kind": "CS42L67 private field 0x1cd -> 0x1d5",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131580104,
+      "old_word": 960965897,
+      "new_word": 960982281,
+      "kind": "CS42L67 private field 0x1cb -> 0x1d3",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131580124,
+      "old_word": 960966920,
+      "new_word": 960983304,
+      "kind": "CS42L67 private field 0x1cc -> 0x1d4",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131580152,
+      "old_word": 4181793032,
+      "new_word": 4181795080,
+      "kind": "CS42L67 private field 0x230 -> 0x238",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131580736,
+      "old_word": 960964616,
+      "new_word": 960981000,
+      "kind": "CS42L67 private field 0x1ca -> 0x1d2",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131580744,
+      "old_word": 960965640,
+      "new_word": 960982024,
+      "kind": "CS42L67 private field 0x1cb -> 0x1d3",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131580760,
+      "old_word": 960965640,
+      "new_word": 960982024,
+      "kind": "CS42L67 private field 0x1cb -> 0x1d3",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131580876,
+      "old_word": 4181792776,
+      "new_word": 4181794824,
+      "kind": "CS42L67 private field 0x230 -> 0x238",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131581064,
+      "old_word": 960966664,
+      "new_word": 960983048,
+      "kind": "CS42L67 private field 0x1cc -> 0x1d4",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131581132,
+      "old_word": 960965640,
+      "new_word": 960982024,
+      "kind": "CS42L67 private field 0x1cb -> 0x1d3",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131581216,
+      "old_word": 4181992705,
+      "new_word": 4181999873,
+      "kind": "AppleCS42L67Audio virtual slot 265 -> 270",
+      "proof": {
+        "reference14_slot": 270,
+        "current15_slot": 272,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131581312,
+      "old_word": 960968713,
+      "new_word": 960985097,
+      "kind": "CS42L67 private field 0x1ce -> 0x1d6",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131581344,
+      "old_word": 960969737,
+      "new_word": 960986121,
+      "kind": "CS42L67 private field 0x1cf -> 0x1d7",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131581376,
+      "old_word": 961060873,
+      "new_word": 961077257,
+      "kind": "CS42L67 private field 0x228 -> 0x230",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131581432,
+      "old_word": 2433171466,
+      "new_word": 2433187850,
+      "kind": "CS42L67 private field 0x1d0 -> 0x1d8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131581828,
+      "old_word": 961060872,
+      "new_word": 961077256,
+      "kind": "CS42L67 private field 0x228 -> 0x230",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131581916,
+      "old_word": 4181998856,
+      "new_word": 4182006024,
+      "kind": "AppleCS42L67Audio virtual slot 271 -> 276",
+      "proof": {
+        "reference14_slot": 276,
+        "current15_slot": 278,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131581976,
+      "old_word": 4181998856,
+      "new_word": 4182006024,
+      "kind": "AppleCS42L67Audio virtual slot 271 -> 276",
+      "proof": {
+        "reference14_slot": 276,
+        "current15_slot": 278,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582040,
+      "old_word": 4181999880,
+      "new_word": 4182007048,
+      "kind": "AppleCS42L67Audio virtual slot 272 -> 277",
+      "proof": {
+        "reference14_slot": 277,
+        "current15_slot": 279,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582124,
+      "old_word": 4181998856,
+      "new_word": 4182006024,
+      "kind": "AppleCS42L67Audio virtual slot 271 -> 276",
+      "proof": {
+        "reference14_slot": 276,
+        "current15_slot": 278,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582236,
+      "old_word": 4181993731,
+      "new_word": 4182000899,
+      "kind": "AppleCS42L67Audio virtual slot 266 -> 271",
+      "proof": {
+        "reference14_slot": 271,
+        "current15_slot": 273,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582460,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582492,
+      "old_word": 4182065412,
+      "new_word": 4182074628,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582652,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582676,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582704,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582724,
+      "old_word": 960966248,
+      "new_word": 960982632,
+      "kind": "CS42L67 private field 0x1cb -> 0x1d3",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131582828,
+      "old_word": 4182061353,
+      "new_word": 4182070569,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582868,
+      "old_word": 4182061315,
+      "new_word": 4182070531,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582928,
+      "old_word": 960965640,
+      "new_word": 960982024,
+      "kind": "CS42L67 private field 0x1cb -> 0x1d3",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131582948,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131582972,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583000,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583044,
+      "old_word": 4182061315,
+      "new_word": 4182070531,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583120,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583144,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583172,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583212,
+      "old_word": 4182061353,
+      "new_word": 4182070569,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583272,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583296,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583324,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583364,
+      "old_word": 4182061353,
+      "new_word": 4182070569,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583452,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583480,
+      "old_word": 4182064392,
+      "new_word": 4182073608,
+      "kind": "AppleCS42L67Audio virtual slot 335 -> 342",
+      "proof": {
+        "reference14_slot": 342,
+        "current15_slot": 344,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583532,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583612,
+      "old_word": 4182063368,
+      "new_word": 4182072584,
+      "kind": "AppleCS42L67Audio virtual slot 334 -> 341",
+      "proof": {
+        "reference14_slot": 341,
+        "current15_slot": 343,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583644,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583752,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583788,
+      "old_word": 4181946632,
+      "new_word": 4181952776,
+      "kind": "AppleCS42L67Audio virtual slot 220 -> 225",
+      "proof": {
+        "reference14_slot": 225,
+        "current15_slot": 226,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583892,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131583916,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131584008,
+      "old_word": 4182061315,
+      "new_word": 4182070531,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131584088,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131584144,
+      "old_word": 4182065444,
+      "new_word": 4182074660,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131584344,
+      "old_word": 4182064392,
+      "new_word": 4182073608,
+      "kind": "AppleCS42L67Audio virtual slot 335 -> 342",
+      "proof": {
+        "reference14_slot": 342,
+        "current15_slot": 344,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131584392,
+      "old_word": 4182064389,
+      "new_word": 4182073605,
+      "kind": "AppleCS42L67Audio virtual slot 335 -> 342",
+      "proof": {
+        "reference14_slot": 342,
+        "current15_slot": 344,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131584488,
+      "old_word": 4181943560,
+      "new_word": 4181949704,
+      "kind": "AppleCS42L67Audio virtual slot 217 -> 222",
+      "proof": {
+        "reference14_slot": 222,
+        "current15_slot": 223,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131584684,
+      "old_word": 4181775968,
+      "new_word": 4181778016,
+      "kind": "SPI provider field",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131584692,
+      "old_word": 4181899528,
+      "new_word": 4181900552,
+      "kind": "IOSPIController virtual slot 174 -> 175",
+      "proof": {
+        "reference14_slot": 175,
+        "current15_slot": 175,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131584808,
+      "old_word": 4181775968,
+      "new_word": 4181778016,
+      "kind": "SPI provider field",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131584816,
+      "old_word": 4181899528,
+      "new_word": 4181900552,
+      "kind": "IOSPIController virtual slot 174 -> 175",
+      "proof": {
+        "reference14_slot": 175,
+        "current15_slot": 175,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131584936,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585004,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585040,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585064,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585100,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585128,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585148,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585172,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585196,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585220,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585244,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585268,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585304,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585328,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585604,
+      "old_word": 4182061353,
+      "new_word": 4182070569,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585636,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585680,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585704,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585728,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585752,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585776,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585836,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585892,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585912,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131585988,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "AppleCS42L67Audio virtual slot 333 -> 340",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131586396,
+      "old_word": 4181776000,
+      "new_word": 4181778048,
+      "kind": "SPI provider field",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131586404,
+      "old_word": 4181899528,
+      "new_word": 4181900552,
+      "kind": "IOSPIController virtual slot 174 -> 175",
+      "proof": {
+        "reference14_slot": 175,
+        "current15_slot": 175,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131586448,
+      "old_word": 4181782792,
+      "new_word": 4181783816,
+      "kind": "AppleCS42L67Audio virtual slot 60 -> 61",
+      "proof": {
+        "reference14_slot": 61,
+        "current15_slot": 61,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131586468,
+      "old_word": 4181865736,
+      "new_word": 4181866760,
+      "kind": "AppleCS42L67Audio virtual slot 141 -> 142",
+      "proof": {
+        "reference14_slot": 142,
+        "current15_slot": 142,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131586488,
+      "old_word": 4181782792,
+      "new_word": 4181783816,
+      "kind": "AppleCS42L67Audio virtual slot 60 -> 61",
+      "proof": {
+        "reference14_slot": 61,
+        "current15_slot": 61,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131586512,
+      "old_word": 4181865736,
+      "new_word": 4181866760,
+      "kind": "AppleCS42L67Audio virtual slot 141 -> 142",
+      "proof": {
+        "reference14_slot": 142,
+        "current15_slot": 142,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131586724,
+      "old_word": 4181776000,
+      "new_word": 4181778048,
+      "kind": "SPI provider field",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131586736,
+      "old_word": 4181899528,
+      "new_word": 4181900552,
+      "kind": "IOSPIController virtual slot 174 -> 175",
+      "proof": {
+        "reference14_slot": 175,
+        "current15_slot": 175,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131586788,
+      "old_word": 4181776000,
+      "new_word": 4181778048,
+      "kind": "SPI provider field",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131586800,
+      "old_word": 4181899528,
+      "new_word": 4181900552,
+      "kind": "IOSPIController virtual slot 174 -> 175",
+      "proof": {
+        "reference14_slot": 175,
+        "current15_slot": 175,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131586884,
+      "old_word": 4181776000,
+      "new_word": 4181778048,
+      "kind": "SPI provider field",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131586892,
+      "old_word": 4181899528,
+      "new_word": 4181900552,
+      "kind": "IOSPIController virtual slot 174 -> 175",
+      "proof": {
+        "reference14_slot": 175,
+        "current15_slot": 175,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587128,
+      "old_word": 4181894402,
+      "new_word": 4181895426,
+      "kind": "AppleCSHTDCodecMikey",
+      "proof": {
+        "reference14_slot": 170,
+        "current15_slot": 170,
+        "parent": "AppleCSHTDCodecMikey",
+        "header_relative": true
+      }
+    },
+    {
+      "address": 18446744005131587188,
+      "old_word": 4181937416,
+      "new_word": 4181940488,
+      "kind": "AppleCSHTDCodecMikey",
+      "proof": {
+        "reference14_slot": 214,
+        "current15_slot": 214,
+        "parent": "AppleCSHTDCodecMikey",
+        "header_relative": true
+      }
+    },
+    {
+      "address": 18446744005131587232,
+      "old_word": 4181742849,
+      "new_word": 4181743873,
+      "kind": "Audio register interface virtual slot 21 -> 22",
+      "proof": {
+        "reference14_slot": 22,
+        "current15_slot": 22,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587240,
+      "old_word": 4181743873,
+      "new_word": 4181744897,
+      "kind": "Audio register interface virtual slot 22 -> 23",
+      "proof": {
+        "reference14_slot": 23,
+        "current15_slot": 23,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587260,
+      "old_word": 4182062370,
+      "new_word": 4182071586,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587284,
+      "old_word": 4182061347,
+      "new_word": 4182070563,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587308,
+      "old_word": 4182065444,
+      "new_word": 4182074660,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587332,
+      "old_word": 4182062370,
+      "new_word": 4182071586,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587356,
+      "old_word": 4182061347,
+      "new_word": 4182070563,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587380,
+      "old_word": 4182065444,
+      "new_word": 4182074660,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587428,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 343,
+        "current15_slot": 345,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587460,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587508,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587548,
+      "old_word": 4182062344,
+      "new_word": 4182071560,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 340,
+        "current15_slot": 342,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587628,
+      "old_word": 4181760264,
+      "new_word": 4181761288,
+      "kind": "IOTimerEventSource virtual slot 38 -> 39",
+      "proof": {
+        "reference14_slot": 39,
+        "current15_slot": 39,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131587652,
+      "old_word": 4181964035,
+      "new_word": 4181968131,
+      "kind": "AppleCSHTDCodecMikey",
+      "proof": {
+        "reference14_slot": 241,
+        "current15_slot": 241,
+        "parent": "AppleCSHTDCodecMikey",
+        "header_relative": true
+      }
+    },
+    {
+      "address": 18446744005131587864,
+      "old_word": 4181899522,
+      "new_word": 4181900546,
+      "kind": "AppleCSCodecLineOutMikeyBus",
+      "proof": {
+        "reference14_slot": 175,
+        "current15_slot": 175,
+        "parent": "AppleCSCodecLineOutMikeyBus",
+        "header_relative": true
+      }
+    },
+    {
+      "address": 18446744005131587932,
+      "old_word": 4181998856,
+      "new_word": 4182006024,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 276,
+        "current15_slot": 278,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131588008,
+      "old_word": 4182061315,
+      "new_word": 4182070531,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 339,
+        "current15_slot": 341,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131588216,
+      "old_word": 4181921032,
+      "new_word": 4181927176,
+      "kind": "Mikey call to main audio",
+      "proof": {
+        "reference14_slot": 200,
+        "current15_slot": 201,
+        "parent": "AppleCSSPIAudio",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131588256,
+      "old_word": 4181750024,
+      "new_word": 4181751048,
+      "kind": "OSArray virtual slot 28 -> 29",
+      "proof": {
+        "reference14_slot": 29,
+        "current15_slot": 29,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131588540,
+      "old_word": 4181936392,
+      "new_word": 4181937416,
+      "kind": "AppleCSCodecLineOutMikeyBus",
+      "proof": {
+        "reference14_slot": 211,
+        "current15_slot": 211,
+        "parent": "AppleCSCodecLineOutMikeyBus",
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131588748,
+      "old_word": 4181899522,
+      "new_word": 4181900546,
+      "kind": "OSObject virtual slot 174 -> 175",
+      "proof": {
+        "reference14_slot": 175,
+        "current15_slot": 175,
+        "parent": null,
+        "header_relative": false
+      }
+    },
+    {
+      "address": 18446744005131588880,
+      "old_word": 1384140035,
+      "new_word": 1384140547,
+      "kind": "CS42L67 instance size 0x268 -> 0x270",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131587220,
+      "old_word": 4181796096,
+      "new_word": 4181798144,
+      "kind": "Mikey owner CS42L67 control field 0x248 -> 0x250",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131587612,
+      "old_word": 960962825,
+      "new_word": 960979209,
+      "kind": "Mikey owner CS42L67 field 0x1c8 -> 0x1d0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131587620,
+      "old_word": 4181778688,
+      "new_word": 4181780736,
+      "kind": "Mikey owner CS42L67 field 0x1c0 -> 0x1c8",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131587640,
+      "old_word": 956768543,
+      "new_word": 956784927,
+      "kind": "Mikey owner CS42L67 field 0x1c8 -> 0x1d0",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567692,
+      "old_word": 4181797472,
+      "new_word": 4181799520,
+      "kind": "CS42L67 interrupt callback private field 0x250 -> 0x258",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131567700,
+      "old_word": 4181794400,
+      "new_word": 4181796448,
+      "kind": "CS42L67 interrupt callback private field 0x238 -> 0x240",
+      "proof": "native/14 exact word; current CSSPI parent delta is +0x10, not +0x8"
+    },
+    {
+      "address": 18446744005131587112,
+      "old_word": 4177581696,
+      "new_word": 4177582720,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587216,
+      "old_word": 4181775368,
+      "new_word": 4181776392,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587248,
+      "old_word": 4181775360,
+      "new_word": 4181776384,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587272,
+      "old_word": 4181775360,
+      "new_word": 4181776384,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587296,
+      "old_word": 4181775360,
+      "new_word": 4181776384,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587320,
+      "old_word": 4181775360,
+      "new_word": 4181776384,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587344,
+      "old_word": 4181775360,
+      "new_word": 4181776384,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587368,
+      "old_word": 4181775360,
+      "new_word": 4181776384,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587408,
+      "old_word": 4181775360,
+      "new_word": 4181776384,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587452,
+      "old_word": 4181775968,
+      "new_word": 4181776992,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587500,
+      "old_word": 4181775360,
+      "new_word": 4181776384,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587540,
+      "old_word": 4181775360,
+      "new_word": 4181776384,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587608,
+      "old_word": 4181776008,
+      "new_word": 4181777032,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131587636,
+      "old_word": 4181776008,
+      "new_word": 4181777032,
+      "kind": "Mikey own owner pointer 0x1a8 -> 0x1b0",
+      "proof": "real HTD parent 0x1a8 -> 0x1b0; not the main codec +0x10 delta"
+    },
+    {
+      "address": 18446744005131567916,
+      "old_word": 1384134144,
+      "new_word": 1384134400,
+      "kind": "Mikey explicit instance allocation size 0x1b0 -> 0x1b8",
+      "proof": "AppleCS42L81Audio slot 186 allocates its Mikey child with size 0x1b8 before storing the owner at +0x1b0"
+    },
+    {
+      "address": 18446744005131586972,
+      "old_word": 1384134145,
+      "new_word": 1384134401,
+      "kind": "Mikey allocation/deleting destructor/registration size 0x1b8"
+    },
+    {
+      "address": 18446744005131587008,
+      "old_word": 1384134144,
+      "new_word": 1384134400,
+      "kind": "Mikey allocation/deleting destructor/registration size 0x1b8"
+    },
+    {
+      "address": 18446744005131593168,
+      "old_word": 1384134147,
+      "new_word": 1384134403,
+      "kind": "Mikey allocation/deleting destructor/registration size 0x1b8"
+    },
+    {
+      "address": 18446744005131568904,
+      "old_word": 1384134305,
+      "new_word": 1384134433,
+      "kind": "EQ 437 -> 441: get buffer",
+      "proof": "native15 AppleEmbeddedAudio boundary still uses441; native12 coefficients remain unchanged"
+    },
+    {
+      "address": 18446744005131568968,
+      "old_word": 1384134305,
+      "new_word": 1384134433,
+      "kind": "EQ 437 -> 441: apply initial coefficients",
+      "proof": "native15 AppleEmbeddedAudio boundary still uses441; native12 coefficients remain unchanged"
+    },
+    {
+      "address": 18446744005131578932,
+      "old_word": 1384134306,
+      "new_word": 1384134434,
+      "kind": "EQ 437 -> 441: create control",
+      "proof": "native15 AppleEmbeddedAudio boundary still uses441; native12 coefficients remain unchanged"
+    },
+    {
+      "address": 18446744005131579520,
+      "old_word": 1896272959,
+      "new_word": 1896277055,
+      "kind": "EQ 437 -> 441: buffer size",
+      "proof": "native15 AppleEmbeddedAudio boundary still uses441; native12 coefficients remain unchanged"
+    },
+    {
+      "address": 18446744005131579544,
+      "old_word": 1896272959,
+      "new_word": 1896277055,
+      "kind": "EQ 437 -> 441: coefficient parameters",
+      "proof": "native15 AppleEmbeddedAudio boundary still uses441; native12 coefficients remain unchanged"
+    },
+    {
+      "address": 18446744005131584912,
+      "old_word": 1896272959,
+      "new_word": 1896277055,
+      "kind": "EQ 437 -> 441: write coefficients",
+      "proof": "native15 AppleEmbeddedAudio boundary still uses441; native12 coefficients remain unchanged"
+    },
+    {
+      "address": 18446744005131573888,
+      "old_word": 4182061320,
+      "new_word": 4182070536,
+      "kind": "AppleCS42L67Audio virtual slot 332 -> 339",
+      "proof": "vtable load split from its blr by a branch; same slot as the other AppleCS42L67Audio sites"
+    },
+    {
+      "address": 18446744005131576896,
+      "old_word": 4182065416,
+      "new_word": 4182074632,
+      "kind": "AppleCS42L67Audio virtual slot 336 -> 343",
+      "proof": "vtable load split from its blr by a branch; same slot as the other AppleCS42L67Audio sites"
+    },
+    {
+      "address": 18446744005131567756,
+      "old_word": 956768287,
+      "new_word": 956784671,
+      "kind": "CS42L67 private field 0x1c8 -> 0x1d8",
+      "proof": "same field as the other patched sites; missed because the access sits in a stop/timer-callback stub"
+    },
+    {
+      "address": 18446744005131567764,
+      "old_word": 4181779040,
+      "new_word": 4181781088,
+      "kind": "CS42L67 private field 0x1c0 -> 0x1d0",
+      "proof": "same field as the other patched sites; missed because the access sits in a stop/timer-callback stub"
+    }
+  ],
+  "blocked_patches": []
+}

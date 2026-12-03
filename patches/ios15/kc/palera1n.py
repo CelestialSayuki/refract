@@ -1,7 +1,7 @@
 """Opt-in native palera1n XNU21 KPF, ordered last among the hardware KC leaves."""
 from pathlib import Path
 from core.patch import Patch
-from patches.ios15.impl.kc.palera1n import apply_profile
+from patches.shared.impl.kc.j96.palera1n import apply_profile
 
 
 class Palera1n(Patch):

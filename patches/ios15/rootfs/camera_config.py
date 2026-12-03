@@ -7,10 +7,10 @@ MediaToolbox 的旧读取位置或默认预设兜底。N56 16H88 的命名 Multi
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.ios15.impl.rootfs.camera_config import (
+from patches.shared.impl.rootfs.camera_config import (
     DEST, FILENAMES, SOURCE, build, plan_avgestalt,
 )
-from patches.ios15.impl.rootfs.dyld_cache import apply_edits
+from patches.shared.impl.rootfs.dyld_cache import apply_edits
 
 
 class CameraConfig(SourceOverlay):

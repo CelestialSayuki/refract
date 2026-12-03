@@ -14,12 +14,7 @@ class RootfsSetRoles(Patch):
     note = "设置目标 System/Data role"
 
     def apply(self, ctx, art=None):
-        config = ctx.t["volumes"]
-        if ctx.installation:
-            ctx.installation.close()
-            mounts = ctx.t["mounts"]
-            roles = {mounts["system_b"]: 1, mounts["data_b"]: 64}
-        else:
-            roles = {int(k): v for k, v in config["roles"].items()}
-        Apfs(ctx).set_roles(roles, write=not ctx.dry_run,
-                            allow_duplicates=config.get("allow_duplicate_roles", False))
+        ctx.installation.close()
+        mounts = ctx.t["mounts"]
+        Apfs(ctx).set_roles({mounts["system_b"]: 1, mounts["data_b"]: 64}, write=not ctx.dry_run,
+                            allow_duplicates=ctx.t["volumes"].get("allow_duplicate_roles", False))
