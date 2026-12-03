@@ -36,7 +36,7 @@ def _bootstrap_job(mode="rootless"):
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False},
         "ThrottleInterval": 15,
-        "ProcessType": "Background",
+        "ProcessType": "Interactive",
         "StandardOutPath": "/dev/console",
         "StandardErrorPath": "/dev/console",
         "EnvironmentVariables": {"PATH": path, "HOME": home},
