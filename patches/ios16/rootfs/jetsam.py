@@ -1,4 +1,4 @@
-"""N56 jetsam 表补入 iOS 16 新键（PosterKit/Angel 等），壁纸扩展不再被按极小上限杀掉。"""
+"""N56 jetsam 表改用 D21 的 iOS 16 表为底，只保留 N56 按 1 GB 内存定的几项。"""
 from core.patch import Patch
 from patches.ios16.impl.rootfs import jetsam
 from patches.ios16.rootfs._common import system
@@ -10,7 +10,7 @@ class Jetsam(Patch):
     role = "overlay"
     requires = ("rootfs.n56_model_files",)
     after = ("rootfs.n56_model_files",)
-    note = "N56 jetsam 表补 D21 新增条目"
+    note = "N56 jetsam 表以 D21 为底"
 
     def apply(self, ctx, art=None):
-        ctx.patch_reports[self.id] = dict(added=jetsam.apply(ctx.ssh, system(ctx)))
+        ctx.patch_reports[self.id] = dict(n56_values=jetsam.apply(ctx.ssh, system(ctx)))
