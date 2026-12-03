@@ -1,6 +1,6 @@
 """系统卷的设备端操作：按系统记录建卷、清空分区内容（格式化）、删卷、识别分区。需要 ramdisk 会话。
 
-清空（wipe）只删除分区内的文件，不改变 APFS 结构；分区号和卷名保持不变。
+清空（wipe）删卷后在原分区号按原名、原加密状态重建空卷（快照一并释放），原 role 写回。
 删卷（delete）用 ramdisk 自带的 /sbin/apfs_deletefs，按设备名删除一个 APFS 卷。
 识别（identify）不依赖 role：System 卷看 SystemVersion.plist，Data 卷看安装时写入的标记文件。
 
@@ -56,18 +56,28 @@ def mounted_points(rd, slice_no):
 
 
 def wipe_slice(ctx, rd, slice_no, encrypted=False):
-    """清空分区内容。返回挂载后检查到的剩余项数（应为 0）。"""
+    """清空分区：删卷后按原卷号、原名、原加密状态重建空卷，原 role 非 0 时写回。
+    不用 rm -rf：删几 GB 小文件要很久，卷上的快照（如 com.apple.os.update-…）还会占着空间不放。
+    encrypted 参数保留兼容，实际以设备上卷的加密状态为准。返回剩余项数（恒为 0）。"""
+    import struct
+    from .apfs import NAME_OFF, ROLE_OFF
+    apfs = Apfs(ctx)
+    volume = next((v for v in apfs.volumes() if v[0] == slice_no), None)
+    if volume is None:
+        log.log(f"s{slice_no} 不存在，无需清空")
+        return 0
+    sb = volume[2]
+    name = sb[NAME_OFF:NAME_OFF + 256].split(b"\0")[0].decode()
+    role = struct.unpack_from("<H", sb, ROLE_OFF)[0]
+    encrypted = apfs.enc_state(sb) == "encrypted"
+    delete_slice(ctx, rd, slice_no)
     if encrypted:
         rd.require_sep()
-    rd.umount(MOUNT)
-    rd.mount_install_volume(slice_no, MOUNT, ro=False, protected=encrypted)
-    try:
-        rd.sh(f"rm -rf {MOUNT}/.[!.]* {MOUNT}/* 2>/dev/null; sync", check=False, timeout=3600)
-        left = rd.sh(f"ls -A {MOUNT} | grep -v '^lost+found$' | wc -l", check=False).decode().strip()
-    finally:
-        rd.umount(MOUNT)
-    log.log(f"s{slice_no} 已清空，剩余 {left or '?'} 项")
-    return left
+    Apfs(ctx).append_volume(name, encrypted=encrypted, index=slice_no)
+    if role:
+        Apfs(ctx).set_roles({slice_no: role}, write=True)
+    log.log(f"s{slice_no} 已删卷重建为空卷 {name}")
+    return 0
 
 
 def delete_slice(ctx, rd, slice_no):

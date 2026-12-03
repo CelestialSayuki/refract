@@ -35,7 +35,7 @@ sudo python3 n56patcher.py all --system new:15 --slices 6/7 --jailbreak-mode roo
 
 网页里：顶部选“新建 iOS …”，执行写盘阶段时，本次还没读过分区就先进 ramdisk 读；读完在阶段卡片上确认 System/Data 分区与 Data 加密，点“确认分区并执行”才建记录并开始写盘。
 
-`volumes` 阶段：设备上已有的卷，名字必须是这个系统的（s1 除外），否则拒绝；Data 删卷重建（加密 Data 的卷密钥由 systembag 保护，只清空文件解不开），缺的卷按记录里的号新建，System 清空。iOS 15 只在这里新建的 Data 卷上创建 systembag。`--keep-data`（实验性，未在设备上验证）保留 Data。
+`volumes` 阶段：设备上已有的卷，名字必须是这个系统的（s1 除外），否则拒绝；Data 删卷重建（加密 Data 的卷密钥由 systembag 保护，只清空文件解不开），缺的卷按记录里的号新建，System 删卷后按原号原名重建（不用 rm，快照一并释放）。iOS 15 只在这里新建的 Data 卷上创建 systembag。`--keep-data`（实验性，未在设备上验证）保留 Data。
 
 记账在各阶段完成时自动做：`patch-rootfs` 写完补丁和 Data 上的系统编号标记后记为已装；`build` / `boot` 按 `boot.json` 记下启动包哈希。端到端、分步、`slots install` 结果相同。
 
