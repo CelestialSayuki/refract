@@ -55,7 +55,6 @@ sudo python3 n56patcher.py all --system new:15 --slices 6/7 --jailbreak-mode roo
 - `restore`：写回原版 LLB，正常开机进原机 iOS 12。
 - 原版 LLB 备份在 `state/llb/<ECID>/llb.img4`，每次读到原版都会更新（刷机后 ticket 会变）。
 - 端到端可用 `all --llb dfu|restore` 在启动前设置，网页里是“装完后的开机方式”。
-- 写入还没在设备上成功过：上次被内核拒绝打开 `/dev/disk2`，补了 `disk-device-access` 授权后未再验证。
 
 ## 删除、认领、格式化
 

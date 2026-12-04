@@ -42,6 +42,7 @@ STEPS = (
     ("port_als", "als", ("kc_expand",), "环境光传感器"),
     ("port_oscar", "motion", ("kc_expand",), "M8 Oscar"),
     ("port_mesa", "touchid", ("kc_expand",), "Touch ID / Mesa"),
+    ("paleinfo_runtime", "palera1n", (), "AMFI 私有调用 0x1000 导出运行时 paleinfo（照 15）"),
     ("palera1n", "palera1n", (), "palera1n KPF"),
 )
 
@@ -58,6 +59,10 @@ class KcStep(Patch):
         if self.step == "palera1n":
             from core.jailbreak_mode import selected_mode
             report = module.build(art, ctx.wk(self.step), mode=selected_mode(ctx.t))
+        elif self.step == "paleinfo_runtime":
+            from core.jailbreak_mode import selected_mode
+            report = module.build(art, ctx.wk(self.step), ctx.t["mounts"]["system_b"],
+                                  0x81 if selected_mode(ctx.t) == "rootful" else 0x82)
         elif self.step in DT_CHECKED:
             report = module.build(art, ctx.wk(self.step), ctx.wk("DeviceTree.jsonc"))
         else:

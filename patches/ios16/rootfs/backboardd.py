@@ -10,7 +10,8 @@ class Backboardd(Patch):
     role = "overlay"
     feature = "touch"
     requires = ("rootfs.base_stream",)
-    note = "backboardd 忽略集成接近传感器服务"
+    note = "backboardd 忽略集成接近传感器服务；接近检测照 12 发 InputDetectionMode"
+    checkpoint_version = "input-detection-v1"
 
     def apply(self, ctx, art=None):
         ctx.patch_reports[self.id] = backboardd.build()

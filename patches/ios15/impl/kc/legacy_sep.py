@@ -44,6 +44,10 @@ def build(kernel, work):
     report["transfer"]["validation"] = sep_transfer.verify(current, data, report["transfer"])
     current = copy.copy(current)
     current.data = bytes(data)
+    from . import sep_backup
+    data, report["backup_rewrap"] = sep_backup.adapt(current, work / "backup")
+    current = copy.copy(current)
+    current.data = bytes(data)
     report["stage"] = "sep-third"
     report["pending"] = [item for item in report["pending"]
                          if not item.startswith("APFS media-key tag dispatch")]

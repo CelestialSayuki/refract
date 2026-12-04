@@ -20,6 +20,9 @@
 #ifndef N56_PALEINFO_FLAGS
 #define N56_PALEINFO_FLAGS UINT64_C(0x82)
 #endif
+#ifndef N56_DARWIN_RELEASE
+#define N56_DARWIN_RELEASE "21."   /* iOS 15；iOS 16 编译时给 "22." */
+#endif
 
 static int error(const char *message) {
     fprintf(stderr,"n56 paleinfo: %s (errno=%d)\n",message,errno);
@@ -39,7 +42,7 @@ static int acquire(struct paleinfo *info) {
     struct utsname system;
     struct statfs root;
     if (geteuid() != 0) {errno=EPERM;return -1;}
-    if (uname(&system) || strcmp(system.sysname,"Darwin") || strncmp(system.release,"21.",3) ||
+    if (uname(&system) || strcmp(system.sysname,"Darwin") || strncmp(system.release,N56_DARWIN_RELEASE,strlen(N56_DARWIN_RELEASE)) ||
         statfs("/",&root) || strcmp(root.f_fstypename,"apfs") || !(root.f_flags & MNT_RDONLY)) {
         errno=EINVAL;return -1;
     }
@@ -63,8 +66,10 @@ static int publish(const struct paleinfo *info) {
     struct stat directory;
     int dir=open("/private/var/run",O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
     if (dir<0) return -1;
+    /* iOS 16 的 /private/var/run 是 root:daemon 0775：组可写只接受 wheel/daemon */
     if (fstat(dir,&directory) || !S_ISDIR(directory.st_mode) || directory.st_uid!=0 ||
-        (directory.st_mode & (S_IWGRP|S_IWOTH))) {close(dir);errno=EPERM;return -1;}
+        (directory.st_mode & S_IWOTH) || ((directory.st_mode & S_IWGRP) && directory.st_gid>1))
+        {close(dir);errno=EPERM;return -1;}
     char temp[]=N56_PALEINFO_PATH ".XXXXXX";
     int fd=mkstemp(temp);
     if (fd<0) {close(dir);return -1;}

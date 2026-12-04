@@ -16,6 +16,7 @@ from patches.ios16.impl.rootfs import oscar
 CACHE = "System/Library/xpc/launchd.plist"
 LABEL = "com.n56.ios16.bootstrap"
 DAEMON = "/System/Library/LaunchDaemons/" + LABEL + ".plist"
+PALEINFO = "/usr/libexec/n56-paleinfo"     # rootfs/paleinfo 部署
 OSCARD = "/System/Library/LaunchDaemons/com.apple.oscard.plist"
 
 
@@ -28,10 +29,14 @@ def _bootstrap_job(mode="rootless"):
         shell, script = "/var/jb/bin/sh", "/var/jb/etc/n56/bootstrap-init.sh"
         path = "/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
         home = "/var/jb/var/root"
+    program, arguments = shell, [shell, script]
+    if mode == "rootful":
+        # 照 15：rootful 由 paleinfo 助手先从内核导出再 exec 原任务（N56_PALEINFO_FD），导出失败照常启动
+        program, arguments = PALEINFO, [PALEINFO, "--exec", shell, script]
     return {
         "Label": LABEL,
-        "Program": shell,
-        "ProgramArguments": [shell, script],
+        "Program": program,
+        "ProgramArguments": arguments,
         "UserName": "root",
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False},

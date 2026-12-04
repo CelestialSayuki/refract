@@ -34,6 +34,10 @@ WHITELIST = {
         # 蓝牙守护进程（bluetoothd 补丁的来源）
         "usr/sbin/bluetoothd",
     ),
+    # ios16 相机 ADC（camera）：donor 补上 s1 原机 12 后再启用，否则快照门禁不过。
+    # "ios16": (
+    #     "System/Library/PrivateFrameworks/H6ISPServices.framework/adc-athena.bin.gz",
+    # ),
     # ios14 等版本尚未提交，提交时在此追加条目。
 }
 

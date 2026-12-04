@@ -1,6 +1,6 @@
 """N56 的 Lightning 口按"不支持 USB 受限模式（TRM）"处理，让接电脑时 USB 数据可用。
 
-TRM 状态由 AppleCredentialManager 经 SEP 提供；N56 的旧 SEP 不支持（第 30–32 轮串口 SEP cmd 36 返回 -3、
+TRM 状态由 AppleCredentialManager 经 SEP 提供；N56 的旧 SEP 不支持 ACM 的 TRM 查询（串口
 "Couldn't find ACM TRM state!" / "Couldn't check ACM TRM cache!"），状态机一直停在受限：
 IOAccessoryTRM "Setting USB Restricted Mode: YES" → IOAccessoryUSBConnectShim 的 _restrictedMode 把线缆类型
 压成 Detached，USB 数据不通（第 32 轮 SN2400 已给出 VBUS=1、CableDetect=1，Mac 仍看不到设备）。

@@ -144,7 +144,7 @@ sudo python3 n56patcher.py all --system new:15
 | --- |
 | 触屏、显示、Wi-Fi、蓝牙、基带、音频、震动、充电、传感器、相机、健康、激活与 iCloud、iCloud 备份、NFC/Apple Pay、Apple Watch 配对、越狱（rootless/rootful、Sileo、SSH） |
 
-Touch ID 收发桥已接入；本机传感器换过，无法验证。现状和技术细节见 [docs/conclusions/15.md](docs/conclusions/15.md)。
+Touch ID 收发桥已接入；换过指纹模块的机器和原生 12 一样无法录入。现状和技术细节见 [docs/conclusions/15.md](docs/conclusions/15.md)。
 
 ## iOS 16.7.16
 
@@ -164,9 +164,9 @@ sudo python3 n56patcher.py all --system new:16
 
 | 已可用 |
 | --- |
-| 触屏、显示、GPU、USB、Wi-Fi、蓝牙、充电、音频、震动、NFC、相机、激活、加密 Data、越狱（rootless、Sileo、SSH） |
+| 触屏、显示、GPU、USB、Wi-Fi、蓝牙、基带、充电、音频、震动、NFC、相机、运动、接近传感器、激活、加密 Data、iCloud 备份、越狱（rootless、Sileo、SSH） |
 
-基带激活和运动数据待验证，接近传感器不可用。现状和技术细节见 [docs/conclusions/16.md](docs/conclusions/16.md)。
+现状和技术细节见 [docs/conclusions/16.md](docs/conclusions/16.md)。
 
 ## 功能
 

@@ -15,7 +15,7 @@ import capstone
 from patches.shared.impl.common.macho import Kernel
 from patches.shared.impl.kc.sn2400.port import relocate_code
 from .sep_support import allocate, assemble_sep, fix_call, put_branch
-from .sks_contract import ALIGN, BUILD, MODERN, PENDING, STOCK, V0, V0_DONOR
+from .sks_contract import ALIGN, BUILD, MODERN, STOCK, V0, V0_DONOR
 
 REPO = Path(__file__).resolve().parents[4]
 DONOR = REPO / "ipsw/cache/derived/ios15-19H422/j96/kernel.raw"
@@ -95,8 +95,7 @@ def adapt(kernel, work):
     report = dict(build=BUILD, installed=installed, pending=[n for n in MODERN if n not in installed],
                   edits=edits, labels={n: hex(base + labels[n]) for n in MODERN},
                   v0={k: hex(v) if v else None for k, v in v0.items()},
-                  cave=dict(address=hex(base), size=len(code), sha256=hashlib.sha256(code).hexdigest()),
-                  pending_notes=list(PENDING))
+                  cave=dict(address=hex(base), size=len(code), sha256=hashlib.sha256(code).hexdigest()))
     work.joinpath("sks_rpc.report.json").write_text(json.dumps(report, indent=2) + "\n")
     return bytes(data), report
 

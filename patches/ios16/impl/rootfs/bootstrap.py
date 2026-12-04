@@ -1,10 +1,9 @@
 """iOS 16 palera1n rootless bootstrap 部署（只动 Data16）。
 
 把 procursus bootstrap-ssh 解到 Data16 的 jb/（/var/jb ← /private/var/jb），生成本机 SSH 密钥对，
-写入静态 paleinfo 与开机初始化脚本。System16 的 launchd.plist 由 launchd_cache 注入开机任务。
+写入开机初始化脚本（每次开机经 /usr/libexec/n56-paleinfo 从内核导出 paleinfo）。System16 的 launchd.plist 由 launchd_cache 注入开机任务。
 """
 import io
-import struct
 import subprocess
 import tarfile
 import tempfile
@@ -17,16 +16,6 @@ BOOTSTRAP_TAR = DOWNLOADS / "bootstrap-ssh-iphoneos-arm64.tar.zst"
 KEYDIR = REPO / "state/ios16-ssh"
 OFFLINE_DEBS = ("dhinakg-keyring_2023.04.02_all.deb", "libkrw0-tfp0_1.1.1_iphoneos-arm64.deb",
                 "libxo0_1.4.0_iphoneos-arm64.deb")
-PALERAIN_ROOTLESS = 1 << 1          # paleinfo.h palerain_option_rootless
-
-
-def _paleinfo_bytes(kbase, rootdev):
-    """struct paleinfo v2（48 字节）前加 4 字节偏移头，共 52 字节。kslide 离线为 0。"""
-    payload = struct.pack("<IIQQQ", 0x48534c50, 2, kbase, 0, PALERAIN_ROOTLESS)   # 'PLSH'
-    payload += rootdev.encode().ljust(16, b"\0")
-    return struct.pack("<I", 4) + payload
-
-
 def _ensure_keys():
     KEYDIR.mkdir(parents=True, exist_ok=True)
     private = KEYDIR / "id_ed25519"
@@ -49,6 +38,15 @@ PATH=/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/us
 export PATH HOME=/var/jb/var/root TMPDIR=/var/tmp NO_PASSWORD_PROMPT=1
 
 echo 'n56 ios16: bootstrap-init start'
+
+# paleinfo：照 15 由内核 AMFI 私有调用 0x1000 实时导出（kslide 是本次开机的真值）；导出失败就不留文件，不伪造
+mkdir -p /var/jb/.palera1n
+rm -f /var/jb/.palera1n/paleinfo
+if /usr/libexec/n56-paleinfo --export; then
+    cp /private/var/run/n56-paleinfo /var/jb/.palera1n/paleinfo && chmod 600 /var/jb/.palera1n/paleinfo
+else
+    echo 'n56 ios16: paleinfo export failed'
+fi
 
 # 上游 prep_bootstrap.sh 只需跑一次（跑完会删掉自己）；与 iOS 15 一样去掉其中启动 openssh 的那行，
 # sshd 由下面统一加载
@@ -138,7 +136,6 @@ def _upstream_tar():
 
 def deploy(ctx, rd, mnt):
     """mnt：Data16 挂载点（已 protect 挂载、已初始化）。"""
-    from patches.shared.impl.common.macho import Kernel
     jb, n56 = f"{mnt}/jb", f"{mnt}/.n56-ios16"
     debs = _offline_debs()
     private_key, public_key = _ensure_keys()
@@ -150,16 +147,13 @@ def deploy(ctx, rd, mnt):
     rd.sh(f"mkdir -p {jb}/etc/n56 {jb}/var/root/.ssh {jb}/.n56/offline-debs {jb}/.palera1n")
     for deb in debs:
         put(rd, deb, f"{jb}/.n56/offline-debs/{deb.name}", 0o644)
-    kbase = next(s["vm"] for s in Kernel(ctx.donor("j42d_raw")).segs if s["name"] == "__TEXT")
-    rootdev = f'{ctx.t.get("root_device", "disk0s1s")}{ctx.t["mounts"]["system_b"]}'
     with tempfile.TemporaryDirectory() as tmp:
         files = {"init": (_bootstrap_init_sh(pubkey_text).encode(), f"{jb}/etc/n56/bootstrap-init.sh", 0o755),
-                 "keys": ((pubkey_text + "\n").encode(), f"{jb}/var/root/.ssh/authorized_keys", 0o600),
-                 "paleinfo": (_paleinfo_bytes(kbase, rootdev), f"{jb}/.palera1n/paleinfo", 0o600)}
+                 "keys": ((pubkey_text + "\n").encode(), f"{jb}/var/root/.ssh/authorized_keys", 0o600)}
         for name, (data, dest, mode) in files.items():
             (Path(tmp) / name).write_bytes(data)
             put(rd, Path(tmp) / name, dest, mode)
     rd.sh(f"/usr/sbin/chown -R 0:0 {jb}/.n56 {jb}/var/root/.ssh && chmod 700 {jb}/var/root/.ssh && "
           f"mkdir -p {n56} && touch {n56}/bootstrap-ssh-installed && sync")
     rd.sh(f"ls {jb}/usr/sbin/sshd {jb}/Library/LaunchDaemons/com.openssh.sshd.plist")
-    return dict(private_key=str(private_key), rootdev=rootdev, kbase=hex(kbase))
+    return dict(private_key=str(private_key))

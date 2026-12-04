@@ -67,7 +67,6 @@ def _apply(ctx, stock_path, current_path, work):
     output.unlink(missing_ok=True)
     (work / 'kpf-events.jsonl').unlink(missing_ok=True)
     report = dict(id='kc.palera1n.ios16', status='preflight', jailbreak_layout=mode,
-                  runtime_validated=False,
                   device_access=False, old_checkra1n_offsetcache=False,
                   required_complete=False, snapshot_rename=False,
                   stock_ssv_required=None, rootvp_authentication_bypassed=False)
@@ -208,18 +207,11 @@ def _apply(ctx, stock_path, current_path, work):
                       validation=dict(all_required_matchers=True, mandatory_semantic_groups=True,
                                       byte_merge_conflicts=0, protected_cave_readback=True,
                                       aggregate_va_span=span, all_relocated_branches_within_signed_26bit_span=True,
-                                      prelink_metadata_preserved=True, launchd_and_snapshot_strings_preserved=True,
-                                      runtime_validated=False),
+                                      prelink_metadata_preserved=True, launchd_and_snapshot_strings_preserved=True),
                       paleinfo=dict(version=2, struct_size=48, flags=info['flags'],
-                                    transport='ramdisk byte-0 uint32 offset -> appended packed struct paleinfo',
-                                    runtime_kbase_and_kslide_required=True, offline_template_only=True,
-                                    user_api='tools/palera1n-kpf/include/paleinfo-user.h',
-                                    kernel_syscall_installed=False, ramdisk_installed=False),
+                                    runtime_export='kc.paleinfo_runtime (AMFI policy call 0x1000) + /usr/libexec/n56-paleinfo'),
                       kerninfo=dict(legacy_offsetcache_installed=False, checkra1n_0124_compatible=False,
-                                    separate_kernel_rw_provider_required=True),
-                      remaining=['selected bootstrap and runtime paleinfo transport integration',
-                                 'final latest-KC integration and five signed components',
-                                 'on-device boot/runtime validation; not performed'])
+                                    separate_kernel_rw_provider_required=True))
         dump(work / 'paleinfo-template.json', dict(version=2, flags=info['flags'],
               static_kbase=info['kbase'], static_kslide=info['kslide'],
               runtime_kbase=None, runtime_kslide=None, rootdev=None,

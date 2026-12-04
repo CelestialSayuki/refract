@@ -295,15 +295,14 @@ class Ramdisk:
         if b"ping failed" not in self.sh(ping, check=False):
             return
         log.log("加载原生 SEP 固件…")
-        # 优先用 s1 上的固件（实机验证过）。从快照暂存到 System 卷再加载，实机加载时内核崩溃，
-        # 所以只在 s1 已没有固件（iOS 12 已删）时才走快照，且那条路尚未查清。
+        # 优先用 s1 上的固件；s1 已清空时从 donor 快照暂存到 System 卷再加载。
         if b"/mnt1" not in self.sh("/sbin/mount", check=False):
             self.mount_install_volume(self.ctx.t["mounts"].get("system12", 1), "/mnt1", ro=True)
         donor = getattr(self.ctx, "donor_dir", None)
         if self.sh(f'test -f "{SEP_FIRMWARE}" && echo yes', check=False).strip() == b"yes":
             self.sh(f'/usr/libexec/seputil --load "{SEP_FIRMWARE}"', check=False)
         elif donor:
-            log.warn("s1 上没有 SEP 固件，改用 donor 快照（此路径实机曾内核崩溃，未查清）")
+            log.log("s1 上没有 SEP 固件，改用 donor 快照")
             self._load_sep_from(os.path.join(donor, "usr/standalone/firmware/sep-firmware.img4"))
         else:
             log.die(f"s1 上找不到原机 SEP 固件 {SEP_FIRMWARE}，无法加载 SEP")
