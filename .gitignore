@@ -32,7 +32,7 @@ __pycache__/
 /tools/checkra1n-kpf/checkra1n/kpf-test/host-blobs/
 .venv/
 
-# iOS15 keybag implementation source (not device keybag material)
-!/patches/ios15/rootfs/keybag_boot.py
-!/patches/ios15/impl/rootfs/keybag_boot.py
-!/patches/ios15/impl/kc/sep_data-keybag-16H88.json
+# keybag 实现源码（不是设备 keybag 材料） (not device keybag material)
+!/patches/n56/ios15/rootfs/keybag_boot.py
+!/patches/n56/ios15/impl/rootfs/keybag_boot.py
+!/patches/n56/ios15/impl/kc/sep_data-keybag-16H88.json

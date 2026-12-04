@@ -1,7 +1,7 @@
 """设备 SystemA 的 donor 快照。
 
-覆盖 System 卷之前，把 patches/shared/donor_whitelist.py 中所有条目完整拷到本地
-state/donors/<设备ID>/，并写入 manifest.json（路径、大小、sha256）。之后所有
+覆盖 System 卷之前，把设备 donor 白名单（devices/<设备>.py 的 donor_whitelist）中所有条目完整拷到本地
+state/<设备>/donors/<ECID>/，并写入 manifest.json（路径、大小、sha256）。之后所有
 device_s1 来源都从快照读取，不再依赖设备上的原 SystemA。
 """
 import hashlib
@@ -12,11 +12,10 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import importlib
 import time
 
-from patches.shared.donor_whitelist import union
-
-from . import log
+from . import log, target
 
 MANIFEST = "manifest.json"
 PARTIAL_SUFFIX = ".partial"
@@ -24,6 +23,12 @@ PARTIAL_SUFFIX = ".partial"
 
 class DonorError(RuntimeError):
     pass
+
+
+def whitelist():
+    """当前设备的 donor 白名单（各版本并集）。"""
+    module = target.device(target.current())["donor_whitelist"]
+    return importlib.import_module(module).union()
 
 
 def _sha256(path):
@@ -74,7 +79,7 @@ def finalize(tree, dest, device_id, build, entries=None):
 
     tree 中必须已经包含全部白名单条目；缺一个就报错，不产生半成品快照。
     """
-    entries = tuple(union() if entries is None else entries)
+    entries = tuple(whitelist() if entries is None else entries)
     missing = missing_entries(tree, entries)
     if missing:
         raise DonorError("来源缺少白名单条目（快照未生成）: " + ", ".join(missing))
@@ -91,7 +96,7 @@ def finalize(tree, dest, device_id, build, entries=None):
 
 def snapshot_tree(source, dest, device_id, build, entries=None):
     """从一个已挂载或已解开的本地目录（如 IPSW 的 rootfs）生成快照。"""
-    entries = tuple(union() if entries is None else entries)
+    entries = tuple(whitelist() if entries is None else entries)
     missing = missing_entries(source, entries)
     if missing:
         raise DonorError("来源缺少白名单条目（快照未生成）: " + ", ".join(missing))
@@ -114,7 +119,7 @@ def snapshot_device(session, system_slice, dest, device_id, expected_build, entr
 
     真机路径，需要 ramdisk 会话。快照生成后校验 SystemVersion 的 build。
     """
-    entries = tuple(union() if entries is None else entries)
+    entries = tuple(whitelist() if entries is None else entries)
     session.mount(system_slice, "/mnt1", ro=True)
     staging = tempfile.mkdtemp(prefix="n56-donor-")
     try:
@@ -153,7 +158,7 @@ def verify(dest, entries=None):
         return [f"缺少 {MANIFEST}: {dest}"]
     with open(path, encoding="utf-8") as stream:
         manifest = json.load(stream)
-    required = tuple(union() if entries is None else entries)
+    required = tuple(whitelist() if entries is None else entries)
     recorded = set(manifest.get("whitelist", []))
     for entry in required:
         if entry not in recorded:

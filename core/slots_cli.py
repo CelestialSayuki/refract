@@ -1,4 +1,4 @@
-"""系统与分区命令：n56patcher.py slots [--target 目标] <动作>。网页“系统与分区”调用的也是这里的动作。
+"""系统与分区命令：refract.py slots [--target 目标] <动作>。网页“系统与分区”调用的也是这里的动作。
 
 --target 决定设备操作（识别、删除、快照…）用哪个目标的 ramdisk；安装、启动、重建按系统的版本自动选目标。
 
@@ -23,14 +23,14 @@ import os
 import shutil
 import sys
 
-from . import device_identity, donors, slots
+from . import device_identity, donors, slots, target
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATE_PATH = os.environ.get("N56_SLOTS_STATE") or os.path.join(REPO, "state", "volumes.json")
-DONOR_ROOT = os.environ.get("N56_DONOR_ROOT") or os.path.join(REPO, "state", "donors")
+STATE_PATH = os.environ.get("REFRACT_SLOTS_STATE") or os.path.join(target.state_dir(), "volumes.json")
+DONOR_ROOT = os.environ.get("REFRACT_DONOR_ROOT") or os.path.join(target.state_dir(), "donors")
 DEVICE_WORK = os.path.join(REPO, "build", "slots")
-TARGET = "n56-ios13"   # 设备操作（识别、删除、快照…）用的目标；slots --target 可改
-SOURCE_BUILD = "16H88"   # 原机 SystemA 的 build（与 targets/n56_ios13.py 的 source_profiles.n56 一致）
+TARGET = next(iter(slots.VERSION_TARGETS.values()))   # 设备操作（识别、删除、快照…）用的目标；slots --target 可改
+SOURCE_BUILD = target.device(target.current())["native"]["build"]   # 原机 SystemA 的 build
 
 
 def workdir_of(system_id):
@@ -106,11 +106,11 @@ def _device_flow(workdir="device", rebind=False):
 
 
 def _patcher(argv):
-    """在本进程里跑 n56patcher.py 的一个阶段。"""
-    import n56patcher
+    """在本进程里跑 refract.py 的一个阶段。"""
+    import refract
     from core.log import Die
     try:
-        return n56patcher.main(argv) or 0
+        return refract.main(argv) or 0
     except Die as exc:
         raise slots.SlotError(str(exc))
 
@@ -384,7 +384,7 @@ def cmd_boot(args):
     state = _state()
     if args.id == slots.NATIVE:
         # 原机 12 在 s1，不经系统记录；LLB 换成 logo 后靠它从 DFU 启动
-        if slots.content_of(state, 1) != slots.purpose(slots.NATIVE, "Sys"):
+        if slots.content_of(state, slots.ORIGINAL_SLICES[0]) != slots.purpose(slots.NATIVE, "Sys"):
             raise slots.SlotError("s1 不是原机 12 的 System，不能按 12 启动")
         from core.boot12 import boot
         from core.log import Die
@@ -408,10 +408,10 @@ def _config_args(parser):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="n56patcher.py slots", description=__doc__,
+    p = argparse.ArgumentParser(prog="refract.py slots", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--target", choices=sorted(set(slots.VERSION_TARGETS.values())),
-                   help="设备操作（识别、删除、快照等）使用的目标，决定 ramdisk 端口；默认 n56-ios13")
+                   help="设备操作（识别、删除、快照等）使用的目标，决定 ramdisk 端口；默认设备的第一个系统")
     sub = p.add_subparsers(dest="action", required=True)
     ls = sub.add_parser("list")
     ls.add_argument("--json", action="store_true")

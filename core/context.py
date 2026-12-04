@@ -1,16 +1,14 @@
 """运行上下文：加载目标清单、解析路径、提供 SSH/工具/工作目录。
 
 Context 是所有 patch 和阶段共享的句柄：
-  - ctx.t         目标清单（dict，来自 targets/<name>.py 的 TARGET）
+  - ctx.t         目标清单（dict，设备 × 系统合成，见 core/target.py）
   - ctx.src(rel)  本地 donor 目录下的绝对路径
   - ctx.tool(key) 工具二进制绝对路径
   - ctx.donor(k)  donor 源绝对路径
   - ctx.work/...  本次运行的工作目录(产物落这里，不碰证据源)
   - ctx.ssh(...)  ramdisk SSH（经 core.ramdisk 注入）
 """
-import importlib.util
 import importlib
-from copy import deepcopy
 import hashlib
 import json
 import os
@@ -22,36 +20,21 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import log
+from . import log, target
 from .host import tool_issue
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # n56-patcher/
-TARGETS_DIR = os.path.join(REPO, "targets")
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 仓库根
 IPSW_DIR = os.path.join(REPO, "ipsw")     # 用户自行下载的 IPSW，不进 Git
 DERIVED_DIR = os.path.join(IPSW_DIR, "cache", "derived")   # 从 IPSW 生成的构建输入
-STATE_DIR = os.path.join(REPO, "state")   # 本机运行态产物（刷机后重提的 IM4M 等），不碰只读证据源
+STATE_DIR = target.state_dir()   # 当前设备的本地状态（IM4M、分区记录、快照…），见 core/target.py
 
 
 def load_target(name):
-    """按名字加载 targets/<name>.py，返回其 TARGET dict。"""
-    if os.path.isabs(name):
-        path = name if name.endswith(".py") else name + ".py"
-    else:
-        # 目标名允许连字符(n56-ios13)，文件名用下划线(n56_ios13.py)
-        fn = name if name.endswith(".py") else name + ".py"
-        path = os.path.join(TARGETS_DIR, fn)
-        if not os.path.exists(path):
-            path = os.path.join(TARGETS_DIR, fn.replace("-", "_"))
-    if not os.path.exists(path):
-        log.die(f"找不到目标清单: {path}")
-    spec = importlib.util.spec_from_file_location("n56_target", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    if not hasattr(mod, "TARGET"):
-        log.die(f"{path} 未定义 TARGET")
-    t = deepcopy(mod.TARGET)
-    t.setdefault("_path", path)
-    return t
+    """按名字（<设备>-<系统>，如 n56-ios16）合成目标清单，见 core/target.py。"""
+    try:
+        return target.load(name)
+    except (ModuleNotFoundError, KeyError) as exc:
+        log.die(f"找不到目标 {name}：{exc}")
 
 
 class Context:
@@ -59,7 +42,7 @@ class Context:
         self.t = load_target(target) if isinstance(target, str) else target
         self.dry_run = dry_run
 
-        src = os.environ.get("N56_DONORS", self.t.get("source_root", "donors"))
+        src = os.environ.get("REFRACT_DONORS", self.t.get("source_root", "donors"))
         self.source_root = src if os.path.isabs(src) else os.path.join(REPO, src)
         self.source_root = os.path.normpath(self.source_root)   # 缺失时由 init 阶段补齐
 
@@ -77,16 +60,27 @@ class Context:
         self._device_system_verified = False
         self.patch_reports = {}
         self.installation = None
-        # donor 快照目录（state/donors/<设备ID>）。设置后所有 device_s1 来源从快照读取，
+        # donor 快照目录（state/<设备>/donors/<ECID>）。设置后所有 device_s1 来源从快照读取，
         # 不再依赖设备上的原 SystemA；覆盖 s1 之后必须使用快照。
         self.donor_dir = None
-        # 系统绑定（n56patcher.py --system）：{'id': '15-1', 'version': '15', 'system': 4, 'data': 5, 'names': {...}}
+        # 系统绑定（refract.py --system）：{'id': '15-1', 'version': '15', 'system': 4, 'data': 5, 'names': {...}}
         self.slot = None
         # 实验性：安装时不重建 Data 卷（--keep-data）。
         self.keep_data = False
         # 端到端装完、启动前设置的开机方式（--llb）：'dfu' 默认进 DFU / 'restore' 正常开机 / None 不改。
         self.llb_mode = None
         self._derived_ready = False
+
+    def hook(self, name, *args):
+        """调用目标的钩子（清单 hooks 指向的模块里的同名函数）；没有就返回 None。"""
+        module = self.t.get("hooks")
+        fn = getattr(importlib.import_module(module), name, None) if module else None
+        return fn(self, *args) if fn else None
+
+    @property
+    def native(self):
+        """原机系统的 IPSW/rootfs 来源名（source_profiles 的键）。"""
+        return self.t["native"]["profile"]
 
     # ---- 路径解析 ----
     def src(self, rel):
@@ -136,7 +130,7 @@ class Context:
             builder.generate_for(self)          # 输入来自 n56/n66/j96 之外的 IPSW 时由目标自己取
             self._derived_ready = True
             return
-        builder.generate(self.ipsw_input("n56"), self.ipsw_input("n66"),
+        builder.generate(self.ipsw_input(self.native), self.ipsw_input("n66"),
                          self.ipsw_input("j96"), out=Path(self.derived_root))
         self._derived_ready = True
 
@@ -159,7 +153,7 @@ class Context:
         finally:
             sys.path.pop(0)
         log.log("解密 iBSS/iBEC：设备需处于 DFU…")
-        extract_ipsw.decrypt_iboot(self.ipsw_input("n56"), self.tool("gaster"), self.tool("iBoot64Patcher"))
+        extract_ipsw.decrypt_iboot(self.ipsw_input(self.native), self.tool("gaster"), self.tool("iBoot64Patcher"))
 
     def donor(self, key):
         if key in self.t.get("derived", {}):
@@ -170,13 +164,13 @@ class Context:
         return self.req(rel)
 
     def im4m(self):
-        """本次设备的 IM4M(state/IM4M.bin)。
+        """本次设备的 IM4M（state/<设备>/IM4M.bin）。
 
         ⚠ 刷机后 onboard APTicket 变化，所有启动组件用 -M 签名；务必先 extract-im4m。
         """
         local = os.path.join(STATE_DIR, "IM4M.bin")
         if not os.path.exists(local):
-            log.die("缺少 state/IM4M.bin：请先运行 extract-im4m")
+            log.die(f"缺少 {local}：请先运行 extract-im4m")
         return local
 
     def im4m_is_fresh(self):
@@ -264,16 +258,16 @@ class Context:
             except Exception as exc:
                 log.die(f"无法读取 donor 快照中的版本文件: {exc}")
         else:
-            ssh.mount(self.t["mounts"]["system12"], "/mnt1", ro=True)
+            ssh.mount(self.t["mounts"]["native"], "/mnt1", ro=True)
             path = "/mnt1/System/Library/CoreServices/SystemVersion.plist"
             try:
                 version = plistlib.loads(ssh.sh(f'cat "{path}"'))
             except Exception as exc:
                 log.die(f"无法读取 SystemA 版本: {exc}")
         actual = version.get("ProductBuildVersion")
-        expected = self.t.get("source_profiles", {}).get("n56", {}).get("build")
-        if expected and actual != expected:
-            log.die(f"SystemA build 为 {actual}，当前 profile 需要 {expected}")
+        expected = self.t["native"]["build"]
+        if actual != expected:
+            log.die(f"SystemA build 为 {actual}，原机系统应为 {expected}")
         self._device_system_verified = True
 
     def mount_rootfs(self, kind):

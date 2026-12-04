@@ -1,38 +1,48 @@
-# 补丁与系统版本
+# 代码结构与新增设备
 
-目标决定固件版本和补丁目录，共用 Flow 决定执行阶段。
+目标 = 设备 × 系统（如 `n56-ios16`），由 `core/target.py` 合成运行时清单 `ctx.t`；共用 Flow 决定执行阶段。
 
 ```text
-n56patcher.py
-core/
-  flow.py              构建、安装、启动
-  patch.py             按目标发现补丁、选择功能、排列依赖
-  installation.py      独立系统卷与实际布局
-
-targets/
-  _n56.py              设备与工具
-  n56_ios13.py         iOS 13.7
-  n56_ios14.py         iOS 14.8（见 conclusions/14.md）
-  n56_ios15.py         iOS 15.8.8（见 conclusions/15.md）
-  n56_ios16.py         iOS 16.7.16（tvOS 16.6 J42d 内核 + iPhone 8 Plus 用户态）
-
+refract.py               命令行入口（--device 选设备，只有一台时可省略）
+gui.py                   网页
+core/                    与设备无关的框架
+  target.py              设备 × 系统合成清单；当前设备；state/<设备>/；主机工具表
+  flow.py                构建、安装、启动的阶段
+  patch.py               按目标的 patch_groups 发现补丁、按功能选择、排依赖
+  slots*.py              系统记录与分区（原机分区布局取自设备配置）
+devices/<设备>.py        机型：硬件、原机系统 native、原机分区 slices、ramdisk、donor 白名单
+systems/<系统>.py        系统本身：版本、卷命名、越狱方式、Data 保护
+ports/<设备>.py          设备装各系统：donor 来源、patch_groups、hooks、补丁基底、默认功能
 patches/
-  shared/              设备资源、原生材料、通用移植算法和共享补丁（如 rootfs.cydia）
-  ios13/               iOS 13.7 补丁与 ABI
-  ios14/               iOS 14.8 补丁与 ABI
-  ios15/               iOS 15.8.8 补丁与 ABI
-  ios16/               iOS 16.7.16 补丁与 ABI
+  lib/                   与设备无关的工具库（不注册补丁）：KC 打包、代码洞、dyld cache 编辑、palera1n/Cydia 上游包、systembag
+  n56/                   N56 的补丁
+    shared/              跨版本共用：原机材料、移植算法、donor 白名单
+    ios13/ … ios16/      各系统的补丁；ios15/hooks.py 是 15 插进通用流程的步骤
+state/<设备>/            本机状态：分区记录、IM4M、donor 快照、LLB 备份（不进 Git）
+docs/<设备>/             设备文档（README.md）与各系统结论（<版本>.md）
 ```
 
-补丁目录各自按 `kc/`、`dt/`、`rootfs/` 分层，`impl/` 放实现和布局。共享算法接收版本配置；固定地址和目标 ABI 放在对应系统目录。两个及以上版本用到的实现放 `shared/`（如 16 复用的 15 J96 移植件在 `shared/impl/kc/j96/`），版本目录之间不互相引用；shared 需要版本差异时由版本补丁把自己的实现传进去（如 15 的 Data 初始化）。共享补丁只适用部分版本时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
+## 补丁组
 
-补丁 ID 按功能保持一致，例如 `kc.audio`。注册表只加载共享目录和当前版本，功能依赖与执行顺序由 `requires`、`after` 描述。
+补丁组目录按 `kc/`、`dt/`、`rootfs/` 分层放注册叶子（`Patch` 子类），`impl/` 放实现。目标只加载 `patch_groups` 列出的组（N56 是 `n56/shared` + `n56/<系统>`），同名 impl 脚本取后面的组。补丁 ID 按功能命名（如 `kc.audio`），依赖与顺序由 `requires`、`after` 描述；共享组里的补丁只适用部分系统时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
+
+实现要定位仓库根目录时向上找 `core/target.py`，不要写死 `parents[N]`，目录挪动时才不会断。
+
+## 钩子
+
+某个组合在通用阶段里需要额外步骤时，在组合配置写 `hooks`（模块路径），core 在固定时机调用其中的同名函数，没有就跳过：`before_stage`、`build_before_rootfs`、`before_system_write`、`before_protected_create`、`data_created`、`volumes_selected`、`save_layout`、`restore_layout`、`kernel_built`、`boot_manifest`。core 里不写某个版本、某台设备的判断。
+
+## 新增设备
+
+1. `devices/<设备>.py`：硬件、原机最后一个系统（IPSW、build、iBSS/iBEC 解密件路径）、原机分区、ramdisk、donor 白名单模块。
+2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、`patch_groups`、补丁基底和默认功能。
+3. `patches/<设备>/`：该设备的补丁组。能复用别的设备的组就直接写进 `patch_groups`；确实跨设备通用的实现提到 `patches/lib/`。
+4. 新系统版本另加 `systems/<系统>.py`。
+5. `docs/<设备>/README.md`：所需 IPSW、各系统可用功能；主 README 的设备表加一行。
 
 ```sh
-python3 n56patcher.py list --target n56-ios13
-python3 n56patcher.py list --target n56-ios14
-python3 n56patcher.py list --target n56-ios15
-python3 n56patcher.py list --target n56-ios16
+python3 refract.py --device n56 list --target n56-ios16
+python3 -m unittest discover -s core
 ```
 
-`tools/` 放上游工具、环境初始化及调试入口。系统补丁和安装步骤由主管线调用。
+`tools/` 放上游工具、环境初始化及调试入口。

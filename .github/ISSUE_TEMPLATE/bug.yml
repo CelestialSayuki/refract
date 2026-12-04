@@ -1,0 +1,38 @@
+name: 问题报告 / Bug report
+description: 构建、安装或启动出错，或系统里某项功能不正常
+body:
+  - type: input
+    id: target
+    attributes:
+      label: 设备与系统 / Device and system
+      description: 例如 n56-ios16；系统编号见 `refract.py slots list`
+      placeholder: n56-ios16，系统 16-1
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: 版本 / Commit
+      description: "`git rev-parse --short HEAD`"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: 执行的命令或网页上的操作 / What you ran
+      render: sh
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象 / What happened
+      description: 期望的结果和实际结果；设备停在哪一步（DFU、Recovery、黑屏、白苹果、进系统后）
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: 日志 / Log
+      description: 完整的控制台输出；内核 panic 请附串口或 panic 日志。贴之前删掉 ECID、序列号等个人信息
+      render: text

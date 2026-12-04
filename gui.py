@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""n56-patcher 本地网页界面（标准库 http.server，零依赖）。
+"""Refract 本地网页界面（标准库 http.server，零依赖）。
 
 本机 Python 可能不带 tkinter，故用浏览器界面：选目标、勾 feature、切选项、点阶段，
-日志实时回显。每个阶段以 subprocess 跑 n56patcher.py，输出流式送到页面。
+日志实时回显。每个阶段以 subprocess 跑 refract.py，输出流式送到页面。
 
 运行：python3 gui.py            # 默认 http://127.0.0.1:8756
       python3 gui.py --port 9000
@@ -27,7 +27,9 @@ from urllib.parse import urlparse, parse_qs
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
 
-from core.context import load_target, TARGETS_DIR
+from core import target as targetmod
+targetmod.take_device_arg(sys.argv)          # --device：网页操作的设备，子进程经环境变量继承
+from core.context import load_target
 from core import patch as patchmod
 from core.jailbreak_mode import metadata as jailbreak_metadata
 
@@ -39,9 +41,7 @@ STAGES = ["init", "ramdisk", "extract-im4m", "volumes", "rootfs",
 
 
 def list_targets():
-    out = [fn[:-3].replace("_", "-") for fn in sorted(os.listdir(TARGETS_DIR))
-           if fn.endswith(".py") and not fn.startswith("_")]
-    return out or ["n56-ios13"]
+    return targetmod.names()
 
 
 # discover() 会清空并重填全局注册表；服务是多线程的，切换目标时两个请求并发会把两个版本的补丁混在一起
@@ -54,7 +54,7 @@ def target_features(name):
     except SystemExit:
         return [], []
     with DISCOVER_LOCK:
-        classes = patchmod.discover(version=t.get("version", "ios13"))
+        classes = patchmod.discover(t)
     allf = sorted({c.feature for c in classes})
     return sorted(t.get("features", [])), allf
 
@@ -174,7 +174,7 @@ PAGE = r"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:,">
-<title>n56-patcher</title><style>
+<title>Refract</title><style>
 :root{color-scheme:dark;
  --ink:#0f0e0b;--plate:#191714;--plate2:#221f1a;--plate3:#2c2821;--line:#332e26;--line2:#4d473b;
  --fg:#efe9db;--mut:#a39a88;--amber:#ffb000;--amber2:#ffc94d;--on-amber:#1c1400;
@@ -533,7 +533,7 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
 </svg>
 
 <header class="top">
- <div class="plate"><span class="model">N56</span><div><h1>n56-patcher</h1><span data-i18n="sub"></span></div></div>
+ <div class="plate"><span class="model">N56</span><div><h1>Refract</h1><span data-i18n="sub"></span></div></div>
  <label class="tgt"><span class="lab" data-i18n="target"></span><span class="sel"><select id="target" autocomplete="off"></select></span></label>
  <label class="tgt"><span class="lab" data-i18n="lang"></span><span class="sel lang"><select id="lang" autocomplete="off"></select></span></label>
  <div class="readout" id="pill" data-s="idle"><i></i><b id="pilltext" role="status"></b><time id="pilltime">--:--</time></div>
@@ -893,7 +893,7 @@ async function j(u,o){
 const FLOW=STAGES.filter(id=>(META[id]||{}).group==='flow');
 const state={active:null,sub:null,activeDry:false,pending:false,stopping:false,online:true,startedAt:0,last:null,results:{}};
 let stopTimer=0,selected=FLOW[0],replaying=true,stepKey='',bootKey=null,bootPickKey='';   // bootKey：null 跟随顶部目标，'12' 为原机
-const RUN_LINE=/^\$ .*n56patcher\.py (\S+)/,END_LINE=/阶段结束，退出码 (-?\d+)/,SUB_LINE=/^\[>\] (\S+)/;
+const RUN_LINE=/^\$ .*refract\.py (\S+)/,END_LINE=/阶段结束，退出码 (-?\d+)/,SUB_LINE=/^\[>\] (\S+)/;
 const label=id=>st(id,'label')||st(id,'short')||id;
 const rows={};
 const title=id=>st(id,'short')||id;
@@ -1206,7 +1206,7 @@ function renderBootPick(busy){
  if(!(VS&&VS.llb_backup))$('btnLlbRestore').disabled=true;
  $('llbHint').textContent=vt('llbHint');
 }
-// 卡片上的设备操作（LLB）：和弹窗的 vact 一样交给 n56patcher.py，消息走主界面提示
+// 卡片上的设备操作（LLB）：和弹窗的 vact 一样交给 refract.py，消息走主界面提示
 async function mact(body,confirmSpec){
  if(isBusy())return;
  if(confirmSpec&&!(await ask(...confirmSpec)))return;
@@ -1262,7 +1262,7 @@ function render(){
  pill.dataset.s=s;
  if($('pilltext').textContent!==text)$('pilltext').textContent=text;
  tickTimer();
- document.title=(state.active?'▶ '+activeName()+' — ':'')+'n56-patcher';
+ document.title=(state.active?'▶ '+activeName()+' — ':'')+'Refract';
 }
 function select(id){
  selected=id;
@@ -1790,7 +1790,7 @@ function vrender(){
     [vt('format')+' · s'+n,vt('confirmFormat',{s:'s'+n}),'wipe']),blocked,blocked?vt('needDonor'):row.protection.why)]:[])));
  }));
 }
-// 设备操作交给 n56patcher.py slots：输出进主控制台，结束后刷新
+// 设备操作交给 refract.py slots：输出进主控制台，结束后刷新
 async function vact(body,confirmSpec){
  if(isBusy()){vmsg(vt('busy'));return}
  body={...body,target:curTarget()};
@@ -1840,7 +1840,7 @@ setInterval(tickTimer,250);
 
 
 # ---------------------------------------------------------------- 系统与分区
-# 系统记录（core/slots.py）的读写。改记录不碰设备；设备操作交给 n56patcher.py slots 执行，输出进主控制台。
+# 系统记录（core/slots.py）的读写。改记录不碰设备；设备操作交给 refract.py slots 执行，输出进主控制台。
 
 def systems_payload():
     from core import slots
@@ -1866,10 +1866,10 @@ def systems_payload():
     return {
         "device_id": device_id,
         "donor_ready": donor_ready(state),
-        "llb_backup": bool(device_id) and os.path.exists(os.path.join(REPO, "state", "llb", device_id, "llb.img4")),
+        "llb_backup": bool(device_id) and os.path.exists(os.path.join(targetmod.state_dir(), "llb", device_id, "llb.img4")),
         "session_identified": SESSION["identified"],
         "identified": identified,
-        "native12": slots.content_of(state, 1) == slots.purpose(slots.NATIVE, "Sys"),
+        "native12": slots.content_of(state, slots.ORIGINAL_SLICES[0]) == slots.purpose(slots.NATIVE, "Sys"),
         "systems": systems,
         "slices": slots.slice_table(state, identified),
         "free": slots.free_slices(state, identified, 6) if identified else [],
@@ -1923,7 +1923,7 @@ def slots_run_args(body):
     from core import slots
     action = body.get("action")
     py = sys.executable
-    cli = os.path.join(REPO, "n56patcher.py")
+    cli = os.path.join(REPO, "refract.py")
     base = [py, cli, "slots"]
     # 设备操作走当前选中系统那个版本的 ramdisk（端口随目标）
     if body.get("target") in slots.VERSION_TARGETS.values():
@@ -2041,7 +2041,7 @@ class Handler(BaseHTTPRequestHandler):
     def _build_args(self, b):
         """有系统时只传 --system：feature、越狱方式、Data 加密、boot-args 都取自系统记录。
         没有系统（新建前的草稿）只跑不作用于系统的阶段，带上抽屉里的 feature 预览。"""
-        a = [sys.executable, os.path.join(REPO, "n56patcher.py"), b["stage"]]
+        a = [sys.executable, os.path.join(REPO, "refract.py"), b["stage"]]
         if b.get("system"):
             a += ["--system", b["system"]]
         else:
@@ -2071,7 +2071,7 @@ def main():
     args = ap.parse_args()
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     url = f"http://{args.host}:{args.port}"
-    print(f"n56-patcher GUI: {url}  (Ctrl-C 退出)")
+    print(f"Refract GUI: {url}  (Ctrl-C 退出)")
     try:
         import webbrowser
         webbrowser.open(url)

@@ -1,6 +1,6 @@
 """经 DFU 启动原机 iOS 12（s1）。
 
-LLB 换成 logo（n56patcher.py llb dfu）后开机默认进 DFU，12 也要从这里启动。
+LLB 换成 logo（refract.py llb dfu）后开机默认进 DFU，12 也要从这里启动。
 启动链与 13–16 相同：12.5.8 的 iBSS、iBEC（共用解密件；iBEC 写 boot-args，root-matching 指到
 disk0s1s1），加 12.5.8 IPSW 里原版的 DeviceTree、静态 TrustCache、内核，按本机 ticket 签名。
 """
@@ -8,7 +8,7 @@ import os
 import plistlib
 import zipfile
 
-from . import log
+from . import log, target
 from .context import Context, REPO
 from .flow import build_logo, send_chain
 from .ramdisk import Ramdisk
@@ -21,14 +21,14 @@ COMPONENTS = {"DeviceTree": ("DT", "rdtr"), "StaticTrustCache": ("TC", "rtsc"), 
 
 
 def _context():
-    # 借 14 的目标清单取工具与 12.5.8 iBSS/iBEC 解密件（13–16 共用同一份）
-    return Context("n56-ios14", workdir=os.path.join(REPO, "build", "ios12"))
+    # 只含原机系统的清单：工具与原机 iBSS/iBEC 解密件
+    return Context(target.native(), workdir=os.path.join(REPO, "build", "ios12"))
 
 
-def _members(archive):
+def _members(archive, model):
     manifest = plistlib.loads(archive.read("BuildManifest.plist"))
     identity = next(bi for bi in manifest["BuildIdentities"]
-                    if bi["Info"].get("DeviceClass") == "n56ap" and bi["Info"].get("RestoreBehavior") == "Erase")
+                    if bi["Info"].get("DeviceClass") == model and bi["Info"].get("RestoreBehavior") == "Erase")
     return {key: identity["Manifest"][key]["Info"]["Path"] for key in COMPONENTS}
 
 
@@ -39,8 +39,8 @@ def build(ctx):
     t.iboot_patch(ctx.donor("ibec_dec"), w("iBEC.patched"), BOOTARGS)
     t.kairos(w("iBEC.patched"), w("iBEC.kairos"), ROOT_PART)
     t.img4_sign(w("iBEC.kairos"), w("boot_iBEC.img4"), "ibec")
-    with zipfile.ZipFile(ctx.ipsw_input("n56")) as archive:
-        for key, member in _members(archive).items():
+    with zipfile.ZipFile(ctx.ipsw_input(ctx.native)) as archive:
+        for key, member in _members(archive, ctx.t["device"]["model"]).items():
             name, tag = COMPONENTS[key]
             im4p = w(os.path.basename(member))
             with archive.open(member) as src, open(im4p, "wb") as dst:

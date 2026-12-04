@@ -1,7 +1,7 @@
 // Create a fresh system keybag on a mounted, protected Data volume.
 // Runs on the iOS 12 ramdisk; MobileKeyBag is loaded at runtime.
 //
-// Contract V2 (checked by patches/ios15/impl/rootfs/keybag_boot.validate_helper):
+// Contract V2 (checked by patches/n56/ios15/impl/rootfs/keybag_boot.validate_helper):
 //   - refuse when keybags/systembag.kb.writing (a native save in progress or an
 //     interrupted one) exists, including a dangling symlink: it must be
 //     recovered by native code, never replaced by a new bag;

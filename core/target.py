@@ -1,0 +1,167 @@
+"""目标 = 设备 × 系统。
+
+  devices/<设备>.py   DEVICE        机型自身：硬件、原机系统（native）、原机分区、ramdisk
+  systems/<系统>.py   SYSTEM        目标系统本身：版本、卷命名、越狱方式、Data 保护
+  ports/<设备>.py     PORTS[<系统>]  这台设备装这个系统：donor 来源、补丁基底、默认功能
+
+load("n56-ios16") 把三者合成运行时清单（ctx.t），补丁和各阶段照旧按键读取。
+native() 是只含原机系统的清单，给原机启动、LLB 这类不涉及新系统的操作用。
+
+当前设备：环境变量 REFRACT_DEVICE（命令行 --device 设置，子进程继承）；devices/ 下只有一台时就是它。
+设备的本地状态（分区记录、IM4M、donor 快照、LLB 备份…）都在 state/<设备>/。
+"""
+import importlib
+import os
+import shutil
+from copy import deepcopy
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DERIVED_ROOT = "ipsw/cache/derived"
+STATE_ROOT = os.path.join(REPO, "state")
+DEVICE_ENV = "REFRACT_DEVICE"
+
+# 主机工具（checkm8 一代设备共用）
+TOOLS = {
+    "img4": "tools/img4lib/img4",
+    "devicetree-repack": "tools/devicetree-parse/devicetree-repack",
+    "iBoot64Patcher": "tools/SSHRD_Script/Darwin/iBoot64Patcher",
+    "KPlooshFinder": "tools/SSHRD_Script/Darwin/KPlooshFinder",
+    "gaster": ["tools/SSHRD_Script/Darwin/gaster", "tools/bin/gaster"],
+    "irecovery": "tools/SSHRD_Script/Darwin/irecovery",
+    "iproxy": "tools/SSHRD_Script/Darwin/iproxy",
+    "sshpass": "tools/SSHRD_Script/Darwin/sshpass",
+    "Kernel64Patcher": "tools/dualra1n/binaries/Darwin/Kernel64Patcher",
+    "kairos": "tools/dualra1n/binaries/Darwin/kairos",
+}
+
+
+def device(name):
+    return deepcopy(importlib.import_module(f"devices.{name}").DEVICE)
+
+
+def system(name):
+    return deepcopy(importlib.import_module(f"systems.{name}").SYSTEM)
+
+
+def ports(name):
+    return deepcopy(importlib.import_module(f"ports.{name}").PORTS)
+
+
+def devices():
+    return sorted(fn[:-3] for fn in os.listdir(os.path.join(REPO, "devices"))
+                  if fn.endswith(".py") and not fn.startswith("_"))
+
+
+def use(name):
+    """选定当前设备（写进环境变量，子进程跟着用）。"""
+    if name not in devices():
+        raise KeyError(f"没有设备 {name}（可选 {', '.join(devices())}）")
+    os.environ[DEVICE_ENV] = name
+
+
+def take_device_arg(argv):
+    """从命令行取走 --device（或由 --target 的设备部分推出），在载入其余 core 模块之前调用。"""
+    for i, arg in enumerate(argv):
+        if arg == "--device" and i + 1 < len(argv):
+            use(argv[i + 1])
+            del argv[i:i + 2]
+            return
+        if arg.startswith("--device="):
+            use(arg.split("=", 1)[1])
+            del argv[i]
+            return
+    for i, arg in enumerate(argv[:-1]):
+        if arg == "--target" and split(argv[i + 1])[0] in devices():
+            use(split(argv[i + 1])[0])
+            return
+
+
+def current():
+    name = os.environ.get(DEVICE_ENV)
+    if name:
+        return name
+    known = devices()
+    if len(known) != 1:
+        raise KeyError(f"有多台设备（{', '.join(known)}），用 --device 指定")
+    return known[0]
+
+
+def versions(device_name=None):
+    """{"13": "n56-ios13", …}：设备能装的系统，键是主版本号。"""
+    device_name = device_name or current()
+    return {key.removeprefix("ios"): f"{device_name}-{key}" for key in ports(device_name)}
+
+
+def names():
+    return [name for dev in devices() for name in versions(dev).values()]
+
+
+# 设备拆分前 state/ 直接放 N56 的文件
+_LEGACY_STATE = {"n56": ("volumes.json", "volumes.json.lock", "IM4M.bin", "keybags.tar", "donors", "llb",
+                         "ios16-ssh", "boot-diagnostics", "disk2.bin")}
+
+
+def state_dir(device_name=None):
+    device_name = device_name or current()
+    path = os.path.join(STATE_ROOT, device_name)
+    if not os.path.isdir(path):
+        legacy = [n for n in _LEGACY_STATE.get(device_name, ()) if os.path.lexists(os.path.join(STATE_ROOT, n))]
+        os.makedirs(path, exist_ok=True)
+        for name in legacy:
+            shutil.move(os.path.join(STATE_ROOT, name), os.path.join(path, name))
+    return path
+
+
+def split(name):
+    device_name, _, system_name = name.rpartition("-")
+    return device_name, system_name
+
+
+def _base(dev, derived_root):
+    """设备层的键；原机 iBSS/iBEC 换算成相对 derived_root 的路径。"""
+    native = dev["native"]
+    ramdisk = dev["ramdisk"]
+    profile = {k: native[k] for k in ("build", "rootfs_entry", "ipsw") if k in native}
+    rel = os.path.relpath(DERIVED_ROOT, derived_root)
+    iboot = {key: os.path.normpath(os.path.join(rel, native[src]))
+             for key, src in (("ibss_src", "ibss"), ("ibec_dec", "ibec"))}
+    return {
+        "device": {k: v for k, v in dev.items() if k not in ("native", "slices", "ramdisk", "donor_whitelist")},
+        "native": dict(native),
+        "slices": dict(dev["slices"]),
+        "tools": deepcopy(TOOLS),
+        "source_root": "donors",
+        "root_part": None,
+        "mounts": {"native": dev["slices"]["system"], "system_b": None, "data_b": None},
+        "ramdisk_dir": ramdisk["dir"],
+        "ramdisk_password": ramdisk["password"],
+        "ramdisk_port": ramdisk["port"],
+        "source_profiles": {native["profile"]: profile},
+        "derived": iboot,
+    }
+
+
+def load(name):
+    device_name, system_name = split(name)
+    dev = device(device_name)
+    table = ports(device_name)
+    if system_name not in table:
+        raise KeyError(f"{dev['name']} 没有 {system_name}（可选 {', '.join(table)}）")
+    port = table[system_name]
+    t = _base(dev, port.get("derived_root", DERIVED_ROOT))
+    for key, value in {**system(system_name), **port}.items():
+        if key in ("source_profiles", "derived"):
+            t[key].update(value)
+        else:
+            t[key] = value
+    t["name"] = name
+    return t
+
+
+def native(device_name=None):
+    device_name = device_name or current()
+    dev = device(device_name)
+    t = _base(dev, DERIVED_ROOT)
+    t["name"] = f"{device_name}-native"
+    t["version"] = "native"
+    return t

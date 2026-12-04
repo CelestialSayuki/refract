@@ -1,0 +1,193 @@
+"""iOS 16 palera1n rootful bootstrap 部署（与 rootless 的 bootstrap.py 二选一，照 15 rootful_bootstrap）。
+
+- 内核：probe --jailbreak-mode rootful（KPF 带根卷 RW 重挂载补丁）；DT 的 System 条目改 rw（probe.build_dt）。
+- 用户态：procursus CF1800 rootful bootstrap 解到 System16 根；其中 private/var/* 落到 Data16。
+- SSH：CF1800 不带 openssh，与 15 一样用 checkra1n overlay 的 dropbearmulti（端口 22，密钥 + root/alpine）。
+  dropbear 不支持 ed25519，客户端密钥是 state/<设备>/ios16-ssh/id_rsa。
+- 首次开机由 launchd_cache 注入的 com.n56.ios16.bootstrap 跑 /usr/libexec/n56/bootstrap-init.sh：
+  prep_bootstrap、root 密码、dropbear、离线装 Sileo（只一次）。
+"""
+import io
+import json
+import plistlib
+import subprocess
+import tarfile
+import tempfile
+from pathlib import Path
+
+from core import target
+from patches.n56.ios16.impl.rootfs.common import REPO
+
+DOWNLOADS = REPO / "ipsw/cache/ios15-rootless"           # 15 rootless/rootful 共用的固定下载目录
+SOURCES = REPO / "patches/lib/palera1n_upstream/rootful-sources.json"
+DROPBEAR = REPO / "donors/checkra1n/overlay-files/usr/bin/dropbearmulti"
+ENTITLEMENTS = REPO / "tools/rootless-runtime/runtime.entitlements"
+OUT = REPO / "ipsw/cache/derived/ios16-20H392/rootful"
+KEYDIR = Path(target.state_dir()) / "ios16-ssh"
+OFFLINE_DEBS = ("dhinakg-keyring_2023.04.02_all-rootful.deb", "libkrw0-tfp0_1.1.1_iphoneos-arm.deb")
+
+LIBEXEC = "/usr/libexec/n56"
+INIT = LIBEXEC + "/bootstrap-init.sh"
+DEBS = "/.n56/offline-debs"
+SSH_LABEL = "com.n56.ios16.dropbear"
+HOST_KEY = "/var/lib/n56/dropbear_rsa_host_key"
+
+
+def _artifacts():
+    import hashlib
+    spec = json.loads(SOURCES.read_text())["artifacts"]
+    for name, row in spec.items():
+        path = DOWNLOADS / row["filename"]
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
+            subprocess.run(["curl", "-fsSL", "-o", str(path), row["url"]], check=True)
+            if hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
+                raise ValueError(f"{name} sha256 不符")
+    return spec
+
+
+def _sileo(spec):
+    """rootful Sileo：15 同一套 ad-hoc 重签（app 前缀 Applications/Sileo.app）。"""
+    from patches.lib.palera1n_upstream import artifacts, sileo
+    OUT.mkdir(parents=True, exist_ok=True)
+    deb, _ = sileo.prepare(OUT, spec["sileo.deb"], artifacts._zstd(), app_prefix="Applications/Sileo.app")
+    return Path(deb)
+
+
+def _dropbear():
+    out = OUT / "dropbearmulti"
+    out.write_bytes(DROPBEAR.read_bytes())
+    subprocess.run(["codesign", "-s", "-", "-f", "--timestamp=none", "--pagesize", "4096",
+                    "--identifier", "com.n56.ios16.dropbear", "--entitlements", str(ENTITLEMENTS), str(out)],
+                   check=True, capture_output=True)
+    out.chmod(0o755)
+    return out
+
+
+def _rsa_key():
+    KEYDIR.mkdir(parents=True, exist_ok=True)
+    private = KEYDIR / "id_rsa"
+    if not private.exists():
+        subprocess.run(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "", "-C", "n56-ios16-rootful",
+                        "-f", str(private)], check=True, capture_output=True)
+    return private, Path(str(private) + ".pub")
+
+
+def _split_bootstrap():
+    """CF1800 成员按运行时落点拆成 System16 / Data16 两个 tar（private/var/* → Data 根）。"""
+    tars = {k: io.BytesIO() for k in ("system", "data")}
+    writers = {k: tarfile.open(fileobj=v, mode="w", format=tarfile.PAX_FORMAT) for k, v in tars.items()}
+    raw = subprocess.run(["zstd", "-dc", str(DOWNLOADS / "bootstrap-1800.tar.zst")],
+                         check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as src:
+        for m in src:
+            name = m.name[2:] if m.name.startswith("./") else m.name
+            if name in ("", "."):
+                continue
+            if name.split("/")[0] in ("var", "etc"):          # 防御：裸 var/etc 视同 private/*
+                name = "private/" + name
+            if name == "private/var" or name.startswith("private/var/"):
+                kind, name = "data", name[len("private/var/"):]
+                if not name:
+                    continue
+            else:
+                kind = "system"
+            m.name = name
+            writers[kind].addfile(m, src.extractfile(m) if m.isfile() else None)
+    for w in writers.values():
+        w.close()
+    return tars["system"].getvalue(), tars["data"].getvalue()
+
+
+def _dropbear_job():
+    return {
+        "Label": SSH_LABEL,
+        "ProgramArguments": [LIBEXEC + "/dropbearmulti", "dropbear", "-F", "-E", "-p", "22", "-r", HOST_KEY],
+        "UserName": "root", "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 10,
+        "EnvironmentVariables": {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": "/var/root"},
+    }
+
+
+def _init_sh(pubkey_text):
+    return """\
+#!/bin/sh
+# n56 iOS 16 rootful 开机初始化——由 com.n56.ios16.bootstrap LaunchDaemon 调用
+set -u
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH HOME=/var/root TMPDIR=/var/tmp NO_PASSWORD_PROMPT=1
+
+echo 'n56 ios16 rootful: bootstrap-init start'
+
+# 上游 prep_bootstrap.sh 只跑一次（跑完删掉自己）；CF1800 没有 openssh 那行
+if [ -f /prep_bootstrap.sh ]; then
+    echo 'n56 ios16 rootful: prep_bootstrap'
+    /bin/sh /prep_bootstrap.sh || echo 'n56 ios16 rootful: prep_bootstrap failed (continuing)'
+    rm -f /prep_bootstrap.sh
+fi
+
+mkdir -p /var/root/.ssh
+printf '%s\\n' '""" + pubkey_text.strip() + """' > /var/root/.ssh/authorized_keys
+chown 0:0 /var/root/.ssh /var/root/.ssh/authorized_keys
+chmod 700 /var/root/.ssh
+chmod 600 /var/root/.ssh/authorized_keys
+
+# root 密码 alpine（经典 DES 哈希）
+if ! grep -q '^root:/smx7MYTQIi2M:' /etc/master.passwd; then
+    sed -i 's|^root:[^:]*:|root:/smx7MYTQIi2M:|' /etc/master.passwd
+    pwd_mkdb -p /etc/master.passwd
+fi
+
+# dropbear（端口 22）；主机密钥首次生成
+if [ ! -s """ + HOST_KEY + """ ]; then
+    mkdir -p /var/lib/n56
+    """ + LIBEXEC + """/dropbearmulti dropbearkey -t rsa -f """ + HOST_KEY + """
+    chmod 600 """ + HOST_KEY + """
+fi
+if ! launchctl print system/""" + SSH_LABEL + """ >/dev/null 2>&1; then
+    echo 'n56 ios16 rootful: loading dropbear'
+    launchctl bootstrap system """ + LIBEXEC + """/dropbear.plist
+fi
+
+# Sileo 与依赖：未装时离线安装一次；uicache 只在安装时跑
+if ! dpkg-query -W -f='${Status}' org.coolstar.sileo 2>/dev/null | grep -q 'install ok installed'; then
+    echo 'n56 ios16 rootful: installing offline debs'
+    dpkg -i """ + DEBS + """/*.deb || echo 'n56 ios16 rootful: dpkg -i failed (continuing)'
+    dpkg --configure -a || echo 'n56 ios16 rootful: dpkg --configure failed (continuing)'
+    count=0
+    while [ "$count" -lt 5 ]; do
+        uicache -p /Applications/Sileo.app && break
+        count=$((count + 1))
+        sleep 3
+    done
+fi
+
+echo 'n56 ios16 rootful: bootstrap-init done'
+"""
+
+
+def deploy(rd, system, data):
+    """system / data：System16、Data16 挂载点（Data16 已初始化，未装过 rootless）。"""
+    spec = _artifacts()
+    debs = [DOWNLOADS / n for n in OFFLINE_DEBS] + [_sileo(spec)]
+    dropbear = _dropbear()
+    private_key, public_key = _rsa_key()
+    rd.sh(f"test -f {data}/.n56-ios16-data")
+    if rd.sh(f"test -e {data}/jb && echo yes || true").strip() == b"yes":
+        raise RuntimeError("Data16 已装 rootless（/var/jb），rootful 只能装在干净的 System16/Data16 上")
+    if rd.sh(f"test -f {system}/.procursus_strapped && echo yes || true").strip() != b"yes":
+        system_tar, data_tar = _split_bootstrap()
+        rd.sh(f"tar --numeric-owner -xpf - -C {system}", data=system_tar, timeout=1800)
+        rd.sh(f"tar --numeric-owner -xpf - -C {data}", data=data_tar, timeout=1800)
+    rd.sh(f"mkdir -p {system}{LIBEXEC} {system}{DEBS} {data}/root/.ssh")
+    rd.deploy_path(str(dropbear), f"{system}{LIBEXEC}/dropbearmulti")
+    with tempfile.TemporaryDirectory() as tmp:
+        init, job = Path(tmp) / "init.sh", Path(tmp) / "dropbear.plist"
+        init.write_text(_init_sh(public_key.read_text()))
+        job.write_bytes(plistlib.dumps(_dropbear_job(), fmt=plistlib.FMT_XML))
+        rd.deploy_path(str(init), f"{system}{INIT}")
+        rd.deploy_path(str(job), f"{system}{LIBEXEC}/dropbear.plist")
+    for deb in debs:
+        rd.deploy_path(str(deb), f"{system}{DEBS}/{deb.name}")
+    rd.sh(f"/usr/sbin/chown -R 0:0 {system}{LIBEXEC} {system}/.n56 && "
+          f"chmod 755 {system}{LIBEXEC}/dropbearmulti {system}{INIT} && "
+          f"chmod 644 {system}{LIBEXEC}/dropbear.plist {system}{DEBS}/*.deb && sync")
+    return dict(private_key=str(private_key))

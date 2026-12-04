@@ -35,12 +35,7 @@ def restore_layout(ctx):
             log.die("工作目录属于另一系统目标，请更换 --workdir")
         if (layout["system"], layout["data"]) != (ctx.slot["system"], ctx.slot["data"]):
             return
-        if ctx.t.get("version") == "ios15":
-            token = layout.get("new_data_authorization")
-            if token is not None and (not isinstance(token, dict) or not isinstance(token.get("uuid"), str)):
-                log.die("Data 创建授权记录损坏，拒绝自动创建 systembag")
-            ctx._ios15_new_data = token
-            ctx._ios15_volume_identity = layout.get("volume_identity")
+        ctx.hook("restore_layout", layout)
 
 
 class IndependentInstallation:
@@ -64,7 +59,7 @@ class IndependentInstallation:
     def prepare(self, create=False):
         self.session.verify_ramdisk()
         if not getattr(self.ctx, "donor_dir", None):
-            self.mount(self.ctx.t["mounts"]["system12"], "/mnt1", ro=True)
+            self.mount(self.ctx.t["mounts"]["native"], "/mnt1", ro=True)
             mounts = self.session.sh("/sbin/mount").decode()
             if not any("disk0s1s1 on /mnt1 " in line and "read-only" in line for line in mounts.splitlines()):
                 log.die("SystemA 需要只读挂载")
@@ -94,8 +89,7 @@ class IndependentInstallation:
             if name != expected:
                 log.die(f"s{index} 的卷名为 {name}，与系统 {slot['id']} 的 {expected} 不符；拒绝使用")
         bind_volumes(self.ctx, slot["system"], slot["data"])
-        if self.ctx.t.get("version") == "ios15":
-            self.ctx._ios15_selected_volumes = {"system": present[slot["system"]], "data": present[slot["data"]]}
+        self.ctx.hook("volumes_selected", present[slot["system"]], present[slot["data"]])
         self.save_layout()
         return slot["system"], slot["data"]
 
@@ -111,10 +105,7 @@ class IndependentInstallation:
         mounts = self.ctx.t["mounts"]
         layout = dict(target=self.ctx.t["name"], build=self.ctx.t["build"],
                       system=mounts["system_b"], data=mounts["data_b"])
-        if self.ctx.t.get("version") == "ios15" and getattr(self.ctx, "_ios15_volume_identity", None):
-            layout["volume_identity"] = self.ctx._ios15_volume_identity
-        if self.ctx.t.get("version") == "ios15" and getattr(self.ctx, "_ios15_new_data", None):
-            layout["new_data_authorization"] = self.ctx._ios15_new_data
+        self.ctx.hook("save_layout", layout)
         Path(self.ctx.wk("layout.json")).write_text(json.dumps(layout, indent=2) + "\n")
 
     def close(self):

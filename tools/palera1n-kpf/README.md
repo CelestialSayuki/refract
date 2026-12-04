@@ -6,7 +6,7 @@ Tools (`clang`, `nm`, `make`) and Python 3.9+; no iPhone SDK/full Xcode/Swift/Go
 
 ```sh
 make -C tools/palera1n-kpf HOST_ARCH=x86_64 PYTHON=python3
-python3 -m patches.shared.impl.kc.j96.palera1n \
+python3 -m patches.n56.shared.impl.kc.j96.palera1n \
   --stock ipsw/cache/derived/ios15-19H422/j96/kernel.raw \
   --current /path/to/latest-pre-KPF.raw \
   --claims /path/to/existing-patch-report.json \
@@ -83,5 +83,5 @@ The upstream dyld hook retains `/cores/usr/lib/dyld` lookup with fallback to
 `/usr/lib/dyld`. General sandbox/setuid support is preserved; no `/var/jb` tree,
 rootless userland, bind mount, overlay, fakefs, or package is installed here.
 
-See `../../docs/conclusions/15.md` for the status and remaining runtime/integration
+See `../../docs/n56/15.md` for the status and remaining runtime/integration
 work, and `UPSTREAM.md` for exact adaptations/licensing.

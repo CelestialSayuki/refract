@@ -3,7 +3,6 @@ import os
 import subprocess
 import sys
 import json
-import hashlib
 import zipfile
 from pathlib import Path
 
@@ -63,7 +62,7 @@ class Flow:
         self.ctx.ensure_derived()
         if ios_major(self.ctx.t) >= 15:
             # rootless/rootful 用到的固定上游包（bootstrap、Sileo…），已有且哈希对得上的跳过
-            from patches.shared.impl.rootfs.palera1n_upstream import artifacts
+            from patches.lib.palera1n_upstream import artifacts
             log.log("补齐 iOS 15 越狱上游包…")
             artifacts.fetch()
         self._ensure_sshramdisk()
@@ -117,7 +116,7 @@ class Flow:
         from . import donors
         from .slots_cli import SOURCE_BUILD
         try:
-            donors.refresh_if_stale(self.rd, self.ctx.t["mounts"].get("system12", 1), donor,
+            donors.refresh_if_stale(self.rd, self.ctx.t["mounts"]["native"], donor,
                                     os.path.basename(donor), SOURCE_BUILD)
         except donors.DonorError as exc:
             log.die(f"donor 快照更新失败：{exc}")
@@ -148,9 +147,8 @@ class Flow:
             delete_slice(self.ctx, self.rd, slot["data"])
             mark(slot["data"])
         created = ensure_slot_volumes(self.ctx, self.rd)
-        if created and self.ctx.t.get("version") == "ios15":
-            # 15 的 Data 初始化只在这里新建的卷上创建 systembag（keybag_boot.init_data 核对分区号与 UUID）
-            self.ctx._ios15_new_data = {"slice": created[0], "uuid": created[1]}
+        if created:
+            self.ctx.hook("data_created", *created)
         if slot["system"] in present:
             wipe_slice(self.ctx, self.rd, slot["system"], encrypted=False)
         mark(slot["system"])
@@ -166,8 +164,8 @@ class Flow:
 
     # ============================ extract-im4m =======================
     def extract_im4m(self):
-        """刷机后重提本机 IM4M（APTicket）：从 LLB 位置（/dev/disk2）里的 img4 取出 → state/IM4M.bin，
-        读到原版 LLB 时顺带更新 state/llb/<ECID>/llb.img4 备份。
+        """刷机后重提本机 IM4M（APTicket）：从 LLB 位置（/dev/disk2）里的 img4 取出 → state/<设备>/IM4M.bin，
+        读到原版 LLB 时顺带更新 state/<设备>/llb/<ECID>/llb.img4 备份。
 
         ⚠ 刷机后 onboard APTicket 变化；所有启动组件用 -M 签名，必须先跑本步产出本地新件，
           否则 build 无法签名。
@@ -197,9 +195,8 @@ class Flow:
     # ============================ rootfs =============================
     def rootfs(self):
         self._jailbreak_guard("rootfs")
-        if self.ctx.t.get("version") == "ios15" and not self.ctx.dry_run:
-            from patches.ios15.impl.rootfs.system_policy import require_selection
-            require_selection(self.ctx)
+        if not self.ctx.dry_run:
+            self.ctx.hook("before_stage", "rootfs")
         self._need_ramdisk()
         self._clear_checkpoints()
         try:
@@ -214,16 +211,13 @@ class Flow:
     # ============================ patch-rootfs =======================
     def patch_rootfs(self):
         self._jailbreak_guard("patch-rootfs")
-        if self.ctx.t.get("version") == "ios15" and not self.ctx.dry_run:
-            from patches.ios15.impl.rootfs.system_policy import require_selection
-            require_selection(self.ctx)
+        if not self.ctx.dry_run:
+            self.ctx.hook("before_stage", "patch-rootfs")
         self._need_ramdisk()
         try:
             if not self.ctx.dry_run:
                 self.ctx.installation.prepare()
-                if self.ctx.t.get("version") == "ios15":
-                    from patches.ios15.impl.rootfs.system_policy import before_system_write
-                    before_system_write(self.ctx)
+                self.ctx.hook("before_system_write")
                 self.ctx.installation.mount_system()
             self._run_patches(["overlay", "finalize"])
             if self.ctx.slot and not self.ctx.dry_run:
@@ -244,9 +238,8 @@ class Flow:
 
     def install(self):
         self._jailbreak_guard("install")
-        if self.ctx.t.get("version") == "ios15" and not self.ctx.dry_run:
-            from patches.ios15.impl.rootfs.system_policy import require_selection
-            require_selection(self.ctx)
+        if not self.ctx.dry_run:
+            self.ctx.hook("before_stage", "install")
         self.volumes()
         self.rootfs()
         self.patch_rootfs()
@@ -324,11 +317,9 @@ class Flow:
                             selection={layer: [p.id for p in patches] for layer, patches in self.sel.items()})
             if ios_major(self.ctx.t) >= 15:
                 manifest["jailbreak_mode"] = selected_mode(self.ctx.t)
-            if self.ctx.t.get("version") == "ios15":
-                manifest.update(build=self.ctx.t["build"],
-                    outputs={name + ".img4": hashlib.sha256(Path(w(name + ".img4")).read_bytes()).hexdigest()
-                             for name in ("boot_iBSS", "boot_iBEC", "boot_DT", "boot_TC", "boot_KC")},
-                    final_raw=self.ctx._ios15_final_kernel_artifact)
+            self.ctx.hook("boot_manifest", manifest,
+                          [(name + ".img4", w(name + ".img4"))
+                           for name in ("boot_iBSS", "boot_iBEC", "boot_DT", "boot_TC", "boot_KC")])
             Path(self.ctx.wk("boot.json")).write_text(json.dumps(manifest, indent=2) + "\n")
         self.ctx.close_source_mounts()
         return self.ctx.work
@@ -402,18 +393,16 @@ class Flow:
                 log.log(f"  kc transform: {p.id}")
                 raw = p.apply(self.ctx, raw)
         self._pack_kc(raw, out)
-        if self.ctx.t.get("version") == "ios15":
-            self.ctx._ios15_final_kernel_artifact = dict(path=str(raw),
-                sha256=hashlib.sha256(Path(raw).read_bytes()).hexdigest())
+        self.ctx.hook("kernel_built", raw)
 
     def _pack_kc(self, raw, out):
         """raw 内核 → mkcomplzss → append_watchtower → img4 -R rkrn；roundtrip 校验。"""
         ref = self.ctx.donor(self.ctx.t.get("kernel_ref", "j96_kernel"))
         mklzss = self.ctx.wk("mkcomplzss")
         run(["cc", "-O2", "-I", self.ctx.local("tools/img4lib"),
-             self.ctx.local("patches/shared/impl/kc/chestnut/mkcomplzss.c"),
+             self.ctx.local("patches/lib/kcpack/mkcomplzss.c"),
              self.ctx.local("tools/img4lib/lzss.c"), "-o", mklzss])
-        append_wt = self.ctx.local("patches/shared/impl/kc/chestnut/append_watchtower.py")
+        append_wt = self.ctx.local("patches/lib/kcpack/append_watchtower.py")
         lzss = self.ctx.wk("kc.lzss")
         full = self.ctx.wk("kc.full.lzss")
         run([mklzss, raw, lzss])
@@ -492,13 +481,8 @@ class Flow:
         q = q.decode(errors="replace")
         dev = self.ctx.t["device"]
         model = dev["model"]
-        ecid = dev["ecid"]
         if f"MODEL: {model}" not in q and model not in q.lower():
             log.die(f"连接的设备不是 {model}（irecovery -q 未匹配）。加 --no-identity-check 跳过。")
-        # ECID 比对（irecovery 大写十六进制，去掉前导 0 的形式可能不同，宽松包含判断）
-        short = ecid.lower().replace("0x", "").lstrip("0")
-        if short and short not in q.lower().replace("0x", ""):
-            log.warn(f"ECID 未匹配清单 {ecid}；请确认是目标 N56。")
 
     def _ensure_iboot(self):
         """解密要求设备处于 DFU，进 ramdisk 后就无法补做，缺文件时必须在此之前完成。"""
@@ -517,14 +501,12 @@ class Flow:
     def all(self):
         """从头端到端：init（donor/派生输入、解密 iBSS/iBEC）→ 进 ramdisk → 重提 IM4M → 安装 → 构建 → 启动。"""
         self._jailbreak_guard("all")
-        if self.ctx.t.get("version") == "ios15" and not self.ctx.dry_run:
-            from patches.ios15.impl.rootfs.system_policy import require_selection
-            require_selection(self.ctx)
+        if not self.ctx.dry_run:
+            self.ctx.hook("before_stage", "all")
         stages = [("init", self.init), ("ramdisk", self.ramdisk),
                   ("extract-im4m", self.extract_im4m), ("volumes", self.volumes)]
-        # A new unsealed System15 must have a verified livefs-capable boot chain
-        # before its first file copy. Other versions retain their known order.
-        if self.ctx.t.get("version") == "ios15":
+        # 钩子可要求先建好启动链再写 System（15 的 livefs）
+        if self.ctx.hook("build_before_rootfs"):
             stages += [("build", self.build), ("rootfs", self.rootfs),
                        ("patch-rootfs", self.patch_rootfs)]
         else:
@@ -542,10 +524,10 @@ LOGO = "Firmware/all_flash/applelogo@3x~iphone.im4p"
 
 
 def build_logo(ctx, out):
-    """开机 logo：12.5.8 N56 IPSW 的 applelogo@3x，用本机 IM4M 签（APTicket 里有它的摘要）。
+    """开机 logo：原机 IPSW 的 applelogo@3x，用本机 IM4M 签（APTicket 里有它的摘要）。
     iBEC 起来后显示，填上进内核之前的黑屏。"""
     src = ctx.wk("applelogo.im4p")
-    with zipfile.ZipFile(ctx.ipsw_input("n56")) as archive:
+    with zipfile.ZipFile(ctx.ipsw_input(ctx.native)) as archive:
         Path(src).write_bytes(archive.read(LOGO))
     run([ctx.tool("img4"), "-i", src, "-o", out, "-M", ctx.im4m()])
 

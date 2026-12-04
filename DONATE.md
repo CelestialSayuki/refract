@@ -2,21 +2,21 @@
 
 # 打赏 · Donate
 
-如果 n56-patcher 帮到了你，欢迎打赏支持后续更新。打赏完全自愿，不附带任何额外权益。
+如果 Refract 帮到了你，欢迎打赏支持后续更新。打赏完全自愿，不附带任何额外权益。
 
-If n56-patcher helped you, tips are welcome and support future updates. Tips are voluntary and come with no extra benefits.
+If Refract helped you, tips are welcome and support future updates. Tips are voluntary and come with no extra benefits.
 
-如果 n56-patcher 幫到了你，歡迎贊助支持後續更新。贊助完全自願，不附帶任何額外權益。
+如果 Refract 幫到了你，歡迎贊助支持後續更新。贊助完全自願，不附帶任何額外權益。
 
-n56-patcher が役に立ったら、今後の更新を支援していただけると嬉しいです。寄付は任意で、特典はありません。
+Refract が役に立ったら、今後の更新を支援していただけると嬉しいです。寄付は任意で、特典はありません。
 
-这个项目到现在光 AI 就用掉了 **1500 多美元额度** 的 token 🥺 一杯奶茶钱也是莫大的鼓励 🙏
+这个项目到现在光 AI 就用掉了 **3000 多美元额度** 的 token 🥺 一杯奶茶钱也是莫大的鼓励 🙏
 
-So far this project has used **over US$1,500 worth of AI token quota** 🥺 Even a coffee helps a lot 🙏
+So far this project has used **over US$3,000 worth of AI token quota** 🥺 Even a coffee helps a lot 🙏
 
-這個專案到現在光 AI 就用掉了 **1500 多美元額度** 的 token 🥺 一杯奶茶錢也是莫大的鼓勵 🙏
+這個專案到現在光 AI 就用掉了 **3000 多美元額度** 的 token 🥺 一杯奶茶錢也是莫大的鼓勵 🙏
 
-このプロジェクトは AI のトークンを **1,500 ドル分以上の枠** 使っています 🥺 コーヒー一杯分でも大きな励みです 🙏
+このプロジェクトは AI のトークンを **3,000 ドル分以上の枠** 使っています 🥺 コーヒー一杯分でも大きな励みです 🙏
 
 | 微信 · WeChat Pay | 支付宝 · Alipay |
 | :---: | :---: |

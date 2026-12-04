@@ -88,7 +88,7 @@ class SourceOverlay(Patch):
                 continue
             if kind == "device_s1" and not getattr(ctx, "donor_dir", None):
                 ctx.verify_device_system(ssh)
-                ssh.mount(ctx.t["mounts"]["system12"], "/mnt1", ro=True)
+                ssh.mount(ctx.t["mounts"]["native"], "/mnt1", ro=True)
                 ssh.sh(self.device_copy_command(item, "/mnt1/" + path, dest))
             else:
                 if kind == "device_s1":

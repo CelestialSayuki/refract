@@ -13,18 +13,25 @@ import json
 import os
 import re
 
-BASEBAND_SLICE = 3
-ORIGINAL_SLICES = (1, 2)            # 原机 SystemA（s1）与 DataA（s2）
-BASEBAND = "baseband"
-NATIVE = "12"
-ORIGINAL_CONTENT = {"1": "12 Sys", "2": "12 Data", "3": BASEBAND}
-RESERVED = (2, BASEBAND_SLICE)      # 不能给新系统用的分区
+from . import target
 
-# 可安装版本对应的目标清单（targets/<name>.py）
-VERSION_TARGETS = {"13": "n56-ios13", "14": "n56-ios14", "15": "n56-ios15", "16": "n56-ios16"}
+# 原机分区布局与原机系统取自设备配置（devices/<设备>.py）
+_DEVICE = target.device(target.current())
+_SLICES = _DEVICE["slices"]
+BASEBAND_SLICE = _SLICES.get("baseband")
+ORIGINAL_SLICES = (_SLICES["system"], _SLICES["data"])   # 原机 SystemA 与 DataA
+BASEBAND = "baseband"
+NATIVE = _DEVICE["native"]["version"]
+ORIGINAL_CONTENT = {str(_SLICES["system"]): f"{NATIVE} Sys", str(_SLICES["data"]): f"{NATIVE} Data",
+                    **({str(BASEBAND_SLICE): BASEBAND} if BASEBAND_SLICE else {})}
+RESERVED = tuple(n for n in (_SLICES["data"], BASEBAND_SLICE) if n)   # 不能给新系统用的分区
+
+# 可安装版本 → 目标名（ports/<设备>.py 里列出的系统）
+VERSION_TARGETS = target.versions()
 
 # 系统 build 到版本号的对应（用于按 SystemVersion 识别 System 卷）
-VERSION_BY_BUILD = {"16H88": "12", "17H35": "13", "18H17": "14", "19H422": "15", "20H392": "16"}
+VERSION_BY_BUILD = {_DEVICE["native"]["build"]: NATIVE,
+                    **{target.system(t.rpartition("-")[2])["build"]: v for v, t in VERSION_TARGETS.items()}}
 
 # 安装时写入 Data 卷的标记文件（内容为系统编号），用于识别 Data 卷属于哪个系统
 DATA_MARKER = "/.n56-slot"
@@ -57,12 +64,12 @@ def default_config(version):
     """新系统的配置：对应目标清单的默认值。"""
     from core.context import load_target
     from core.jailbreak_mode import selected_mode
-    target = load_target(VERSION_TARGETS[version])
-    mode = selected_mode(target) if target.get("jailbreak_modes") else None
-    layout = {f for group in target.get("jailbreak_layout_features", {}).values() for f in group}
-    return {"features": [f for f in target.get("features", []) if f not in layout],
+    t = load_target(VERSION_TARGETS[version])
+    mode = selected_mode(t) if t.get("jailbreak_modes") else None
+    layout = {f for group in t.get("jailbreak_layout_features", {}).values() for f in group}
+    return {"features": [f for f in t.get("features", []) if f not in layout],
             "jailbreak_mode": mode,
-            "data_protection": target.get("data_protection", "encrypted"),
+            "data_protection": t.get("data_protection", "encrypted"),
             "bootargs": ""}
 
 
@@ -188,7 +195,7 @@ def next_id(state, version):
 
 def free_slices(state, identified, count, exclude=()):
     """最小的空分区号：设备上没有这个卷（按最近一次识别），也没有被任何系统记录占用。"""
-    taken = {int(k) for k in identified} | set(slice_owners(state)) | {1, 2, 3} | set(exclude)
+    taken = {int(k) for k in identified} | set(slice_owners(state)) | {*ORIGINAL_SLICES, *RESERVED} | set(exclude)
     result, n = [], 1
     while len(result) < count:
         if n not in taken:
@@ -219,9 +226,9 @@ def _check_slices(state, system_id, system, data):
     if system == data:
         raise SlotError("System 与 Data 不能是同一个分区")
     if system in RESERVED or data in RESERVED:
-        raise SlotError("s2（原机 Data）与 s3（基带）不能给系统用")
-    if data == 1:
-        raise SlotError("s1 只能做 System")
+        raise SlotError("原机 Data 与基带分区（" + "、".join(f"s{n}" for n in RESERVED) + "）不能给系统用")
+    if data == ORIGINAL_SLICES[0]:
+        raise SlotError(f"s{data} 只能做 System")
     for n in (system, data):
         owner = slice_owners(state).get(n)
         if owner and owner[0] != system_id:

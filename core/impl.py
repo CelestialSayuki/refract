@@ -8,21 +8,21 @@ from .tools import run
 
 
 def run_impl(ctx, script, args=(), inp=None, output_dir=None):
-    version = Path(REPO) / 'patches' / ctx.t.get('version', 'ios13') / 'impl'
-    shared = Path(REPO) / 'patches/shared/impl'
-    root = version if (version / script).is_file() else shared
+    # 目标的补丁组各有 impl/；同名脚本取后面的组（系统组盖过共享组）
+    roots = [Path(REPO) / 'patches' / group / 'impl' for group in ctx.t['patch_groups']]
+    root = next(base for base in reversed(roots) if (base / script).is_file())
     ctx.ensure_derived()
     env = os.environ.copy()
-    env.update(N56_DONORS=ctx.source_root, N56_DERIVED=ctx.derived_root, N56_WORK=ctx.work)
+    env.update(REFRACT_DONORS=ctx.source_root, REFRACT_DERIVED=ctx.derived_root, REFRACT_WORK=ctx.work)
     env['PYTHONPATH'] = os.pathsep.join([
         REPO, str(Path(REPO) / 'tools/bin/pydeps'),
-        *(str(base / sub) for base in (shared, version)
+        *(str(base / sub) for base in roots
           for sub in ('', 'common', 'dt', 'kc/sn2400', 'kc/vibration', 'kc/audio')),
     ])
     if inp is not None:
-        env['N56_INPUT'] = str(inp)
+        env['REFRACT_INPUT'] = str(inp)
     if output_dir is not None:
-        env['N56_OUTPUT'] = str(output_dir)
+        env['REFRACT_OUTPUT'] = str(output_dir)
     result = run([sys.executable, str(root / script), *map(str, args)], env=env)
     return result
 

@@ -22,7 +22,7 @@ def main():
     pending = b""
     deadline = time.monotonic() + 150
     with (work / "send.log").open("wb") as send, (work / "serial.log").open("wb") as captured:
-        proc = subprocess.Popen([sys.executable, str(REPO / "n56patcher.py"), "boot",
+        proc = subprocess.Popen([sys.executable, str(REPO / "refract.py"), "boot",
                                  "--target", "n56-ios13", "--workdir", str(work)],
                                 cwd=REPO, stdout=send, stderr=subprocess.STDOUT)
         print("Boot started; following UART", flush=True)

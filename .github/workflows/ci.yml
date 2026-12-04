@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1 tools/DyldExtractor
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements.txt
+      - name: Compile
+        run: python -m compileall -q -x 'tools/(SSHRD_Script|dualra1n|img4lib|gaster|devicetree-parse|DyldExtractor)/' .
+      - name: Unit tests
+        run: python -m unittest discover -s core -v
+      - name: CLI
+        run: python refract.py --help

@@ -5,13 +5,13 @@ N56 没有 NOR。ASP 存储下挂三个块设备：LLB（IOLLBFirmwareDevice，S
 SecureROM 只认 LLB 位置上类型为 illb 的 img4；换成 logo（同一张 ticket，类型不对）就加载失败
 落进 DFU。写入做法照 restored_external，见 tools/n56-llb.c。
 
-备份放 state/llb/<ECID>/llb.img4：每次读到原版 LLB 都更新（刷机后 ticket 会变），读到 logo 时不动。
+备份放 state/<设备>/llb/<ECID>/llb.img4：每次读到原版 LLB 都更新（刷机后 ticket 会变），读到 logo 时不动。
 """
 import os
 import subprocess
 import tempfile
 
-from . import log
+from . import log, target
 from .context import REPO, STATE_DIR
 from .tools import run
 
@@ -100,7 +100,7 @@ class Llb:
                 return f.read()
 
     def extract_im4m(self):
-        """读 LLB 位置：原版就更新备份；取出 ticket 写到 state/IM4M.bin。"""
+        """读 LLB 位置：原版就更新备份；取出 ticket 写到 state/<设备>/IM4M.bin。"""
         kind, img4 = self.current()
         if kind == "illb":
             path = self.backup_path()
@@ -160,7 +160,7 @@ class Llb:
             log.die("固件区 logo 的 ticket 与 LLB 不同，不写")
         log.log(f"LLB 位置写入 logo（{len(logo)} 字节）…")
         self._write(logo, "logo")
-        log.log("完成：以后开机默认进 DFU；恢复用 n56patcher.py llb restore")
+        log.log("完成：以后开机默认进 DFU；恢复用 refract.py llb restore")
 
     def restore(self):
         """LLB 位置写回本机原版备份，恢复正常开机。"""
@@ -185,11 +185,11 @@ def main(argv):
     import argparse
     from .context import Context
     from .ramdisk import Ramdisk
-    p = argparse.ArgumentParser(prog="n56patcher.py llb",
+    p = argparse.ArgumentParser(prog="refract.py llb",
                                 description="LLB 位置：status 查看；dfu 换成 logo，开机默认进 DFU；restore 写回原版")
     p.add_argument("action", choices=["status", "dfu", "restore"])
     args = p.parse_args(argv)
-    ctx = Context("n56-ios14", workdir=os.path.join(REPO, "build", "llb"))
+    ctx = Context(target.native(), workdir=os.path.join(REPO, "build", "llb"))
     rd = Ramdisk(ctx)
     try:
         getattr(Llb(ctx, rd), args.action)()

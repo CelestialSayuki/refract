@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from core import donors
-from patches.shared.donor_whitelist import union
+from patches.n56.shared.donor_whitelist import union
 
 
 FILE_ENTRIES = {

@@ -37,9 +37,8 @@ def ensure_slot_volumes(ctx, rd):
         if encrypted:
             # newfs_apfs -P 要靠 SEP 的密钥服务；SEP 没起来时它会一直等，不报错（与 Installation.prepare 一致）
             rd.require_sep()
-        if kind == "Data" and ctx.t.get("version") == "ios15":
-            from patches.ios15.impl.rootfs.keybag_boot import before_protected_create
-            before_protected_create(ctx)
+        if kind == "Data":
+            ctx.hook("before_protected_create")
         apfs.append_volume(slot_volume_name(slot, kind), encrypted=encrypted, index=index)
         present.add(index)
         if kind == "Data":
@@ -115,7 +114,7 @@ def write_data_marker(ssh, system_id):
 
 def snapshot_device(ctx, rd, dest, device_id, expected_build):
     from . import donors
-    return donors.snapshot_device(rd, ctx.t["mounts"]["system12"], dest, device_id, expected_build)
+    return donors.snapshot_device(rd, ctx.t["mounts"]["native"], dest, device_id, expected_build)
 
 
 __all__ = ["slot_volume_name", "ensure_slot_volumes", "wipe_slice", "delete_slice",

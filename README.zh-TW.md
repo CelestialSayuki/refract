@@ -1,87 +1,94 @@
 <div align="center">
 
-# n56-patcher
+<img src="docs/assets/logo.png" width="160" alt="Refract">
 
-**iPhone 6 Plus（N56AP / iPhone7,1）的其他系統建置與安裝工具**
+# Refract
+
+**讓 Apple 已停止支援的舊裝置跑上更新的 iOS**
+
+> *A million stories come to an end, and a million stories go on, retold.*
+>
+> — Arcaea
+
+停止支援的那天，這些裝置的故事並沒有寫完。新的系統穿過舊的硬體，像光穿過玻璃，方向偏折了，仍是同一束光。
+
+所以叫它 Refract，折射。
 
 [简体中文](README.md) · [English](README.en.md) · 繁體中文 · [日本語](README.ja.md)
 
-![Device](https://img.shields.io/badge/Device-iPhone%206%20Plus-0A84FF?style=flat-square&logo=apple&logoColor=white)
-![iOS](https://img.shields.io/badge/iOS-13.7%20(17H35)-5E5CE6?style=flat-square)
-![iOS](https://img.shields.io/badge/iOS-14.8%20(18H17)-5E5CE6?style=flat-square)
-![iOS](https://img.shields.io/badge/iOS-15.8.8%20(19H422)-5E5CE6?style=flat-square)
 ![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
-![Language](https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white)
+![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
+![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
-[快速開始](#快速開始) · [iOS 14.8](#ios-148) · [iOS 15.8.8](#ios-1588) · [iOS 16.7.16](#ios-16716) · [功能](#功能) · [進階用法](#進階用法) · [作者](#作者) · [支持專案](#支持專案)
+[支援的裝置](#支援的裝置) · [快速開始](#快速開始) · [參與開發](#參與開發) · [作者](#作者) · [支持專案](#支持專案)
 
 </div>
 
 ---
 
-預設從乾淨的 J96 核心重建 KC，同時產生 iBSS、iBEC、DeviceTree、TrustCache，共五個啟動映像。核心和裝置樹轉換直接呼叫本儲存庫的 `patches/<version>/impl/`，韌體輸入放在本機 `donors/`。
+Refract 把為新機型發布的 iOS 移植到舊裝置上：從同代晶片的 donor 韌體重建核心集合、裝置樹、TrustCache 和開機映像，把缺少的驅動與使用者態元件移植過來，裝在原機系統旁邊的獨立卷上，經 DFU 開機。原機系統保留可用，多個系統可以並存。
 
-專案已從頭到尾跑通，最終啟動包包含硬體適配、DataB 解密和 checkra1n。技術結論見 [docs/conclusions/13.md](docs/conclusions/13.md)（簡體中文）。Touch ID 已接入 iOS 12 SEP 收發橋。
-
-iOS 14.8 已能進系統並越獄，硬體與系統功能均已可用，見 [iOS 14.8](#ios-148)。iOS 15.8.8 同樣已能進系統並越獄（palera1n rootless），硬體與系統功能均已可用，見 [iOS 15.8.8](#ios-1588)。iOS 16.7.16 用 tvOS 16 的 A8 核心加 iPhone 8 Plus 使用者空間，已能進系統並越獄，見 [iOS 16.7.16](#ios-16716)。
+每個目標是「裝置 × 系統」，例如 `n56-ios16`。裝置、系統與移植設定分開描述，新裝置只需加自己的設定和補丁，見[程式結構與新增裝置](docs/patch-layout.md)（簡體中文）。
 
 > [!WARNING]
-> 本工具會在裝置上建立磁碟區並寫入系統，操作前請自行備份。本專案與 Apple 無關，按現狀提供，風險由使用者自行承擔。
+> 本工具會在裝置上建立卷並寫入系統，操作前請自行備份。本專案與 Apple 無關，按現狀提供，風險由使用者自行承擔。
+
+## 支援的裝置
+
+| 裝置 | 晶片 | 原機系統 | 已移植系統 | 文件 |
+| --- | --- | --- | --- | --- |
+| iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md)（簡體中文） |
+
+每台裝置各系統所需的 IPSW、可用功能和技術結論都在它的文件裡。
 
 ## 快速開始
 
 ### 1. 準備環境
 
-在 macOS 安裝完整 Xcode（需要 iPhoneOS SDK）後：
+完整安裝流程需要 Xcode 的 iPhoneOS SDK；只做離線主機建置時，Command Line Tools 即可。專案需要 Python 3.10+，建議建立獨立環境，不修改 macOS 內建 Python：
 
 ```sh
-python3 -m pip install -r requirements.txt
-python3 tools/setup.py
+git clone --recursive https://github.com/CelestialSayuki/refract.git
+cd refract
+tools/bootstrap.sh
+source .venv/bin/activate
 ```
 
-`tools/setup.py` 會產生 `donors/`（checkra1n 使用者空間和 apfsios14 工具集的 fsck、apfs.fs）並從原始碼建置 gaster。首次建置需裝置處於 DFU，用於解密 iBSS、iBEC。
+已有原始碼、只需修正 Intel / ARM 工具架構時，使用 `tools/bootstrap.sh --host-only`。可執行 `python tools/doctor.py --target n56-ios15` 檢查主機環境。使用 sudo 時請明確指定 `.venv/bin/python`，避免退回系統 Python。
 
-下載 checkra1n 若出現 `CERTIFICATE_VERIFY_FAILED`，是 python.org 版 Python 未安裝根憑證：指令碼會自動改用系統憑證或 `curl`；也可執行 Python 目錄下的 `Install Certificates.command`，或手動下載 0.12.4 DMG 後用 `CHECKRA1N_DMG=/path/checkra1n.dmg python3 tools/setup.py` 離線完成。
+`tools/setup.py` 會產生 `donors/`（checkra1n 使用者態、apfs 工具等）並從原始碼建置 gaster；之後缺少的 donor 和 IPSW 衍生輸入由 `refract.py init` 補齊（`all` 會自動先執行）。首次建置需裝置處於 DFU，用於解密 iBSS、iBEC。
 
-SSH ramdisk 需在 DFU 下產生一次（需連網）：
-
-```sh
-cd tools/SSHRD_Script && ./sshrd.sh 12.5.8
-```
+下載 checkra1n 時若出現 `CERTIFICATE_VERIFY_FAILED`，是 python.org 版 Python 沒裝根憑證：腳本會自動改用系統憑證或 `curl`；也可執行 Python 目錄下的 `Install Certificates.command`，或手動下載 0.12.4 DMG 後用 `CHECKRA1N_DMG=/path/checkra1n.dmg python3 tools/setup.py` 離線完成。
 
 ### 2. 下載 IPSW
 
-從 Apple 下載以下檔案，檔名不變，放入 `ipsw/`：
+依裝置文件的清單從 Apple 下載 IPSW，檔名不變，放入 `ipsw/`。首次需要 rootfs 時，流程會把 DMG 解出到 `ipsw/cache/`，之後直接重用。
 
-```text
-ipsw/iPhone_5.5_12.5.8_16H88_Restore.ipsw          # N56，供 tools/extract_ipsw.py 使用
-ipsw/iPhone_5.5_13.7_17H35_Restore.ipsw            # N66
-ipsw/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw    # J96
-```
+### 3. 安裝與開機
 
-首次需要 rootfs 時，流程會把 DMG 解壓到 `ipsw/cache/`，之後直接重複使用。
-
-### 3. 執行端到端流程
-
-首次執行或刷機後，讓裝置進入 DFU，再執行端到端流程，或在網頁介面選擇「端到端」：
+裝置進入 DFU，識別分割區後新建並安裝一個系統：
 
 ```sh
-python3 n56patcher.py slots identify
-sudo python3 n56patcher.py all --system new:13
-# 本機網頁介面，寫入磁碟的階段需要 sudo：
-sudo python3 gui.py
+.venv/bin/python refract.py slots identify
+sudo .venv/bin/python refract.py all --system new:16
+# 之後開機：
+.venv/bin/python refract.py boot --system 16-1
+# 本機網頁介面，寫入階段需要 sudo：
+sudo .venv/bin/python gui.py
 ```
+
+`devices/` 下只有一台裝置時自動選它；有多台時用 `--device <裝置>` 指定。
 
 ```mermaid
 flowchart LR
-  A["缺檔案時解密 iBSS、iBEC"] --> B["進入 ramdisk"] --> C["重新提取 IM4M"] --> D["安裝"] --> E["建置"] --> F["啟動"]
+  A["缺檔時解密 iBSS、iBEC"] --> B["進 ramdisk"] --> C["重新擷取 IM4M"] --> D["安裝"] --> E["建置"] --> F["開機"]
 ```
 
 > [!IMPORTANT]
-> - 刷機後舊 IM4M 和舊啟動包都會失效。`build` 只檢查 `state/IM4M.bin` 是否存在，不判斷是否過期，單獨建置前要先執行 `extract-im4m`。
-> - 網頁介面的每個階段使用獨立的 `build/` 目錄，分步執行時 `boot` 不會重複使用 `build` 的結果，全新安裝請用「端到端」。
+> - 刷機後舊 IM4M 和舊開機包都會失效。`build` 只檢查 `state/<裝置>/IM4M.bin` 是否存在，不判斷是否過期，單獨建置前要先執行 `extract-im4m`。
 > - `--dry-run` 只列印流程，不存取裝置，不寫入裝置，也不產生建置產物。
-> - 網頁介面支援简体中文、English、繁體中文、日本語，在頂列切換；主控台日誌來自命令列，維持簡體中文。
+> - 多系統分割區、開機和 donor 快照見 [docs/volumes.md](docs/volumes.md)（簡體中文）。
+> - 網頁介面支援简体中文、English、繁體中文、日本語，在頂欄切換；主控台日誌來自命令列，保持簡體中文。
 
 ### 本機目錄
 
@@ -89,182 +96,14 @@ flowchart LR
 
 | 目錄 | 內容 |
 | --- | --- |
-| `ipsw/` | 自行下載的 IPSW；核心、裝置樹、TC、Wi-Fi 韌體和 Health 函式庫由建置自動產生到 `ipsw/cache/derived/` |
+| `ipsw/` | 自行下載的 IPSW；衍生輸入由建置自動產生到 `ipsw/cache/derived/` |
 | `donors/` | `tools/setup.py` 產生的韌體輸入 |
-| `state/` | IM4M；iOS 13 用 `--data-protection none` 時還需要自備 `state/keybags.tar`，預設的 `encrypted` 和 iOS 14 都不需要 |
-| `build/` | 產生結果 |
+| `state/<裝置>/` | 本機狀態：IM4M、系統與分割區記錄、donor 快照、LLB 備份 |
+| `build/` | 建置結果 |
 
-## iOS 14.8
+## 參與開發
 
-目標 `n56-ios14`：J96 14.8 核心與系統映像、N66 14.8 驅動和 iPhone 資源，裝在獨立的 System14 / Data14 磁碟區上，Data14 預設加密（`--data-protection none` 可改為不加密）。`ipsw/` 裡另外放：
-
-```text
-ipsw/iPhone_5.5_14.8_18H17_Restore.ipsw            # N66
-ipsw/iPad_64bit_TouchID_14.8_18H17_Restore.ipsw    # J96
-```
-
-刷回 iOS 12.5.8 後，裝置進 DFU，執行一次即可裝到目前階段（含 checkra1n、Cydia 和 USB SSH），網頁介面裡系統選「新建 iOS 14.8」、階段「端到端」效果相同：
-
-```sh
-python3 n56patcher.py slots identify
-sudo python3 n56patcher.py all --system new:14
-```
-
-| 已可用 |
-| --- |
-| 觸控、顯示、Wi-Fi、藍牙、基頻、音訊、震動、感測器、相機、健康、啟用與 iCloud、越獄、Touch ID、NFC/Apple Pay、Apple Watch 配對、iCloud 備份（需加密 Data） |
-
-Touch ID（功能 `touchid`）預設開啟，核心已接入 iOS 12 SEP 收發橋，包含初始化、錄入和比對的協定轉換。指紋模組需與 SEP 原廠配對，換過模組的機器和原生 iOS 12 一樣無法錄入。
-
-16 GB 機型空間很緊，安裝前請先看 [docs/conclusions/14.md](docs/conclusions/14.md)（簡體中文）的「空間」一節。現狀、首次開機和技術細節都在這份文件裡。
-
-## iOS 15.8.8
-
-目標 `n56-ios15`：J96 15.8.8 核心與系統映像、N66 15.8.8 驅動和 iPhone 資源，裝在獨立的 System15 / Data15 磁碟區上，Data15 預設加密，越獄用 palera1n rootless（可選 rootful）。`ipsw/` 裡另外放：
-
-```text
-ipsw/iPhone_5.5_15.8.8_19H422_Restore.ipsw           # N66
-ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw   # J96
-```
-
-先執行一次 `python3 -m patches.ios15.impl.rootfs.rootless_bootstrap` 下載越獄用的上游套件。刷回 iOS 12.5.8 後，裝置進 DFU，執行一次即可裝完，網頁介面裡系統選「新建 iOS 15.8.8」、階段「端到端」效果相同：
-
-```sh
-python3 n56patcher.py slots identify
-sudo python3 n56patcher.py all --system new:15
-```
-
-| 已可用 |
-| --- |
-| 觸控、顯示、Wi-Fi、藍牙、基頻、音訊、震動、充電、感測器、相機、健康、啟用與 iCloud、iCloud 備份、NFC/Apple Pay、Apple Watch 配對、越獄（rootless/rootful、Sileo、SSH） |
-
-Touch ID 收發橋已接入；本機感應器換過，無法驗證。現狀和技術細節見 [docs/conclusions/15.md](docs/conclusions/15.md)（簡體中文）。
-
-## iOS 16.7.16
-
-目標 `n56-ios16`：iOS 16 已不支援 A8 iPhone，核心用 tvOS 16.6 Apple TV HD（J42d，同為 A8）的核心，使用者空間用 iPhone 8 Plus 16.7.16，缺的驅動從 15 和 8 Plus 移植。裝在獨立的 System16 / Data16 卷上，Data16 預設加密，越獄用 palera1n rootless。`ipsw/` 裡除 15.8.8 的兩份外另外放：
-
-```text
-ipsw/AppleTV5,3_16.6_20M73_Restore.ipsw          # J42d
-ipsw/iPhone_5.5_P3_16.7.16_20H392_Restore.ipsw   # iPhone 8 Plus
-```
-
-越獄上游套件和 15 共用（`python3 -m patches.ios15.impl.rootfs.rootless_bootstrap`）。裝置進 DFU，執行一次即可裝完，網頁介面裡系統選「新建 iOS 16.7.16」、階段「端到端」效果相同：
-
-```sh
-python3 n56patcher.py slots identify
-sudo python3 n56patcher.py all --system new:16
-```
-
-| 已可用 |
-| --- |
-| 觸控、顯示、GPU、USB、Wi-Fi、藍牙、充電、音訊、震動、NFC、相機、啟用、加密 Data、越獄（rootless、Sileo、SSH） |
-
-基頻啟用和運動資料待驗證，接近感應器無法使用。現狀和技術細節見 [docs/conclusions/16.md](docs/conclusions/16.md)（簡體中文）。
-
-## 功能
-
-預設選擇全功能。`--features` 按功能選擇各層補丁，`--patches` 單獨覆蓋 KC 選擇；相依項目自動補齊。
-
-| 功能 | KC patch ID | 自動帶入 |
-| --- | --- | --- |
-| `pmu` | `kc.pmu_d2186` | 基礎 KC |
-| `touch` | `kc.mt_n56` | PMU、Chestnut |
-| `charging` | `kc.sn2400` | PMU |
-| `chestnut` | `kc.chestnut_kext` | 基礎 KC |
-| `wifi` | `kc.wifi` | 基礎 KC |
-| `vibration` | `kc.vibration` | 基礎 KC |
-| `sep` | `kc.legacy_sep` | 基礎 KC |
-| `touchid` | `kc.touchid` | SEP（實驗性，見下） |
-| `audio` | `kc.audio` | 基礎 KC |
-
-## 進階用法
-
-<details>
-<summary><b>建置與啟動</b></summary>
-
-```sh
-python3 n56patcher.py build --system 13-1
-python3 n56patcher.py boot --system 13-1
-```
-
-建置鏈：
-
-```text
-乾淨 J96 KC → 通用啟動補丁 → D2207 PMU 適配 → SN2400 → Chestnut
-            → N56 觸控 → Wi-Fi → DRV2604 → SEP 相容 → CS42L67
-            → complzss + watchtower → boot_KC.img4
-```
-
-DeviceTree 從 N56 iOS 12 與 N66 iOS 13 原始 JSONC 重建。
-
-TrustCache 以 repair-v7 完整集合為基底，加入現場產生的 mrm、最終 Health 函式庫、藍牙/SEP 服務和組合 dyld cache cdhash。
-
-Health 覆蓋層先從 N66 17H35 部署 50 個目標 bundle 的全部非 Mach-O 資源，再覆蓋 repair-v7 修復後的二進位檔，確保 Core Data model、plist、素材和本地化檔案完整。
-
-`ui` 覆蓋層從 N66 17H35 部署 Health、電話、Wallet，覆蓋所有缺失或內容不同的 iPhone Settings 資源與設定 bundle 二進位檔，並補齊啟動 Logo、App 圖示和桌布。App 本體只接受 N66 iOS 13.7 來源。
-
-乾淨建置的 KC、iBSS、DeviceTree 與實機啟動包逐位元組一致；iBEC 內嵌 boot-args，預設不帶 `-v` 和 `serial=3`。需要捲動或序列埠日誌時在網頁選項裡改，或用 `--bootargs` 覆蓋。TrustCache 與同一次建置寫入的 rootfs 配套，已安裝裝置繼續使用自己的啟動包，見[技術結論](docs/conclusions/13.md#trustcache-配套)（簡體中文）。
-
-</details>
-
-<details>
-<summary><b>Cherry-pick</b></summary>
-
-```sh
-# 查看只選 Wi-Fi、音訊時的實際補丁清單
-python3 n56patcher.py list --patches kc.wifi,kc.audio
-# 建置這兩項 KC 補丁
-python3 n56patcher.py build --system 13-1 --patches kc.wifi,kc.audio --workdir build/wifi-audio
-# 按功能選擇觸控，自動帶入 PMU 和 Chestnut
-python3 n56patcher.py build --system 13-1 --features core,touch --workdir build/touch
-# 預設全功能減去音訊
-python3 n56patcher.py build --system 13-1 --exclude kc.audio --workdir build/no-audio
-```
-
-`--patches` 精確選擇 KC，rootfs 繼續使用 `--features` 的選擇。`--patches ''` 產生基礎 KC。GUI 中直接勾選需要的功能，執行順序自動安排。
-
-</details>
-
-<details>
-<summary><b>分步安裝</b></summary>
-
-System/Data 分區由系統記錄決定（`slots list` 查看），乾淨裝置上新建時為 s4/s5。
-
-```sh
-python3 n56patcher.py ramdisk
-python3 n56patcher.py extract-im4m
-sudo python3 n56patcher.py install --system 13-1
-python3 n56patcher.py build --system 13-1
-python3 n56patcher.py boot --system 13-1
-```
-
-預設 DataB 啟用加密內容保護，安裝流程會自動建立 systembag。Cydia 隨 `checkra1n` 功能安裝，需要連網下載，首次開機約 30 秒後自動完成設定。
-
-安裝流程會修正 `installd` 對空 Application 容器集合的處理，使第一個免費簽名 App 可以完成安裝。
-
-覆蓋層直接從 SystemA 與 N66/J96 rootfs 產生。IPSW 不在 `ipsw/` 時可明確傳入路徑：
-
-```sh
-sudo python3 n56patcher.py install --system 13-1 \
-  --n66-ipsw /path/to/iPhone_5.5_13.7_17H35_Restore.ipsw \
-  --j96-ipsw /path/to/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw
-```
-
-目前 profile 對應 SystemA 16H88、N66/J96 17H35。流程會檢查 build、關鍵檔案摘要和所有位元組補丁的原始內容。
-
-</details>
-
-<details>
-<summary><b>原始碼位置</b></summary>
-
-- `targets/`：裝置、輸入路徑、功能選擇。
-- `patches/<version>/kc/`、`patches/<version>/dt/`、`patches/<version>/rootfs/`：建置與安裝步驟。
-- `patches/<version>/impl/`：實際修改核心、驅動程式和裝置樹的原始碼與 ABI 對應。
-- `core/`：相依排序、路徑解析、工具呼叫、ramdisk 和 APFS。
-- `tools/`：固定版本的上游 submodule、初始化和輸入匯入工具，見 [UPSTREAM.md](tools/UPSTREAM.md)。
-
-</details>
+歡迎貢獻新裝置、新系統和修正，請先讀 [CONTRIBUTING.md](CONTRIBUTING.md)。程式結構見 [docs/patch-layout.md](docs/patch-layout.md)，上游工具見 [tools/UPSTREAM.md](tools/UPSTREAM.md)。
 
 ## 作者
 
@@ -283,7 +122,7 @@ sudo python3 n56patcher.py install --system 13-1 \
 
 如果這個專案幫到了你，歡迎[贊助支持](DONATE.md) 🥺
 
-說句心裡話：為了把新系統一點一點跑起來，這個專案到現在光 AI 就用掉了 **1500 多美元額度** 的 token……如果它幫你省了時間，請我喝杯奶茶也好，一塊兩塊都是莫大的鼓勵 🥺🙏
+說句心裡話：為了把新系統一點一點跑起來，這個專案到現在光 AI 就用掉了 **3000 多美元額度** 的 token……如果它幫你省了時間，請我喝杯奶茶也好，一塊兩塊都是莫大的鼓勵 🥺🙏
 
 ## 授權條款
 

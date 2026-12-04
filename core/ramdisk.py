@@ -176,7 +176,7 @@ class Ramdisk:
         release = self.sh("/usr/sbin/sysctl -n kern.osrelease").decode().strip()
         mounts = self.sh("/sbin/mount").decode()
         if model != self.ctx.t["device"]["model"]:
-            log.die(f"安装目标需要 N56，当前为 {model}")
+            log.die(f"安装目标需要 {self.ctx.t['device']['name']}（{self.ctx.t['device']['model']}），当前为 {model}")
         if not any(("/dev/md" in line and " on / " in line)
                    or line.startswith("root_device on / (hfs,")
                    for line in mounts.splitlines()):
@@ -297,7 +297,7 @@ class Ramdisk:
         log.log("加载原生 SEP 固件…")
         # 优先用 s1 上的固件；s1 已清空时从 donor 快照暂存到 System 卷再加载。
         if b"/mnt1" not in self.sh("/sbin/mount", check=False):
-            self.mount_install_volume(self.ctx.t["mounts"].get("system12", 1), "/mnt1", ro=True)
+            self.mount_install_volume(self.ctx.t["mounts"]["native"], "/mnt1", ro=True)
         donor = getattr(self.ctx, "donor_dir", None)
         if self.sh(f'test -f "{SEP_FIRMWARE}" && echo yes', check=False).strip() == b"yes":
             self.sh(f'/usr/libexec/seputil --load "{SEP_FIRMWARE}"', check=False)

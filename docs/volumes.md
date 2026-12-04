@@ -1,6 +1,6 @@
 # 系统与分区：多系统安装与启动
 
-网页：主界面顶部的“系统”下拉，加上“系统与分区”弹窗（旧地址 `/volumes` 会跳过来）。命令行：`n56patcher.py <阶段> --system <编号>` 与 `n56patcher.py slots <动作>`。
+网页：主界面顶部的“系统”下拉，加上“系统与分区”弹窗（旧地址 `/volumes` 会跳过来）。命令行：`refract.py <阶段> --system <编号>` 与 `refract.py slots <动作>`。
 
 ## 系统记录
 
@@ -28,9 +28,9 @@
 ## 安装
 
 ```sh
-python3 n56patcher.py slots identify             # 读设备分区（新系统分配分区以它为准）
-sudo python3 n56patcher.py all --system new:15   # 新建并装一个 iOS 15，分区取最小空号
-sudo python3 n56patcher.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
+python3 refract.py slots identify             # 读设备分区（新系统分配分区以它为准）
+sudo python3 refract.py all --system new:15   # 新建并装一个 iOS 15，分区取最小空号
+sudo python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
 ```
 
 网页里：顶部选“新建 iOS …”，执行写盘阶段时，本次还没读过分区就先进 ramdisk 读；读完在阶段卡片上确认 System/Data 分区与 Data 加密，点“确认分区并执行”才建记录并开始写盘。
@@ -44,12 +44,12 @@ sudo python3 n56patcher.py all --system new:15 --slices 6/7 --jailbreak-mode roo
 - 已有系统：`--features` / `--with` / `--without` / `--jailbreak-mode` / `--bootargs` 会记进它的配置（`--dry-run` 或另指 `--workdir` 时只在本次生效）。网页里在选项抽屉改，自动保存到当前系统。
 - 已装系统的 Data 加密由卷决定，不能改。
 - 配置变了启动包就过期；`boot` 发现启动包与配置不符会先重建。
-- 启动：`n56patcher.py boot --system 15-1`，或网页“启动系统”卡片里选。原机 12：`slots boot 12`。
+- 启动：`refract.py boot --system 15-1`，或网页“启动系统”卡片里选。原机 12：`slots boot 12`。
 - 启动时 iBEC 起来后显示 N56 原版开机 logo（`setpicture 0x5`：0x4 让 iBoot 按机身颜色反色，白色机器白底黑苹果）。
 
 ## 开机方式（LLB）
 
-`n56patcher.py llb status|dfu|restore`（需要 ramdisk）：
+`refract.py llb status|dfu|restore`（需要 ramdisk）：
 
 - `dfu`：把 LLB 位置换成 logo（同一张 ticket、类型不对），SecureROM 加载失败落进 DFU，开机默认进 DFU，不用按键。之后 `boot` 发现设备在 ramdisk 且 LLB 是 logo 时会自动重启等 DFU。
 - `restore`：写回原版 LLB，正常开机进原机 iOS 12。
@@ -66,7 +66,7 @@ sudo python3 n56patcher.py all --system new:15 --slices 6/7 --jailbreak-mode roo
 
 - 设备 ID 是 ECID，自动读取：DFU 阶段用 `irecovery -q`，ramdisk 内用 `ioreg -p IODeviceTree -k unique-chip-id`。第一次读到时写入记录，之后不一致就拒绝，用 `slots rebind-device` 改绑。
 - 写盘前核对身份。
-- 覆盖 s1 之前必须有 donor 快照（`slots snapshot`，存 `state/donors/<ECID>/`，白名单见 `patches/shared/donor_whitelist.py`）。12.5.8 rootfs 里没有 `Mav10` 基带固件、`factorydata`、`sep-firmware.img4`，只能从设备拿。
+- 覆盖 s1 之前必须有 donor 快照（`slots snapshot`，存 `state/donors/<ECID>/`，白名单见 `patches/n56/shared/donor_whitelist.py`）。12.5.8 rootfs 里没有 `Mav10` 基带固件、`factorydata`、`sep-firmware.img4`，只能从设备拿。
 
 ## 分区识别
 

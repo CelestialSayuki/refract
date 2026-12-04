@@ -56,12 +56,12 @@ class Patch:
         return f"<{self.id} {self.layer}/{self.role} feat={self.feature}>"
 
 
-def discover(patches_dir=None, *, version="ios13"):
-    """加载共享补丁与目标系统的补丁。"""
+def discover(target):
+    """加载目标用到的补丁组（清单的 patch_groups，即 patches/<组>/<层>/*.py）。"""
     _REGISTRY.clear()
-    patches_dir = patches_dir or os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "patches")
-    for group in ("shared", version):
+    version = target.get("version", "ios13")
+    patches_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "patches")
+    for group in target["patch_groups"]:
         for layer in LAYER_ORDER:
             ldir = os.path.join(patches_dir, group, layer)
             if not os.path.isdir(ldir):
@@ -70,7 +70,7 @@ def discover(patches_dir=None, *, version="ios13"):
                 if not fn.endswith(".py") or fn.startswith("_"):
                     continue
                 path = os.path.join(ldir, fn)
-                name = f"patches.{group}.{layer}.{fn[:-3]}"
+                name = f"patches.{group.replace('/', '.')}.{layer}.{fn[:-3]}"
                 spec = importlib.util.spec_from_file_location(name, path)
                 mod = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(mod)
@@ -112,7 +112,7 @@ def select(target):
     选中规则：patch.feature ∈ target['features'] 或 patch.id ∈ target.get('patches')，
     kc_patches 可覆盖 KC transform 选择；exclude 排除补丁；bases 指定各层基底。
     """
-    discover(version=target.get("version", "ios13"))
+    discover(target)
     inst = _instances()
     features = set(target.get("features", []))
     want_ids = set(target.get("patches", []))

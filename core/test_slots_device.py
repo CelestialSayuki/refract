@@ -185,7 +185,7 @@ class VolumeCreationTests(unittest.TestCase):
                 created.append((name, encrypted, index))
 
         rd = SimpleNamespace(require_sep=lambda: created.append("sep"))
-        ctx = SimpleNamespace(slot={"id": "13-1", "version": "13", "system": 4, "data": 5, "names": {"system": "System13-1", "data": "Data13-1"}},
+        ctx = SimpleNamespace(hook=lambda *a: None, slot={"id": "13-1", "version": "13", "system": 4, "data": 5, "names": {"system": "System13-1", "data": "Data13-1"}},
                               t={"data_protection": "encrypted"})
         with mock.patch.object(slots_device, "Apfs", FakeApfs):
             slots_device.ensure_slot_volumes(ctx, rd)
@@ -205,7 +205,7 @@ class VolumeCreationTests(unittest.TestCase):
             def append_volume(self, name, encrypted=False, index=None):
                 created.append(name)
 
-        ctx = SimpleNamespace(slot={"id": "13-1", "version": "13", "system": 4, "data": 5, "names": {"system": "System13-1", "data": "Data13-1"}}, t={})
+        ctx = SimpleNamespace(hook=lambda *a: None, slot={"id": "13-1", "version": "13", "system": 4, "data": 5, "names": {"system": "System13-1", "data": "Data13-1"}}, t={})
         with mock.patch.object(slots_device, "Apfs", FakeApfs):
             slots_device.ensure_slot_volumes(ctx, None)
         self.assertEqual(created, ["Data13-1"])
