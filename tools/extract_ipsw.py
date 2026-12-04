@@ -14,7 +14,7 @@ import zipfile
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-from core.dmg import mount as mount_dmg, unmount as unmount_dmg
+from core import dmg
 IMG4 = REPO / 'tools/img4lib/img4'
 DT_PARSE = REPO / 'tools/devicetree-parse/devicetree-parse'
 OUT = REPO / 'ipsw/cache/derived'
@@ -67,16 +67,15 @@ def make_devicetree(ipsw, member, dest, work):
 
 
 def copy_wifi(ipsw, dest, work):
-    dmg = extract_member(ipsw, N56_ROOTFS, work)
+    image = extract_member(ipsw, N56_ROOTFS, work)
     mountpoint = work / 'n56-rootfs'
-    mountpoint.mkdir()
-    source = mount_dmg(dmg, mountpoint)
+    source = Path(dmg.attach(image, mountpoint))
     try:
         dest.mkdir(parents=True, exist_ok=True)
         for name in WIFI_FILES:
-            shutil.copyfile(Path(source) / WIFI / name, dest / name)
+            shutil.copyfile(source / WIFI / name, dest / name)
     finally:
-        unmount_dmg(mountpoint)
+        dmg.detach(mountpoint)
 
 
 def decrypt_iboot(ipsw, gaster, patcher, out=OUT):
