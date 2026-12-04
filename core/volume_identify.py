@@ -12,7 +12,7 @@ import re
 from dataclasses import asdict, dataclass
 
 from .apfs import Apfs, NAME_OFF, ROLE_OFF
-from .slots import BASEBAND_SLICE, DATA_MARKER, VERSION_BY_BUILD
+from .slots import BASEBAND_SLICE, DATA_MARKER, ID_RE, VERSION_BY_BUILD
 
 # ramdisk 根只读，只有 /mnt1–/mnt7；/mnt1、/mnt6、/mnt7 由安装流程占用，探测用 /mnt5。
 MOUNT = "/mnt5"
@@ -49,7 +49,7 @@ def _read_plist(rd, path):
 
 def _read_marker(rd, mountpoint=MOUNT):
     text = rd.sh(f"cat {mountpoint}{DATA_MARKER} 2>/dev/null", check=False).decode(errors="replace").strip()
-    return text if re.fullmatch(r"[0-9]{1,2}", text) else None
+    return text if ID_RE.fullmatch(text) or re.fullmatch(r"[0-9]{1,2}", text) else None
 
 
 def _mounted_at(rd, index):

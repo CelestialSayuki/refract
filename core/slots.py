@@ -13,7 +13,7 @@ import json
 import os
 import re
 
-from . import target
+from . import device_identity, target
 
 # 原机分区布局与原机系统取自设备配置（devices/<设备>.py）
 _DEVICE = target.device(target.current())
@@ -280,6 +280,7 @@ def remove_system(state, system_id):
     """删掉系统记录（设备上的卷已删除，或还没装）。它占过的分区内容一并去掉。"""
     record = get_system(state, system_id)
     new = _copy(state)
+    new.pop("identified_usb", None)
     del new["systems"][system_id]
     for n in (record["system"], record["data"]):
         if owner_of(content_of(new, n)) == system_id:
@@ -293,6 +294,7 @@ def remove_system(state, system_id):
 def mark_formatted(state, slice_no):
     """分区内容已清空：用到它的系统变成未装，启动包作废。"""
     new = _copy(state)
+    new.pop("identified_usb", None)
     new["content"][str(slice_no)] = None
     for record in new["systems"].values():
         if slice_no in (record["system"], record["data"]):
@@ -305,6 +307,7 @@ def record_installed(state, system_id):
     """rootfs 与补丁都写完：两个分区的内容记为这个系统，系统记为已装。"""
     record = get_system(state, system_id)
     new = _copy(state)
+    new.pop("identified_usb", None)
     new["systems"][system_id]["installed"] = True
     new["content"][str(record["system"])] = purpose(system_id, "Sys")
     new["content"][str(record["data"])] = purpose(system_id, "Data")
@@ -322,6 +325,7 @@ def record_boot(state, system_id, inputs_sha):
 def adopt_system(state, version, system, data, names, config):
     """认领设备上已经装好、但没有记录的系统。启动包不记录：启动前需要确认后重建。"""
     new, sid = new_system(state, version, system, data, config, names=names)
+    new.pop("identified_usb", None)
     new["systems"][sid].update(installed=True, adopted=True, config_unknown=True)
     new["content"][str(system)] = purpose(sid, "Sys")
     new["content"][str(data)] = purpose(sid, "Data")
@@ -329,6 +333,33 @@ def adopt_system(state, version, system, data, names, config):
 
 
 # ---------------------------------------------------------------- 门禁与判定
+
+def current_identification(state):
+    """没有当前 USB 连接的分区识别结果时返回 None。"""
+    usb = state.get("identified_usb")
+    if usb and usb == device_identity.usb_connection():
+        return state.get("identified")
+    return None
+
+
+def record_identification(state, volumes, usb):
+    """记录本次分区识别；已确认消失的分区不再算已装。"""
+    new = _copy(state)
+    new["identified"] = volumes
+    if not usb:
+        new.pop("identified_usb", None)
+        return new
+    new["identified_usb"] = usb
+    for key in new["content"].keys() - volumes.keys() - ORIGINAL_CONTENT.keys():
+        del new["content"][key]
+    native = str(ORIGINAL_SLICES[0])
+    if VERSION_BY_BUILD.get(volumes.get(native, {}).get("build")) == NATIVE:
+        new["content"][native] = ORIGINAL_CONTENT[native]
+    for record in new["systems"].values():
+        if str(record["system"]) not in volumes or str(record["data"]) not in volumes:
+            record.update(installed=False, boot=None, adopted=False)
+    return new
+
 
 def _is_original_12(content):
     """donor 门禁只针对原机 12 的 System：donor 取自 SystemA，与 Data 无关。"""
@@ -352,6 +383,14 @@ def pair_status(state, system_id, identified):
         return "unknown", f"{system_id} 未装"
     sys_info = identified.get(record["system"]) or {}
     data_info = identified.get(record["data"]) or {}
+    if not sys_info or not data_info:
+        return "mismatch", f"{system_id} 的 System 或 Data 卷不存在"
+    for kind, info in (("system", sys_info), ("data", data_info)):
+        name = info.get("name")
+        if name and name != record["names"][kind]:
+            return "mismatch", f"{kind} 卷名为 {name}，与记录不符"
+    if sys_info.get("kind") is None and not sys_info.get("probed"):
+        return "unknown", f"s{record['system']} 无法读取，尚未确认 System 卷"
     if sys_info.get("kind") != "System":
         return "mismatch", f"s{record['system']} 不是 System 卷（识别为 {sys_info.get('kind') or '未知'}）"
     if VERSION_BY_BUILD.get(sys_info.get("build")) != record["version"]:
@@ -360,9 +399,21 @@ def pair_status(state, system_id, identified):
         return "unknown", f"s{record['data']} 为加密卷且未能挂载，无法确认归属"
     if data_info.get("marker") is None:
         return "unknown", f"s{record['data']} 没有系统标记（安装未完成，或早于标记功能）"
-    if data_info.get("marker") not in (system_id, record["version"]):
-        return "mismatch", f"s{record['data']} 的标记为 {data_info.get('marker')}，不是 {system_id}"
+    if data_info.get("kind") != "Data":
+        return "mismatch", f"s{record['data']} 不是 Data 卷"
+    if data_info["marker"] not in (system_id, record["version"]):
+        return "mismatch", f"s{record['data']} 的标记为 {data_info['marker']}，不是 {system_id}"
     return "ok", f"{system_id}：s{record['system']} / s{record['data']} 与记录一致"
+
+
+def installation_status(state, system_id, identified):
+    """网页和命令行使用同一个安装状态。identified 为当前连接的分区结果。"""
+    if not state["systems"][system_id]["installed"]:
+        return "planned", "", ""
+    if identified is None:
+        return "unverified", "", ""
+    status, note = pair_status(state, system_id, identified)
+    return ("installed" if status == "ok" else "unverified"), status, note
 
 
 def boot_inputs_sha(parts):

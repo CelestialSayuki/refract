@@ -128,7 +128,8 @@ def describe(sid, record):
     config = record["config"]
     mode = config.get("jailbreak_mode")
     boot = record.get("boot")
-    state = "已装" if record["installed"] else "未装"
+    status = record.get("install_status", "unverified" if record["installed"] else "planned")
+    state = {"installed": "已装", "planned": "未装", "unverified": "待识别"}[status]
     if record.get("adopted"):
         state += "（认领）"
     boot_text = "未构建" if not boot else ("过期" if boot.get("stale") else "已构建")
@@ -138,18 +139,25 @@ def describe(sid, record):
 
 def cmd_list(args):
     state = _state()
+    identified = slots.current_identification(state)
+    by_index = None if identified is None else {int(k): v for k, v in identified.items()}
+    systems = {}
+    for sid, record in state["systems"].items():
+        status, _, _ = slots.installation_status(state, sid, by_index)
+        systems[sid] = {**record, "installed": status == "installed", "install_status": status}
+    slices = slots.slice_table(state, identified)
     if args.json:
-        print(json.dumps({"systems": state["systems"], "slices": slots.slice_table(state, state.get("identified")),
+        print(json.dumps({"systems": systems, "slices": slices,
                           "device_id": state.get("device_id"), "donor_ready": donor_ready(state)},
                          ensure_ascii=False, indent=2))
         return 0
     print(f"设备（ECID，自动读取）: {state.get('device_id') or '未绑定（连接设备后会自动绑定）'}")
     print(f"donor 快照: {'可用' if donor_ready(state) else '不可用'}")
-    print("系统:" if state["systems"] else "系统: 无")
-    for sid in sorted(state["systems"], key=lambda x: [int(n) for n in x.split("-")]):
-        print("  " + describe(sid, state["systems"][sid]))
+    print("系统:" if systems else "系统: 无")
+    for sid in sorted(systems, key=lambda x: [int(n) for n in x.split("-")]):
+        print("  " + describe(sid, systems[sid]))
     print("分区:")
-    for row in slots.slice_table(state, state.get("identified")):
+    for row in slices:
         print(f"  s{row['slice']:<3} {row['belongs'] or '—':<12} 内容 {row['content'] or '（空）'}")
     return 0
 
@@ -262,11 +270,14 @@ def cmd_identify(args):
     from core.volume_identify import identify_all
     ctx, flow = _device_flow("device")
     try:
+        usb = device_identity.usb_connection()
         results = identify_all(ctx, flow.rd, deep=True)
+        if usb != device_identity.usb_connection():
+            usb = []
     finally:
         flow.close()
     found = {str(k): v.to_dict() for k, v in results.items()}
-    state = _update(lambda s: {**s, "identified": found})
+    state = _update(lambda s: slots.record_identification(s, found, usb))
     for sid in sorted(state["systems"]):
         if state["systems"][sid]["installed"]:
             status, note = slots.pair_status(state, sid, {k: v.to_dict() for k, v in results.items()})

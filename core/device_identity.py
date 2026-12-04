@@ -7,11 +7,40 @@
 绑定规则：记录里的 device_id 第一次读到时写入；之后每次读到的 ECID 必须与记录一致，
 不一致则拒绝执行（可能连错了设备）。改绑只能通过 `slots rebind-device` 显式进行。
 """
+from pathlib import Path
+import plistlib
 import re
+import subprocess
+import sys
 
 
 class IdentityError(RuntimeError):
     pass
+
+
+def usb_connection():
+    """本机 USB 上 Apple 设备的枚举标识，断开重连后会变。无需访问设备。"""
+    if sys.platform == "darwin":
+        try:
+            raw = subprocess.check_output(
+                ["/usr/sbin/ioreg", "-a", "-r", "-c", "IOUSBHostDevice", "-l", "-w0", "-d", "1"],
+                stderr=subprocess.DEVNULL, timeout=2)
+            devices = plistlib.loads(raw)
+        except (OSError, subprocess.SubprocessError, plistlib.InvalidFileException):
+            return []
+        return sorted(f"{device['IORegistryEntryID']}:{device.get('sessionID', '')}"
+                      for device in devices
+                      if device.get("idVendor") == 0x05AC and "IORegistryEntryID" in device)
+    if sys.platform.startswith("linux"):
+        devices = []
+        for path in Path("/sys/bus/usb/devices").glob("*"):
+            try:
+                if (path / "idVendor").read_text().strip() == "05ac":
+                    devices.append(f"{path.name}:{(path / 'devnum').read_text().strip()}:{path.stat().st_ino}")
+            except OSError:
+                continue
+        return sorted(devices)
+    return []
 
 
 def normalize_ecid(value):

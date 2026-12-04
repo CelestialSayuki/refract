@@ -136,6 +136,10 @@ class IdentifyTests(unittest.TestCase):
         info = slots_device.identify_slice(None, rd, 5, encrypted=False)
         self.assertEqual(info["kind"], "Data")
         self.assertEqual(info["marker"], "13")
+        make_root(self.data_root, {".n56-slot": b"13-1\n"})
+        info = slots_device.identify_slice(None, rd, 5, encrypted=False)
+        self.assertEqual(info["kind"], "Data")
+        self.assertEqual(info["marker"], "13-1")
 
     def test_blank_plain_volume_is_unknown(self):
         rd = FakeRamdisk({6: self.blank_root})

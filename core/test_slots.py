@@ -143,6 +143,34 @@ class PairStatusTests(unittest.TestCase):
         self.assertEqual(slots.pair_status(state, sid, identity)[0], "mismatch")
         self.assertEqual(slots.pair_status(state, sid, self.identity("13-2"))[0], "mismatch")
 
+    def test_gui_rejects_installation_evidence_from_previous_usb_connection(self):
+        from gui import systems_payload
+
+        state, sid = self.installed()
+        state["identified"] = {str(index): info for index, info in self.identity().items()}
+        with mock.patch.object(slots, "load_state", return_value=state), \
+                mock.patch("core.device_identity.usb_connection", return_value=["attached"]):
+            record = systems_payload()["systems"][sid]
+            self.assertEqual(record["install_status"], "unverified")
+            state["identified_usb"] = ["attached"]
+            record = systems_payload()["systems"][sid]
+            self.assertTrue(record["installed"])
+        with mock.patch.object(slots, "load_state", return_value=state), \
+                mock.patch("core.device_identity.usb_connection", return_value=["reattached"]):
+            payload = systems_payload()
+            self.assertFalse(payload["systems"][sid]["installed"])
+            self.assertEqual(payload["systems"][sid]["install_status"], "unverified")
+            self.assertEqual(payload["identified"], {})
+
+    def test_identifying_after_restore_clears_installation_if_volumes_are_gone(self):
+        state, sid = self.installed()
+        state = slots.record_boot(state, sid, "old")
+        updated = slots.record_identification(state, {"1": {}, "2": {}, "3": {}}, ["new"])
+        self.assertFalse(updated["systems"][sid]["installed"])
+        self.assertIsNone(updated["systems"][sid]["boot"])
+        self.assertEqual(updated["systems"][sid]["config"], state["systems"][sid]["config"])
+        self.assertEqual(updated["content"], slots.ORIGINAL_CONTENT)
+
 
 class MigrationTests(unittest.TestCase):
     OLD = {"device_id": "X1",
