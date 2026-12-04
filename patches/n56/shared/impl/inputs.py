@@ -12,6 +12,7 @@ REPO = Path(REPO_PATH)
 
 IMG4 = REPO / "tools/img4lib/img4"
 DT_PARSE = REPO / "tools/devicetree-parse/devicetree-parse"
+WIFI_FILES = ("barbera.trx", "barbera.clmb", "barbera.txcb")
 
 
 def copy_member(archive, name, output):
@@ -69,14 +70,14 @@ def prepare(source, archives, build):
                 firmware = root / "usr/share/firmware/wifi/C-4345__s-B1"
                 output = source / "n56/firmware/C-4345__s-B1"
                 output.mkdir(parents=True, exist_ok=True)
-                for name in ("barbera.trx", "barbera.clmb", "barbera.txcb"):
+                for name in WIFI_FILES:
                     shutil.copy2(firmware / name, output / name)
     return source
 
 
 OUTPUTS = ("j96/KernelCache", "j96/kernel.raw", "j96/StaticTrustCache",
            "n66/kernel.raw", "n66/DeviceTree.jsonc", "n56/kernel.raw",
-           "n56/DeviceTree.jsonc", "n56/firmware/C-4345__s-B1/barbera.trx")
+           "n56/DeviceTree.jsonc", *(f"n56/firmware/C-4345__s-B1/{name}" for name in WIFI_FILES))
 
 
 def generate(n56, n66, j96, out, *, build):

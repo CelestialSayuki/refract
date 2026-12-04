@@ -26,9 +26,10 @@ from patches.n56.shared.impl.kc.wifi import hashstore_patch as shared
 from .sep_support import allocate, branch
 
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())
-J96 = REPO / "ipsw/cache/derived/ios15-19H422/j96/kernel.raw"
-N56_12 = REPO / "ipsw/cache/derived/extracted/n56ap_ios12/kernelcache.release.iphone7.decompressed"
-FIRMWARE = REPO / "ipsw/cache/derived/ios15-19H422/n56/firmware"
+IOS15 = REPO / "ipsw/cache/derived/ios15-19H422"
+J96 = IOS15 / "j96/kernel.raw"
+N56_12 = IOS15 / "n56/kernel.raw"
+FIRMWARE = IOS15 / "n56/firmware"
 
 UNSUPPORTED, OLD_WORD = 0xfffffff0065f900c, 0xd10083ff      # sub sp, sp, #0x20（工厂"不支持"出口）
 WITH_43452 = 0xfffffff0066337f4
