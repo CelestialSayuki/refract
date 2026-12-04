@@ -6,6 +6,8 @@
 
 **Newer iOS on Apple devices that Apple no longer supports**
 
+Refract was formerly known as `n56-patcher`.
+
 > *A million stories come to an end, and a million stories go on, retold.*
 >
 > — Arcaea

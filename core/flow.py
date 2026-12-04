@@ -59,6 +59,7 @@ class Flow:
             sys.path.pop(0)
         # checkra1n 只给 13/14 用；15 只有 rootful 借用它的 dropbear/bash
         setup.ensure_donors(checkra1n=ios_major(self.ctx.t) < 15 or selected_mode(self.ctx.t) == "rootful")
+        setup.ensure_firmware_tools()
         self.ctx.ensure_derived()
         if ios_major(self.ctx.t) >= 15:
             # rootless/rootful 用到的固定上游包（bootstrap、Sileo…），已有且哈希对得上的跳过

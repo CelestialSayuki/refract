@@ -6,6 +6,8 @@
 
 **讓 Apple 已停止支援的舊裝置跑上更新的 iOS**
 
+Refract 原名 `n56-patcher`。
+
 > *A million stories come to an end, and a million stories go on, retold.*
 >
 > — Arcaea

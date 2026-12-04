@@ -6,6 +6,8 @@
 
 **Apple のサポートが終わった古いデバイスで、より新しい iOS を動かす**
 
+Refract の旧名は `n56-patcher` です。
+
 > *A million stories come to an end, and a million stories go on, retold.*
 >
 > — Arcaea

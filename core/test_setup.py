@@ -66,6 +66,28 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"gaster")
             self.assertTrue(target.stat().st_mode & 0o111)
 
+    def test_firmware_tools_rebuild_missing_img4_and_keep_existing_devicetree_tools(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            img4lib = root / "tools/img4lib"
+            dtparse = root / "tools/devicetree-parse"
+            dtparse.mkdir(parents=True)
+            for name in ("devicetree-parse", "devicetree-repack"):
+                (dtparse / name).touch(mode=0o755)
+
+            with mock.patch.object(setup, "REPO", root), \
+                    mock.patch.object(setup, "run") as run, \
+                    mock.patch.object(setup, "build_devicetree_tools") as build_tree:
+                setup.ensure_firmware_tools()
+
+            self.assertEqual(run.call_args_list, [
+                mock.call("git", "submodule", "update", "--init", "tools/img4lib"),
+                mock.call("git", "submodule", "update", "--init", "lzfse", cwd=img4lib),
+                mock.call("make", "-C", str(img4lib / "lzfse")),
+                mock.call("make", "-C", str(img4lib), *setup.img4_build_args()),
+            ])
+            build_tree.assert_not_called()
+
     def test_setup_installs_python_deps_before_tools(self):
         deps = mock.MagicMock()
         deps.ensure_installed.return_value = None

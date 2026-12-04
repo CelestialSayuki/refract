@@ -3,6 +3,7 @@
 from pathlib import Path
 import argparse
 import configparser
+import os
 import platform
 import shutil
 import subprocess
@@ -52,6 +53,22 @@ def build_devicetree_tools(dtparse, system=None):
         run("make", "-C", str(dtparse), f"ARCH={platform.machine()}")
 
 
+def ensure_firmware_tools(*, rebuild=False):
+    """Prepare the host tools that unpack IPSWs and read device trees."""
+    img4lib = REPO / "tools/img4lib"
+    if rebuild or not os.access(img4lib / "img4", os.X_OK):
+        run("git", "submodule", "update", "--init", "tools/img4lib")
+        run("git", "submodule", "update", "--init", "lzfse", cwd=img4lib)
+        run("make", "-C", str(img4lib / "lzfse"))
+        run("make", "-C", str(img4lib), *img4_build_args())
+
+    dtparse = REPO / "tools/devicetree-parse"
+    if rebuild or not all(os.access(dtparse / name, os.X_OK)
+                          for name in ("devicetree-parse", "devicetree-repack")):
+        run("git", "submodule", "update", "--init", "tools/devicetree-parse")
+        build_devicetree_tools(dtparse)
+
+
 def ensure_linux_gaster():
     """SSHRD's Linux scripts expect gaster in their own tools directory."""
     target = REPO / "tools/SSHRD_Script/Linux/gaster"
@@ -88,7 +105,7 @@ def setup(checkra1n=True):
     print(n56_deps.ensure_installed() or "Python 依赖已就绪")
     modules = configparser.ConfigParser()
     modules.read(REPO / ".gitmodules")
-    for name in ("SSHRD_Script", "img4lib", "devicetree-parse", "DyldExtractor", "gaster"):
+    for name in ("SSHRD_Script", "DyldExtractor", "gaster"):
         run("git", "submodule", "update", "--init", f"tools/{name}")
 
     # Keep the Darwin tools checkout small; firmware stays in donors/.
@@ -109,12 +126,7 @@ def setup(checkra1n=True):
     run("git", "checkout", "--detach", commit, cwd=dualra1n)
     run("git", "submodule", "absorbgitdirs", path)
 
-    img4lib = REPO / "tools/img4lib"
-    run("git", "submodule", "update", "--init", "lzfse", cwd=img4lib)
-    run("make", "-C", str(img4lib / "lzfse"))
-    run("make", "-C", str(img4lib), *img4_build_args())
-    dtparse = REPO / "tools/devicetree-parse"
-    build_devicetree_tools(dtparse)
+    ensure_firmware_tools(rebuild=True)
 
     # sshrd.sh downloads gaster only when this path is missing; that download is unreliable.
     gaster = REPO / "tools/gaster"
