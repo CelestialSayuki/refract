@@ -14,5 +14,5 @@ class Agx(Patch):
     note = "tvOS AGXMetalA8 移植到 iOS 用户态"
 
     def apply(self, ctx, art=None):
-        ctx.patch_reports[self.id] = agx.build()
+        ctx.patch_reports[self.id] = agx.build(ctx.mount_rootfs("j42d"))
         agx.deploy(ctx.ssh, system(ctx))

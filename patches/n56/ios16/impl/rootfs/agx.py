@@ -15,6 +15,7 @@ LC_BUILD_VERSION 平台 tvOS → iOS（否则 dyld 拒绝装进 iOS 进程，第
 产物在 ipsw/cache/derived/ios16-20H392/rootfs/agx/，cdhash 写 rootfs/agx.cdhashes。
 """
 import os
+from pathlib import Path
 import plistlib
 import re
 import shutil
@@ -25,8 +26,6 @@ from patches.n56.shared.impl.rootfs.companion.branches import adrp_page
 
 from patches.n56.ios16.impl.rootfs.common import OUT, REPO, put
 
-TV_ROOT = REPO / "ipsw/cache/derived/ios16-20M73/mnt/os"
-TV_DMG = REPO / "ipsw/cache/derived/ios16-20M73/096-56462-077.dmg"
 IOS_CACHE = REPO / "ipsw/cache/derived/ios16-20H392/dyld4k/dyld_shared_cache_arm64"
 CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 BUNDLE = "System/Library/Extensions/AGXMetalA8.bundle"
@@ -68,13 +67,6 @@ BASE_NEW = '''					if self._usesObjcRoRelativeNames:
 						baseAddr = self._directSelectorBase
 						pass
 '''
-
-
-def _tv_root():
-    if not (TV_ROOT / CACHE).exists():
-        from core import dmg as dmgs
-        dmgs.attach(TV_DMG, TV_ROOT, owners=False)
-    return TV_ROOT
 
 
 def _extractor(work):
@@ -441,13 +433,13 @@ def _sign(path):
     return re.search(r"CDHash=([0-9a-f]{40})", info).group(1)
 
 
-def build():
+def build(tv_root):
     from patches.n56.shared.impl.rootfs.companion.toolchain import setup
     setup()
     from patches.n56.shared.impl.rootfs.cache_derive import derive
     from patches.n56.shared.impl.rootfs.cache_derive.cache import CacheIndex
 
-    tv = _tv_root()
+    tv = Path(tv_root)
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
     tool = _extractor(WORK)

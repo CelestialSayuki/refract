@@ -97,7 +97,8 @@ PORTS = {
             # 设备树底料与 15 共用（N56 原生 + N66 文件系统节点）
             "n66": {"build": "19H422", "ipsw": "iPhone_5.5_15.8.8_19H422_Restore.ipsw"},
             "j96": {"build": "19H422", "ipsw": "iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw"},
-            "j42d": {"build": "20M73", "ipsw": "AppleTV5,3_16.6_20M73_Restore.ipsw"},
+            "j42d": {"build": "20M73", "rootfs_entry": "096-56462-077.dmg",
+                     "ipsw": "AppleTV5,3_16.6_20M73_Restore.ipsw"},
             "d21": {"build": "20H392", "ipsw": "iPhone_5.5_P3_16.7.16_20H392_Restore.ipsw"},
         },
         "derived": {
