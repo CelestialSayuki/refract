@@ -180,6 +180,7 @@ class Ramdisk:
     def start_proxy(self):
         if self._proxy and self._proxy.poll() is None:
             return
+        self._kill_stale_proxy()
         # Do not reuse an arbitrary iproxy process: it may forward another
         # port or another connected device, producing misleading SSH auth
         # failures against the ramdisk.
@@ -203,7 +204,6 @@ class Ramdisk:
             self._ssh_base[port_index] = str(self.port)
             self.bulk_port = self.port + 100
             log.warn(f"本地端口 {configured_port} 已占用，SSH 代理改用 {self.port}")
-        self._kill_stale_proxy()
         self._proxy = subprocess.Popen(
             [self.ctx.tool("iproxy"), f"{self.port}:22"],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -218,12 +218,20 @@ class Ramdisk:
                     "stop that listener and retry.")
 
     def _kill_stale_proxy(self, spec=None):
-        """被强行中断的上一个阶段可能留下本项目的 iproxy（同一程序、同一端口），占着端口又不通。
-        只清这种：命令行与本项目启动的完全一致；别的监听者不碰。"""
-        wanted = f"{self.ctx.tool('iproxy')} {spec or f'{self.port}:22'}"
-        out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
-        stale = [int(line.split(None, 1)[0]) for line in out.splitlines()
-                 if line.strip() and line.split(None, 1)[-1].strip() == wanted]
+        """回收已失去父进程的本项目 SSH 转发，包括上次临时换用的端口。"""
+        prefix = f"{self.ctx.tool('iproxy')} "
+        out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="],
+                             capture_output=True, text=True).stdout
+        stale = []
+        for line in out.splitlines():
+            parts = line.split(None, 2)
+            if len(parts) != 3 or parts[1] != "1" or not parts[2].startswith(prefix):
+                continue
+            forwarded = parts[2][len(prefix):]
+            local, _, remote = forwarded.partition(":")
+            matches = forwarded == spec if spec is not None else local.isdecimal() and remote == "22"
+            if matches:
+                stale.append(int(parts[0]))
         for pid in stale:
             try:
                 os.kill(pid, 15)

@@ -96,10 +96,10 @@ def _device_flow(workdir="device", rebind=False):
     from core import patch as patchmod
     ctx = Context(TARGET, workdir=os.path.join(DEVICE_WORK, workdir))
     flow = Flow(ctx, patchmod.select(ctx.t), identity_check=False)
-    flow.ramdisk()
     try:
+        flow.ramdisk()
         bind_identity(flow.rd, rebind=rebind)
-    except Exception:
+    except BaseException:
         flow.close()
         raise
     return ctx, flow

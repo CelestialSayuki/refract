@@ -7,10 +7,35 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from core import log, slots_device
+from core import log, slots_cli, slots_device
+from core.ramdisk import Ramdisk
 from core.slots import VERSION_BY_BUILD
 
 PREFIX = slots_device.MOUNT + "/"
+
+
+class ProxyCleanupTests(unittest.TestCase):
+    def test_cancel_during_ramdisk_start_closes_flow(self):
+        flow = mock.Mock()
+        flow.ramdisk.side_effect = KeyboardInterrupt
+        with mock.patch("core.context.Context"), mock.patch("core.patch.select"), \
+                mock.patch("core.flow.Flow", return_value=flow):
+            with self.assertRaises(KeyboardInterrupt):
+                slots_cli._device_flow()
+        flow.close.assert_called_once_with()
+
+    def test_reaps_orphaned_repo_proxies_only(self):
+        iproxy = "/repo/tools/iproxy"
+        rd = SimpleNamespace(ctx=SimpleNamespace(tool=lambda key: iproxy), port=2223)
+        output = f"""123 1 {iproxy} 2223:22
+124 1 {iproxy} 2226:22
+125 999 {iproxy} 2225:22
+126 1 /other/iproxy 2223:22
+"""
+        with mock.patch("core.ramdisk.subprocess.run", return_value=SimpleNamespace(stdout=output)), \
+                mock.patch("core.ramdisk.os.kill") as kill, mock.patch("core.ramdisk.time.sleep"):
+            Ramdisk._kill_stale_proxy(rd)
+        self.assertEqual(kill.call_args_list, [mock.call(123, 15), mock.call(124, 15)])
 
 
 def apfs_volume(index, name):
