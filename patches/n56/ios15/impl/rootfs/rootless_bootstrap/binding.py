@@ -54,9 +54,6 @@ def validate(ctx, value):
                     data_nodev=True)
     if any(facts.get(k) != v or type(facts.get(k)) is not type(v) for k, v in required.items()):
         raise ValueError('mapping evidence does not describe this unsealed live System/Data pair')
-    for key in ('kernel_sha256', 'devicetree_sha256'):
-        if not isinstance(facts.get(key), str) or len(facts[key]) != 64:
-            raise ValueError('mapping evidence must bind the selected KC and DeviceTree')
     rel = 'private/preboot/' + result['system_uuid'] + '/jb-n56-19H422'
     result.update(data_relative_parent=rel, data_relative_root=rel + '/procursus',
                   runtime_root='/private/var/' + rel + '/procursus',

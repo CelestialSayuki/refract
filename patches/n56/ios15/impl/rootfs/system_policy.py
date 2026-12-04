@@ -17,7 +17,6 @@ APFS_INCOMPAT_SEALED_VOLUME = 0x20
 NUM_SNAPSHOTS_OFF = 0xD8
 VOLUME_UUID_OFF = 0xF0
 REQUIRED_KC = {'kc.boot_volumes', 'kc.palera1n', 'kc.ssv_livefs'}
-BOOT_FILES = ('boot_iBSS.img4', 'boot_iBEC.img4', 'boot_DT.img4', 'boot_TC.img4', 'boot_KC.img4')
 
 
 def _sha(path):
@@ -77,60 +76,7 @@ def require_selection(ctx):
     return selection
 
 
-def verify_boot_package(ctx):
-    selection = require_selection(ctx)
-    path = Path(ctx.wk('boot.json'))
-    if not path.is_file():
-        raise ValueError('build the final offline boot package for the resolved slices BEFORE copying System15')
-    manifest = json.loads(path.read_text())
-    if manifest.get('target') != ctx.t['name'] or manifest.get('version') != ctx.t['os_version']:
-        raise ValueError('boot package belongs to another system target/version')
-    for key in ('mounts', 'bootargs', 'data_protection'):
-        if manifest.get(key) != ctx.t[key]:
-            raise ValueError('boot package no longer matches selected ' + key)
-    for layer in ('dt', 'ibec', 'kc', 'rootfs'):
-        if manifest.get('selection', {}).get(layer) != [p.id for p in selection[layer]]:
-            raise ValueError('boot package selection changed for ' + layer)
-    from core.jailbreak_mode import manifest_mode, selected_mode
-    mode = selected_mode(ctx.t) or 'rootless'
-    if manifest_mode(manifest) != mode:
-        raise ValueError('signed jailbreak layout mismatch')
-    reports = manifest.get('patches', {})
-    if reports.get('dt.platform', {}).get('xart_device_tree_present') is not False:
-        raise ValueError('signed DT does not prove native N56/A8 xART hardware policy')
-    if mode == 'rootful' and reports.get('dt.rootful_data', {}).get('system_readonly') is not False:
-        raise ValueError('signed DT lacks rootful System RW policy')
-    kpf, ssv = (reports.get(name, {}) for name in ('kc.palera1n', 'kc.ssv_livefs'))
-    if (kpf.get('required_complete') is not True or kpf.get('snapshot_rename') is not False or
-            kpf.get('root_remount_rw_patch') is not (mode == 'rootful') or
-            kpf.get('rootvp_authentication_bypassed') is not True):
-        raise ValueError('palera1n report does not prove required root-auth patches and disabled snapshot rename')
-    if (ssv.get('sealed_livefs_panic_bypassed') is not True or
-            ssv.get('input_sha256') != kpf.get('output_sha256')):
-        raise ValueError('final SSV/livefs patch/proof is stale or detached from its current KPF input')
-    if mode == 'rootful' and (kpf.get('jailbreak_layout') != mode or
-            not kpf.get('root_remount_rw_evidence') or ssv.get('jailbreak_layout') != mode):
-        raise ValueError('rootful requires actual RW KPF and matching livefs evidence')
-    hashes = manifest.get('outputs', {})
-    if set(BOOT_FILES) - hashes.keys():
-        raise ValueError('boot package lacks actual SHA256 receipts for all five IMG4 components')
-    ticket = Path(ctx.im4m()).read_bytes()
-    if not ticket:
-        raise ValueError('offline device IM4M is missing')
-    for name in BOOT_FILES:
-        file = Path(ctx.wk(name))
-        if not file.is_file() or _sha(file) != hashes[name]:
-            raise ValueError('boot component changed or missing: ' + name)
-        if ticket not in file.read_bytes():
-            raise ValueError('boot component does not carry the current device IM4M: ' + name)
-    if manifest.get('final_raw', {}).get('sha256') != ssv.get('output_sha256'):
-        raise ValueError('final raw KC receipt is not the verified SSV/livefs output')
-    ctx.patch_reports.update(reports)
-    return dict(manifest=str(path), manifest_sha256=_sha(path), components=hashes,
-                im4m_sha256=hashlib.sha256(ticket).hexdigest(), validated_offline=True)
-
-
-def bind_rootless(ctx, infos, boot):
+def bind_rootless(ctx, infos):
     """Derive the binding from verified actual volumes, never an offline UUID template."""
     if min(infos['system']['slice'], infos['data']['slice']) < 4:
         raise ValueError('rootless layout preserves native System12/Data12/baseband; slices must be >=4')
@@ -140,10 +86,7 @@ def bind_rootless(ctx, infos, boot):
         runtime_data_mount='/private/var', explicit_slices=True,
         system_unsealed=not infos['system']['sealed'], apfs_num_snapshots=infos['system']['snapshot_count'],
         system_fs_type='ro', data_fs_type='rw', data_nodev=True,
-        kernel_sha256=ctx.patch_reports['kc.ssv_livefs']['output_sha256'],
-        devicetree_sha256=boot['components']['boot_DT.img4'], devicetree_format='signed-img4',
-        devicetree_path=ctx.wk('boot_DT.img4'), boot_manifest_sha256=boot['manifest_sha256'],
-        evidence='validated signed boot package + actual checksummed APFS volume superblocks')
+        evidence='actual checksummed APFS volume superblocks')
     evidence = root / 'mapping-evidence.json'
     evidence.write_text(json.dumps(mapping, indent=2) + '\n')
     value = dict(schema=1, build='19H422', layout='data-private-preboot-v1',
@@ -161,7 +104,7 @@ def bind_rootless(ctx, infos, boot):
 
 def before_system_write(ctx):
     policy = plan(ctx)
-    boot = verify_boot_package(ctx)  # Validate offline evidence BEFORE any device read/write.
+    require_selection(ctx)
     chosen = getattr(ctx, '_ios15_selected_volumes', None)
     if chosen is None or any(chosen[k][0] != ctx.t['mounts'][k + '_b'] for k in ('system', 'data')):
         volumes = {v[0]: v for v in Apfs(ctx).volumes()}
@@ -176,7 +119,7 @@ def before_system_write(ctx):
         raise ValueError('selected APFS UUIDs changed after layout resolution')
     ctx._ios15_volume_identity = identities
     if 'rootless' in ctx.t.get('features', ()):
-        bind_rootless(ctx, infos, boot)
+        bind_rootless(ctx, infos)
     if 'rootful' in ctx.t.get('features', ()):
         from .rootful_bootstrap.package import LAYOUT, validate_binding
         value = dict(schema=1, build='19H422', layout=LAYOUT, runtime_root='/',
@@ -187,7 +130,7 @@ def before_system_write(ctx):
             installation_authority='actual checksummed selected System15/Data15')
         ctx.rootful_binding = validate_binding(value)
         Path(ctx.wk('rootful-binding.json')).write_text(json.dumps(value, indent=2)+'\n')
-    report = dict(policy, volumes=infos, boot=boot, preflight_passed=True,
+    report = dict(policy, volumes=infos, preflight_passed=True,
                   device_access='read-only APFS superblock facts', ready=False)
     Path(ctx.wk('system-policy.json')).write_text(json.dumps(report, indent=2) + '\n')
     ctx.patch_reports['rootfs.system_policy'] = report

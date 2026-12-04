@@ -563,8 +563,9 @@ class Ramdisk:
             finally:
                 try:
                     proc.stdin.close()
-                except BrokenPipeError:
+                except (BrokenPipeError, ValueError):
                     pass
+                proc.stdin = None   # 设备端提前断开时 stdin 已半关，交给 communicate 会再 flush 一次而抛 ValueError
             out, err = proc.communicate()
             if proc.returncode == 0:
                 if feed_error:
@@ -651,7 +652,11 @@ class Ramdisk:
                 proc = subprocess.Popen(self._ssh_base + [remote], stdin=subprocess.PIPE,
                                         stderr=subprocess.PIPE)
                 problem = feed(proc.stdin)
-                proc.stdin.close()
+                try:
+                    proc.stdin.close()
+                except (BrokenPipeError, ValueError):
+                    pass
+                proc.stdin = None
                 _, err = proc.communicate()
                 if proc.returncode or problem:
                     log.die(f"流式写入失败: {root} → {dest}\n" + (problem or err.decode(errors="replace")))

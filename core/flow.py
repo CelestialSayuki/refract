@@ -1,5 +1,7 @@
 """共享构建、安装和启动管线。"""
+import hashlib
 import os
+from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import sys
 import json
@@ -25,6 +27,7 @@ class Flow:
         self.rd = Ramdisk(ctx)
         self.allow_manual = allow_manual
         self.identity_check = identity_check
+        ctx.final_kernel = self._final_kernel
         if ctx.slot:
             # 系统记录给出卷号与卷名，独立卷流程接管（见 core/slots.py）
             ctx.t["volumes"] = {**ctx.t.get("volumes", {}), "mode": "independent",
@@ -196,7 +199,8 @@ class Flow:
         if not self.ctx.dry_run:
             self.ctx.hook("before_stage", "rootfs")
         self._need_ramdisk()
-        self._clear_checkpoints()
+        if not self.ctx.dry_run:
+            self._clear_checkpoints()
         try:
             if not self.ctx.dry_run:
                 self.ctx.installation.prepare()
@@ -296,37 +300,117 @@ class Flow:
         log.log(f"rootfs {roles} 完成，执行 {ran} 个 patch，断点跳过 {skipped} 个。")
 
     # ============================ build ==============================
-    def build(self):
-        """构建五个启动组件 → workdir/boot_*.img4。"""
+    def build(self, parts_ready=False):
+        """构建五个启动组件 → workdir/boot_*.img4。parts_ready：除 TrustCache 外已由并行构建完成。"""
         self._jailbreak_guard("build")
-        if self.ctx.installation and not self.ctx.dry_run:
-            bind_volumes(self.ctx, self.ctx.t["mounts"]["system_b"], self.ctx.t["mounts"]["data_b"])
         w = self.ctx.wk
-        log.log(f"构建启动组件 → {self.ctx.work}")
-        self._build_ibss(w("boot_iBSS.img4"))
-        self._build_ibec(w("boot_iBEC.img4"))
-        self._build_dt(w("boot_DT.img4"))
+        if not parts_ready:
+            self._bind_build_volumes()
+            log.log(f"构建启动组件 → {self.ctx.work}")
+            self._build_parts()
         self._build_tc(w("boot_TC.img4"))
-        self._build_kc(w("boot_KC.img4"))
-        self._build_logo(w("boot_logo.img4"))
         log.log("五个组件构建完成：")
         for n in ("boot_iBSS", "boot_iBEC", "boot_DT", "boot_TC", "boot_KC"):
             f = w(n + ".img4")
             log.log(f"  {n}.img4  {os.path.getsize(f) if os.path.exists(f) else '缺'}")
         if not self.ctx.dry_run:
-            manifest = dict(target=self.ctx.t["name"], version=self.ctx.t.get("os_version", "13.7"),
-                            mounts=self.ctx.t["mounts"], bootargs=self.ctx.t["bootargs"],
-                            data_protection=self.ctx.t.get("data_protection", "encrypted"),
-                            patches=self.ctx.patch_reports,
-                            selection={layer: [p.id for p in patches] for layer, patches in self.sel.items()})
-            if ios_major(self.ctx.t) >= 15:
-                manifest["jailbreak_mode"] = selected_mode(self.ctx.t)
-            self.ctx.hook("boot_manifest", manifest,
-                          [(name + ".img4", w(name + ".img4"))
-                           for name in ("boot_iBSS", "boot_iBEC", "boot_DT", "boot_TC", "boot_KC")])
-            Path(self.ctx.wk("boot.json")).write_text(json.dumps(manifest, indent=2) + "\n")
+            self._write_manifest()
         self.ctx.close_source_mounts()
         return self.ctx.work
+
+    COMPONENTS = ("iBSS", "iBEC", "DT", "KC", "TC", "logo")
+
+    def _component_inputs(self):
+        """每个启动组件真正依赖的输入（指纹）。只有自己的输入变了才重建，不因别层补丁变化连带重建 KC。"""
+        t = self.ctx.t
+        ids = lambda layer: [p.id for p in self.sel.get(layer, [])]
+        common = dict(target=t["name"], mounts=t["mounts"], data_protection=t.get("data_protection", "encrypted"),
+                      mode=selected_mode(t) if ios_major(t) >= 15 else None)
+        raw = {"iBSS": dict(target=t["name"]), "logo": dict(target=t["name"]),
+               "iBEC": dict(target=t["name"], bootargs=t["bootargs"], root_part=t.get("root_part"), ibec=ids("ibec")),
+               "DT": dict(common, dt=ids("dt")), "KC": dict(common, kc=ids("kc")),
+               "TC": dict(common, rootfs=ids("rootfs"))}
+        return {name: hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
+                for name, value in raw.items()}
+
+    def _component_file(self, name):
+        return self.ctx.wk(f"boot_{name}.img4")
+
+    def _stale_components(self):
+        """输入变了或文件缺失的组件。旧 boot.json 没有指纹时按整体布局判断一次。"""
+        path = Path(self.ctx.wk("boot.json"))
+        boot = json.loads(path.read_text()) if path.is_file() else {}
+        current = self._component_inputs()
+        recorded = boot.get("inputs")
+        if recorded is None:
+            recorded = current if path.is_file() and self._boot_matches_layout() else {}
+        return [n for n in self.COMPONENTS
+                if not os.path.exists(self._component_file(n)) or recorded.get(n) != current[n]]
+
+    def _write_manifest(self):
+        path = Path(self.ctx.wk("boot.json"))
+        old = json.loads(path.read_text()) if path.is_file() else {}
+        manifest = dict(target=self.ctx.t["name"], version=self.ctx.t.get("os_version", "13.7"),
+                        mounts=self.ctx.t["mounts"], bootargs=self.ctx.t["bootargs"],
+                        data_protection=self.ctx.t.get("data_protection", "encrypted"),
+                        patches={**old.get("patches", {}), **self.ctx.patch_reports},
+                        selection={layer: [p.id for p in patches] for layer, patches in self.sel.items()},
+                        inputs=self._component_inputs())
+        if ios_major(self.ctx.t) >= 15:
+            manifest["jailbreak_mode"] = selected_mode(self.ctx.t)
+        path.write_text(json.dumps(manifest, indent=2) + "\n")
+
+    def _refresh_components(self, stale):
+        """只重建 stale 里的组件，其余原样复用。"""
+        log.log(f"重建启动组件：{', '.join(stale)}（其余复用）")
+        if self.ctx.dry_run:
+            return
+        self._bind_build_volumes()
+        builders = {"iBSS": self._build_ibss, "iBEC": self._build_ibec, "DT": self._build_dt,
+                    "KC": self._build_kc, "TC": self._build_tc, "logo": self._build_logo}
+        for name in self.COMPONENTS:
+            if name in stale:
+                builders[name](self._component_file(name))
+        self._write_manifest()
+        self.ctx.close_source_mounts()
+
+    def _bind_build_volumes(self):
+        if self.ctx.installation and not self.ctx.dry_run:
+            bind_volumes(self.ctx, self.ctx.t["mounts"]["system_b"], self.ctx.t["mounts"]["data_b"])
+
+    def _build_parts(self):
+        """不依赖 rootfs 的启动组件。TrustCache 要 patch-rootfs 产出的 cdhash，不在这里。"""
+        w = self.ctx.wk
+        self._build_ibss(w("boot_iBSS.img4"))
+        self._build_ibec(w("boot_iBEC.img4"))
+        self._build_dt(w("boot_DT.img4"))
+        self._build_kc(w("boot_KC.img4"))
+        self._build_logo(w("boot_logo.img4"))
+
+    def _install_with_parts(self):
+        """rootfs、patch-rootfs 与 _build_parts 并行（两边都要好几分钟）；rootfs.kernelcache 排在最后，等 KC。"""
+        if self.ctx.dry_run:
+            log.stage("rootfs")
+            self.rootfs()
+            log.stage("patch-rootfs")
+            self.patch_rootfs()
+            return
+        self._bind_build_volumes()
+        log.log(f"后台构建启动组件（TrustCache 除外）→ {self.ctx.work}")
+        self.ctx.hold_source_mounts += 1
+        pool = ThreadPoolExecutor(max_workers=1)
+        self._parts = pool.submit(self._build_parts)
+        try:
+            log.stage("rootfs")
+            self.rootfs()
+            log.stage("patch-rootfs")
+            self.patch_rootfs()
+            self._parts.result()
+        finally:
+            pool.shutdown(wait=True)
+            self._parts = None
+            self.ctx.hold_source_mounts -= 1
+            self.ctx.close_source_mounts()
 
     def _build_logo(self, out):
         if not self.ctx.dry_run:
@@ -399,6 +483,17 @@ class Flow:
         self._pack_kc(raw, out)
         self.ctx.hook("kernel_built", raw)
 
+    def _final_kernel(self):
+        """当前选择对应的 KC（complzss，即 kc.lzss）。启动包已按同一布局构建就复用，否则只构建 KC。"""
+        lzss = self.ctx.wk("kc.lzss")
+        if getattr(self, "_parts", None):
+            log.log("等待后台 KC 构建…")
+            self._parts.result()
+            return lzss
+        if not os.path.exists(lzss) or "KC" in self._stale_components():
+            self._refresh_components(["KC"])
+        return lzss
+
     def _pack_kc(self, raw, out):
         """raw 内核 → mkcomplzss → append_watchtower → img4 -R rkrn；roundtrip 校验。"""
         ref = self.ctx.donor(self.ctx.t.get("kernel_ref", "j96_kernel"))
@@ -424,17 +519,15 @@ class Flow:
         self._jailbreak_guard("boot")
         w = self.ctx.wk
         imgs = {n: w(f"boot_{n}.img4") for n in ("iBSS", "iBEC", "DT", "TC", "KC")}
-        if not all(os.path.exists(p) for p in imgs.values()) or not self._boot_matches_layout():
-            log.log("未找到已构建组件，先 build…")
-            self.build()
+        if not self.ctx.dry_run:
+            self._reboot_if_auto_dfu()      # 先让设备回 DFU，与构建重叠
+        stale = self._stale_components()
+        if stale:
+            self._refresh_components(stale)
         if self.ctx.dry_run:
             log.log("dry-run：跳过设备发送。")
             return
         imgs["logo"] = w("boot_logo.img4")
-        if not os.path.exists(imgs["logo"]):
-            self._build_logo(imgs["logo"])     # 加 logo 之前构建的启动包只补这一个
-
-        self._reboot_if_auto_dfu()
         self.rd.dfu_ensure()
         self._identity_guard()
         send_chain(self.ctx, imgs, self.ctx.t.get("os_version", "13.7"))
@@ -509,18 +602,14 @@ class Flow:
             self.ctx.hook("before_stage", "all")
         stages = [("init", self.init), ("ramdisk", self.ramdisk),
                   ("extract-im4m", self.extract_im4m), ("volumes", self.volumes)]
-        # 钩子可要求先建好启动链再写 System（15 的 livefs）
-        if self.ctx.hook("build_before_rootfs"):
-            stages += [("build", self.build), ("rootfs", self.rootfs),
-                       ("patch-rootfs", self.patch_rootfs)]
-        else:
-            stages += [("rootfs", self.rootfs), ("patch-rootfs", self.patch_rootfs),
-                       ("build", self.build)]
+        stages += [(None, self._install_with_parts),
+                   ("build", lambda: self.build(parts_ready=not self.ctx.dry_run))]
         stages.append(("boot", self.boot))
         for name, run_stage in stages:
             if name == "boot" and self.ctx.llb_mode and not self.ctx.dry_run:
                 self._apply_llb_mode()
-            log.stage(name)
+            if name:
+                log.stage(name)
             run_stage()
 
 

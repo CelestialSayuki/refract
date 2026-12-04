@@ -1,10 +1,8 @@
 """N56 iOS 15 插进通用流程的步骤（ports/n56.py 的 hooks 指向这里，core 用 ctx.hook(名字, …) 调用）。
 
 15 的 System 不封存（livefs），新 Data 由本工具在建卷当场创建 systembag：建卷前后要核对卷身份，
-跨进程靠 layout.json 传递授权；首次写 System 之前必须先有通过校验的 livefs 启动链。
+跨进程靠 layout.json 传递授权。启动组件与 rootfs 并行构建，流程与 13/14/16 相同。
 """
-import hashlib
-from pathlib import Path
 
 from core import log
 
@@ -15,11 +13,6 @@ def before_stage(ctx, stage):
     if stage in INSTALL_STAGES:
         from patches.n56.ios15.impl.rootfs.system_policy import require_selection
         require_selection(ctx)
-
-
-def build_before_rootfs(ctx):
-    # A new unsealed System15 must have a verified livefs-capable boot chain before its first file copy.
-    return True
 
 
 def before_system_write(ctx):
@@ -54,13 +47,3 @@ def restore_layout(ctx, layout):
         log.die("Data 创建授权记录损坏，拒绝自动创建 systembag")
     ctx._ios15_new_data = token
     ctx._ios15_volume_identity = layout.get("volume_identity")
-
-
-def kernel_built(ctx, raw):
-    ctx._ios15_final_kernel_artifact = dict(path=str(raw), sha256=hashlib.sha256(Path(raw).read_bytes()).hexdigest())
-
-
-def boot_manifest(ctx, manifest, outputs):
-    manifest.update(build=ctx.t["build"],
-                    outputs={name: hashlib.sha256(Path(path).read_bytes()).hexdigest() for name, path in outputs},
-                    final_raw=ctx._ios15_final_kernel_artifact)

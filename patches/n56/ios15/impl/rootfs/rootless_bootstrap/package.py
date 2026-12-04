@@ -317,7 +317,9 @@ def launchd_transform(ctx, composed_dict):
 
 
 def _registered(ctx, package):
-    """Strict prerequisite: never build TC or re-sign anything during deploy."""
+    """TC 离线可算（不依赖设备上的 rootfs 产物）：没登记就现场构建，与 companion / launchd_cache 相同。"""
+    from ..trustcache import require_registered
+    require_registered(ctx, {})
     tc = ctx.patch_reports.get('rootfs.trustcache', {})
     if not ctx.t.get('full_trustcache') or ctx.t.get('trustcache_builder') != 'patches.n56.ios15.impl.rootfs.trustcache':
         raise ValueError('rootless requires the combined ios15 TC builder')

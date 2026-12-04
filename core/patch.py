@@ -35,6 +35,7 @@ class Patch:
     role = "transform"
     requires = ()
     after = ()       # Order only: absent patches are not selected.
+    last = False     # 排在同角色最后（等并行构建产物的补丁，尽量晚跑）
     donors = ()
     note = ""
     manual = False   # True: 需人工/多步部署，flow 默认跳过并打印权威路径，除非显式允许
@@ -177,7 +178,7 @@ def select(target):
                     f"在清单 bases['{layer}'] 指定）")
         group.sort(key=lambda p: (ROLE_ORDER.get(p.role, 9),))
         group = _topo(group)
-        group.sort(key=lambda p: ROLE_ORDER.get(p.role, 9))
+        group.sort(key=lambda p: (ROLE_ORDER.get(p.role, 9), p.last))
         result[layer] = group
     return result
 

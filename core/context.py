@@ -9,6 +9,7 @@ Context 是所有 patch 和阶段共享的句柄：
   - ctx.ssh(...)  ramdisk SSH（经 core.ramdisk 注入）
 """
 import importlib
+import threading
 import hashlib
 import json
 import os
@@ -60,6 +61,9 @@ class Context:
         self._ssh = None   # 由 core.ramdisk 建立会话后注入
         self._source_mounts = {}
         self._owned_source_mounts = set()
+        # 安装与启动组件并行构建时两个线程共用源镜像：挂载加锁，并行期间不卸载
+        self._mount_lock = threading.RLock()
+        self.hold_source_mounts = 0
         self._input_hashes = {}
         self._device_system_verified = False
         self.patch_reports = {}
@@ -275,6 +279,10 @@ class Context:
         self._device_system_verified = True
 
     def mount_rootfs(self, kind):
+        with self._mount_lock:
+            return self._mount_rootfs(kind)
+
+    def _mount_rootfs(self, kind):
         if kind in self._source_mounts:
             return self._source_mounts[kind][1]
         dmg = self.rootfs_dmg(kind)
@@ -318,6 +326,8 @@ class Context:
 
     def close_source_mounts(self):
         from . import dmg as dmgs
+        if self.hold_source_mounts:
+            return
         for mountpoint, _source in reversed(list(self._source_mounts.values())):
             if mountpoint in self._owned_source_mounts:
                 dmgs.detach(mountpoint)

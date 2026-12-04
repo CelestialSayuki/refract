@@ -283,6 +283,8 @@ def launchd_transform(ctx,current):
 
 def _registered(ctx,package):
     from core.trustcache import TrustCache
+    from ..trustcache import require_registered
+    require_registered(ctx,{})  # TC 离线可算：没登记就现场构建
     tc=ctx.patch_reports.get('rootfs.trustcache',{});path=Path(tc.get('output') or '')
     if not path.is_file() or a.sha(path)!=tc.get('output_sha256'):raise ValueError('rootful combined TC changed/missing')
     version,entries=TrustCache._entries(path.read_bytes())
