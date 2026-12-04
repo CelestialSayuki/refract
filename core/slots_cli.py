@@ -283,7 +283,7 @@ def cmd_delete(args):
     """删除系统：它的卷在设备上删掉（s1 原机分区只清空），然后删记录与工作目录。
     没装过、设备上也没有它的卷（按最近一次识别）时只删记录。"""
     from . import slots_device
-    from .installation import volume_name
+    from .slots_device import volume_name
     from .apfs import Apfs
     state = _state()
     record = slots.get_system(state, args.id)
@@ -324,7 +324,7 @@ def cmd_delete(args):
 def cmd_adopt(args):
     """认领设备上已装好、但没有记录的系统：System 只读检查版本，Data 写入新系统编号。"""
     from . import slots_device
-    from .installation import volume_name
+    from .slots_device import volume_name
     from .apfs import Apfs
     version = args.version
     if version not in slots.VERSION_TARGETS:

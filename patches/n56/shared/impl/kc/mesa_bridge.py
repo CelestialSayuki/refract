@@ -4,6 +4,7 @@ import re
 import struct
 import subprocess
 
+from core import iosbuild
 from patches.lib.cave import allocate_hook
 from patches.n56.shared.impl.kc.mesa_payload import Payload
 from patches.n56.shared.impl.kc.sn2400.port import encode_pc
@@ -88,7 +89,7 @@ def install(data, kernel, work, profile=IOS14):
     work.mkdir(parents=True, exist_ok=True)
     source = Path(__file__).with_name("mesa_transport.c")
     obj = work / "mesa-transport.o"
-    subprocess.run(["xcrun", "clang", "-target", "arm64-apple-macos11", "-Oz",
+    subprocess.run([*iosbuild.freestanding_clang(), "-target", "arm64-apple-macos11", "-Oz",
                     "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                     "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fno-jump-tables",
                     *profile["defines"], "-c", str(source), "-o", str(obj)], check=True)

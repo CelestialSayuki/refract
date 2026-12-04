@@ -21,7 +21,11 @@ import zipfile
 from pathlib import Path
 
 from . import log, target
+from .codesign import ensure_path as ensure_codesign_path
 from .host import tool_issue
+
+# Linux 需要把本地 codesign shim 放到 PATH 前面；macOS 上是 no-op。
+ensure_codesign_path()
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 仓库根
 IPSW_DIR = os.path.join(REPO, "ipsw")     # 用户自行下载的 IPSW，不进 Git
@@ -272,39 +276,51 @@ class Context:
 
     def mount_rootfs(self, kind):
         if kind in self._source_mounts:
-            return self._source_mounts[kind]
+            return self._source_mounts[kind][1]
         dmg = self.rootfs_dmg(kind)
         from . import dmg as dmgs
         mountpoint = dmgs.reusable(dmg)
         owned = mountpoint is None
         if owned:
-            mountpoint = dmgs.attach(dmg, self.wk(os.path.join("mounts", kind)), verify=True)
+            mountpoint = self.wk(os.path.join("mounts", kind))
+            source = dmgs.attach(dmg, mountpoint, verify=True)
         else:
+            source = mountpoint
             log.log(f"复用 {kind} 只读 rootfs：{mountpoint}")
-        mounts = subprocess.run(["/sbin/mount"], check=True, capture_output=True, text=True).stdout
-        line = next((line for line in mounts.splitlines() if f" on {mountpoint} " in line), "")
-        if not line or "noowners" in line:
+
+        def fail(message):
             if owned:
-                subprocess.run(["hdiutil", "detach", mountpoint], capture_output=True)
-            log.die(f"{kind} rootfs 未以 owners 模式挂载")
-        version_path = os.path.join(mountpoint, "System/Library/CoreServices/SystemVersion.plist")
-        with open(version_path, "rb") as stream:
-            version = plistlib.load(stream)
+                dmgs.detach(mountpoint)
+            log.die(message)
+
+        version_path = os.path.join(source, "System/Library/CoreServices/SystemVersion.plist")
+        try:
+            with open(version_path, "rb") as stream:
+                version = plistlib.load(stream)
+        except Exception as exc:
+            fail(f"无法读取 {kind} rootfs 版本文件: {exc}")
+        # rootfs 流写要原样带上 APFS 属主和透明解压后的内容：hdiutil 要 -owners on，
+        # apfs-fuse 不能传 uid=/gid=，也不能用 7z 代替。
+        st = os.stat(version_path)
+        if st.st_uid != 0 or st.st_gid != 0:
+            fail(f"{kind} rootfs 未保留 APFS 属主（{st.st_uid}:{st.st_gid}）")
+        launchd = os.path.join(source, "sbin/launchd")
+        if os.path.exists(launchd) and os.path.getsize(launchd) == 0:
+            fail(f"{kind} rootfs 的 Apple 压缩文件未解压（{launchd} 为空）")
         actual = version.get("ProductBuildVersion")
         expected = self.t.get("source_profiles", {}).get(kind, {}).get("build")
         if expected and actual != expected:
-            if owned:
-                subprocess.run(["hdiutil", "detach", mountpoint], capture_output=True)
-            log.die(f"{kind} rootfs build 为 {actual}，当前 profile 需要 {expected}")
-        self._source_mounts[kind] = mountpoint
+            fail(f"{kind} rootfs build 为 {actual}，当前 profile 需要 {expected}")
+        self._source_mounts[kind] = (mountpoint, source)
         if owned:
             self._owned_source_mounts.add(mountpoint)
-        return mountpoint
+        return source
 
     def close_source_mounts(self):
-        for mountpoint in reversed(list(self._source_mounts.values())):
+        from . import dmg as dmgs
+        for mountpoint, _source in reversed(list(self._source_mounts.values())):
             if mountpoint in self._owned_source_mounts:
-                subprocess.run(["hdiutil", "detach", mountpoint], capture_output=True)
+                dmgs.detach(mountpoint)
         self._source_mounts.clear()
         self._owned_source_mounts.clear()
 

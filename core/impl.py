@@ -5,6 +5,7 @@ import sys
 
 from .context import REPO
 from .tools import run
+import n56_deps
 
 
 def run_impl(ctx, script, args=(), inp=None, output_dir=None):
@@ -15,7 +16,7 @@ def run_impl(ctx, script, args=(), inp=None, output_dir=None):
     env = os.environ.copy()
     env.update(REFRACT_DONORS=ctx.source_root, REFRACT_DERIVED=ctx.derived_root, REFRACT_WORK=ctx.work)
     env['PYTHONPATH'] = os.pathsep.join([
-        REPO, str(Path(REPO) / 'tools/bin/pydeps'),
+        REPO, str(n56_deps.PYDEPS),
         *(str(base / sub) for base in roots
           for sub in ('', 'common', 'dt', 'kc/sn2400', 'kc/vibration', 'kc/audio')),
     ])

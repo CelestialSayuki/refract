@@ -11,7 +11,7 @@ import plistlib
 import re
 
 from . import log
-from .apfs import Apfs
+from .apfs import Apfs, NAME_OFF
 from .slots import DATA_MARKER, ID_RE, VERSION_BY_BUILD
 from .volume_identify import MOUNT, _read_plist
 
@@ -24,11 +24,31 @@ def slot_volume_name(slot, kind):
     return slot["names"]["system" if kind == "Sys" else "data"]
 
 
+def volume_name(volume):
+    """从卷超级块读取 APFS 卷名。"""
+    return volume[2][NAME_OFF:NAME_OFF + 256].split(b"\0")[0].decode(errors="replace")
+
+
+def validate_slot_volume_names(ctx, volumes):
+    """按系统记录核对已有卷名。原机 System s1 由 donor 门禁校验。"""
+    slot = ctx.slot
+    present = {v[0]: v for v in volumes}
+    for index, kind in ((slot["system"], "Sys"), (slot["data"], "Data")):
+        if index == 1 or index not in present:
+            continue
+        name = volume_name(present[index])
+        expected = slot_volume_name(slot, kind)
+        if name != expected:
+            log.die(f"s{index} 的卷名为 {name}，与槽位 {expected} 不符；拒绝使用")
+
+
 def ensure_slot_volumes(ctx, rd):
     """缺失的卷按记录里的分区号建立。返回新建了 Data 卷时它的 (分区号, UUID)，否则 None。"""
     slot = ctx.slot
     apfs = Apfs(ctx)
-    present = {v[0] for v in apfs.volumes()}
+    volumes = apfs.volumes()
+    validate_slot_volume_names(ctx, volumes)
+    present = {v[0] for v in volumes}
     created_data = None
     for index, kind in ((slot["system"], "Sys"), (slot["data"], "Data")):
         if index in present:
@@ -117,7 +137,8 @@ def snapshot_device(ctx, rd, dest, device_id, expected_build):
     return donors.snapshot_device(rd, ctx.t["mounts"]["native"], dest, device_id, expected_build)
 
 
-__all__ = ["slot_volume_name", "ensure_slot_volumes", "wipe_slice", "delete_slice",
+__all__ = ["slot_volume_name", "volume_name", "validate_slot_volume_names",
+           "ensure_slot_volumes", "wipe_slice", "delete_slice",
            "identify_slice", "write_data_marker", "snapshot_device", "MOUNT"]
 
 

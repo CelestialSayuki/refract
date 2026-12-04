@@ -45,9 +45,9 @@ def extract(archive, board, build, directory):
 @contextmanager
 def mounted(image, directory):
     from core import dmg as dmgs
-    dmgs.attach(image, directory)
+    root = dmgs.attach(image, directory)
     try:
-        yield directory
+        yield Path(root)
     finally:
         dmgs.detach(directory)
 

@@ -9,6 +9,7 @@
   volumes       建 System / Data 卷
   rootfs        清空目标 System 卷并写入系统镜像（需要 root）
   patch-rootfs  写入 overlay 补丁、初始化 Data、设置卷 role
+  rootfs-finalize  单独重试安装收尾
   install       volumes + rootfs + patch-rootfs（需要 root）
   build         构建 iBSS / iBEC / DeviceTree / TrustCache / KernelCache
   boot          经 DFU 发送启动链（缺启动包时先 build）
@@ -40,6 +41,9 @@ import json
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
+import n56_deps
+
+n56_deps.prepend_sys_path()
 
 from core import target
 if __name__ == "__main__":
@@ -62,7 +66,7 @@ def build_parser():
         description=__doc__)
     p.add_argument("stage", choices=[
         "init", "ramdisk", "extract-im4m", "volumes", "rootfs", "patch-rootfs",
-        "build", "boot", "install", "all", "list", "status"])
+        "rootfs-finalize", "build", "boot", "install", "all", "list", "status"])
     from core.target import devices, names
     p.add_argument("--device", default=None, metavar="DEVICE",
                    help=f"设备（{' / '.join(devices())}），只有一台时可省略；放在任何位置都行，slots/llb 子命令同样适用")
@@ -95,6 +99,8 @@ def build_parser():
     p.add_argument("--workdir", default=None, help="产物工作目录")
     p.add_argument("--keep-data", action="store_true",
                    help="实验性：安装时不重建 Data 卷（未在设备上验证）")
+    p.add_argument("--recreate-data-b", action="store_true",
+                   help="iOS 13 的 s5/DataB 清理失败时，允许清空并重建该卷")
     p.add_argument("--llb", choices=("dfu", "restore"), default=None,
                    help="all：装完、启动前设置开机方式：dfu=开机默认进 DFU，restore=写回原版 LLB（正常开机进 iOS 12）")
     p.add_argument("--allow-manual", action="store_true", help="执行 manual 的 patch")
@@ -104,9 +110,9 @@ def build_parser():
 
 
 # 作用于某个系统的阶段（必须 --system）
-SYSTEM_STAGES = {"volumes", "rootfs", "patch-rootfs", "install", "all", "build", "boot"}
+SYSTEM_STAGES = {"volumes", "rootfs", "patch-rootfs", "rootfs-finalize", "install", "all", "build", "boot"}
 # 会读取设备端来源（SystemA）或清空分区的阶段；只有这些阶段需要 donor 门禁。
-SLOT_DEVICE_STAGES = {"volumes", "rootfs", "patch-rootfs", "install", "all"}
+SLOT_DEVICE_STAGES = {"volumes", "rootfs", "patch-rootfs", "rootfs-finalize", "install", "all"}
 
 
 def _split(text):
@@ -226,6 +232,7 @@ def make_flow(args):
     if args.target is None:
         args.target = next(iter(slots.VERSION_TARGETS.values()))
     ctx = Context(args.target, workdir=workdir, dry_run=args.dry_run)
+    ctx.allow_data_b_recreate = getattr(args, "recreate_data_b", False) and not getattr(args, "keep_data", False)
     if record:
         config = record["config"]
         ctx.slot = {"id": sid, "version": record["version"], "system": record["system"],
@@ -308,6 +315,7 @@ def main(argv=None):
         "volumes": flow.volumes,
         "rootfs": flow.rootfs,
         "patch-rootfs": flow.patch_rootfs,
+        "rootfs-finalize": flow.rootfs_finalize,
         "build": flow.build,
         "boot": flow.boot,
         "install": flow.install,

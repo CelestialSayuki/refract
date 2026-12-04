@@ -24,14 +24,20 @@ DEVICE_ENV = "REFRACT_DEVICE"
 TOOLS = {
     "img4": "tools/img4lib/img4",
     "devicetree-repack": "tools/devicetree-parse/devicetree-repack",
-    "iBoot64Patcher": "tools/SSHRD_Script/Darwin/iBoot64Patcher",
-    "KPlooshFinder": "tools/SSHRD_Script/Darwin/KPlooshFinder",
-    "gaster": ["tools/SSHRD_Script/Darwin/gaster", "tools/bin/gaster"],
-    "irecovery": "tools/SSHRD_Script/Darwin/irecovery",
-    "iproxy": "tools/SSHRD_Script/Darwin/iproxy",
-    "sshpass": "tools/SSHRD_Script/Darwin/sshpass",
-    "Kernel64Patcher": "tools/dualra1n/binaries/Darwin/Kernel64Patcher",
-    "kairos": "tools/dualra1n/binaries/Darwin/kairos",
+    "iBoot64Patcher": ["tools/SSHRD_Script/Darwin/iBoot64Patcher",
+                       "tools/SSHRD_Script/Linux/iBoot64Patcher"],
+    "KPlooshFinder": ["tools/SSHRD_Script/Darwin/KPlooshFinder", "tools/SSHRD_Script/Linux/KPlooshFinder"],
+    "gaster": ["tools/SSHRD_Script/Darwin/gaster", "tools/bin/gaster",
+               "tools/dualra1n/binaries/Darwin/gaster", "tools/SSHRD_Script/Linux/gaster",
+               "tools/dualra1n/binaries/Linux/gaster"],
+    "irecovery": ["tools/SSHRD_Script/Darwin/irecovery", "tools/SSHRD_Script/Linux/irecovery",
+                  "tools/dualra1n/binaries/Linux/irecovery"],
+    "iproxy": ["tools/SSHRD_Script/Darwin/iproxy", "tools/SSHRD_Script/Linux/iproxy",
+               "tools/dualra1n/binaries/Linux/iproxy"],
+    "sshpass": ["tools/SSHRD_Script/Darwin/sshpass", "tools/SSHRD_Script/Linux/sshpass"],
+    "Kernel64Patcher": ["tools/dualra1n/binaries/Darwin/Kernel64Patcher",
+                        "tools/dualra1n/binaries/Linux/Kernel64Patcher"],
+    "kairos": ["tools/dualra1n/binaries/Darwin/kairos", "tools/dualra1n/binaries/Linux/kairos"],
 }
 
 

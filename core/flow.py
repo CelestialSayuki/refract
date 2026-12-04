@@ -129,8 +129,7 @@ class Flow:
         设备上已有的卷，名字必须是这个系统的（s1 原机 System 除外，由 donor 门禁把关），否则一律不碰。
         每清空一个分区就记一次：中途失败时，记录不会再说它还是原内容。
         """
-        from .installation import volume_name
-        from .slots_device import delete_slice, ensure_slot_volumes, wipe_slice
+        from .slots_device import delete_slice, ensure_slot_volumes, validate_slot_volume_names, wipe_slice
         from . import slots
         from .slots_cli import STATE_PATH
         slot = self.ctx.slot
@@ -139,9 +138,7 @@ class Flow:
             slots.mutate(STATE_PATH, lambda s: slots.mark_formatted(s, number))
 
         present = {v[0]: v for v in Apfs(self.ctx).volumes()}
-        for index, kind in ((slot["system"], "system"), (slot["data"], "data")):
-            if index in present and index != 1 and volume_name(present[index]) != slot["names"][kind]:
-                log.die(f"s{index} 上的卷是 {volume_name(present[index])}，不是 {slot['names'][kind]}；拒绝使用")
+        validate_slot_volume_names(self.ctx, present.values())
         keep = getattr(self.ctx, "keep_data", False)
         if slot["data"] in present and not keep:
             delete_slice(self.ctx, self.rd, slot["data"])
@@ -209,7 +206,7 @@ class Flow:
             self.ctx.close_source_mounts()
 
     # ============================ patch-rootfs =======================
-    def patch_rootfs(self):
+    def patch_rootfs(self, finalize_only=False):
         self._jailbreak_guard("patch-rootfs")
         if not self.ctx.dry_run:
             self.ctx.hook("before_stage", "patch-rootfs")
@@ -219,7 +216,10 @@ class Flow:
                 self.ctx.installation.prepare()
                 self.ctx.hook("before_system_write")
                 self.ctx.installation.mount_system()
-            self._run_patches(["overlay", "finalize"])
+            if finalize_only and not self.ctx.dry_run:
+                self._clear_checkpoints(only=[p.id for p in self.sel["rootfs"] if p.role == "finalize"])
+            roles = ["finalize"] if finalize_only else ["overlay", "finalize"]
+            self._run_patches(roles)
             if self.ctx.slot and not self.ctx.dry_run:
                 # Data 根目录写系统编号，之后识别分区时据此认出它属于哪个系统。
                 # 已有标记就不动：系统开过机后加密 Data 上的文件在 ramdisk 里读写都是 EPERM（没有解锁的类密钥），
@@ -235,6 +235,9 @@ class Flow:
             if self.ctx.installation:
                 self.ctx.installation.close()
             self.ctx.close_source_mounts()
+
+    def rootfs_finalize(self):
+        self.patch_rootfs(finalize_only=True)
 
     def install(self):
         self._jailbreak_guard("install")

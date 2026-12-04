@@ -13,6 +13,14 @@ from core.slots import VERSION_BY_BUILD
 PREFIX = slots_device.MOUNT + "/"
 
 
+def apfs_volume(index, name):
+    """测试用卷记录：只填 APFS 超级块里的卷名字段。"""
+    sb = bytearray(slots_device.NAME_OFF + 256)
+    encoded = name.encode()
+    sb[slots_device.NAME_OFF:slots_device.NAME_OFF + len(encoded)] = encoded
+    return (index, 0, bytes(sb))
+
+
 class FakeRamdisk:
     """模拟 ramdisk：每个分区对应一个本地目录；挂载后探测挂载点指向它。"""
 
@@ -200,7 +208,7 @@ class VolumeCreationTests(unittest.TestCase):
                 pass
 
             def volumes(self):
-                return [(1, 0, b""), (4, 0, b"")] + [(5, 0, bytes(0x100))] * bool(created)
+                return [(1, 0, b""), apfs_volume(4, "System13-1")] + [apfs_volume(5, "Data13-1")] * bool(created)
 
             def append_volume(self, name, encrypted=False, index=None):
                 created.append(name)
@@ -209,6 +217,63 @@ class VolumeCreationTests(unittest.TestCase):
         with mock.patch.object(slots_device, "Apfs", FakeApfs):
             slots_device.ensure_slot_volumes(ctx, None)
         self.assertEqual(created, ["Data13-1"])
+
+    def test_wrong_system_volume_name_fails_before_any_change(self):
+        created = []
+
+        class FakeApfs:
+            def __init__(self, ctx):
+                pass
+
+            def volumes(self):
+                return [apfs_volume(4, "SystemB"), apfs_volume(5, "Data13-1")]
+
+            def append_volume(self, name, encrypted=False, index=None):
+                created.append(name)
+
+        ctx = SimpleNamespace(slot={"id": "13-1", "system": 4, "data": 5, "names": {"system": "System13-1", "data": "Data13-1"}}, t={})
+        with mock.patch.object(slots_device, "Apfs", FakeApfs), self.assertRaises(SystemExit) as caught:
+            slots_device.ensure_slot_volumes(ctx, None)
+        self.assertIn("SystemB", str(caught.exception.message))
+        self.assertIn("System13-1", str(caught.exception.message))
+        self.assertEqual(created, [])
+
+    def test_wrong_data_volume_name_fails_before_any_change(self):
+        created = []
+
+        class FakeApfs:
+            def __init__(self, ctx):
+                pass
+
+            def volumes(self):
+                return [apfs_volume(4, "System13-1"), apfs_volume(5, "Data14")]
+
+            def append_volume(self, name, encrypted=False, index=None):
+                created.append(name)
+
+        ctx = SimpleNamespace(slot={"id": "13-1", "system": 4, "data": 5, "names": {"system": "System13-1", "data": "Data13-1"}}, t={})
+        with mock.patch.object(slots_device, "Apfs", FakeApfs), self.assertRaises(SystemExit):
+            slots_device.ensure_slot_volumes(ctx, None)
+        self.assertEqual(created, [])
+
+    def test_original_slice_names_are_allowed(self):
+        """认领的原机卷沿用设备上的原名。"""
+        created = []
+
+        class FakeApfs:
+            def __init__(self, ctx):
+                pass
+
+            def volumes(self):
+                return [apfs_volume(1, "System"), apfs_volume(2, "Data")]
+
+            def append_volume(self, name, encrypted=False, index=None):
+                created.append(name)
+
+        ctx = SimpleNamespace(slot={"id": "13-1", "system": 1, "data": 2, "names": {"system": "System", "data": "Data"}}, t={})
+        with mock.patch.object(slots_device, "Apfs", FakeApfs):
+            slots_device.ensure_slot_volumes(ctx, None)
+        self.assertEqual(created, [])
 
 
 class MarkerTests(unittest.TestCase):

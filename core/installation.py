@@ -4,11 +4,8 @@ from pathlib import Path
 import re
 
 from . import log
-from .apfs import Apfs, NAME_OFF
-
-
-def volume_name(volume):
-    return volume[2][NAME_OFF:NAME_OFF + 256].split(b"\0")[0].decode()
+from .apfs import Apfs
+from .slots_device import validate_slot_volume_names
 
 
 def bind_volumes(ctx, system, data):
@@ -79,15 +76,7 @@ class IndependentInstallation:
         encrypted = apfs.enc_state(present[slot["data"]][2]) == "encrypted"
         if encrypted != self.encrypted_data:
             log.die(f"s{slot['data']} 的保护模式与系统 {slot['id']} 的配置不符")
-        # s1 之外的卷名必须与系统记录一致，编号对上但卷不是这个系统的就拒绝。
-        from .slots_device import slot_volume_name
-        for index, kind in ((slot["system"], "Sys"), (slot["data"], "Data")):
-            if index == 1:
-                continue
-            name = volume_name(present[index])
-            expected = slot_volume_name(slot, kind)
-            if name != expected:
-                log.die(f"s{index} 的卷名为 {name}，与系统 {slot['id']} 的 {expected} 不符；拒绝使用")
+        validate_slot_volume_names(self.ctx, present.values())
         bind_volumes(self.ctx, slot["system"], slot["data"])
         self.ctx.hook("volumes_selected", present[slot["system"]], present[slot["data"]])
         self.save_layout()

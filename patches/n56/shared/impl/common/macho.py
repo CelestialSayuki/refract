@@ -5,6 +5,8 @@ import struct
 import subprocess
 import xml.etree.ElementTree as ET
 
+from ..kc.sn2400.macho import nm_binary
+
 SPLIT_KEY = '_N56SplitTextExec'
 
 class Kernel:
@@ -90,7 +92,8 @@ class Kernel:
         return segs
 
     def symbols(self):
-        process = subprocess.run(['nm', '-n', str(self.path)], capture_output=True, text=True, check=True)
+        process = subprocess.run([nm_binary(), '-n', str(self.path)],
+                                 capture_output=True, text=True, check=True)
         out = {}
         for line in process.stdout.splitlines():
             fields = line.split()

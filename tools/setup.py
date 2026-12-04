@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Fetch pinned upstream tools and build img4 for macOS."""
+"""Fetch pinned upstream tools and build img4 for macOS / Linux."""
 from pathlib import Path
+import argparse
 import configparser
 import platform
 import shutil
 import subprocess
 import sys
 
-from fetch_checkra1n import fetch as fetch_checkra1n
-
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+import n56_deps
+from fetch_checkra1n import fetch as fetch_checkra1n
 
 
 def run(*args, cwd=REPO):
@@ -27,6 +30,42 @@ def exclude_built(submodule, rules):
         exclude.write_text(current + "\n" + rules)
 
 
+def img4_build_args(system=None):
+    """Use Apple's CommonCrypto on macOS and OpenSSL on Linux."""
+    return ["COMMONCRYPTO=1"] if (system or platform.system()) == "Darwin" else []
+
+
+DEVICETREE_EXCLUDE = "*.o\n/devicetree-parse\n/devicetree-repack\n"
+
+
+def build_devicetree_tools(dtparse, system=None):
+    """Build only what the host needs; Linux has no Apple SDK/Foundation."""
+    exclude_built(dtparse, DEVICETREE_EXCLUDE)
+    if (system or platform.system()) == "Linux":
+        source_dir = Path(__file__).resolve().parent
+        for name in ("devicetree-parse", "devicetree-repack"):
+            source = source_dir / (name.replace("-", "_") + ".py")
+            target = dtparse / name
+            shutil.copy2(source, target)
+            target.chmod(0o755)
+    else:
+        run("make", "-C", str(dtparse), f"ARCH={platform.machine()}")
+
+
+def ensure_linux_gaster():
+    """SSHRD's Linux scripts expect gaster in their own tools directory."""
+    target = REPO / "tools/SSHRD_Script/Linux/gaster"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        source = REPO / "tools/dualra1n/binaries/Linux/gaster"
+        if not source.is_file():
+            raise FileNotFoundError(
+                "Linux Gaster missing; run setup again to fetch tools/dualra1n."
+            )
+        shutil.copy2(source, target)
+    target.chmod(0o755)
+
+
 def ensure_donors(checkra1n=True):
     """补齐 donors/ 与 Python 依赖：已存在的跳过。dualra1n 还没拉下来时先跑完整 setup。
     checkra1n=False：目标用不到 checkra1n（iOS 15 rootless），不下载。"""
@@ -38,12 +77,15 @@ def ensure_donors(checkra1n=True):
         shutil.copytree(source, apfs14, symlinks=True)
     if checkra1n:
         fetch_checkra1n()
-    if not (REPO / "tools/bin/pydeps").exists():
-        run(sys.executable, "-m", "pip", "install", "-q", "--target", "tools/bin/pydeps",
-            "-r", str(REPO / "requirements.txt"))
+    # pydeps 是生成物、不入库：标记里的 OS/CPU/Python ABI 或依赖清单变了就重装。
+    # 这样 macOS 会装自己的 libcapstone.dylib，而不是沿用 Linux 的 .so。
+    n56_deps.ensure_installed()
 
 
 def setup(checkra1n=True):
+    # Install requirements into tools/bin/pydeps first: this is distro-independent
+    # (pip --target), so Arch/Debian/Fedora don't need system Python packages.
+    print(n56_deps.ensure_installed() or "Python 依赖已就绪")
     modules = configparser.ConfigParser()
     modules.read(REPO / ".gitmodules")
     for name in ("SSHRD_Script", "img4lib", "devicetree-parse", "DyldExtractor", "gaster"):
@@ -56,8 +98,9 @@ def setup(checkra1n=True):
     if not (dualra1n / ".git").exists():
         url = modules['submodule "tools/dualra1n"']["url"]
         run("git", "clone", "--filter=blob:none", "--no-checkout", url, str(dualra1n))
-    run("git", "sparse-checkout", "set", "binaries/Darwin", "binaries/.licenses", "other/apfsios14",
-        cwd=dualra1n)
+    # 同一棵树要同时支持 macOS 和 Linux，两个平台的预编译工具都检出。
+    run("git", "sparse-checkout", "set", "binaries/Darwin", "binaries/Linux",
+        "binaries/.licenses", "other/apfsios14", cwd=dualra1n)
     entry = subprocess.check_output(
         ["git", "ls-files", "--stage", path], cwd=REPO, text=True
     )
@@ -69,22 +112,45 @@ def setup(checkra1n=True):
     img4lib = REPO / "tools/img4lib"
     run("git", "submodule", "update", "--init", "lzfse", cwd=img4lib)
     run("make", "-C", str(img4lib / "lzfse"))
-    run("make", "-C", str(img4lib), "COMMONCRYPTO=1")
+    run("make", "-C", str(img4lib), *img4_build_args())
     dtparse = REPO / "tools/devicetree-parse"
-    run("make", "-C", str(dtparse), f"ARCH={platform.machine()}")
-    exclude_built(dtparse, "*.o\n/devicetree-parse\n/devicetree-repack\n")
+    build_devicetree_tools(dtparse)
 
     # sshrd.sh downloads gaster only when this path is missing; that download is unreliable.
     gaster = REPO / "tools/gaster"
     target = REPO / "tools/SSHRD_Script/Darwin/gaster"
-    if not target.exists():
+    if platform.system() == "Linux":
+        from build_apfs_fuse import build as build_apfs_fuse
+        from build_ldid import build as build_ldid
+        build_apfs_fuse()
+        build_ldid()
+        ensure_linux_gaster()
+
+    elif not target.exists():
         run("make", "-C", str(gaster), "macos")
         exclude_built(gaster, "/gaster\n")
         shutil.copy2(gaster / "gaster", target)
 
     ensure_donors(checkra1n)
-    print("工具已就绪：tools/SSHRD_Script/Darwin、tools/dualra1n/binaries/Darwin、tools/img4lib/img4、donors/")
+    if platform.system() == "Linux":
+        print("工具已就绪：tools/SSHRD_Script/、tools/dualra1n/binaries/、tools/img4lib/img4、donors/")
+    else:
+        print("工具已就绪：tools/SSHRD_Script/Darwin、tools/dualra1n/binaries/Darwin、tools/img4lib/img4、donors/")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deps-only", action="store_true",
+                        help="只安装并校验当前 OS/Python 的 Python 依赖，不拉取工具/donor")
+    parser.add_argument("--host-only", action="store_true",
+                        help="兼容旧调用；完整 setup 本来就只准备宿主工具")
+    args = parser.parse_args(argv)
+    if args.deps_only:
+        print(n56_deps.ensure_installed() or "依赖已就绪，无需重装")
+        return 0
+    setup()
+    return 0
 
 
 if __name__ == "__main__":
-    setup()
+    sys.exit(main())
