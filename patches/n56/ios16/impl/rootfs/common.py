@@ -37,6 +37,22 @@ def os_root():
     return image("os")
 
 
+_ROOTFS = {}
+
+
+def rootfs(ipsw, entry):
+    """其他 IPSW 的 rootfs 只读挂载根目录。DMG 放 ipsw/cache/（与 ctx.rootfs_dmg 共用），已挂就复用。"""
+    if entry not in _ROOTFS:
+        dmg = REPO / "ipsw/cache" / entry
+        if not dmg.exists():
+            dmg.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(ipsw) as z, z.open(entry) as s, open(dmg.with_suffix(".part"), "wb") as d:
+                shutil.copyfileobj(s, d, 1 << 24)
+            dmg.with_suffix(".part").replace(dmg)
+        _ROOTFS[entry] = Path(dmgs.reusable(dmg) or dmgs.attach(dmg, CACHE / "mnt" / dmg.stem))
+    return _ROOTFS[entry]
+
+
 def sign(path, metadata=PRESERVE_METADATA):
     """A8 内核只认 4K 页签名（宿主 codesign 默认可能给 16K）。返回 cdhash。"""
     subprocess.run(["codesign", "-s", "-", "-f", "--pagesize", "4096", metadata, str(path)],

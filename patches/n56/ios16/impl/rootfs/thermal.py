@@ -7,23 +7,16 @@
 
 产物和 thermal.cdhashes 在 ipsw/cache/derived/ios16-20H392/rootfs/，probe.build_tc 会并入 TC。
 """
-import subprocess
-
-from patches.n56.ios16.impl.rootfs.common import OUT, REPO, os_root, put, sign
+from patches.n56.ios16.impl.rootfs.common import OUT, REPO, os_root, put, rootfs, sign
 
 DAEMON = "usr/libexec/thermalmonitord"
 NATIVE = "System/Library/Watchdog/ThermalMonitor.bundle/ThermalMonitor"
 NATIVE_IPSW = REPO / "ipsw/iPhone_5.5_12.5.8_16H88_Restore.ipsw"
-NATIVE_DIR = OUT / "thermal-native"
+NATIVE_ROOTFS = "038-87140-057.dmg"
 
 
 def _native():
-    path = next(NATIVE_DIR.glob(f"*/{NATIVE}"), None)
-    if path is None:
-        subprocess.run(["ipsw", "extract", "--files", "--pattern", f".*{NATIVE}$",
-                        "-o", str(NATIVE_DIR), str(NATIVE_IPSW)], check=True, capture_output=True)
-        path = next(NATIVE_DIR.glob(f"*/{NATIVE}"))
-    return path.read_bytes()
+    return (rootfs(NATIVE_IPSW, NATIVE_ROOTFS) / NATIVE).read_bytes()
 
 
 def build():

@@ -27,10 +27,10 @@ import struct
 import subprocess
 from pathlib import Path
 
-from patches.n56.ios16.impl.rootfs.common import OUT, REPO, put, system_a
+from patches.n56.ios16.impl.rootfs.common import OUT, REPO, put, rootfs, system_a
 
-SOURCE_CACHE = REPO / "ipsw/cache/derived/ios15-19H422/j96dsc/19H422__iPad5,1_2_3_4/dyld_shared_cache_arm64"
 IPAD15 = REPO / "ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw"
+IPAD15_ROOTFS = "098-68727-067.dmg"
 IOS_CACHE = REPO / "ipsw/cache/derived/ios16-20H392/dyld4k/dyld_shared_cache_arm64"
 LIBRARY = "/System/Library/MediaCapture/H6ISP.mediacapture"
 ADC = "System/Library/PrivateFrameworks/H6ISPServices.framework/adc-athena.bin.gz"
@@ -40,10 +40,7 @@ WORK = OUT / "camera"
 
 
 def _source_cache():
-    if not SOURCE_CACHE.exists():
-        subprocess.run(["ipsw", "extract", "--dyld", "--dyld-arch", "arm64", "-o",
-                        str(SOURCE_CACHE.parent.parent), str(IPAD15)], check=True, capture_output=True)
-    return SOURCE_CACHE
+    return rootfs(IPAD15, IPAD15_ROOTFS) / "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 
 
 def _sign(path):
@@ -153,14 +150,15 @@ def build_plugin():
     original_rebuild = getattr(runtime_libraries.rebuild, "func", runtime_libraries.rebuild)
     results = {}
     try:
-        with CacheIndex(_source_cache()) as source, CacheIndex(IOS_CACHE) as target:
+        source_cache = _source_cache()
+        with CacheIndex(source_cache) as source, CacheIndex(IOS_CACHE) as target:
             for path, skip in LIBRARIES:
                 missing = [l["path"] for l in source.images[path].loads if l["path"] not in target.images]
                 if missing:
                     raise ValueError(f"{path}: 16 cache 缺依赖 {missing}")
                 runtime_libraries.rebuild = functools.partial(original_rebuild, skip_sections=skip,
                                                               nearest_export=True)
-                extracted = derive.extract(SOURCE_CACHE, tool, path, WORK / "plugin" / "extracted")
+                extracted = derive.extract(source_cache, tool, path, WORK / "plugin" / "extracted")
                 entry = derive.build_one(path, extracted, WORK / "plugin" / "libraries", WORK / "plugin",
                                          source, target, derive.Resolver(source))
                 binary = _local(path)

@@ -5,13 +5,12 @@ oscard 注册监听后主动查询 AppleOscarFirmware，并继续处理 IOKit �
 """
 import plistlib
 import struct
-import subprocess
-import tempfile
 from pathlib import Path
 
-from patches.n56.ios16.impl.rootfs.common import OUT, REPO, personalized_preboot, put, sign
+from patches.n56.ios16.impl.rootfs.common import OUT, REPO, personalized_preboot, put, rootfs, sign
 
 J96_IPSW = REPO / "ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw"
+J96_ROOTFS = "098-68727-067.dmg"
 FIRMWARE = "usr/standalone/firmware/oscar/coremotion-oscar2-iphone7.image"
 DAEMON = "usr/libexec/oscard"
 PLIST = "System/Library/LaunchDaemons/com.apple.oscard.plist"
@@ -50,12 +49,8 @@ def patch_cold_start(source):
 
 
 def _extract():
-    with tempfile.TemporaryDirectory() as tmp:
-        pattern = "^(" + "|".join(f.replace(".", r"\.") for f in FILES) + ")$"
-        subprocess.run(["ipsw", "extract", "--files", "--pattern", pattern, "-o", tmp, str(J96_IPSW)],
-                       check=True, capture_output=True)
-        root = next(Path(tmp).iterdir())
-        return {f: (root / f).read_bytes() for f in FILES}
+    root = rootfs(J96_IPSW, J96_ROOTFS)
+    return {f: (root / f).read_bytes() for f in FILES}
 
 
 def _boot_job(data):
