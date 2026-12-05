@@ -75,6 +75,8 @@ Put the device in DFU, identify its partitions, then create and install a system
 sudo .venv/bin/python refract.py all --system new:16
 # Later boots:
 .venv/bin/python refract.py boot --system 16-1
+# Jailbreak safe mode (this boot skips rc.d and jailbreak LaunchDaemons):
+.venv/bin/python refract.py boot --system 16-1 --safe-mode
 # Local web UI; writing stages need sudo:
 sudo .venv/bin/python gui.py
 ```

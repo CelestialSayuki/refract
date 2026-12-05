@@ -75,6 +75,8 @@ source .venv/bin/activate
 sudo .venv/bin/python refract.py all --system new:16
 # 之後開機：
 .venv/bin/python refract.py boot --system 16-1
+# 越獄安全模式（本次開機不跑 rc.d、不載入越獄常駐程式）：
+.venv/bin/python refract.py boot --system 16-1 --safe-mode
 # 本機網頁介面，寫入階段需要 sudo：
 sudo .venv/bin/python gui.py
 ```

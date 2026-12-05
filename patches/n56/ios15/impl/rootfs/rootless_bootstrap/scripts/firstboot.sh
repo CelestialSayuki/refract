@@ -33,4 +33,16 @@ fi
 /var/jb/usr/libexec/n56-rootless-runtime start --binding "$BASE/binding.json" --package "$BASE/package.identity" \
     || echo 'n56 rootless: runtime start failed (continuing)'
 /var/jb/bin/sh "$STATE/setup-ssh.sh" || echo 'n56 rootless: ssh setup failed (continuing)'
+# 越狱开机：跑 rc.d、加载越狱 LaunchDaemons（palera1n 由 launchd hook 在开机早期做，这里由开机脚本补做）；
+# refract.py boot --safe-mode（boot-args 带 refract_safe=1）时都跳过，sshd 照常（palera1n 安全模式也保留 sshd）
+case " $(sysctl -n kern.bootargs 2>/dev/null) " in
+*" refract_safe=1 "*)
+    echo 'n56 rootless: safe mode, skipping rc.d and LaunchDaemons' ;;
+*)
+    for script in /var/jb/etc/rc.d/*; do
+        if [ -x "$script" ]; then "$script" || echo "n56 rootless: $script failed"; fi
+    done
+    /var/jb/usr/libexec/n56-binpack/bin/launchctl bootstrap system /var/jb/Library/LaunchDaemons || true ;;
+esac
+
 echo 'n56 rootless: firstboot done'

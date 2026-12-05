@@ -49,6 +49,19 @@ if [ -d /Applications/loader.app ] && [ ! -e /private/var/.n56-loader-registered
             touch /private/var/.n56-loader-registered
     ) &
 fi
+# 越狱开机（照 checkra1n）：先跑 /etc/rc.d（tweak 注入器在这里挂进 launchd），再加载 /Library/LaunchDaemons；
+# 本脚本 KeepAlive 会重跑，每次开机只做一次。refract.py boot --safe-mode（boot-args 带 refract_safe=1）时跳过
+if [ ! -e /private/var/run/n56-jb-boot ]; then
+    touch /private/var/run/n56-jb-boot
+    if /binpack/usr/bin/n56-bootarg refract_safe=1; then
+        echo 'n56: safe mode, skipping /etc/rc.d and /Library/LaunchDaemons'
+    else
+        for script in /etc/rc.d/*; do
+            if [ -x "$script" ]; then "$script" || echo "n56: $script failed"; fi
+        done
+        /binpack/bin/launchctl load /Library/LaunchDaemons
+    fi
+fi
 if [ ! -s /private/var/dropbear_rsa_host_key ]; then
     /binpack/usr/bin/dropbearkey -t rsa -f /private/var/dropbear_rsa_host_key || exit 1
 fi
@@ -56,17 +69,18 @@ exec /binpack/usr/sbin/dropbear -F -E -p 127.0.0.1:44 -S /binpack/bin/bash -r /p
 """
 
 
-def _build_info_helper(helper):
-    """Build and ad-hoc sign n56-jb-info; Linux needs no iPhoneOS SDK."""
-    source = Path(REPO) / "tools/n56-jb-info.c"
+def _build_helper(name, helper, entitlements=None):
+    """Build and ad-hoc sign tools/<name>.c; Linux needs no iPhoneOS SDK."""
+    source = Path(REPO) / f"tools/{name}.c"
     if sys.platform == "darwin":
         sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
         run(["clang", "-arch", "arm64", "-isysroot", sdk, "-miphoneos-version-min=14.0", "-Os",
              str(source), "-o", str(helper)])
     else:
         iosbuild.build_macho(source, helper, min_version="14.0", optimize="-Os")
+    extra = ["--entitlements", str(Path(REPO) / entitlements)] if entitlements else []
     run(["codesign", "-s", "-", "-f", "--digest-algorithm=sha1,sha256", "--pagesize", "4096",
-         "--entitlements", str(Path(REPO) / "tools/n56-jb-info.entitlements"), str(helper)])
+         *extra, str(helper)])
 
 
 def prepare(ctx):
@@ -86,8 +100,8 @@ def prepare(ctx):
     script = root / "binpack/n56-init.sh"
     script.write_text(INIT)
     script.chmod(0o755)
-    helper = root / "binpack/usr/bin/n56-jb-info"
-    _build_info_helper(helper)
+    _build_helper("n56-jb-info", root / "binpack/usr/bin/n56-jb-info", "tools/n56-jb-info.entitlements")
+    _build_helper("n56-bootarg", root / "binpack/usr/bin/n56-bootarg")
     daemon = {
         "Label": LABEL,
         "ProgramArguments": ["/binpack/bin/bash", "--noprofile", "--norc", "/binpack/n56-init.sh"],

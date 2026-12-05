@@ -26,6 +26,19 @@ if [ -e /.n56-cydia-pending ]; then
             touch /.bootstrapped && rm -f /.n56-cydia-pending
     ) &
 fi
+# 越狱开机（照 checkra1n）：先跑 /etc/rc.d（tweak 注入器在这里挂进 launchd），再加载 /Library/LaunchDaemons；
+# 本脚本 KeepAlive 会重跑，每次开机只做一次。refract.py boot --safe-mode（boot-args 带 refract_safe=1）时跳过
+if [ ! -e /private/var/run/n56-jb-boot ]; then
+    touch /private/var/run/n56-jb-boot
+    if /binpack/usr/bin/n56-bootarg refract_safe=1; then
+        echo 'n56: safe mode, skipping /etc/rc.d and /Library/LaunchDaemons'
+    else
+        for script in /etc/rc.d/*; do
+            if [ -x "$script" ]; then "$script" || echo "n56: $script failed"; fi
+        done
+        /binpack/bin/launchctl load /Library/LaunchDaemons
+    fi
+fi
 if [ ! -s /private/var/dropbear_rsa_host_key ]; then
     /binpack/usr/bin/dropbearkey -t rsa -f /private/var/dropbear_rsa_host_key || exit 1
 fi
@@ -54,6 +67,9 @@ def prepare(ctx):
                 min_version="13.0", optimize="-Os")
     run(["codesign", "-s", "-", "-f", "--digest-algorithm=sha1,sha256", "--pagesize", "4096",
          "--entitlements", str(Path(REPO) / "tools/n56-jb-info.entitlements"), str(helper)])
+    bootarg = root / "binpack/usr/bin/n56-bootarg"
+    build_macho(Path(REPO) / "tools/n56-bootarg.c", bootarg, min_version="13.0", optimize="-Os")
+    run(["codesign", "-s", "-", "-f", "--digest-algorithm=sha1,sha256", "--pagesize", "4096", str(bootarg)])
     daemon = {
         "Label": LABEL,
         "ProgramArguments": ["/binpack/bin/bash", "--noprofile", "--norc", "/binpack/n56-init.sh"],

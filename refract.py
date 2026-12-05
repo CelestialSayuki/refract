@@ -106,6 +106,8 @@ def build_parser():
     p.add_argument("--allow-manual", action="store_true", help="执行 manual 的 patch")
     p.add_argument("--dry-run", action="store_true", help="只演练，不碰设备/不产出")
     p.add_argument("--no-identity-check", action="store_true", help="boot 时不校验设备身份")
+    p.add_argument("--safe-mode", action="store_true",
+                   help="越狱安全模式：本次开机不跑 rc.d、不加载越狱 LaunchDaemons（boot-args 加 refract_safe=1，不记入系统）")
     return p
 
 
@@ -247,6 +249,8 @@ def make_flow(args):
         args.features = args.with_features = args.without_features = None
     if args.bootargs:
         ctx.t["bootargs"] = args.bootargs
+    if args.safe_mode:
+        ctx.t["bootargs"] += " refract_safe=1"
     if args.data_protection:
         if args.data_protection not in ctx.t.get("data_protection_modes", ("none", "encrypted")):
             log.die(f"{ctx.t['name']} 使用 encrypted Data")

@@ -77,6 +77,8 @@ Python 依赖不入库：`tools/bin/pydeps/` 由 `tools/setup.py` 按当前系�
 sudo .venv/bin/python refract.py all --system new:16
 # 之后开机：
 .venv/bin/python refract.py boot --system 16-1
+# 越狱安全模式（本次开机不跑 rc.d、不加载越狱守护进程）：
+.venv/bin/python refract.py boot --system 16-1 --safe-mode
 # 本地网页界面，写盘阶段需要 sudo：
 sudo .venv/bin/python gui.py
 ```

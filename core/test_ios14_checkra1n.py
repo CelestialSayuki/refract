@@ -24,7 +24,7 @@ class Checkra1nHelperTests(unittest.TestCase):
                     mock.patch.object(checkra1n.iosbuild, "build_macho",
                                       side_effect=lambda *args, **kwargs: builds.append((args, kwargs))), \
                     mock.patch.object(checkra1n, "run", side_effect=fake_run):
-                checkra1n._build_info_helper(helper)
+                checkra1n._build_helper("n56-jb-info", helper, "tools/n56-jb-info.entitlements")
         return commands, builds, xcrun
 
     def test_linux_cross_builds_without_xcrun(self):

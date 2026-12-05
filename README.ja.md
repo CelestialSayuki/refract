@@ -75,6 +75,8 @@ checkra1n のダウンロードで `CERTIFICATE_VERIFY_FAILED` が出る場合�
 sudo .venv/bin/python refract.py all --system new:16
 # 以降の起動：
 .venv/bin/python refract.py boot --system 16-1
+# 脱獄セーフモード（今回の起動では rc.d と脱獄 LaunchDaemons を読み込まない）：
+.venv/bin/python refract.py boot --system 16-1 --safe-mode
 # ローカル Web UI（書き込みを伴う段階には sudo が必要）：
 sudo .venv/bin/python gui.py
 ```
