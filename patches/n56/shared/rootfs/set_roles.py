@@ -11,6 +11,7 @@ class RootfsSetRoles(Patch):
     feature = "core"
     scope = "device"
     requires = ("rootfs.finish",)
+    last = True          # apply() 里 installation.close() 卸载 System/Data，必须是 finalize 最后一步
     note = "设置目标 System/Data role"
 
     def apply(self, ctx, art=None):
