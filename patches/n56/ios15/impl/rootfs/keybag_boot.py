@@ -146,6 +146,12 @@ def framework_proof(raw, patched=False):
     if normalized[at:at + 4] != expected:
         raise ValueError("native12 MKB preserve-BAG1 arg5 instruction mismatch")
     normalized[at:at + 4] = bytes.fromhex(point["before"])
+    if patched:
+        # systembag.patch_framework 还会 NOP 掉两处 volume cookie 复用分支
+        for off, before in systembag.FORCE_NEW_VOLUME_COOKIE:
+            if normalized[off:off + 4] != systembag.NOP:
+                raise ValueError("native12 MKB volume-cookie NOP mismatch")
+            normalized[off:off + 4] = before
     for section in p["text_sections"]:
         lo, size = section["offset"], section["size"]
         if _sha(normalized[lo:lo + size]) != section["sha256"]:
