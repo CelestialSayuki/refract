@@ -490,8 +490,11 @@ class Flow:
             log.log("等待后台 KC 构建…")
             self._parts.result()
             return lzss
-        if not os.path.exists(lzss) or "KC" in self._stale_components():
-            self._refresh_components(["KC"])
+        stale = self._stale_components()
+        if not os.path.exists(lzss) or "KC" in stale:
+            # 16 的 KC 移植步骤要核对本次 DT（工作目录 DeviceTree.jsonc）：单独跑 patch-rootfs 时
+            # build 还没跑过，DT 缺失或过期就一起建（_refresh_components 按 DT→KC 顺序）
+            self._refresh_components(["DT", "KC"] if "DT" in stale else ["KC"])
         return lzss
 
     def _pack_kc(self, raw, out):
