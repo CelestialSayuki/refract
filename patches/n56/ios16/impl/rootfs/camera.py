@@ -174,14 +174,14 @@ def build_plugin():
 
 
 def build_config(ctx):
-    """N56 12 原生能力表（SystemA）→ CMCapture.framework/N56；adc-athena 与 15 J96 / 12 N56 逐字节相同。"""
+    """N56 12 原生能力表（SystemA）→ CMCapture.framework/N56；adc-athena 与 15 J96 / 12 N56 逐字节相同，取自 iPad 15 rootfs。"""
     from patches.n56.shared.impl.rootfs.camera_config import FILENAMES, convert
     local = WORK / "config"
     local.mkdir(parents=True, exist_ok=True)
     native = {name: system_a(ctx, f"{NATIVE}/{name}") for name in FILENAMES}
     (local / FILENAMES[0]).write_bytes(convert(native[FILENAMES[0]]))
     (local / FILENAMES[1]).write_bytes(native[FILENAMES[1]])
-    (local / "adc-athena.bin.gz").write_bytes(system_a(ctx, ADC))
+    (local / "adc-athena.bin.gz").write_bytes((rootfs(IPAD15, IPAD15_ROOTFS) / ADC).read_bytes())
     return local
 
 
