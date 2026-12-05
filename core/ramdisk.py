@@ -443,11 +443,17 @@ class Ramdisk:
         mounts = self.sh("/sbin/mount", check=False).decode(errors="replace").splitlines()
         writable = next((point for point in ("/mnt6", "/mnt7")
                          if any(f" on {point} (" in line and "read-only" not in line for line in mounts)), None)
-        mounted_here = False
+        mounted_here = remount_ro = False
         if writable is None:
             slot = getattr(self.ctx, "slot", None) or {}
-            self.mount(slot.get("system") or self.ctx.t["mounts"]["system_b"], "/mnt6")
-            writable, mounted_here = "/mnt6", True
+            system = slot.get("system") or self.ctx.t["mounts"]["system_b"]
+            if system is not None:
+                self.mount(system, "/mnt6")
+                writable, mounted_here = "/mnt6", True
+            else:
+                # 没有指定系统（slots identify 等设备会话）：借 s1 暂存，ensure_sep 已把它只读挂在 /mnt1
+                self.sh("/sbin/mount -u -w /mnt1")
+                writable, remount_ro = "/mnt1", True
         staged = f"{writable}/.n56-sep-firmware.img4"
         try:
             self._deploy_file(local, staged)
@@ -456,6 +462,8 @@ class Ramdisk:
             self.sh(f'rm -f "{staged}"', check=False)
             if mounted_here:
                 self.sh("/sbin/umount /mnt6", check=False)
+            if remount_ro:
+                self.sh("/sbin/mount -u -r /mnt1", check=False)
 
     # ---- tar 落盘 ----
     def deploy_tar_bytes(self, tar_bytes, dest_mnt):

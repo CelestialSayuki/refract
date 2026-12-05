@@ -99,6 +99,10 @@ def _device_flow(workdir="device", rebind=False):
     try:
         flow.ramdisk()
         bind_identity(flow.rd, rebind=rebind)
+        # 设备会话也可能要加载 SEP（识别加密卷等）：s1 已清空时固件只能从 donor 快照取
+        state = _state()
+        if donor_ready(state):
+            ctx.donor_dir = _donor_dir(state)
     except BaseException:
         flow.close()
         raise
