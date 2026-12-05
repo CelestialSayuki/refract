@@ -26,7 +26,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 
 #define SELF_PATH "/usr/lib/n56-systemhook.dylib"   /* System 卷；注入给子进程用这个路径 */
-#define JB_PREFIX "/var/jb"
+#ifndef JB_PREFIX
+#define JB_PREFIX "/var/jb"                          /* rootless；rootful 构建时 -DJB_PREFIX="" */
+#endif
 #define TWEAK_DIR JB_PREFIX "/usr/lib/TweakInject"
 #define INSERT_KEY "DYLD_INSERT_LIBRARIES"
 
@@ -61,6 +63,9 @@ static bool path_blacklisted(const char *path)
         "/usr/sbin/cfprefsd",
         "/usr/libexec/keybagd",
         "/usr/libexec/sandboxd",
+        "/usr/libexec/init_data_protection",   /* iOS15 加密 Data 解锁链，别碰 */
+        "/usr/libexec/launchd_cache_loader",
+        "/sbin/mount",
         "/sbin/launchd",                  /* 已由 LC_LOAD_WEAK_DYLIB 载入，无需再插 */
         NULL,
     };

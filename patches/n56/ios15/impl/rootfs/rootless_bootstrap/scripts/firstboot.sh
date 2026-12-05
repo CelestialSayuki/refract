@@ -6,6 +6,12 @@ BASE=/.n56-bootstrap/rootless
 IFS= read -r PACKAGE_ID < "$BASE/package.identity"
 STATE=/var/jb/.n56
 mkdir -p "$STATE"
+# tweak 注入运行时（ellekit）：refract 把它放在 System 的 /usr/lib/n56-tweaks 暂存区，
+# Data 挂上后（即此刻）拷到 /var/jb（systemhook 与 tweak 依赖在这里找 libellekit/CydiaSubstrate）。只做一次。
+if [ -d /usr/lib/n56-tweaks ] && [ ! -f "$STATE/ellekit-staged" ]; then
+    cp -a /usr/lib/n56-tweaks/. /var/jb/ 2>/dev/null && : > "$STATE/ellekit-staged" \
+        || echo 'n56 rootless: ellekit stage failed (continuing)'
+fi
 # stage0 creates the Data preboot path with plain `mkdir -p`; OpenPAM refuses modules
 # under any non-root-owned or group/other-writable ancestor, which kills sshd/sudo auth.
 IFS= read -r DIR < "$BASE/expected-root"
