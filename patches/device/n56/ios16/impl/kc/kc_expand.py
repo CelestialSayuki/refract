@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 
 from patches.device.n56.impl.kc.j96.kext_layout import prelink_text_chain
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 E = 0x100000          # __PLK_TEXT_EXEC 增量
 P = 0x60000           # __PRELINK_TEXT 增量

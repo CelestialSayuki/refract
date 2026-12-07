@@ -14,7 +14,7 @@ import json
 import struct
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 SITE = 0xfffffff0065da448
 OLD = 0xb4001ab7                  # cbz x23, 0xfffffff0065da79c

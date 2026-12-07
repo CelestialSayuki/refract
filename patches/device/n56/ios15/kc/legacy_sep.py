@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from core.patch import Patch
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from patches.device.n56.ios15.impl.kc.legacy_sep import build
 
 

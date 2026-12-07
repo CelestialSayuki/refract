@@ -16,7 +16,7 @@ import json
 import struct
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 EDITS = (
     (0xfffffff005f66a48, 0x37680100, 0xd503201f),   # tbnz w0, #13 → nop（管理器按不支持 TRM）

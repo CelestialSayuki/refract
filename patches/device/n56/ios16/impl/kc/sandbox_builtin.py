@@ -12,7 +12,7 @@ import json
 import struct
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 NO_PROFILE = 0xfffffff0065dab2c   # x1 == 0 分支：无 profile
 KILL = 0xfffffff0065daf9c         # adrp/add x8 报错文本 → 杀进程

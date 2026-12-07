@@ -15,7 +15,7 @@ build 里核对）；其余三条 nfc,secondary,spmi、nfc,primary,spmi、nfc,se
 import json
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 from .transplant.apply import transplant_kext
 

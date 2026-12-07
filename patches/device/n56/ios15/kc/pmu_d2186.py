@@ -4,7 +4,7 @@ from pathlib import Path
 
 from core.patch import Patch
 from patches.device.n56.ios15.impl.kc.pmu import adapt
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 
 class Pmu(Patch):

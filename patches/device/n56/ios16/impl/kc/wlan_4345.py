@@ -21,7 +21,7 @@ from pathlib import Path
 
 from core.assembly import assemble
 from patches.device.n56.impl.kc.j96 import wifi as wifi15
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from patches.device.n56.impl.kc.wifi import hashstore_patch as shared
 from .sep_support import allocate, branch
 

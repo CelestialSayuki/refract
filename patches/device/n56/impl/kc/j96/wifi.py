@@ -18,7 +18,7 @@ from pathlib import Path
 import struct
 import xml.etree.ElementTree as ET
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from patches.device.n56.impl.kc.wifi import hashstore_patch as shared
 
 BUNDLE = "com.apple.driver.AppleBCMWLANFirmware.Hashstore"

@@ -18,7 +18,7 @@ personality 不改：Tigris IONameMatch=charger,sn2400 / IOProviderClass=AppleAR
 import json
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 from patches.device.n56.impl.dt.dt_patch import load_jsonc
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())

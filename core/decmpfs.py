@@ -23,8 +23,10 @@ XATTR_SHOWCOMPRESSION = 0x0020
 DECMPFS = b"com.apple.decmpfs"
 RESOURCE_FORK = b"com.apple.ResourceFork"
 MAGIC = b"N56DECMP1\n"
-# 已在 iOS 12.5.8 ramdisk 上实测写入并读回一致的类型：4 = zlib 放资源分支，9 = 未压缩放属性。
-VERIFIED_TYPES = frozenset({4, 9})
+# 宿主内核 AppleFSCompressionTypeZlib 声明提供的类型（iOS 12.5.8 与 15.8.8 相同）：3/4 zlib、7/8 LZVN、
+# 11/12 LZFSE（单数放属性，双数放资源分支）、9/10 未压缩。写入后逐个读回核对 sha256。
+# 4、9 已在 iOS 12.5.8 ramdisk 上实测。
+VERIFIED_TYPES = frozenset({3, 4, 7, 8, 9, 10, 11, 12})
 
 _libc = ctypes.CDLL(None, use_errno=True)
 _libc.getxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t,
@@ -48,6 +50,12 @@ def _xattr(path, name):
     if _libc.getxattr(raw, name, buf, size, 0, options) != size:
         return None
     return buf.raw
+
+
+def kind(path):
+    """透明压缩类型（decmpfs 头里的 type）；未压缩返回 0。"""
+    header = _xattr(path, DECMPFS)
+    return struct.unpack_from("<I", header, 4)[0] if header and header[:4] == b"fpmc" else 0
 
 
 def raw_compressed(path, st=None):

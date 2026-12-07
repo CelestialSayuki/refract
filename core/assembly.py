@@ -17,9 +17,10 @@ def _compiler():
     return clang
 
 
-def assemble(source, output):
+def assemble(source, output, defines=None):
+    flags = [f"-D{k}" if v is None else f"-D{k}={v}" for k, v in (defines or {}).items()]
     run([_compiler(), "-target", "aarch64-none-elf", "-c", "-x", "assembler-with-cpp",
-         str(source), "-o", str(output)])
+         *flags, str(source), "-o", str(output)])
     obj = output.read_bytes()
     section_offset = struct.unpack_from("<Q", obj, 40)[0]
     section_size, count, names_index = struct.unpack_from("<HHH", obj, 58)

@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import struct
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 APFS = "com.apple.filesystems.apfs"
 VERSION = "2142.140.9"

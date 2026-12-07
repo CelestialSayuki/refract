@@ -17,7 +17,7 @@ import struct
 from pathlib import Path
 
 from patches.device.n56.impl.kc.j96 import vibration as v15
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from patches.device.n56.impl.kc.vibration.transplant import BUNDLE
 
 from .transplant.apply import transplant_kext

@@ -8,7 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from . import sep_credential, sep_endpoint
 from .sep_contract import interface
 from .sep_verify import verify

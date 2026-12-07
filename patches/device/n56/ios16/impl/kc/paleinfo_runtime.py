@@ -13,7 +13,7 @@ import struct
 from pathlib import Path
 
 from core.assembly import assemble
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from .sep_support import allocate, branch
 
 SOURCE = Path(__file__).resolve().parents[3] / "ios15/impl/kc/paleinfo_runtime.S"

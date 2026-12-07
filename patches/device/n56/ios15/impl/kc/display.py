@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import re
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from patches.device.n56.impl.kc.kext import transplant
 from patches.device.n56.impl.kc.sn2400.port import check_region
 

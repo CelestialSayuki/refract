@@ -59,8 +59,9 @@ class DecmpfsTests(unittest.TestCase):
         return struct.unpack_from("<I", header, 4)[0]
 
     def test_unverified_types_stay_in_tar(self):
-        self.assertNotIn(self.kind(), decmpfs.VERIFIED_TYPES)
-        tar, compressed = decmpfs.split_tree(self.root)
+        self.kind()
+        with patch.object(decmpfs, "VERIFIED_TYPES", frozenset()):
+            tar, compressed = decmpfs.split_tree(self.root)
         self.assertEqual(compressed, [])
         self.assertIn("sub/big.txt", tar)
 

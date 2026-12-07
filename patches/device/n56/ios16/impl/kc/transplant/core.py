@@ -22,7 +22,7 @@ import tempfile
 
 import numpy as np
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 KERNEL = "kernel"
 EXEC = 4

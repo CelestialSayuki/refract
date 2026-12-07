@@ -10,7 +10,7 @@ import hashlib
 import json
 import struct
 from core.assembly import assemble
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from patches.device.n56.impl.kc.j96.palera1n import protected_caves
 from .sep_support import branch
 

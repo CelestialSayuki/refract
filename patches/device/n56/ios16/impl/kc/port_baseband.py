@@ -28,7 +28,7 @@ import json
 import struct
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 from .transplant.apply import _alloc, _claims, transplant_kext
 from .transplant.core import KC

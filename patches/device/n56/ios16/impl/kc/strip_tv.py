@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 REMOVE = {
     "com.apple.driver.AppleANXDPTX": "tvOS HDMI/DP 发送器，personality 全是 displayport/lpdp-phy,*，N56 DT 无此节点",

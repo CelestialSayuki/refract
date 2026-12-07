@@ -12,7 +12,7 @@ import struct
 import subprocess
 
 from core import iosbuild
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from .mesa_payload import Payload
 from .sep_biometric import publish
 from .mesa_gt import ORIGINAL as GT_TRANSACT_ORIGINAL, TRANSACT as GT_TRANSACT, a8_isa, verify_v2

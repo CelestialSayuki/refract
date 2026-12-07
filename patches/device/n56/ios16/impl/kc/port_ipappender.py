@@ -15,7 +15,7 @@ personality 不改：AppleIPAppender 的 IOProviderClass=IOResources、IOResourc
 import json
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 from .transplant.apply import donor_8plus, transplant_kext
 

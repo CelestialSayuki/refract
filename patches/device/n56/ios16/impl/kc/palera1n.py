@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from core.host import architecture_issue
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from patches.device.n56.impl.kc.j96.palera1n import (
     differences, merge_bytes, intervals, gaps, declarations, protected_caves,
     cave_literals, relativize_cave_literals, _adrp_add_br, digest, number, dump,

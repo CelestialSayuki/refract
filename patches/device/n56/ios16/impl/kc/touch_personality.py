@@ -15,7 +15,7 @@ tvOS 内核里没有 AppleChestnutDisplayPMU，需另行移植（N66 15 内核�
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 KEXT = "com.apple.driver.AppleMultitouchSPI"
 KEY = "AppleMultitouchSPI - C1,N56"

@@ -7,7 +7,7 @@ import struct
 from pathlib import Path
 
 from core.assembly import assemble
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from .sep_support import allocate, branch
 
 SITE = 0xfffffff005f9d704          # mov x24, x0（getObject 之后）

@@ -30,7 +30,7 @@ import json
 import struct
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 from .transplant import align
 from .transplant.align import auto_overrides

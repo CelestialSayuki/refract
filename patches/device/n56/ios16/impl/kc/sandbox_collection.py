@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from patches.device.n56.ios16.impl.kc.sandbox_platform import _adrp, _ios_kernel
 from patches.device.n56.ios16.impl.kc.sep_support import allocate
 from patches.device.n56.ios16.impl.kc.strip_tv import _targets

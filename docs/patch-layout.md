@@ -14,7 +14,7 @@ devices/<设备>.py        机型：硬件、原机系统 native、原机分区 
 systems/<系统>.py        系统本身：版本、卷命名、越狱方式、Data 保护
 ports/<设备>.py          设备装各系统：donor 来源、patch_groups、hooks、补丁基底、默认功能
 patches/
-  lib/                   工具库（不注册补丁）：KC 打包、代码洞、dyld cache 编辑、arm64e 改写、palera1n/Cydia 上游包、systembag
+  lib/                   工具库（不注册补丁）：内核 Mach-O 读取、KC 打包、代码洞、LSE 陷入模拟、dyld cache 编辑、arm64e 改写、palera1n/Cydia 上游包、systembag
   shared/                跨设备、跨系统的补丁（如 set_roles、kernelcache、apticket）
   system/<系统>/         某系统、与设备无关（如 system/ios15 的越狱用户态与 launchd 合成器）
   device/<设备>/         某设备、与系统无关：原机材料、移植算法、donor 白名单

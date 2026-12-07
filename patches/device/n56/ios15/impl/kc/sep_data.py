@@ -229,7 +229,7 @@ def adapt(kernel, work):
 
 if __name__ == "__main__":
     import argparse
-    from patches.device.n56.impl.common.macho import Kernel
+    from patches.lib.kernel import Kernel
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)

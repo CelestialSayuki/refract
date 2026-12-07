@@ -12,7 +12,7 @@ from pathlib import Path
 
 import capstone
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 from patches.device.n56.impl.kc.sn2400.port import relocate_code
 from .sep_support import allocate, assemble_sep, fix_call, put_branch
 from .sks_contract import ALIGN, BUILD, MODERN, STOCK, V0, V0_DONOR

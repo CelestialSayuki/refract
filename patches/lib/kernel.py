@@ -3,11 +3,21 @@ from pathlib import Path
 import base64
 import struct
 import subprocess
+import platform
+import shutil
 import xml.etree.ElementTree as ET
 
-from ..kc.sn2400.macho import nm_binary
+SPLIT_KEY = '_RefractSplitTextExec'
 
-SPLIT_KEY = '_N56SplitTextExec'
+
+def nm_binary():
+    """GNU nm cannot read arm64 Mach-O; prefer llvm-nm on Linux hosts."""
+    candidates = ('nm', 'llvm-nm') if platform.system() == 'Darwin' else ('llvm-nm', 'nm')
+    for candidate in candidates:
+        if shutil.which(candidate):
+            return candidate
+    return candidates[-1]
+
 
 class Kernel:
     def __init__(self, path):
@@ -130,3 +140,17 @@ class Kernel:
                 if s['vs']:
                     out.append((s['vm'], s['vm'] + s['vs'], bundle + '/' + s['name']))
         return out
+
+
+def text_refs(kernel, target, segment="__TEXT_EXEC"):
+    """segment 里 adrp xN + add xN, xN 指向 target 的位置（adrp 的地址）。"""
+    import numpy as np
+    seg = next(g for g in kernel.segs if g["name"] == segment)
+    base, raw = seg["vm"], kernel.read(seg["vm"], seg["fs"])
+    w = np.frombuffer(raw[:len(raw) // 4 * 4], dtype="<u4").astype(np.int64)
+    rel = 4 * np.arange(len(w), dtype=np.int64)          # 内核地址超出 int64，按相对偏移算
+    pages = (((target & ~0xfff) - (base & ~0xfff)) - (((base & 0xfff) + rel) & ~0xfff)) >> 12
+    want = 0x90000000 | ((pages & 3) << 29) | (((pages >> 2) & 0x7ffff) << 5)
+    rd = w & 31
+    hit = ((w & ~31) == want)[:-1] & (w[1:] == (0x91000000 | ((target & 0xfff) << 10) | (rd << 5) | rd)[:-1])
+    return [base + int(r) for r in rel[:-1][hit]]

@@ -18,7 +18,7 @@ import json
 import struct
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())
 IOS_FAT = REPO / "ipsw/cache/derived/ios16-20H392/iphone10/kernel.raw"

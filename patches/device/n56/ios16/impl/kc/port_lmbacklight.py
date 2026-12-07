@@ -8,7 +8,7 @@ personality 不改：AppleLMBacklight 的 IONameMatch 含 backlight,lm3534、IOP
 import json
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 from .transplant.apply import donor_8plus, transplant_kext
 

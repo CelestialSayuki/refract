@@ -14,7 +14,7 @@ from pathlib import Path
 
 from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
 from core.assembly import assemble
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 BUNDLE = "com.apple.driver.RTBuddy"
 SOURCE = Path(__file__).with_suffix(".S")

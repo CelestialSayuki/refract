@@ -9,7 +9,7 @@ import json
 import struct
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 SITE = 0xfffffff006665234          # AppleSEPARTStorage::withEndpoint: mov w1, #0x3a98
 OLD, NEW = 0x52875301, 0x52a75301  # mov w1,#15000 -> movz w1,#0x3a98,lsl #16

@@ -9,7 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 APFS = 'com.apple.filesystems.apfs'
 SITE = 0x6E150  # APFS __TEXT_EXEC 内偏移

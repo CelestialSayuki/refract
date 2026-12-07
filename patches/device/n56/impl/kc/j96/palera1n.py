@@ -14,7 +14,7 @@ from pathlib import Path
 
 from core.context import REPO
 from core.host import architecture_issue
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 TOOL = Path(REPO) / 'tools/palera1n-kpf'
 MASK = (1 << 64) - 1

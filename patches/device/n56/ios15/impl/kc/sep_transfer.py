@@ -427,7 +427,7 @@ def main():
     parser.add_argument("--kernel", required=True)
     parser.add_argument("--work", required=True)
     args = parser.parse_args()
-    from patches.device.n56.impl.common.macho import Kernel
+    from patches.lib.kernel import Kernel
     kernel = Kernel(args.kernel)
     data, report = adapt(kernel, args.work)
     work = Path(args.work)

@@ -13,7 +13,7 @@ AppleOnboardSerial 1 个 metaClass 指针）不是符号精确，逐项反汇编
 import json
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 from .transplant.apply import transplant_kext
 

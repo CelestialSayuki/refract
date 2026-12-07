@@ -18,7 +18,7 @@ OSMetaClassBase::safeMetaCast 之后少一条 `cbz x0,<brk #1>`，行为一致�
 import json
 from pathlib import Path
 
-from patches.device.n56.impl.common.macho import Kernel
+from patches.lib.kernel import Kernel
 
 CHESTNUT = "com.apple.driver.AppleChestnutDisplayPMU"
 PINOT = "com.apple.driver.ApplePinotLCD"

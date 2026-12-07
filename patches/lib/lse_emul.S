@@ -1,7 +1,13 @@
 // A8 (ARMv8.0) 用户态 LSE/LDAPR 模拟。从 handle_uncategorized 的 EL0 分支进入：
-// x19 = arm_saved_state64*，[sp,#0x24] = 已 copyin 的指令，x8/w9/w21 是原路径要用的值。
+// x19 = arm_saved_state64*，[sp,#0x24] = 已 copyin 的指令，x8/w9/CMP_W 是原路径要用的值。
+// CMP_W：原分支比较 UDF 常量用的寄存器（tvOS 16 J42d 是 w21，iPadOS 15 是 w20）。
+// LSE_EXT：另外模拟 CASP、LDAPUR/STLUR 族（RCPC2）、LDRAA/LDRAB（keysOff 下当 LDR），
+// 给 arm64e 改写后剩下的指令。
 // 内存访问用 LDAXR/STLXR 直接作用于用户地址；缺页由 copyio 恢复表里登记的区间交给 vm_fault，
 // 解决不了就跳 _lse_recover，回到原来的 SIGILL 路径。
+#ifndef CMP_W
+#define CMP_W w21
+#endif
 .text
 .p2align 2
 .globl _lse_entry
@@ -49,9 +55,42 @@ _lse_entry:
     mov w13, #0x7c00
     movk w13, #0x08a0, lsl #16
     cmp w12, w13
+#ifdef LSE_EXT
+    b.ne .Lclass_ext
+#else
     b.ne .Lfail
+#endif
     mov x14, #16                    // 16 = CAS
     b .Lgo
+#ifdef LSE_EXT
+.Lclass_ext:
+    mov w12, #0x7c00                // CASP：0 sz 0010000 L 1 Rs o0 11111 Rn Rt
+    movk w12, #0xbfa0, lsl #16
+    and w12, w0, w12
+    mov w13, #0x7c00
+    movk w13, #0x0820, lsl #16
+    cmp w12, w13
+    b.ne 1f
+    mov x14, #17                    // 17 = CASP
+    b .Lgo
+1:  mov w12, #0x0c00                // RCPC2：size 011001 opc 0 imm9 00 Rn Rt
+    movk w12, #0x3f20, lsl #16
+    and w12, w0, w12
+    movz w13, #0x1900, lsl #16
+    cmp w12, w13
+    b.ne 2f
+    mov x14, #18                    // 18 = STLUR/LDAPUR/LDAPURS
+    b .Lgo
+2:  mov w12, #0x0400                // LDRAA/LDRAB：11111000 M S 1 imm9 W 1 Rn Rt
+    movk w12, #0xff20, lsl #16
+    and w12, w0, w12
+    mov w13, #0x0400
+    movk w13, #0xf820, lsl #16
+    cmp w12, w13
+    b.ne .Lfail
+    mov x14, #19                    // 19 = LDRAA/LDRAB
+    b .Lgo
+#endif
 .Lamo:
     ubfx x14, x0, #12, #4           // o3:opc, 0..7 ld<op>, 8 swp, 12 ldapr
     cmp x14, #8
@@ -65,6 +104,117 @@ _lse_go:
 .Lgo:
 .globl _lse_ll_start
 _lse_ll_start:
+#ifdef LSE_EXT
+    cmp x14, #17
+    b.lo .Lll
+    add x10, x19, #8
+    cmp x14, #18
+    b.eq .Lrcpc
+    cmp x14, #19
+    b.eq .Lldra
+    // CASP：Rs/Rt 必须是偶数，X30 配 XZR 的少见组合交回 SIGILL
+    cmp x2, #30
+    b.hs .Lfail
+    cmp x4, #30
+    b.hs .Lfail
+    add x9, x10, x2, lsl #3
+    ldp x6, x11, [x9]               // Xs, Xs+1
+    add x9, x10, x4, lsl #3
+    ldp x7, x13, [x9]               // Xt, Xt+1
+    cbnz x1, .Lcaspx
+.Lcaspw:
+    ldaxp w12, w8, [x5]
+    cmp w12, w6
+    ccmp w8, w11, #0, eq
+    b.ne .Lcasp_ne
+    stlxp w16, w7, w13, [x5]
+    cbnz w16, .Lcaspw
+    b .Lcasp_wb
+.Lcaspx:
+    ldaxp x12, x8, [x5]
+    cmp x12, x6
+    ccmp x8, x11, #0, eq
+    b.ne .Lcasp_ne
+    stlxp w16, x7, x13, [x5]
+    cbnz w16, .Lcaspx
+    b .Lcasp_wb
+.Lcasp_ne:
+    clrex
+.Lcasp_wb:
+    add x9, x10, x2, lsl #3         // Rs:Rs+1 <- 旧值
+    stp x12, x8, [x9]
+    b 62f
+.Lrcpc:
+    sbfx x9, x0, #12, #9            // imm9
+    add x5, x5, x9
+    ubfx x9, x0, #22, #2            // opc：0 stlur，1 ldapur，2 ldapurs(64)，3 ldapurs(32)
+    cmp x9, #2
+    b.lo 3f
+    cmp x1, #3                      // size 3 的 ldapurs 未分配
+    b.eq .Lfail
+    cmp x9, #3
+    b.ne 3f
+    cmp x1, #2                      // size 2 的 ldapurs(32) 未分配
+    b.eq .Lfail
+3:  cbz x9, .Lstlur
+    cmp x1, #0
+    b.eq 4f
+    cmp x1, #1
+    b.eq 5f
+    cmp x1, #2
+    b.eq 6f
+    ldar x12, [x5]
+    b 7f
+4:  ldarb w12, [x5]
+    b 7f
+5:  ldarh w12, [x5]
+    b 7f
+6:  ldar w12, [x5]
+7:  cmp x9, #1
+    b.eq .Lrcpc_wb
+    lslv x12, x12, x15              // 符号扩展到 64 位
+    asrv x12, x12, x15
+    cmp x9, #3
+    b.ne .Lrcpc_wb
+    mov w12, w12                    // 目标是 Wt：清高 32 位
+.Lrcpc_wb:
+    cmp x4, #31
+    b.eq 62f
+    str x12, [x10, x4, lsl #3]
+    b 62f
+.Lstlur:
+    cmp x1, #0
+    b.eq 4f
+    cmp x1, #1
+    b.eq 5f
+    cmp x1, #2
+    b.eq 6f
+    stlr x7, [x5]
+    b 62f
+4:  stlrb w7, [x5]
+    b 62f
+5:  stlrh w7, [x5]
+    b 62f
+6:  stlr w7, [x5]
+    b 62f
+.Lldra:
+    ubfx x9, x0, #12, #9            // S:imm9，按 8 字节缩放
+    ubfx x8, x0, #22, #1
+    orr x9, x9, x8, lsl #9
+    sbfx x9, x9, #0, #10
+    add x5, x5, x9, lsl #3
+    ldr x12, [x5]
+    cmp x4, #31
+    b.eq 8f
+    str x12, [x10, x4, lsl #3]
+8:  tbz x0, #11, 62f                // W：写回基址
+    cmp x3, #31
+    b.ne 9f
+    str x5, [x19, #0x100]
+    b 62f
+9:  str x5, [x10, x3, lsl #3]
+    b 62f
+#endif
 .Lll:
     cmp x1, #0
     b.eq 10f
@@ -181,7 +331,7 @@ _lse_done:
 _lse_recover:
 .Lfail:
     ldp x8, x9, [sp], #0x20
-    cmp w9, w21
+    cmp w9, CMP_W
 .globl _lse_back
 _lse_back:
     nop                             // b 原 0x...c3ec
