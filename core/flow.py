@@ -1,6 +1,7 @@
 """共享构建、安装和启动管线。"""
 import hashlib
 import os
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import sys
@@ -435,6 +436,7 @@ class Flow:
         self.t.iboot_patch(source, patched, self.ctx.t["bootargs"])
         self.t.kairos(patched, kaired, self.ctx.t["root_part"])
         self.t.img4_sign(kaired, out, "ibec")
+        self._prune([patched, kaired])
 
     def _build_dt(self, out):
         log.log("DeviceTree（选挂 dt patch + 签名 rdtr）…")
@@ -445,11 +447,14 @@ class Flow:
         if self.ctx.dry_run:
             return
         art = base.apply(self.ctx)
+        arts = [art]
         for p in dt:
             if p.role == "transform":
                 log.log(f"  dt transform: {p.id}")
                 art = p.apply(self.ctx, art)
+                arts.append(art)
         self.t.img4_sign(art, out, "rdtr")
+        self._prune(arts)
 
     def _build_tc(self, out):
         log.log("TrustCache…")
@@ -476,12 +481,36 @@ class Flow:
         if self.ctx.dry_run:
             return
         raw = base.apply(self.ctx)
+        arts = [raw]
         for p in kc:
             if p.role == "transform":
                 log.log(f"  kc transform: {p.id}")
                 raw = p.apply(self.ctx, raw)
+                arts.append(raw)
         self._pack_kc(raw, out)
         self.ctx.hook("kernel_built", raw)
+        w = self.ctx.wk
+        self._prune(arts + [w("kc.full.lzss"), w("kc.roundtrip.raw"), w("mkcomplzss")])
+
+    # 构建成功后留下的：启动包、kc.lzss（patch-rootfs 复用）、16 移植的类表缓存、16 KC 步骤要核对的 DT
+    PRUNE_KEEP = {"kc.lzss", "transplant-cache", "DeviceTree.jsonc"}
+
+    def _prune(self, paths):
+        """删掉构建中间件：每步产物所在的工作目录顶层项（16 的步骤子目录整个删）。失败的构建走不到这里。"""
+        work = Path(self.ctx.work).resolve()
+        tops = set()
+        for p in paths:
+            try:
+                rel = Path(p).resolve().relative_to(work)
+            except ValueError:
+                continue                    # 派生缓存等工作目录外的输入不动
+            if rel.parts and rel.parts[0] not in self.PRUNE_KEEP and not rel.parts[0].startswith("boot_"):
+                tops.add(work / rel.parts[0])
+        for top in tops:
+            if top.is_dir():
+                shutil.rmtree(top)
+            elif top.exists():
+                top.unlink()
 
     def _final_kernel(self):
         """当前选择对应的 KC（complzss，即 kc.lzss）。启动包已按同一布局构建就复用，否则只构建 KC。"""
