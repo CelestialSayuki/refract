@@ -65,7 +65,26 @@ LIBRARIES = (
 # 导入标成弱引用（缺了填 0，不挡加载），读取处直接给出"键不存在"的结果，不再解引用这些槽。
 WEAK = {SIS: (b"_kFigCaptureSensorIDDictionaryKey_VideoStabilizationUseOpenGLES3",
               b"_kFigSampleBufferProcessorMetadata_Property1", b"_kFigSampleBufferProcessorMetadata_Property2")}
-CODE = {SIS: (
+# 元数据类缓冲池（META / FACE / STILLMETA）按 'yuvf' 宽 (固件元数据大小 S>>4)+1、高 8 建（12 同式，12/15/16 内核都按 64 字节对齐分配）。
+# 实测（前置 S=11328）：数据区 11776 时固件不写元数据头（帧号、段表全 0，后面的段数据照写），12288 及以上头正常；
+# 固件实际只写到 0x2c0d。门槛落在 roundup(S, 4K)=12288，疑固件按 4K 页核缓冲（dart-isp 页 4K）。后置 S=42048 原缓冲 42496 同样不够。
+# 头缺失时前置每帧被当成帧号不连续丢弃，后置 AdaptiveLensShading 读空段表崩溃。宽度从 +1 改成 +0x400（多 2K/行 × 8 行 = 16K），
+# 对所有池都远超门槛。
+_META_WIDTH = (0x11000503, 0x11100103)   # add w3, w8, #0x1 → add w3, w8, #0x400
+# 建池不用 superbuffer：插件给 META/STILLMETA/FACE/RAW 池设 kIOSurfaceAllocateFromSuperbuffer（会话编号）。
+# 15 的 IOSurface 在连续 superbuffer 里切连续子区间；16 改成按页块从页池拼、用 IOMultiMemoryDescriptor
+# 组成（IOSurface 0x…72644c）。15 版相机驱动映射缓冲时 genIOVMSegments 只取 1 段、不核长度（驱动 0x…b4f0c），
+# 页池碎片化后（快速开关系统相机）固件按整块长度从第一段往后写，越界写进相邻 DVA 的别的缓冲：
+# 元数据头被另一帧元数据的 OIS 采样段覆盖 → GenerateAndAttach / ProcessFrameMetadata 读乱偏移，mediaserverd 崩溃。
+# H6ISPCreateCVBufferPool 0x338b4 `cbz w25` 改成无条件跳过设置该键，每块缓冲单独分配（单段，驱动能正确映射）。
+_NO_SUPERBUFFER = ((0x338b4, 0x340001d9, 0x1400000e),)
+CODE = {LIBRARY: tuple((offset, *_META_WIDTH) for offset in (
+    0x4ea0,     # SetFaceDetectionEnabled：FACE
+    0x19b80,    # ActivateStillImageOutputInFrameReceiver：STILLMETA
+    0x19fc0,    # ActivateStillImageIntermediateTapOutputInFrameReceiver：STILLMETA
+    0x31390,    # H6ISPFrameReceiverRTThreadStart：META
+    0x31404,    # H6ISPFrameReceiverRTThreadStart：FACE
+)) + _NO_SUPERBUFFER, SIS: (
     (0x3524, 0xf9400101, 0xd2800001),    # ldr x1,[x8]（Property1 槽）→ mov x1,#0
     (0x352c, 0x9400459a, 0xd2800000),    # bl CFDictionaryGetValue → mov x0,#0，随后 cbz 走"没有"分支
     (0x132b4, 0xf9400102, 0xd2800002),   # ldr x2,[x8]（UseOpenGLES3 槽）→ mov x2,#0

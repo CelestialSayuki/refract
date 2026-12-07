@@ -31,6 +31,10 @@ CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 BUNDLE = "System/Library/Extensions/AGXMetalA8.bundle"
 LIBRARY = f"/{BUNDLE}/AGXMetalA8"
 WORK = OUT / "agx"
+# 内核 AGXAcceleratorG4P 声明 IOGLESBundleName = AGXGLDriver：GLEngine 按这个名字装 GL 驱动。
+# iPhone 16.7.16 没有它（A11 走 AppleMetalGLRenderer），EAGLContext 一律 nil → SIS/HDR 视频处理器建不了
+# GL 上下文（OIS 拍照卡 Capturing）。tvOS 里它是独立 Mach-O（不在 cache），依赖 iOS cache 全有，只改平台、4K 重签。
+GL_BUNDLE = "System/Library/Extensions/AGXGLDriver.bundle"
 
 DETECT_OLD = '''		if objcScoffs is None:
 			# Older caches do not have this
@@ -462,9 +466,39 @@ def build(tv_root):
     counts["nonuniform"] = _nonuniform(binary)
     os.chmod(binary, 0o755)
     cdhash = _sign(binary)
-    (OUT / "agx.cdhashes").write_text(cdhash + "\n")
-    return dict(cdhash=cdhash, repaired=counts, got_slots=len(final), aliases=aliases,
+    gl_cdhash = _build_gl(tv)
+    (OUT / "agx.cdhashes").write_text(cdhash + "\n" + gl_cdhash + "\n")
+    return dict(cdhash=cdhash, gl_cdhash=gl_cdhash, repaired=counts, got_slots=len(final), aliases=aliases,
                 bindings=entry.get("binding_records"))
+
+
+def _build_gl(tv):
+    bundle = WORK / "bundle" / GL_BUNDLE
+    shutil.copytree(tv / GL_BUNDLE, bundle, ignore=shutil.ignore_patterns("_CodeSignature"))
+    binary = bundle / "AGXGLDriver"
+    data = bytearray(binary.read_bytes())
+    ncmds, = struct.unpack_from("<I", data, 16)
+    off, hits = 32, 0
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from("<II", data, off)
+        if cmd == 0x32:
+            if struct.unpack_from("<I", data, off + 8)[0] != 3:
+                raise ValueError("AGXGLDriver LC_BUILD_VERSION 不是 tvOS")
+            struct.pack_into("<I", data, off + 8, 2)
+            hits += 1
+        off += size
+    if hits != 1:
+        raise ValueError("AGXGLDriver LC_BUILD_VERSION 数量不对")
+    binary.write_bytes(data)
+    info_path = bundle / "Info.plist"
+    raw = info_path.read_bytes()
+    fmt = plistlib.FMT_BINARY if raw.startswith(b"bplist") else plistlib.FMT_XML
+    info = plistlib.loads(raw)
+    info.update(CFBundleSupportedPlatforms=["iPhoneOS"], DTPlatformName="iphoneos", UIDeviceFamily=[1])
+    info_path.write_bytes(plistlib.dumps(info, fmt=fmt))
+    subprocess.run(["codesign", "--remove-signature", str(binary)], check=True, capture_output=True)
+    os.chmod(binary, 0o755)
+    return _sign(binary)
 
 
 def deploy(rd, mnt):
@@ -475,3 +509,13 @@ def deploy(rd, mnt):
         rd.deploy_path(str(path), f"{dest}/{path.name}")
     rd.sh(f"/usr/sbin/chown -R 0:0 {dest} && chmod 755 {dest}")
     put(rd, bundle / "AGXMetalA8", f"{dest}/AGXMetalA8")
+    deploy_gl(rd, mnt)
+
+
+def deploy_gl(rd, mnt):
+    bundle = WORK / "bundle" / GL_BUNDLE
+    dest = f"{mnt}/{GL_BUNDLE}"
+    rd.sh(f"rm -rf {dest} && mkdir -p {dest}")
+    put(rd, bundle / "Info.plist", f"{dest}/Info.plist", 0o644)
+    put(rd, bundle / "AGXGLDriver", f"{dest}/AGXGLDriver")
+    rd.sh(f"/usr/sbin/chown -R 0:0 {dest} && chmod 755 {dest}")
