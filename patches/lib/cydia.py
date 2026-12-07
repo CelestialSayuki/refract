@@ -16,7 +16,7 @@ ARCHIVES = (
     (CORE, "d18b3fdd82e3b9f188ccff1a3fcb9a67eb1eda2c42164f109cff0c1973f01708"),
     (CYDIA, "400abcb7cf3586ae6ebbba17eeea2b2b06c35523383fa45c2d7bcad19f6b0712"),
 )
-PENDING = "/.n56-cydia-pending"
+PENDING = "/.refract-cydia-pending"
 
 
 def fetch(url, digest=None):
@@ -77,7 +77,7 @@ def machos(ctx):
     if hasattr(ctx, "_cydia_machos"):
         return ctx._cydia_machos
     root = Path(ctx.wk("cydia/rootfs"))
-    stamp = root / ".n56-archives"
+    stamp = root / ".refract-archives"
     expected = "\n".join(digest for _, digest in ARCHIVES)
     if not stamp.is_file() or stamp.read_text() != expected:
         if root.exists():

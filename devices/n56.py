@@ -28,7 +28,7 @@ DEVICE = {
     },
     "slices": {"system": 1, "data": 2, "baseband": 3},
     # 覆盖 s1 前要快照下来的原机文件
-    "donor_whitelist": "patches.n56.shared.donor_whitelist",
+    "donor_whitelist": "patches.device.n56.donor_whitelist",
 
     "ramdisk": {"dir": "tools/SSHRD_Script/sshramdisk", "password": "alpine", "port": 2223},
 }

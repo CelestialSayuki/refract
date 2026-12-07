@@ -41,9 +41,9 @@ import json
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
-import n56_deps
+import refract_deps
 
-n56_deps.prepend_sys_path()
+refract_deps.prepend_sys_path()
 
 from core import target
 if __name__ == "__main__":

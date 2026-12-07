@@ -7,9 +7,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import n56_deps
+import refract_deps
 
-REPO = Path(n56_deps.__file__).resolve().parent
+REPO = Path(refract_deps.__file__).resolve().parent
 
 
 def doctor_module():
@@ -22,41 +22,41 @@ def doctor_module():
 
 class DependencyTests(unittest.TestCase):
     def test_native_library_follows_host(self):
-        self.assertEqual(n56_deps.native_library("Darwin"), "libcapstone.dylib")
-        self.assertEqual(n56_deps.native_library("Linux"), "libcapstone.so")
+        self.assertEqual(refract_deps.native_library("Darwin"), "libcapstone.dylib")
+        self.assertEqual(refract_deps.native_library("Linux"), "libcapstone.so")
         with self.assertRaises(RuntimeError):
-            n56_deps.native_library("Windows")
+            refract_deps.native_library("Windows")
 
     def test_signature_is_os_cpu_python_and_requirements_specific(self):
-        with patch("n56_deps.platform.system", return_value="Darwin"), \
-             patch("n56_deps.platform.machine", return_value="arm64"), \
-             patch.object(n56_deps.sys, "version_info", SimpleNamespace(major=3, minor=12)):
-            value = n56_deps.signature()
+        with patch("refract_deps.platform.system", return_value="Darwin"), \
+             patch("refract_deps.platform.machine", return_value="arm64"), \
+             patch.object(refract_deps.sys, "version_info", SimpleNamespace(major=3, minor=12)):
+            value = refract_deps.signature()
         self.assertEqual(value["system"], "Darwin")
         self.assertEqual(value["machine"], "arm64")
         self.assertEqual(value["python"], "3.12")
         self.assertEqual(len(value["requirements"]), 64)
 
     def test_probe_ignores_foreign_library_override(self):
-        env = n56_deps.probe_env({"LIBCAPSTONE_PATH": "/elsewhere", "PYTHONPATH": "/other"})
+        env = refract_deps.probe_env({"LIBCAPSTONE_PATH": "/elsewhere", "PYTHONPATH": "/other"})
         self.assertNotIn("LIBCAPSTONE_PATH", env)
-        self.assertTrue(env["PYTHONPATH"].startswith(str(n56_deps.PYDEPS)))
+        self.assertTrue(env["PYTHONPATH"].startswith(str(refract_deps.PYDEPS)))
         self.assertIn("/other", env["PYTHONPATH"])
         self.assertEqual(env["PYTHONDONTWRITEBYTECODE"], "1")
 
     def test_marker_mismatch_forces_reinstall(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with patch.object(n56_deps, "PYDEPS", root), \
-                 patch.object(n56_deps, "MARKER", root / ".n56-deps.json"), \
-                 patch.object(n56_deps, "probe", return_value=(True, "ok")):
-                expected = n56_deps.signature()
-                (root / ".n56-deps.json").write_text(json.dumps({**expected, "requirements": "stale"}))
-                self.assertTrue(n56_deps.needs_install())
-                (root / ".n56-deps.json").write_text(json.dumps(expected))
-                self.assertFalse(n56_deps.needs_install())
-                (root / ".n56-deps.json").unlink()
-                self.assertTrue(n56_deps.needs_install())
+            with patch.object(refract_deps, "PYDEPS", root), \
+                 patch.object(refract_deps, "MARKER", root / ".refract-deps.json"), \
+                 patch.object(refract_deps, "probe", return_value=(True, "ok")):
+                expected = refract_deps.signature()
+                (root / ".refract-deps.json").write_text(json.dumps({**expected, "requirements": "stale"}))
+                self.assertTrue(refract_deps.needs_install())
+                (root / ".refract-deps.json").write_text(json.dumps(expected))
+                self.assertFalse(refract_deps.needs_install())
+                (root / ".refract-deps.json").unlink()
+                self.assertTrue(refract_deps.needs_install())
 
     def test_install_rejects_missing_darwin_library(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -70,15 +70,15 @@ class DependencyTests(unittest.TestCase):
                 (staging / "capstone").mkdir(parents=True, exist_ok=True)
                 (staging / "capstone" / "__init__.py").write_text("# installed\n")
 
-            with patch.object(n56_deps, "PYDEPS", pydeps), \
-                 patch.object(n56_deps, "MARKER", pydeps / ".n56-deps.json"), \
-                 patch.object(n56_deps, "signature", return_value={
+            with patch.object(refract_deps, "PYDEPS", pydeps), \
+                 patch.object(refract_deps, "MARKER", pydeps / ".refract-deps.json"), \
+                 patch.object(refract_deps, "signature", return_value={
                      "system": "Darwin", "machine": "arm64", "python": "3.12",
                      "requirements": "abc"}):
                 with self.assertRaisesRegex(RuntimeError, "libcapstone.dylib"):
-                    n56_deps.install(fake_run)
+                    refract_deps.install(fake_run)
                 self.assertTrue(any("pip" in str(arg) for arg in calls[0]))
-                self.assertFalse((pydeps / ".n56-deps.json").exists())
+                self.assertFalse((pydeps / ".refract-deps.json").exists())
                 self.assertTrue((root / "pydeps.next" / "capstone" / "__init__.py").exists())
 
     def test_install_verifies_darwin_library_then_marks_host(self):
@@ -95,17 +95,17 @@ class DependencyTests(unittest.TestCase):
                 (staging / "capstone" / "__init__.py").write_text("# installed\n")
 
             def fake_probe(path=None):
-                seen["env"] = n56_deps.probe_env(path=path)
+                seen["env"] = refract_deps.probe_env(path=path)
                 return True, "capstone ok"
 
-            with patch.object(n56_deps, "PYDEPS", pydeps), \
-                 patch.object(n56_deps, "MARKER", pydeps / ".n56-deps.json"), \
-                 patch.object(n56_deps, "signature", return_value={
+            with patch.object(refract_deps, "PYDEPS", pydeps), \
+                 patch.object(refract_deps, "MARKER", pydeps / ".refract-deps.json"), \
+                 patch.object(refract_deps, "signature", return_value={
                      "system": "Darwin", "machine": "arm64", "python": "3.12",
                      "requirements": "abc"}), \
-                 patch.object(n56_deps, "probe", side_effect=fake_probe):
-                self.assertEqual(n56_deps.install(fake_run), "capstone ok")
-                self.assertEqual(json.loads((pydeps / ".n56-deps.json").read_text())["system"], "Darwin")
+                 patch.object(refract_deps, "probe", side_effect=fake_probe):
+                self.assertEqual(refract_deps.install(fake_run), "capstone ok")
+                self.assertEqual(json.loads((pydeps / ".refract-deps.json").read_text())["system"], "Darwin")
                 self.assertTrue((pydeps / "capstone" / "lib" / "libcapstone.dylib").is_file())
                 self.assertNotIn("LIBCAPSTONE_PATH", seen["env"])
                 self.assertIn("pydeps.next", seen["env"]["PYTHONPATH"])
@@ -114,8 +114,8 @@ class DependencyTests(unittest.TestCase):
         doctor = doctor_module()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with patch.object(n56_deps, "PYDEPS", root), \
-                 patch.object(n56_deps, "MARKER", root / ".n56-deps.json"), \
+            with patch.object(refract_deps, "PYDEPS", root), \
+                 patch.object(refract_deps, "MARKER", root / ".refract-deps.json"), \
                  patch.object(doctor.platform, "system", return_value="Darwin"), \
                  patch.object(doctor, "probe", return_value=(0, "ok")), \
                  patch.object(doctor, "tool_issue", return_value=None), \

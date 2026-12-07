@@ -18,7 +18,7 @@ class ProbeTests(unittest.TestCase):
         self.data_root = os.path.join(self.tmp, "data")
         make_root(self.sys_root, {"System/Library/CoreServices/SystemVersion.plist":
                                   plistlib.dumps({"ProductBuildVersion": "17H35"})})
-        make_root(self.data_root, {".n56-slot": "13\n"})
+        make_root(self.data_root, {".refract-slot": "13\n"})
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)

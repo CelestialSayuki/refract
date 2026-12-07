@@ -36,14 +36,14 @@ def profile():
 
 
 def native_inventory(ctx):
-    """J96 19H422 dyld cache image names, read from ctx.mount_rootfs('j96').
+    """Userland dyld cache image names, read from ctx.mount_userland().
 
     Generated per build and written to ctx.wk('j96-dyld-images.json'); never a
     previous build's inventory. Returns (path, inventory).
     """
     import plistlib
     from core.dyld_cache import DyldCache
-    root = Path(ctx.mount_rootfs('j96'))
+    root = Path(ctx.mount_userland())
     version = plistlib.loads((root / 'System/Library/CoreServices/SystemVersion.plist').read_bytes())
     if version.get('ProductBuildVersion') != '19H422':
         raise ValueError('J96 rootfs is not 19H422; cannot derive the native dyld inventory')
@@ -56,7 +56,7 @@ def native_inventory(ctx):
     return path, inventory
 
 def _download(url, dest):
-    request = urllib.request.Request(url, headers={'User-Agent': 'n56-rootless-offline/1'})
+    request = urllib.request.Request(url, headers={'User-Agent': 'refract-rootless-offline/1'})
     try:
         with urllib.request.urlopen(request, timeout=60) as src, dest.open('wb') as dst:
             shutil.copyfileobj(src, dst)
@@ -229,7 +229,7 @@ def tools(out):
             path = out / 'support' / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(raw); path.chmod(0o755)
-            result.append(dict(path=str(path), runtime_path='/var/jb/usr/libexec/n56-binpack/' + name,
+            result.append(dict(path=str(path), runtime_path='/var/jb/usr/libexec/refract-binpack/' + name,
                                sha256=sha(path), origin='binpack', **facts))
         notices = volume / 'usr/share/copyright'
         shutil.copytree(notices, out / 'licenses/binpack', dirs_exist_ok=True)

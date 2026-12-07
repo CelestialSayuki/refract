@@ -118,7 +118,7 @@ class IdentifyTests(unittest.TestCase):
         self.blank_root = os.path.join(self.tmp, "blank")
         version = plistlib.dumps({"ProductVersion": "13.7", "ProductBuildVersion": "17H35"})
         make_root(self.sys_root, {"System/Library/CoreServices/SystemVersion.plist": version})
-        make_root(self.data_root, {".n56-slot": "13\n"})
+        make_root(self.data_root, {".refract-slot": "13\n"})
         os.makedirs(self.blank_root)
 
     def tearDown(self):
@@ -136,7 +136,7 @@ class IdentifyTests(unittest.TestCase):
         info = slots_device.identify_slice(None, rd, 5, encrypted=False)
         self.assertEqual(info["kind"], "Data")
         self.assertEqual(info["marker"], "13")
-        make_root(self.data_root, {".n56-slot": b"13-1\n"})
+        make_root(self.data_root, {".refract-slot": b"13-1\n"})
         info = slots_device.identify_slice(None, rd, 5, encrypted=False)
         self.assertEqual(info["kind"], "Data")
         self.assertEqual(info["marker"], "13-1")
@@ -310,7 +310,7 @@ class MarkerTests(unittest.TestCase):
         sent = []
         ssh = SimpleNamespace(sh=lambda cmd, **kw: sent.append(cmd))
         slots_device.write_data_marker(ssh, "13-1")
-        self.assertEqual(sent, ["echo 13-1 > /mnt7/.n56-slot && sync"])
+        self.assertEqual(sent, ["echo 13-1 > /mnt7/.refract-slot && sync"])
         with self.assertRaises(ValueError):
             slots_device.write_data_marker(ssh, "13")
         with self.assertRaises(ValueError):
@@ -338,14 +338,14 @@ class AdoptTests(unittest.TestCase):
         rd = FakeRamdisk({5: self.data_root})
         result = slots_device.adopt_slice(None, rd, 5, "Data", "13-1", encrypted=False)
         self.assertEqual(result["marker"], "13-1")
-        with open(os.path.join(self.data_root, ".n56-slot")) as stream:
+        with open(os.path.join(self.data_root, ".refract-slot")) as stream:
             self.assertEqual(stream.read().strip(), "13-1")
 
     def test_adopt_encrypted_data_that_cannot_unlock_stops(self):
         rd = FakeRamdisk({5: self.data_root}, encrypted_slices=(5,), unlockable=())
         with self.assertRaises(log.Die):
             slots_device.adopt_slice(None, rd, 5, "Data", "13-1", encrypted=True)
-        self.assertFalse(os.path.exists(os.path.join(self.data_root, ".n56-slot")))
+        self.assertFalse(os.path.exists(os.path.join(self.data_root, ".refract-slot")))
 
 
 if __name__ == "__main__":

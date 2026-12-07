@@ -259,7 +259,7 @@ def sign_macho(path, opt):
     if opt["digests"]:
         args += [f"-H{algorithm}" for algorithm in opt["digests"]]
 
-    with tempfile.TemporaryDirectory(prefix="n56-codesign-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="refract-codesign-") as temporary:
         directory = Path(temporary)
         if requirements:
             requirements_file = directory / "requirements"

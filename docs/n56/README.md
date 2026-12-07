@@ -2,7 +2,7 @@
 
 设备 `n56`：N56AP / iPhone7,1，A8（T7000）。原机系统 iOS 12.5.8（16H88），新系统装在 s1 之外的独立 System / Data 卷上，原机 12 保留可启动。
 
-默认从干净 J96 内核重建 KC，同时生成 iBSS、iBEC、DeviceTree、TrustCache 五个启动镜像。补丁在 `patches/n56/`：各系统的放在 `ios<版本>/`，共用算法与设备资源放在 `shared/`。
+默认从干净 J96 内核重建 KC，同时生成 iBSS、iBEC、DeviceTree、TrustCache 五个启动镜像。补丁在 `patches/device/n56/`：跨系统共用的算法与设备资源放在根下，各系统的放在 `ios<版本>/`。
 
 ## 共同准备
 
@@ -65,7 +65,7 @@ ipsw/iPhone_5.5_15.8.8_19H422_Restore.ipsw           # N66
 ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw   # J96
 ```
 
-先执行一次 `python3 -m patches.n56.ios15.impl.rootfs.rootless_bootstrap` 下载越狱用的上游包。设备进 DFU，执行一次即可装完，网页界面里系统选“新建 iOS 15.8.8”、阶段“端到端”效果相同：
+先执行一次 `python3 -m patches.system.ios15.impl.rootfs.rootless_bootstrap` 下载越狱用的上游包。设备进 DFU，执行一次即可装完，网页界面里系统选“新建 iOS 15.8.8”、阶段“端到端”效果相同：
 
 ```sh
 python3 refract.py slots identify
@@ -87,7 +87,7 @@ ipsw/AppleTV5,3_16.6_20M73_Restore.ipsw          # J42d
 ipsw/iPhone_5.5_P3_16.7.16_20H392_Restore.ipsw   # iPhone 8 Plus
 ```
 
-越狱上游包和 15 共用（`python3 -m patches.n56.ios15.impl.rootfs.rootless_bootstrap`）。设备进 DFU，执行一次即可装完：
+越狱上游包和 15 共用（`python3 -m patches.system.ios15.impl.rootfs.rootless_bootstrap`）。设备进 DFU，执行一次即可装完：
 
 ```sh
 python3 refract.py slots identify

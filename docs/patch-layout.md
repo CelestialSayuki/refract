@@ -14,29 +14,30 @@ devices/<设备>.py        机型：硬件、原机系统 native、原机分区 
 systems/<系统>.py        系统本身：版本、卷命名、越狱方式、Data 保护
 ports/<设备>.py          设备装各系统：donor 来源、patch_groups、hooks、补丁基底、默认功能
 patches/
-  lib/                   与设备无关的工具库（不注册补丁）：KC 打包、代码洞、dyld cache 编辑、palera1n/Cydia 上游包、systembag
-  n56/                   N56 的补丁
-    shared/              跨版本共用：原机材料、移植算法、donor 白名单
-    ios13/ … ios16/      各系统的补丁；ios15/hooks.py 是 15 插进通用流程的步骤
+  lib/                   工具库（不注册补丁）：KC 打包、代码洞、dyld cache 编辑、arm64e 改写、palera1n/Cydia 上游包、systembag
+  shared/                跨设备、跨系统的补丁（如 set_roles、kernelcache、apticket）
+  system/<系统>/         某系统、与设备无关（如 system/ios15 的越狱用户态与 launchd 合成器）
+  device/<设备>/         某设备、与系统无关：原机材料、移植算法、donor 白名单
+  device/<设备>/<系统>/  设备 × 系统：内核移植、该系统上的设备适配；ios15/hooks.py 是 15 插进通用流程的步骤
 state/<设备>/            本机状态：分区记录、IM4M、donor 快照、LLB 备份（不进 Git）
 docs/<设备>/             设备文档（README.md）与各系统结论（<版本>.md）
 ```
 
 ## 补丁组
 
-补丁组目录按 `kc/`、`dt/`、`rootfs/` 分层放注册叶子（`Patch` 子类），`impl/` 放实现。目标只加载 `patch_groups` 列出的组（N56 是 `n56/shared` + `n56/<系统>`），同名 impl 脚本取后面的组。补丁 ID 按功能命名（如 `kc.audio`），依赖与顺序由 `requires`、`after` 描述；共享组里的补丁只适用部分系统时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
+补丁组目录按 `kc/`、`dt/`、`rootfs/` 分层放注册叶子（`Patch` 子类），`impl/` 放实现。目标只加载 `patch_groups` 列出的组，按 `shared` → `system/<系统>` → `device/<设备>` → `device/<设备>/<系统>` 组合（没有的组不写），同名 impl 脚本取后面的组。补丁放在能放的最通用的一层：不依赖本机材料与 donor 的进 `shared` 或 `system`，只和机型有关的进 `device/<设备>`，两者都绑的才进组合层。补丁 ID 按功能命名（如 `kc.audio`），依赖与顺序由 `requires`、`after` 描述；共享组里的补丁只适用部分系统时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
 
 实现要定位仓库根目录时向上找 `core/target.py`，不要写死 `parents[N]`，目录挪动时才不会断。
 
 ## 钩子
 
-某个组合在通用阶段里需要额外步骤时，在组合配置写 `hooks`（模块路径），core 在固定时机调用其中的同名函数，没有就跳过：`before_stage`、`build_before_rootfs`、`before_system_write`、`before_protected_create`、`data_created`、`volumes_selected`、`save_layout`、`restore_layout`、`kernel_built`、`boot_manifest`。core 里不写某个版本、某台设备的判断。
+某个组合在通用阶段里需要额外步骤时，在组合配置写 `hooks`（模块路径），core 在固定时机调用其中的同名函数，没有就跳过：`before_stage`、`build_before_rootfs`、`before_system_write`、`before_protected_create`、`data_created`、`volumes_selected`、`save_layout`、`restore_layout`、`kernel_built`、`boot_manifest`；iOS 15 的 launchd 合成器还会调 `launchd_transforms`（设备的 launchd 变换）和 `launchd_audit`（合成后审计）。core 里不写某个版本、某台设备的判断。
 
 ## 新增设备
 
 1. `devices/<设备>.py`：硬件、原机最后一个系统（IPSW、build、iBSS/iBEC 解密件路径）、原机分区、ramdisk、donor 白名单模块。
 2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、`patch_groups`、补丁基底和默认功能。
-3. `patches/<设备>/`：该设备的补丁组。能复用别的设备的组就直接写进 `patch_groups`；确实跨设备通用的实现提到 `patches/lib/`。
+3. `patches/device/<设备>/`（及 `<设备>/<系统>/`）：该设备的补丁组。`shared`、`system/<系统>` 直接写进 `patch_groups` 复用；跨设备通用的工具提到 `patches/lib/`。
 4. 新系统版本另加 `systems/<系统>.py`。
 5. `docs/<设备>/README.md`：所需 IPSW、各系统可用功能；主 README 的设备表加一行。
 

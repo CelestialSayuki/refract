@@ -66,14 +66,14 @@ sudo python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootfu
 
 - 设备 ID 是 ECID，自动读取：DFU 阶段用 `irecovery -q`，ramdisk 内用 `ioreg -p IODeviceTree -k unique-chip-id`。第一次读到时写入记录，之后不一致就拒绝，用 `slots rebind-device` 改绑。
 - 写盘前核对身份。
-- 覆盖 s1 之前必须有 donor 快照（`slots snapshot`，存 `state/donors/<ECID>/`，白名单见 `patches/n56/shared/donor_whitelist.py`）。12.5.8 rootfs 里没有 `Mav10` 基带固件、`factorydata`、`sep-firmware.img4`，只能从设备拿。
+- 覆盖 s1 之前必须有 donor 快照（`slots snapshot`，存 `state/donors/<ECID>/`，白名单见 `patches/device/n56/donor_whitelist.py`）。12.5.8 rootfs 里没有 `Mav10` 基带固件、`factorydata`、`sep-firmware.img4`，只能从设备拿。
 
 ## 分区识别
 
 都用 `core/volume_identify.py`：
 
 - System：只读挂载后读 `SystemVersion.plist`。
-- Data：根目录标记 `/.n56-slot`，内容是系统编号（旧版本写的是版本号，也认）。加密卷只在 `identify`（deep）里用 `-o protect` 挂载。
+- Data：根目录标记 `/.refract-slot`，内容是系统编号（旧版本写的是版本号，也认）。加密卷只在 `identify`（deep）里用 `-o protect` 挂载。
 - s2、s3 按约定，不挂载。
 - 核对结果：`ok`、`unknown`（没标记或加密卷挂不上）、`mismatch`。
 

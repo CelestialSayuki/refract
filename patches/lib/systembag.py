@@ -14,7 +14,7 @@ from core.iosbuild import build_macho
 from core.tools import run
 
 FRAMEWORK = "/System/Library/PrivateFrameworks/MobileKeyBag.framework/MobileKeyBag"
-REMOTE = "/mnt6/.n56-bootstrap"
+REMOTE = "/mnt6/.refract-bootstrap"
 # KBSaveSystemBagHandle 第 5 参数：mov w4, #0 → #1，沿用已有 BAG1 包裹材料。
 PRESERVE_BAG1 = (0x8d20, bytes.fromhex("04008052"), bytes.fromhex("24008052"))
 
@@ -180,8 +180,8 @@ def ensure_systembag(ctx, artifacts=None, force=False):
            f'"{REMOTE}/MobileKeyBag.preserve-BAG1"; '
            f'_n56_rc=$?; echo N56_CREATE_RC=$_n56_rc; exit $_n56_rc')
     _run_helper(ssh, helper, cmd)
-    ssh.sh("echo n56-write-test > /mnt7/.n56-write-test && "
-           "/bin/rm -f /mnt7/.n56-write-test")
+    ssh.sh("echo refract-write-test > /mnt7/.refract-write-test && "
+           "/bin/rm -f /mnt7/.refract-write-test")
     log.log("systembag 创建后 DataB 写入预检通过。")
     ssh.sh(f'rm -rf "{REMOTE}"; test -s /mnt7/keybags/systembag.kb')
     ssh.sync()

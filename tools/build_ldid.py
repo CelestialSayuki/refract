@@ -14,7 +14,7 @@ STAMP = BIN.with_name(BIN.name + ".version")
 URL = "https://github.com/ProcursusTeam/ldid.git"
 # Pinned so Mach-O signature layout and flags handling do not change silently.
 COMMIT = "18255c55405ab1702d8677bf42018eadc76e0b87"
-PATCH_MARKER = "n56-linkedit-payload-v2"
+PATCH_MARKER = "refract-linkedit-payload-v2"
 
 
 def run(*args, cwd=None):
@@ -40,8 +40,8 @@ def patch_source():
 """
     new = """        struct linkedit_data_command *signature(NULL);
         struct symtab_command *symtab(NULL);
-        uint64_t linkedit_end(0); // n56-linkedit-payload-v2
-        uint64_t payload_end(0); // n56-linkedit-payload-v2
+        uint64_t linkedit_end(0); // refract-linkedit-payload-v2
+        uint64_t payload_end(0); // refract-linkedit-payload-v2
         auto note_data = [&](uint32_t offset, uint32_t length) {
             auto end(uint64_t(mach_header.Swap(offset)) + mach_header.Swap(length));
             if (payload_end < end)
@@ -54,7 +54,7 @@ def patch_source():
     old = """            else if (flag_H == false) {
 """
     new = """            else if (cmd == LC_SEGMENT || cmd == LC_SEGMENT_64) {
-                // n56-linkedit-payload-v2: unsigned slices may have payloads
+                // refract-linkedit-payload-v2: unsigned slices may have payloads
                 // that no load command describes; __LINKEDIT covers them.
                 if (cmd == LC_SEGMENT) {
                     auto segment(reinterpret_cast<const struct segment_command *>(load_command));
@@ -96,7 +96,7 @@ def patch_source():
 
     old = """        size = (size + 15) & ~(15);
 """
-    new = """        // n56-linkedit-payload-v2: LC_SYMTAB's string table is not the end
+    new = """        // refract-linkedit-payload-v2: LC_SYMTAB's string table is not the end
         // of __LINKEDIT in rebuilt libraries.  Keep every non-signature
         // payload; for unsigned slices __LINKEDIT is the conservative bound.
         if (signature == NULL && linkedit_end > payload_end) {

@@ -325,10 +325,15 @@ class Ramdisk:
         return True
 
     def ensure(self):
-        """保证 SSH 可用（iproxy 可能被 rootfs 流式拷贝杀掉）。"""
+        """保证 SSH 可用（iproxy 可能被 rootfs 流式拷贝杀掉）；设备在 DFU 时先引导 ramdisk。"""
         self.start_proxy()
         if not self._alive():
-            self.wait_ssh()
+            q = run([self.ctx.tool("irecovery"), "-q"], check=False, timeout=10).stdout or b""
+            if b"MODE: DFU" in q:
+                log.log("设备在 DFU，先引导 SSH ramdisk…")
+                self.boot()
+            else:
+                self.wait_ssh()
         self.ctx._ssh = self
 
     # ---- 远端命令 ----
@@ -379,7 +384,7 @@ class Ramdisk:
         im4m = self.ctx.im4m()
         with open(im4m, "rb") as ticket:
             ticket_id = hashlib.sha256(ticket.read()).hexdigest()[:16]
-        output = self.ctx.wk(f"sep-firmware.n56-{ticket_id}.img4")
+        output = self.ctx.wk(f"sep-firmware.refract-{ticket_id}.img4")
         im4p = self.ctx.wk("sep-firmware.n56.im4p")
         if os.path.isfile(output) and os.path.getsize(output) > 0:
             return output
@@ -454,7 +459,7 @@ class Ramdisk:
                 # 没有指定系统（slots identify 等设备会话）：借 s1 暂存，ensure_sep 已把它只读挂在 /mnt1
                 self.sh("/sbin/mount -u -w /mnt1")
                 writable, remount_ro = "/mnt1", True
-        staged = f"{writable}/.n56-sep-firmware.img4"
+        staged = f"{writable}/.refract-sep-firmware.img4"
         try:
             self._deploy_file(local, staged)
             self.sh(f'/usr/libexec/seputil --load "{staged}"', check=False)
@@ -623,7 +628,7 @@ class Ramdisk:
                 log.log(f"  已发送 {sent >> 20}/{total >> 20} MiB")
         if not big:
             return
-        tool = f"{dest}/.n56-decmpfs"           # 用它的 --sha256 核对大文件内容
+        tool = f"{dest}/.refract-decmpfs"           # 用它的 --sha256 核对大文件内容
         self._deploy_file(decmpfs.helper(self.ctx), tool)
         self.sh(f'chmod 755 "{tool}"')
         try:
@@ -697,7 +702,7 @@ class Ramdisk:
         助手写每个文件前先删同名文件，所以一批断了可以整批重发。"""
         if not rels:
             return
-        tool = f"{dest}/.n56-decmpfs"
+        tool = f"{dest}/.refract-decmpfs"
         self._deploy_file(decmpfs.helper(self.ctx), tool)
         self.sh(f'chmod 755 "{tool}"')
         files = logical = stored = 0
@@ -715,7 +720,7 @@ class Ramdisk:
                     log.log(f"  压缩文件 {start}/{len(rels)}")
         finally:
             self.sh(f'rm -f "{tool}"', check=False)
-        log.log(f"  n56-decmpfs: {files} files, logical {logical} bytes, stored {stored} bytes")
+        log.log(f"  refract-decmpfs: {files} files, logical {logical} bytes, stored {stored} bytes")
 
     def pull_file(self, source, dest):
         os.makedirs(os.path.dirname(dest), exist_ok=True)

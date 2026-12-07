@@ -13,7 +13,7 @@ from core import decmpfs
 
 
 def decode(stream):
-    """按 tools/n56-decmpfs.c 的读法解析流，防止两边格式走样。"""
+    """按 tools/refract-decmpfs.c 的读法解析流，防止两边格式走样。"""
     data = io.BytesIO(stream)
     assert data.read(len(decmpfs.MAGIC)) == decmpfs.MAGIC
     records = []

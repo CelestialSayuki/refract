@@ -26,8 +26,8 @@ from urllib.parse import urlparse, parse_qs
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
-import n56_deps
-n56_deps.prepend_sys_path()
+import refract_deps
+refract_deps.prepend_sys_path()
 
 from core import target as targetmod
 targetmod.take_device_arg(sys.argv)          # --device：网页操作的设备，子进程经环境变量继承
@@ -964,7 +964,7 @@ const I18N={
 };
 const LANGS=[["zh-CN","简体中文"],["en","English"],["zh-TW","繁體中文"],["ja","日本語"]];
 function detectLang(){
- try{const s=localStorage.getItem('n56-lang');if(I18N[s])return s}catch(e){}
+ try{const s=localStorage.getItem('refract-lang');if(I18N[s])return s}catch(e){}
  for(const l of navigator.languages||[navigator.language]){
   const x=(l||'').toLowerCase();
   if(/^zh-(tw|hk|mo|hant)/.test(x))return 'zh-TW';
@@ -1046,11 +1046,11 @@ const title=id=>st(id,'short')||id;
 const tagEl=m=>h('span',{class:'tag '+TAG_CLASS_OF[m.tag]},t('tag.'+m.tag));
 
 // 自定义管线：点阶段方块勾选，按流水线顺序依次执行；失败或停止即中断
-const diy=new Set(JSON.parse(localStorage.getItem('n56-diy')||'[]').filter(id=>FLOW.includes(id)));
+const diy=new Set(JSON.parse(localStorage.getItem('refract-diy')||'[]').filter(id=>FLOW.includes(id)));
 let queue=null;   // {stages,i}
 function diyList(){return FLOW.filter(id=>diy.has(id))}
 function diySeq(stages){return stages.map(id=>rows[id]?rows[id].num:id).join(' → ')}
-function saveDiy(){localStorage.setItem('n56-diy',JSON.stringify([...diy]))}
+function saveDiy(){localStorage.setItem('refract-diy',JSON.stringify([...diy]))}
 function toggleDiy(id){
  if(queue)return;
  diy.has(id)?diy.delete(id):diy.add(id);
@@ -1091,8 +1091,8 @@ function diyAdvance(stage,kind){
  setTimeout(async()=>{if(!(await launch(next,payload(next))))queue=null;render()},0);
 }
 $('diyrun').addEventListener('click',runDiy);
-$('llbmodesel').value=localStorage.getItem('n56-llbmode')||'';
-$('llbmodesel').addEventListener('change',()=>localStorage.setItem('n56-llbmode',$('llbmodesel').value));
+$('llbmodesel').value=localStorage.getItem('refract-llbmode')||'';
+$('llbmodesel').addEventListener('change',()=>localStorage.setItem('refract-llbmode',$('llbmodesel').value));
 $('diyclear').addEventListener('click',()=>{diy.clear();saveDiy();render()});
 function nextFlow(id){
  const i=FLOW.indexOf(id);
@@ -1221,7 +1221,7 @@ function sysText(){
 function fillSystems(){
  const sel=$('target');
  let want=pendingSelect||sel.value;
- if(!want){try{want=localStorage.getItem('n56-system')||''}catch(e){want=''}}
+ if(!want){try{want=localStorage.getItem('refract-system')||''}catch(e){want=''}}
  pendingSelect=null;
  const ids=sortedIds(),vers=Object.keys(VS.versions);
  sel.replaceChildren(...ids.map(id=>h('option',{value:id},sysLabel(id))),
@@ -1234,7 +1234,7 @@ function fillSystems(){
 }
 function systemChanged(){
  $('target').dataset.cur=selVal();
- try{localStorage.setItem('n56-system',selVal())}catch(e){}
+ try{localStorage.setItem('refract-system',selVal())}catch(e){}
  bootKey=null;allocKey='';loadFeats();renderVolSummary();render();
 }
 
@@ -2017,7 +2017,7 @@ $('lang').replaceChildren(...LANGS.map(([v,n])=>{const o=h('option',{value:v},n)
 $('lang').value=lang;
 $('lang').addEventListener('change',e=>{
  lang=e.target.value;
- try{localStorage.setItem('n56-lang',lang)}catch(err){}
+ try{localStorage.setItem('refract-lang',lang)}catch(err){}
  applyStatic();mkStages();applyTheme();
  if(featMsg)$('feats').textContent=t(featMsg);
  refreshFeats();renderFlags();renderLogMeta();renderNotice();render();

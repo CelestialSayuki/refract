@@ -3,7 +3,7 @@
 N56 没有 NOR。ASP 存储下挂三个块设备：LLB（IOLLBFirmwareDevice，SecureROM 读）、固件区
 （IOFirmwareDevice，iBoot/logo/DeviceTree 等依次排列，LLB 和 iBoot 读）、panic 日志。
 SecureROM 只认 LLB 位置上类型为 illb 的 img4；换成 logo（同一张 ticket，类型不对）就加载失败
-落进 DFU。写入做法照 restored_external，见 tools/n56-llb.c。
+落进 DFU。写入做法照 restored_external，见 tools/refract-llb.c。
 
 备份放 state/<设备>/llb/<ECID>/llb.img4：每次读到原版 LLB 都更新（刷机后 ticket 会变），读到 logo 时不动。
 """
@@ -18,7 +18,7 @@ from .tools import run
 LLB_CLASS = "IOLLBFirmwareDevice"
 FIRMWARE_CLASS = "IOFirmwareDevice"
 TOOL_MOUNT = "/mnt4"          # ramdisk 根只读；/mnt1、/mnt5–7 由安装和卷识别占用
-TOOL = f"{TOOL_MOUNT}/n56-llb"
+TOOL = f"{TOOL_MOUNT}/refract-llb"
 
 
 def img4_items(data):
@@ -46,14 +46,14 @@ class Llb:
 
     # ---- 设备端工具 ----
     def _helper(self):
-        output = self.ctx.wk("n56-llb")
+        output = self.ctx.wk("refract-llb")
         os.makedirs(os.path.dirname(output), exist_ok=True)
         sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
         subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-isysroot", sdk,
                         "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror",
                         "-framework", "IOKit", "-framework", "CoreFoundation",
-                        self.ctx.local("tools/n56-llb.c"), "-o", output], check=True, capture_output=True)
-        subprocess.run(["codesign", "-s", "-", "-f", "--entitlements", self.ctx.local("tools/n56-llb.entitlements"),
+                        self.ctx.local("tools/refract-llb.c"), "-o", output], check=True, capture_output=True)
+        subprocess.run(["codesign", "-s", "-", "-f", "--entitlements", self.ctx.local("tools/refract-llb.entitlements"),
                         output], check=True, capture_output=True)
         return output
 

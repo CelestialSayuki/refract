@@ -8,9 +8,10 @@ derived 的路径相对 derived_root（默认 ipsw/cache/derived）。
 PORTS = {
     # J96 内核 + 完整 KC 构建链
     "ios13": {
-        "patch_groups": ["n56/shared", "n56/ios13"],
+        "patch_groups": ["shared", "device/n56", "device/n56/ios13"],
+        "userland": "j96",
         "ramdisk_port": 2222,
-        "trustcache_builder": "patches.n56.ios13.impl.rootfs.trustcache",
+        "trustcache_builder": "patches.device.n56.ios13.impl.rootfs.trustcache",
         "source_profiles": {
             "n66": {"build": "17H35", "rootfs_entry": "038-68134-036.dmg",
                     "ipsw": "iPhone_5.5_13.7_17H35_Restore.ipsw"},
@@ -42,11 +43,12 @@ PORTS = {
 
     # J96 内核、N66 驱动
     "ios14": {
-        "patch_groups": ["n56/shared", "n56/ios14"],
+        "patch_groups": ["shared", "device/n56", "device/n56/ios14"],
+        "userland": "j96",
         "workdir": "build/n56-ios14-18H17/current",
         "derived_root": "ipsw/cache/derived/ios14-18H17",
-        "input_builder": "patches.n56.ios14.inputs",
-        "trustcache_builder": "patches.n56.ios14.impl.rootfs.keybag_boot",
+        "input_builder": "patches.device.n56.ios14.inputs",
+        "trustcache_builder": "patches.device.n56.ios14.impl.rootfs.keybag_boot",
         "source_profiles": {
             "n66": {"build": "18H17", "rootfs_entry": "018-62019-016.dmg",
                     "ipsw": "iPhone_5.5_14.8_18H17_Restore.ipsw"},
@@ -64,12 +66,13 @@ PORTS = {
 
     # J96 基础系统、N66 配套
     "ios15": {
-        "patch_groups": ["n56/shared", "n56/ios15"],
-        "hooks": "patches.n56.ios15.hooks",
+        "patch_groups": ["shared", "system/ios15", "device/n56", "device/n56/ios15"],
+        "userland": "j96",
+        "hooks": "patches.device.n56.ios15.hooks",
         "workdir": "build/n56-ios15-19H422/current",
         "derived_root": "ipsw/cache/derived/ios15-19H422",
-        "input_builder": "patches.n56.ios15.inputs",
-        "trustcache_builder": "patches.n56.ios15.impl.rootfs.trustcache",
+        "input_builder": "patches.device.n56.ios15.inputs",
+        "trustcache_builder": "patches.device.n56.ios15.impl.rootfs.trustcache",
         "source_profiles": {
             "n66": {"build": "19H422", "rootfs_entry": "098-68819-067.dmg",
                     "ipsw": "iPhone_5.5_15.8.8_19H422_Restore.ipsw"},
@@ -88,11 +91,11 @@ PORTS = {
 
     # tvOS 16.6 J42d 内核 + iPhone 8 Plus（D21）16.7.16 用户态
     "ios16": {
-        "patch_groups": ["n56/shared", "n56/ios16"],
+        "patch_groups": ["shared", "device/n56", "device/n56/ios16"],
         "workdir": "build/n56-ios16-20H392/current",
         "derived_root": "ipsw/cache/derived/ios16-20H392",
-        "input_builder": "patches.n56.ios16.inputs",
-        "trustcache_builder": "patches.n56.ios16.impl.trustcache",
+        "input_builder": "patches.device.n56.ios16.inputs",
+        "trustcache_builder": "patches.device.n56.ios16.impl.trustcache",
         "source_profiles": {
             # 设备树底料与 15 共用（N56 原生 + N66 文件系统节点）
             "n66": {"build": "19H422", "ipsw": "iPhone_5.5_15.8.8_19H422_Restore.ipsw"},

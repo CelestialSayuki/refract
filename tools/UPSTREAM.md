@@ -1,6 +1,6 @@
 # 工具
 
-macOS 安装完整 Xcode（`n56-jb-info`、`create_systembag` 使用 iPhoneOS SDK）；Linux 改用 clang/ld64.lld 与 `tools/ios-minimal-sdk/include` 交叉编译，不需要 Xcode。然后在仓库根目录运行：
+macOS 安装完整 Xcode（`refract-jb-info`、`create_systembag` 使用 iPhoneOS SDK）；Linux 改用 clang/ld64.lld 与 `tools/ios-minimal-sdk/include` 交叉编译，不需要 Xcode。然后在仓库根目录运行：
 
 ```sh
 python3 -m pip install -r requirements.txt

@@ -16,7 +16,7 @@
 #include "../palera1n-kpf/include/paleinfo-user.h"
 
 #define N56_PALEINFO_SELECTOR 0x1000
-#define N56_PALEINFO_PATH "/private/var/run/n56-paleinfo"
+#define N56_PALEINFO_PATH "/private/var/run/refract-paleinfo"
 #ifndef N56_PALEINFO_FLAGS
 #define N56_PALEINFO_FLAGS UINT64_C(0x82)
 #endif

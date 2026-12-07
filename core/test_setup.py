@@ -91,7 +91,7 @@ class SetupTests(unittest.TestCase):
     def test_setup_installs_python_deps_before_tools(self):
         deps = mock.MagicMock()
         deps.ensure_installed.return_value = None
-        with mock.patch.object(setup, "n56_deps", deps), \
+        with mock.patch.object(setup, "refract_deps", deps), \
                 mock.patch.object(setup, "run"), \
                 mock.patch.object(setup.subprocess, "check_output",
                                   return_value="160000 abc123 tools/dualra1n\n"), \

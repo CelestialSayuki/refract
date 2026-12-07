@@ -16,7 +16,7 @@
 
 - 分区与卷操作（`core/slots*.py`、`core/installation.py`、`core/ramdisk.py`）：不碰原机分区（设备配置 `slices` 里的系统、数据、基带）。清空分区用删卷后按原号原名重建，不用 `rm -rf`。
 - LLB、NVRAM、启动链：写之前要有可以恢复的备份。
-- 已部署系统依赖的设备端格式不能改名，例如 `/.n56-slot`、`N56DECMP1`、`N56SEL1` 这些标记。
+- 已部署系统依赖的设备端格式不能改名，例如 `/.refract-slot`、`N56DECMP1`、`N56SEL1` 这些标记。
 
 只保留能防止损坏设备的检查，不要为普通错误再加闸门。
 

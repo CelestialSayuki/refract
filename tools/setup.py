@@ -12,7 +12,7 @@ import sys
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-import n56_deps
+import refract_deps
 from fetch_checkra1n import fetch as fetch_checkra1n
 
 
@@ -96,13 +96,13 @@ def ensure_donors(checkra1n=True):
         fetch_checkra1n()
     # pydeps 是生成物、不入库：标记里的 OS/CPU/Python ABI 或依赖清单变了就重装。
     # 这样 macOS 会装自己的 libcapstone.dylib，而不是沿用 Linux 的 .so。
-    n56_deps.ensure_installed()
+    refract_deps.ensure_installed()
 
 
 def setup(checkra1n=True):
     # Install requirements into tools/bin/pydeps first: this is distro-independent
     # (pip --target), so Arch/Debian/Fedora don't need system Python packages.
-    print(n56_deps.ensure_installed() or "Python 依赖已就绪")
+    print(refract_deps.ensure_installed() or "Python 依赖已就绪")
     modules = configparser.ConfigParser()
     modules.read(REPO / ".gitmodules")
     for name in ("SSHRD_Script", "DyldExtractor", "gaster"):
@@ -158,7 +158,7 @@ def main(argv=None):
                         help="兼容旧调用；完整 setup 本来就只准备宿主工具")
     args = parser.parse_args(argv)
     if args.deps_only:
-        print(n56_deps.ensure_installed() or "依赖已就绪，无需重装")
+        print(refract_deps.ensure_installed() or "依赖已就绪，无需重装")
         return 0
     setup()
     return 0

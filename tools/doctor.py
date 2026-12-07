@@ -9,7 +9,7 @@ import sys
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-import n56_deps
+import refract_deps
 from core.context import load_target
 from core.host import MIN_PYTHON, host_arch, macho_arches, tool_issue, architecture_issue
 
@@ -69,24 +69,24 @@ def audit(target):
               "md = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_LITTLE_ENDIAN); "
               "assert next(md.disasm(bytes.fromhex('1f2003d5'), 0)).mnemonic == 'nop'; "
               "print('\\n'.join(m.__name__ + ': ' + str(m.__file__) for m in modules))")
-    pydeps = n56_deps.PYDEPS
-    env = n56_deps.probe_env()
+    pydeps = refract_deps.PYDEPS
+    env = refract_deps.probe_env()
     code, output = probe([sys.executable, "-c", script], env=env)
     add("python-imports", "error" if code else "ok", output)
-    marker = n56_deps.read_marker()
+    marker = refract_deps.read_marker()
     if marker is None:
         add("pydeps-host", "warn" if pydeps.is_dir() else "error",
             "依赖目录没有宿主标记；请运行 tools/setup.py 为当前 OS/Python 重装")
-    elif marker != n56_deps.signature():
+    elif marker != refract_deps.signature():
         add("pydeps-host", "warn",
             f"依赖标记 {marker.get('system')}/{marker.get('machine')}/py{marker.get('python')} "
-            f"与当前 {n56_deps.signature()} 不符；请运行 tools/setup.py")
+            f"与当前 {refract_deps.signature()} 不符；请运行 tools/setup.py")
     else:
         add("pydeps-host", "ok", f"{pydeps} 对应当前宿主")
     if pydeps.is_dir():
         code, output = probe([sys.executable, "-S", "-c", script], env=env)
         add("legacy-pydeps", "error" if code else "ok", output)
-        library = pydeps / "capstone" / "lib" / n56_deps.native_library()
+        library = pydeps / "capstone" / "lib" / refract_deps.native_library()
         if not library.is_file():
             add("capstone-native", "error",
                 f"缺少 {library.name}（{platform.system()} 需要此库）；运行 tools/setup.py 重装依赖")

@@ -6,7 +6,7 @@ Tools (`clang`, `nm`, `make`) and Python 3.9+; no iPhone SDK/full Xcode/Swift/Go
 
 ```sh
 make -C tools/palera1n-kpf HOST_ARCH=x86_64 PYTHON=python3
-python3 -m patches.n56.shared.impl.kc.j96.palera1n \
+python3 -m patches.device.n56.impl.kc.j96.palera1n \
   --stock ipsw/cache/derived/ios15-19H422/j96/kernel.raw \
   --current /path/to/latest-pre-KPF.raw \
   --claims /path/to/existing-patch-report.json \

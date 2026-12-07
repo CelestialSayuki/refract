@@ -278,6 +278,10 @@ class Context:
             log.die(f"SystemA build 为 {actual}，原机系统应为 {expected}")
         self._device_system_verified = True
 
+    def mount_userland(self):
+        """目标用户态底包（ports 的 userland 指向的 source profile）的只读 rootfs。"""
+        return self.mount_rootfs(self.t["userland"])
+
     def mount_rootfs(self, kind):
         with self._mount_lock:
             return self._mount_rootfs(kind)

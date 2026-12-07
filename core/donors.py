@@ -121,7 +121,7 @@ def snapshot_device(session, system_slice, dest, device_id, expected_build, entr
     """
     entries = tuple(whitelist() if entries is None else entries)
     session.mount(system_slice, "/mnt1", ro=True)
-    staging = tempfile.mkdtemp(prefix="n56-donor-")
+    staging = tempfile.mkdtemp(prefix="refract-donor-")
     try:
         names = " ".join(shlex.quote(e) for e in entries)
         producer = subprocess.Popen(

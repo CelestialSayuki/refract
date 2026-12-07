@@ -168,7 +168,7 @@ def prepare(out, record, zstd, *, app_prefix='var/jb/Applications/Sileo.app'):
     rebuilt_control = io.BytesIO()
     with tarfile.open(fileobj=rebuilt_control, mode='w', format=tarfile.GNU_FORMAT) as t:
         for m, raw in controls: t.addfile(m, io.BytesIO(raw) if raw is not None else None)
-    derived = directory / 'sileo-n56-adhoc.deb'
+    derived = directory / 'sileo-refract-adhoc.deb'
     derived.write_bytes(_ar([('debian-binary', b'2.0\n'),
                             ('control.tar.gz', gzip.compress(rebuilt_control.getvalue(), mtime=0)),
                             ('data.tar.gz', gzip.compress(rebuilt_data.getvalue(), mtime=0))]))

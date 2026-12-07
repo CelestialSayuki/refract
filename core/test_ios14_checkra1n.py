@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from patches.n56.ios14.impl.rootfs import checkra1n
+from patches.device.n56.ios14.impl.rootfs import checkra1n
 
 
 class Checkra1nHelperTests(unittest.TestCase):
@@ -18,13 +18,13 @@ class Checkra1nHelperTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, b"", b"")
 
         with tempfile.TemporaryDirectory() as directory:
-            helper = Path(directory) / "n56-jb-info"
+            helper = Path(directory) / "refract-jb-info"
             with mock.patch.object(checkra1n.sys, "platform", platform), \
                     mock.patch.object(checkra1n.subprocess, "check_output", return_value=sdk) as xcrun, \
                     mock.patch.object(checkra1n.iosbuild, "build_macho",
                                       side_effect=lambda *args, **kwargs: builds.append((args, kwargs))), \
                     mock.patch.object(checkra1n, "run", side_effect=fake_run):
-                checkra1n._build_helper("n56-jb-info", helper, "tools/n56-jb-info.entitlements")
+                checkra1n._build_helper("refract-jb-info", helper, "tools/refract-jb-info.entitlements")
         return commands, builds, xcrun
 
     def test_linux_cross_builds_without_xcrun(self):
@@ -32,7 +32,7 @@ class Checkra1nHelperTests(unittest.TestCase):
         xcrun.assert_not_called()
         self.assertEqual(len(builds), 1)
         args, kwargs = builds[0]
-        self.assertEqual(args[0].name, "n56-jb-info.c")
+        self.assertEqual(args[0].name, "refract-jb-info.c")
         self.assertEqual(kwargs, {"min_version": "14.0", "optimize": "-Os"})
         self.assertEqual(len(commands), 1)
         self.assertEqual(commands[0][0], "codesign")
