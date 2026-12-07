@@ -7,6 +7,7 @@
 - MWS：WCM 分发器（0x1005c9024 起）尾调用的四个处理函数入口改成 mov w0,#1; ret。
 BlueTool 取设备 s1（12.5.8 系统）上的原件，宿主 codesign 保留元数据重签（补 DER entitlements）。
 """
+from core.native_device import DEVICES, native_device
 from patches.n56.ios16.impl.rootfs.common import OUT, os_root, put, sign, system_a
 
 N56_DEVICE_TYPE = bytes.fromhex("21a4d740953b746cec1360a18c6ad1bcff246dd0")
@@ -25,9 +26,18 @@ PATCHES = (
 )
 
 
-def patch_data(source):
+def patches_for(model="N56"):
+    product = DEVICES[model].product_type
+    tail = int.from_bytes(product[16:], "little")
+    instructions = ((0x52800008 | ((tail & 0xffff) << 5)).to_bytes(4, "little") +
+                    (0x72a00008 | ((tail >> 16) << 5)).to_bytes(4, "little"))
+    return tuple((offset, before, product[:16] if i in (0, 2) else instructions if i in (1, 3) else after)
+                 for i, (offset, before, after) in enumerate(PATCHES))
+
+
+def patch_data(source, model="N56"):
     data = bytearray(source)
-    for offset, before, after in PATCHES:
+    for offset, before, after in patches_for(model):
         if data[offset:offset + len(before)] != before:
             raise ValueError(f"bluetoothd patch before 不匹配: 0x{offset:x}")
         data[offset:offset + len(after)] = after
@@ -36,8 +46,9 @@ def patch_data(source):
 
 def build(ctx):
     OUT.mkdir(parents=True, exist_ok=True)
-    daemon = OUT / "bluetoothd"
-    daemon.write_bytes(patch_data((os_root() / "usr/sbin/bluetoothd").read_bytes()))
+    model = native_device(ctx).model
+    daemon = OUT / f"bluetoothd.{model.lower()}"
+    daemon.write_bytes(patch_data((os_root() / "usr/sbin/bluetoothd").read_bytes(), model))
     tool = OUT / "BlueTool"
     tool.write_bytes(system_a(ctx, "usr/sbin/BlueTool"))
     hashes = {name: sign(path) for name, path in (("bluetoothd", daemon), ("BlueTool", tool))}
@@ -45,6 +56,7 @@ def build(ctx):
     return hashes
 
 
-def deploy(rd, mnt):
-    for name in ("bluetoothd", "BlueTool"):
-        put(rd, OUT / name, f"{mnt}/usr/sbin/{name}")
+def deploy(ctx, rd, mnt):
+    model = native_device(ctx).model
+    put(rd, OUT / f"bluetoothd.{model.lower()}", f"{mnt}/usr/sbin/bluetoothd")
+    put(rd, OUT / "BlueTool", f"{mnt}/usr/sbin/BlueTool")

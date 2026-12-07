@@ -27,11 +27,10 @@ def _stale(output, source):
 
 def _build(source, output):
     if sys.platform == "darwin":
-        # Keep the original SDK invocation on macOS; it links the real
-        # CoreFoundation framework and preserves the old fixup-chain setting.
-        run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64",
-             "-miphoneos-version-min=12.0", "-Os", "-framework", "CoreFoundation",
-             "-Wl,-no_fixup_chains", str(source), "-o", str(output)])
+        from core.ios_sdk import ios_clang_cmd
+        run([*ios_clang_cmd("-arch", "arm64", "-miphoneos-version-min=12.0", "-Os",
+                            "-framework", "CoreFoundation", "-Wl,-no_fixup_chains",
+                            str(source), "-o", str(output))])
     else:
         from core.iosbuild import build_macho
 

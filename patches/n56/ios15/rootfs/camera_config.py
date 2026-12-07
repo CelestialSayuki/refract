@@ -29,6 +29,18 @@ class CameraConfig(SourceOverlay):
                    check={"plist": True}),
     )
 
+    def items_for(self, ctx):
+        from copy import copy
+        from core.native_device import native_device
+        model = native_device(ctx).model
+        out = []
+        for original in self.items:
+            item = copy(original)
+            item.source = item.source.replace("N56", model)
+            item.dest = item.dest.replace("N56", model)
+            out.append(item)
+        return tuple(out)
+
     def derive(self, ctx, name, item):
         if name != "session":
             raise ValueError(f"未知相机派生项: {name}")

@@ -14,4 +14,4 @@ class Bluetoothd(Patch):
 
     def apply(self, ctx, art=None):
         ctx.patch_reports[self.id] = bluetoothd.build(ctx)
-        bluetoothd.deploy(ctx.ssh, system(ctx))
+        bluetoothd.deploy(ctx, ctx.ssh, system(ctx))

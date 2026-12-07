@@ -30,8 +30,8 @@ def _caps_stub(reg, branch, caps=CAPS):
 LOCATIOND_EDITS = (
     (0x3ae3bc, bytes.fromhex("e0c1009000e00791"), STUB),
     (0x3ae3c4, bytes.fromhex("010080d2707d3f9428c600d0089147f9"), _caps_stub(19, 0x1400225B)),
-    (0x3b64fc, bytes.fromhex("10000000"), bytes.fromhex("bc000000")),   # provider 表 [0x34]
-    (0x3b6f10, bytes.fromhex("10000000"), bytes.fromhex("347affff")),   # caps 表 [0x34] → 桩
+    (0x3b64fc, bytes.fromhex("1000000010000000"), bytes.fromhex("bc000000bc000000")),   # provider 表 [0x34..0x35] (N56/N61)
+    (0x3b6f10, bytes.fromhex("1000000010000000"), bytes.fromhex("347affff347affff")),   # caps 表 [0x34..0x35] → 桩
     # caps[0] → factory(false) → 保存 singleton。原有 caps[1] 的 SPU 分支在此之前。
     (0x8683a4, bytes.fromhex("1f0440f20005005468a00090080145f91f0500b101050054"),
      bytes.fromhex("2005003630a400f010f646f90000805200023fd622000014")),
@@ -54,13 +54,13 @@ EDITS = (
     # CoreLocation（掩码寄存器 x20）
     (0x191d92ef0, bytes.fromhex("404e22d000602f91"), STUB),
     (CORE_LOCATION_CAPS, bytes.fromhex("010080d25333ae94a89e25b0083d46f9"), _caps_stub(20, 0x14017C24)),
-    (0x191df1784, bytes.fromhex("10000000"), bytes.fromhex("bc000000")),
-    (0x191df2218, bytes.fromhex("10000000"), bytes.fromhex("1013faff")),
+    (0x191df1784, bytes.fromhex("1000000010000000"), bytes.fromhex("bc000000bc000000")),
+    (0x191df2218, bytes.fromhex("1000000010000000"), bytes.fromhex("1013faff1013faff")),
     # CoreMotion（x19）
     (0x1919bd1cc, bytes.fromhex("406b22f000001f91"), STUB),
     (CORE_MOTION_CAPS, bytes.fromhex("010080d27c84bd9428bd25f0084944f9"), _caps_stub(19, 0x14001FB1)),
-    (0x191ba6e30, bytes.fromhex("10000000"), bytes.fromhex("bc000000")),
-    (0x191ba7304, bytes.fromhex("10000000"), bytes.fromhex("dc84ffff")),
+    (0x191ba6e30, bytes.fromhex("1000000010000000"), bytes.fromhex("bc000000bc000000")),
+    (0x191ba7304, bytes.fromhex("1000000010000000"), bytes.fromhex("dc84ffffdc84ffff")),
 )
 
 
@@ -117,16 +117,17 @@ def patch_locationd(source):
 
 
 def build(out=OUT):
+    from core.ios_sdk import ios_clang_cmd
     out.mkdir(parents=True, exist_ok=True)
     path = out / "locationd"
     library = out / Path(LIBRARY).name
     source = Path(__file__).with_name("oscar_cl.c")
-    subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64",
+    subprocess.run([*ios_clang_cmd("-arch", "arm64",
                     "-miphoneos-version-min=16.0", "-Os", "-fblocks", "-dynamiclib",
                     "-framework", "CoreFoundation", "-framework", "IOKit", "-lc++",
                     "-Wl,-no_fixup_chains", "-Wl,-no_warn_inits", "-install_name", f"/{LIBRARY}",
                     "-compatibility_version", "1.0", "-current_version", "1.0",
-                    str(source), "-o", str(library)], check=True)
+                    str(source), "-o", str(library))], check=True)
     path.write_bytes(patch_locationd((os_root() / LOCATIOND).read_bytes()))
     cdhashes = [sign(library), sign(path)]
     (out / "motion.cdhashes").write_text("\n".join(cdhashes) + "\n")

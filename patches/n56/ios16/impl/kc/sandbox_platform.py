@@ -43,6 +43,9 @@ OLD_ADRP, OLD_ADD = 0xb0ffa0e8, 0x911cc108
 
 
 def _ios_kernel(work):
+    if not IOS_FAT.exists():
+        from .transplant.apply import donor_8plus
+        donor_8plus()
     data = IOS_FAT.read_bytes()
     if data[:4] == bytes.fromhex("cafebabe"):          # 单切片 fat
         off, size = struct.unpack_from(">II", data, 16)

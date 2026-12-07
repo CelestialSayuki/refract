@@ -34,11 +34,8 @@ def freestanding_clang():
 
 
 def _macos_sdk():
-    result = run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"])
-    sdk = (result.stdout or b"").decode(errors="replace").strip()
-    if not sdk:
-        log.die("xcrun 未返回 iPhoneOS SDK 路径")
-    return sdk
+    from .ios_sdk import iphoneos_sdk
+    return iphoneos_sdk()
 
 
 def build_macho(source, output, min_version="12.0", optimize="-O2", libraries=()):

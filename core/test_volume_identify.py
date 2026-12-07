@@ -7,6 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+os.environ.setdefault("REFRACT_DEVICE", "n56")
 from core import volume_identify as vi
 from core.test_slots_device import FakeRamdisk, make_root
 

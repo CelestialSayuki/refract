@@ -55,6 +55,7 @@ class KcStep(Patch):
     step = None
 
     def apply(self, ctx, art):
+        from core.native_device import native_device
         module = importlib.import_module(f"patches.n56.ios16.impl.kc.{self.step}")
         if self.step == "palera1n":
             from core.jailbreak_mode import selected_mode
@@ -63,6 +64,8 @@ class KcStep(Patch):
             from core.jailbreak_mode import selected_mode
             report = module.build(art, ctx.wk(self.step), ctx.t["mounts"]["system_b"],
                                   0x81 if selected_mode(ctx.t) == "rootful" else 0x82)
+        elif self.step in ("touch_personality", "wlan_4345"):
+            report = module.build(art, ctx.wk(self.step), model=native_device(ctx).model)
         elif self.step in DT_CHECKED:
             report = module.build(art, ctx.wk(self.step), ctx.wk("DeviceTree.jsonc"))
         else:

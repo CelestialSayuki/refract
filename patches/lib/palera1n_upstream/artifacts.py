@@ -159,10 +159,30 @@ class _ZstdCLI:
 
 
 def _zstd(out=None):
-    """Return the zstd decompressor backed by the host `zstd` CLI (no Python wheel, any arch)."""
-    if shutil.which('zstd') is None:
-        raise RuntimeError('需要 zstd 命令行工具（macOS: brew install zstd）')
-    return _ZstdCLI
+    """Return a ZstdDecompressor provider: host `zstd` CLI if present, else Python `zstandard`."""
+    if shutil.which('zstd') is not None:
+        return _ZstdCLI
+    try:
+        import zstandard
+    except ImportError as exc:
+        raise RuntimeError('需要 zstd 命令行工具或 Python zstandard 模块（macOS: brew install zstd 或 pip install zstandard）') from exc
+    return zstandard
+
+
+def decompress_file(path):
+    """Decompress a `.zst` file via host `zstd` CLI or Python `zstandard`."""
+    exe = shutil.which('zstd')
+    if exe is not None:
+        return subprocess.run([exe, '-dc', str(path)], check=True, capture_output=True).stdout
+    zstd = _zstd()
+    with Path(path).open('rb') as f, zstd.ZstdDecompressor().stream_reader(f) as reader:
+        chunks = []
+        while True:
+            chunk = reader.read(1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b''.join(chunks)
 
 
 @contextmanager

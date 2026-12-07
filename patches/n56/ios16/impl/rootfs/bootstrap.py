@@ -131,7 +131,8 @@ def _offline_debs():
 def _upstream_tar():
     """上游成员路径是 ./var/jb/...；在内存里改名为 jb/... 后直接解到 Data 根目录。
     不在本机解压：普通用户落盘会把上游的 root 属主全变成本机 uid（属主/权限原样保留）。"""
-    upstream = subprocess.run(["zstd", "-dc", str(BOOTSTRAP_TAR)], check=True, capture_output=True).stdout
+    from patches.lib.palera1n_upstream import artifacts
+    upstream = artifacts.decompress_file(BOOTSTRAP_TAR)
     out = io.BytesIO()
     with tarfile.open(fileobj=io.BytesIO(upstream)) as src, \
             tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT) as dst:

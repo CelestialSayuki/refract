@@ -43,16 +43,9 @@ def build_helper(ctx):
     output = ctx.wk("systembag/create_systembag")
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     if sys.platform == "darwin":
-        probe = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"],
-                               capture_output=True, text=True)
-        if probe.returncode:
-            # This helper only imports POSIX libSystem. Use the bounded iOS12
-            # toolchain fallback; do not turn it into an arbitrary iOS SDK.
-            run([sys.executable, str(source.with_name("build_helper.py")), output])
-            return output
-        sdk = probe.stdout.strip()
-        run(["clang", "-arch", "arm64", "-isysroot", sdk, "-miphoneos-version-min=12.0", "-O2",
-             str(source), "-o", output])
+        from core.ios_sdk import ios_clang_cmd
+        run([*ios_clang_cmd("-arch", "arm64", "-miphoneos-version-min=12.0", "-O2",
+                            str(source), "-o", output)])
     else:
         # Linux：不用 Apple SDK，走仓库内最小 iOS SDK + clang 交叉编译。
         build_macho(source, output, min_version="12.0", optimize="-O2")

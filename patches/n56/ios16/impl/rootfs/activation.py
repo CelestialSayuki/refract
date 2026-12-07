@@ -70,15 +70,16 @@ def patch_data(source):
 
 
 def build():
+    from core.ios_sdk import ios_clang_cmd
     OUT.mkdir(parents=True, exist_ok=True)
     library = OUT / "n56-mobileactivation.dylib"
     source = Path(__file__).with_name("activation_uik.m")
-    subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64",
+    subprocess.run([*ios_clang_cmd("-arch", "arm64",
                     "-miphoneos-version-min=16.0", "-Os", "-fobjc-arc", "-dynamiclib",
                     "-framework", "Foundation", "-framework", "Security",
                     "-Wl,-not_for_dyld_shared_cache", "-Wl,-undefined,dynamic_lookup",
                     "-Wl,-no_fixup_chains", "-install_name", "/" + LIBRARY,
-                    str(source), "-o", str(library)], check=True)
+                    str(source), "-o", str(library))], check=True)
     daemon = OUT / "mobileactivationd"
     daemon.write_bytes(patch_data((os_root() / PATH).read_bytes()))
     hashes = [sign(library), sign(daemon)]

@@ -14,7 +14,7 @@ _J71S = 0x1d76b23f8          # _J71s_J72s_J71t_J72t
 _NAME = 0x19f1384ef          # "J71s-J72s-J71t-J72t"
 
 EDITS = (
-    (_NAME, b"J71s-J72s-J71t-J72t\0", b"N56-J72s-J71t-J72t\0\0", "_devices 名字"),
+    (_NAME, b"J71s-J72s-J71t-J72t\0", b"N56-N61-J71t-J72t\0\0\0", "_devices 名字"),
     (_J71S + 0x001, "00", "01", "CameraFlashCapability"),
     (_J71S + 0x002, "01", "00", "CameraFrontFlashCapability"),
     (_J71S + 0x004, "00", "01", "CameraLiveEffectsCapability"),

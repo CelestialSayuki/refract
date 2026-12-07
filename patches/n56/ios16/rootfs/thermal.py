@@ -13,5 +13,5 @@ class Thermal(Patch):
     note = "thermalmonitord 加回 N56 温控模型"
 
     def apply(self, ctx, art=None):
-        ctx.patch_reports[self.id] = thermal.build()
-        thermal.deploy(ctx.ssh, system(ctx))
+        ctx.patch_reports[self.id] = thermal.build(ctx)
+        thermal.deploy(ctx, ctx.ssh, system(ctx))

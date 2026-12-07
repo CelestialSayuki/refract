@@ -620,12 +620,36 @@ LOGO = "Firmware/all_flash/applelogo@3x~iphone.im4p"
 
 
 def build_logo(ctx, out):
-    """开机 logo：原机 IPSW 的 applelogo@3x，用本机 IM4M 签（APTicket 里有它的摘要）。
-    iBEC 起来后显示，填上进内核之前的黑屏。"""
+    """开机 logo：优先从原机 IPSW 取 applelogo，缺 IPSW 时复用 SSH ramdisk 的 logo.img4，用本机 IM4M 重签。"""
     src = ctx.wk("applelogo.im4p")
-    with zipfile.ZipFile(ctx.ipsw_input(ctx.native)) as archive:
-        Path(src).write_bytes(archive.read(LOGO))
-    run([ctx.tool("img4"), "-i", src, "-o", out, "-M", ctx.im4m()])
+    logo_member = ctx.t["native"].get("logo", LOGO)
+    ipsw_path = ctx.t.get("ipsw_inputs", {}).get(ctx.native) or os.path.join(
+        REPO, "ipsw", ctx.t["source_profiles"][ctx.native]["ipsw"])
+    if os.path.isfile(ipsw_path):
+        with zipfile.ZipFile(ipsw_path) as archive:
+            Path(src).write_bytes(archive.read(logo_member))
+        run([ctx.tool("img4"), "-i", src, "-o", out, "-M", ctx.im4m()])
+        return
+    rd_logo = os.path.join(REPO, ctx.t["ramdisk_dir"], "logo.img4")
+    if os.path.isfile(rd_logo):
+        raw = ctx.wk("applelogo.raw")
+        ctx.tools.img4_extract(rd_logo, raw)
+        ctx.tools.img4_sign(raw, out, "logo")
+        return
+    log.die(f"找不到 {ctx.native} IPSW ({ipsw_path}) 或 {rd_logo}，无法构建开机 logo")
+
+
+def _wait_usb_mode(irec, expected, timeout=12.0):
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            q = run([irec, "-q"], check=False, timeout=2).stdout or b""
+        except subprocess.TimeoutExpired:
+            q = b""
+        if f"MODE: {expected}".encode() in q:
+            return
+        time.sleep(0.5)
 
 
 def send_chain(ctx, imgs, os_version):
@@ -638,8 +662,8 @@ def send_chain(ctx, imgs, os_version):
     if b"PWND" not in q:
         run([gaster, "pwn"], capture=False)
     run([gaster, "reset"], capture=False, check=False); time.sleep(1)
-    log.step(2, 7, "发送 iBSS"); run([irec, "-f", imgs["iBSS"]], capture=False); time.sleep(3)
-    log.step(3, 7, "发送 iBEC"); run([irec, "-f", imgs["iBEC"]], capture=False); time.sleep(3)
+    log.step(2, 7, "发送 iBSS"); run([irec, "-f", imgs["iBSS"]], capture=False); time.sleep(2); _wait_usb_mode(irec, "DFU")
+    log.step(3, 7, "发送 iBEC"); run([irec, "-f", imgs["iBEC"]], capture=False); time.sleep(2); _wait_usb_mode(irec, "Recovery")
     if imgs.get("logo") and os.path.exists(imgs["logo"]):
         # iBEC：setpicture optmask，地址/大小缺省即刚上传的这张。0x1 刷新屏幕，0x4 按 restore 图处理：
         # 只有带 0x4 时 iBoot 才按设备颜色策略反色（白色机器白底黑苹果），bgcolor 管不到不透明的 logo 图。

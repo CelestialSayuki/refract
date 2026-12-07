@@ -33,6 +33,12 @@ APPROVED = {
     "C-4345__s-B1/barbera.txcb": "d687809bfb46fd11ca56f000b17c74e189f703946a83d43fae52e0827505f342",
 }
 ORIGINAL_LENGTHS = dict(zip(APPROVED, (513155, 5653, 310)))
+N61_APPROVED = {
+    "C-4345__s-B1/tempranillo.trx": "3ba18c1fe074b77ed0d46b9cc43914633b9ca4fe90ae502c9e655d5c11a1c88a",
+    "C-4345__s-B1/tempranillo.clmb": "6dbc2bd9fa70517ed3da80e04b590e326523546af28cf83b001e0fad3e19caa8",
+    "C-4345__s-B1/tempranillo.txcb": "7a17d8fb97564207cf7abb416e0c2558ce477f46617e404d80cb90477a346bd8",
+}
+N61_LENGTHS = dict(zip(N61_APPROVED, (513155, 5519, 310)))
 
 
 @dataclass(frozen=True)
@@ -78,17 +84,17 @@ def locate_index(k):
     return PROFILE, index
 
 
-def native_files(firmware):
+def native_files(firmware, approved=APPROVED):
     """Check all required files before reading; report each exact missing path."""
     firmware = Path(firmware)
-    missing = [str(firmware / n) for n in APPROVED if not (firmware / n).is_file()]
+    missing = [str(firmware / n) for n in approved if not (firmware / n).is_file()]
     if missing:
         raise FileNotFoundError("missing B1 firmware input:\n" + "\n".join(missing))
-    return shared.native_files(firmware)
+    return shared.native_files(firmware, approved)
 
 
-def check_native(files, native):
-    if set(files) != set(APPROVED):
+def check_native(files, native, approved=APPROVED):
+    if set(files) != set(approved):
         raise ValueError("native firmware must contain exactly the three B1 hash mappings")
     for name, item in files.items():
         digest = bytes.fromhex(item["sha256"])

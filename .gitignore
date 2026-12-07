@@ -28,6 +28,7 @@ __pycache__/
 
 # Generated tools and Python dependencies; tools/setup.py installs them per host.
 /tools/bin/
+/tools/sdks/
 /tools/apfs-fuse/
 /tools/ldid/
 /tools/checkra1n-kpf/checkra1n/kpf-test/kpf-test.macos

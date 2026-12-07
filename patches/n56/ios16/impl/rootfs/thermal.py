@@ -7,7 +7,8 @@
 
 产物和 thermal.cdhashes 在 ipsw/cache/derived/ios16-20H392/rootfs/，probe.build_tc 会并入 TC。
 """
-from patches.n56.ios16.impl.rootfs.common import OUT, REPO, os_root, put, rootfs, sign
+from core.native_device import native_device
+from patches.n56.ios16.impl.rootfs.common import OUT, REPO, os_root, put, rootfs, sign, system_a
 
 DAEMON = "usr/libexec/thermalmonitord"
 NATIVE = "System/Library/Watchdog/ThermalMonitor.bundle/ThermalMonitor"
@@ -15,20 +16,28 @@ NATIVE_IPSW = REPO / "ipsw/iPhone_5.5_12.5.8_16H88_Restore.ipsw"
 NATIVE_ROOTFS = "038-87140-057.dmg"
 
 
-def _native():
+def _native(ctx=None):
+    if ctx is not None and (getattr(ctx, "donor_dir", None) or getattr(ctx, "_ssh", None)):
+        return system_a(ctx, NATIVE)
+    if ctx is not None:
+        dev_ipsw = REPO / "ipsw" / ctx.t["native"]["ipsw"]
+        if dev_ipsw.is_file():
+            return (rootfs(dev_ipsw, NATIVE_ROOTFS) / NATIVE).read_bytes()
     return (rootfs(NATIVE_IPSW, NATIVE_ROOTFS) / NATIVE).read_bytes()
 
 
-def build():
+def build(ctx=None):
     from patches.n56.shared.impl.rootfs.thermal_import.build import NATIVE_SHA256, sha, validate
     from patches.n56.shared.impl.rootfs.thermal_import.embed import embed
-    native = _native()
+    model_name = native_device(ctx).model if ctx is not None else "N56"
+    native = _native(ctx)
     if sha(native) != NATIVE_SHA256:
-        raise ValueError("12.5.8 N56 ThermalMonitor 指纹不符")
+        raise ValueError("12.5.8 ThermalMonitor 指纹不符")
     source = (os_root() / DAEMON).read_bytes()
-    data, model = embed(source, native)
+    data, model = embed(source, native, model=model_name)
     report = validate(source, data, model)
-    out = OUT / "thermalmonitord"
+    OUT.mkdir(parents=True, exist_ok=True)
+    out = OUT / f"thermalmonitord.{model_name.lower()}"
     out.write_bytes(data)          # embed 保留原签名块，_sign 用 preserve-metadata 沿用 identifier/entitlements
     cdhash = sign(out)
     validate(source, out.read_bytes(), model)
@@ -36,5 +45,6 @@ def build():
     return dict(cdhash=cdhash, **report)
 
 
-def deploy(rd, mnt):
-    put(rd, OUT / "thermalmonitord", f"{mnt}/{DAEMON}")
+def deploy(ctx, rd, mnt):
+    model_name = native_device(ctx).model
+    put(rd, OUT / f"thermalmonitord.{model_name.lower()}", f"{mnt}/{DAEMON}")

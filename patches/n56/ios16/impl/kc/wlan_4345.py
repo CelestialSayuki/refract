@@ -113,10 +113,11 @@ def check_43452(kernel, j96):
         raise ValueError("16 与 15 的 43452 配置表不同")
 
 
-def hashstore(kernel, data):
-    """B1 三项换成 N56 原生固件摘要（与 15 相同的改法）。"""
-    files = wifi15.native_files(FIRMWARE)
-    wifi15.check_native(files, Kernel(N56_12))
+def hashstore(kernel, data, model="N56"):
+    """B1 三项换成原生固件摘要（N56 barbera / N61 tempranillo）。"""
+    approved = wifi15.N61_APPROVED if model == "N61" else wifi15.APPROVED
+    files = wifi15.native_files(FIRMWARE, approved)
+    wifi15.check_native(files, Kernel(N56_12), approved)
     const = next(s for s in kernel.ksegments(wifi15.BUNDLE) if s["name"] == "__DATA_CONST")
     raw = kernel.read(const["vm"], const["vs"])
     magic = struct.pack("<Q", 0x68617368)
@@ -125,19 +126,19 @@ def hashstore(kernel, data):
         raise ValueError(f"Hashstore 头不唯一: {hits}")
     header = hits[0]
     count = struct.unpack("<Q", kernel.read(header + 0x20, 8))[0]
-    storage, allocation = wifi15.allocate_tail(kernel)
+    storage, allocation = wifi15.allocate_tail(kernel, size=0xc0)
     view = Kernel.__new__(Kernel)
     view.__dict__.update(kernel.__dict__)
     view.data = bytes(data)
     out, report = shared.adapt(view, files, storage, header=header, expected_count=count,
-                               approved=wifi15.APPROVED, resize_trx=True)
+                               approved=approved, resize_trx=True)
     shared.add_slide_slots(view, out, report["new_slide_slots"])
     return out, dict(header=hex(header), count=count, allocation=allocation,
                      edits=[dict(name=e["name"], new_digest=e["new_digest"]) for e in report["edits"]],
                      new_slide_slots=[hex(a) for a in report["new_slide_slots"]])
 
 
-def build(input_path, output_dir):
+def build(input_path, output_dir, model="N56"):
     work = Path(output_dir)
     work.mkdir(parents=True, exist_ok=True)
     kernel, j96 = Kernel(input_path), Kernel(J96)
@@ -159,11 +160,12 @@ def build(input_path, output_dir):
     off = kernel.offset(base, len(code))
     data[off:off + len(code)] = code
     struct.pack_into("<I", data, kernel.offset(UNSUPPORTED, 4), branch(UNSUPPORTED, base + labels["w"]))
-    data, hs = hashstore(kernel, data)
+    data, hs = hashstore(kernel, data, model=model)
 
     out = work / "kc.wlan-4345.raw"
     out.write_bytes(data)
-    report = dict(cave=hex(base), table=hex(base + labels["table"]), size=hex(len(code)), hashstore=hs,
-                  output_kernel=str(out))
+    firmware = "tempranillo" if model == "N61" else "barbera"
+    report = dict(model=model, firmware=firmware, cave=hex(base), table=hex(base + labels["table"]),
+                  size=hex(len(code)), hashstore=hs, output_kernel=str(out))
     (work / "wlan-4345.json").write_text(json.dumps(report, indent=2) + "\n")
     return report

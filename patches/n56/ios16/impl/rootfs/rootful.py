@@ -74,10 +74,10 @@ def _rsa_key():
 
 def _split_bootstrap():
     """CF1800 成员按运行时落点拆成 System16 / Data16 两个 tar（private/var/* → Data 根）。"""
+    from patches.lib.palera1n_upstream import artifacts
     tars = {k: io.BytesIO() for k in ("system", "data")}
     writers = {k: tarfile.open(fileobj=v, mode="w", format=tarfile.PAX_FORMAT) for k, v in tars.items()}
-    raw = subprocess.run(["zstd", "-dc", str(DOWNLOADS / "bootstrap-1800.tar.zst")],
-                         check=True, capture_output=True).stdout
+    raw = artifacts.decompress_file(DOWNLOADS / "bootstrap-1800.tar.zst")
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as src:
         for m in src:
             name = m.name[2:] if m.name.startswith("./") else m.name

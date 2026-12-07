@@ -31,10 +31,8 @@ ELLEKIT = [
 
 
 def _iphoneos_sdk():
-    sdk = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], capture_output=True, text=True)
-    if sdk.returncode:
-        raise RuntimeError("n56-systemhook 需要 iPhoneOS SDK（依赖 CoreFoundation）；此补丁只在 macOS 构建主机构建")
-    return sdk.stdout.strip()
+    from core.ios_sdk import iphoneos_sdk
+    return iphoneos_sdk()
 
 
 def build_systemhook(work, jb_prefix, sign):

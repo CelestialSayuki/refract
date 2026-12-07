@@ -7,6 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+os.environ.setdefault("REFRACT_DEVICE", "n56")
 from core import log, slots_cli, slots_device
 from core.ramdisk import Ramdisk
 from core.slots import VERSION_BY_BUILD

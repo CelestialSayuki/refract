@@ -135,13 +135,12 @@ def helper(ctx):
     """编译设备端写入工具（arm64 iOS，ad-hoc 签名），每次运行编一次。"""
     if hasattr(ctx, "_decmpfs_helper"):
         return ctx._decmpfs_helper
+    from .ios_sdk import ios_clang_cmd
     source = Path(ctx.local("tools/n56-decmpfs.c"))
     output = Path(ctx.wk("n56-decmpfs"))
     output.parent.mkdir(parents=True, exist_ok=True)
-    sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
-    subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-isysroot", sdk,
-                    "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror", str(source),
-                    "-o", str(output)], check=True, capture_output=True)
+    subprocess.run([*ios_clang_cmd("-arch", "arm64", "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror",
+                                   str(source), "-o", str(output))], check=True, capture_output=True)
     subprocess.run(["codesign", "-s", "-", "-f", str(output)], check=True, capture_output=True)
     ctx._decmpfs_helper = str(output)
     return ctx._decmpfs_helper

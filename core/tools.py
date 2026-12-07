@@ -12,7 +12,12 @@ ensure_codesign_path()
 
 def run(cmd, data=None, check=True, capture=True, timeout=None, env=None):
     """统一子进程执行；失败打印 stderr 并受控退出。"""
-    r = subprocess.run(cmd, input=data, capture_output=capture, timeout=timeout, env=env)
+    try:
+        r = subprocess.run(cmd, input=data, capture_output=capture, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired as exc:
+        if not check:
+            return subprocess.CompletedProcess(cmd, 124, exc.stdout or b"", exc.stderr or b"")
+        log.die(f"命令超时({timeout}s): {' '.join(map(str, cmd))}")
     if check and r.returncode != 0:
         err = (r.stderr or b"").decode(errors="replace") if capture else ""
         log.die(f"命令失败({r.returncode}): {' '.join(map(str, cmd))}\n{err}")

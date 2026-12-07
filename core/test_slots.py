@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+os.environ.setdefault("REFRACT_DEVICE", "n56")
 from core import slots
 
 CONFIG = {"features": ["core"], "jailbreak_mode": None, "data_protection": "encrypted", "bootargs": ""}

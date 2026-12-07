@@ -58,12 +58,13 @@ def prepare(ctx):
     implementation = Path(__file__).with_name("activation_uik.m")
     modified = max(implementation.stat().st_mtime, Path(__file__).stat().st_mtime)
     if not library.exists() or library.stat().st_mtime < modified:
-        subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64",
+        from core.ios_sdk import ios_clang_cmd
+        subprocess.run([*ios_clang_cmd("-arch", "arm64",
                         "-miphoneos-version-min=15.0", "-Os", "-fobjc-arc", "-dynamiclib",
                         "-framework", "Foundation", "-framework", "Security",
                         "-Wl,-not_for_dyld_shared_cache", "-Wl,-undefined,dynamic_lookup",
                         "-Wl,-no_fixup_chains", "-install_name", "/" + LIBRARY,
-                        str(implementation), "-o", str(library)],
+                        str(implementation), "-o", str(library))],
                        check=True, capture_output=True)
         subprocess.run(["codesign", "-s", "-", "-f", "--digest-algorithm=sha256", str(library)],
                        check=True, capture_output=True)

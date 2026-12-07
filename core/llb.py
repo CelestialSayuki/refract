@@ -46,13 +46,13 @@ class Llb:
 
     # ---- 设备端工具 ----
     def _helper(self):
+        from .ios_sdk import ios_clang_cmd
         output = self.ctx.wk("n56-llb")
         os.makedirs(os.path.dirname(output), exist_ok=True)
-        sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
-        subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-isysroot", sdk,
-                        "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror",
-                        "-framework", "IOKit", "-framework", "CoreFoundation",
-                        self.ctx.local("tools/n56-llb.c"), "-o", output], check=True, capture_output=True)
+        subprocess.run([*ios_clang_cmd("-arch", "arm64", "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror",
+                                       "-framework", "IOKit", "-framework", "CoreFoundation",
+                                       self.ctx.local("tools/n56-llb.c"), "-o", output)],
+                       check=True, capture_output=True)
         subprocess.run(["codesign", "-s", "-", "-f", "--entitlements", self.ctx.local("tools/n56-llb.entitlements"),
                         output], check=True, capture_output=True)
         return output

@@ -134,8 +134,6 @@ def resolve_system(args):
         version = spec[4:]
         if version not in slots.VERSION_TARGETS:
             log.die(f"版本 {version} 不可安装（可选 {', '.join(slots.VERSION_TARGETS)}）")
-        if args.dry_run:
-            log.die("演练不新建系统：先去掉 --dry-run 建好，或指定已有编号")
         if args.slices:
             try:
                 system, data = (int(x.lstrip("s")) for x in args.slices.split("/"))
@@ -174,6 +172,8 @@ def resolve_system(args):
             preview, sid = slots.new_system(state, version, system, data, config)
 
             def commit():
+                if args.dry_run:
+                    return
                 holder = {}
 
                 def create(st):

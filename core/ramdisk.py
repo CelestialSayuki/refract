@@ -128,14 +128,25 @@ class Ramdisk:
         def img(name):
             return os.path.join(rd_dir, f"{name}.img4")
 
+        def _wait_mode(expected, timeout=12.0):
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                try:
+                    q = run([irecovery, "-q"], check=False, timeout=2).stdout or b""
+                except subprocess.TimeoutExpired:
+                    q = b""
+                if f"MODE: {expected}".encode() in q:
+                    return
+                time.sleep(0.5)
+
         self._kill_stale_proxy()  # 密码在流程最前面一次问完
         self.dfu_ensure()
         self.device_ecid = self.read_ecid_dfu() or self.device_ecid
         self.pwn()
         log.step(1, 6, "发送 iBSS")
-        run([irecovery, "-f", img("iBSS")], capture=False); time.sleep(2)
+        run([irecovery, "-f", img("iBSS")], capture=False); time.sleep(2); _wait_mode("DFU")
         log.step(2, 6, "发送 iBEC")
-        run([irecovery, "-f", img("iBEC")], capture=False); time.sleep(3)
+        run([irecovery, "-f", img("iBEC")], capture=False); time.sleep(2); _wait_mode("Recovery")
         logo = img("logo")
         if os.path.exists(logo):
             run([irecovery, "-f", logo], capture=False, check=False)

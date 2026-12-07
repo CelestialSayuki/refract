@@ -41,9 +41,9 @@ def compose(n56, base):
     return out
 
 
-def deploy(rd, mnt, base):
-    """读设备上的 N56 表，与 base 合成后写回。"""
-    dest = f"{mnt}/{PLIST.format('N56')}"
+def deploy(rd, mnt, base, model="N56"):
+    """读设备上的机型 jetsam 表，与 base 合成后写回。"""
+    dest = f"{mnt}/{PLIST.format(model)}"
     table = compose(plistlib.loads(rd.sh(f'cat "{dest}"')), base)
     with tempfile.NamedTemporaryFile(suffix=".plist") as tmp:
         tmp.write(plistlib.dumps(table, fmt=plistlib.FMT_BINARY))

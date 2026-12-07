@@ -17,8 +17,11 @@ from xml.sax.saxutils import escape
 
 from patches.n56.shared.impl.common.macho import Kernel
 
+REPO = next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())
+NATIVE_12_KERNEL = REPO / "ipsw/cache/derived/ios15-19H422/n56/kernel.raw"
 KEXT = "com.apple.driver.AppleMultitouchSPI"
 KEY = "AppleMultitouchSPI - C1,N56"
+N61_KEY = "AppleMultitouchSPI - C1,N61"
 PERSONALITY = {
     "IOClass": "AppleMultitouchN1SPI",
     "CFBundleIdentifier": KEXT,
@@ -57,20 +60,36 @@ def _xml(value):
     return "<dict>" + "".join(f"<key>{escape(k)}</key>{_xml(v)}" for k, v in value.items()) + "</dict>"
 
 
-def build(input_path, output_dir):
+def native_n61_personality(native_kernel=NATIVE_12_KERNEL):
+    native = Kernel(native_kernel)
+    entry = native.kexts["com.apple.driver.AppleMultitouchSPIN61"]["IOKitPersonalities"][N61_KEY]
+    if (entry.get("IONameMatch") != ["multi-touch,n61"]
+            or entry.get("IOClass") != "AppleMultitouchN1SPI"
+            or entry.get("CFBundleIdentifier") != KEXT
+            or entry.get("IOProviderClass") != "AppleARMSPIDevice"
+            or entry.get("mt-merge-personality") != "C1F59,1"):
+        raise ValueError("native touch personality does not match N61")
+    return entry
+
+
+def build(input_path, output_dir, model="N56", native_kernel=NATIVE_12_KERNEL):
     input_path, output_dir = Path(input_path), Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     k = Kernel(input_path)
     if k.xml.count(ANCHOR + EMPTY) != 1:
         raise ValueError(f"{KEXT} 的 IOKitPersonalities 不是空 dict，或锚点不唯一")
-    entry = f"<key>{escape(KEY)}</key>{_xml(PERSONALITY)}".encode()
+    if model == "N61":
+        key, personality = N61_KEY, native_n61_personality(native_kernel)
+    else:
+        key, personality = KEY, PERSONALITY
+    entry = f"<key>{escape(key)}</key>{_xml(personality)}".encode()
     xml = k.xml.replace(ANCHOR + EMPTY, ANCHOR + b"<dict>" + entry + b"</dict>", 1)
     seg = next(s for s in k.segs if s["name"] == "__PRELINK_INFO")
     if len(xml) > seg["fs"]:
         raise ValueError("新 plist 比 __PRELINK_INFO 还大")
     data = bytearray(k.data)
     data[seg["fo"]:seg["fo"] + seg["fs"]] = xml + bytes(seg["fs"] - len(xml))
-    out = output_dir / "kernel.touch_n56.raw"
+    out = output_dir / f"kernel.touch_{model.lower()}.raw"
     out.write_bytes(data)
-    return dict(output_kernel=str(out), kext=KEXT, personality=KEY,
+    return dict(output_kernel=str(out), kext=KEXT, personality=key,
                 plist=dict(before=len(k.xml), after=len(xml), capacity=seg["fs"]))

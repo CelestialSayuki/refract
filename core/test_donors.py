@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import unittest
 
+os.environ.setdefault("REFRACT_DEVICE", "n56")
 from core import donors
 from patches.n56.shared.donor_whitelist import union
 

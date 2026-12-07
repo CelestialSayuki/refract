@@ -174,21 +174,23 @@ def build_plugin():
 
 
 def build_config(ctx):
-    """N56 12 原生能力表（SystemA）→ CMCapture.framework/N56；adc-athena 与 15 J96 / 12 N56 逐字节相同，取自 iPad 15 rootfs。"""
+    """原生能力表（SystemA）→ CMCapture.framework/<model>；adc-athena 与 15 J96 / 12 逐字节相同，取自 iPad 15 rootfs。"""
+    from core.native_device import native_device
     from patches.n56.shared.impl.rootfs.camera_config import FILENAMES, convert
-    local = WORK / "config"
+    model = native_device(ctx).model
+    local = WORK / "config" / model
     local.mkdir(parents=True, exist_ok=True)
-    native = {name: system_a(ctx, f"{NATIVE}/{name}") for name in FILENAMES}
+    native = {name: system_a(ctx, f"{NATIVE.replace('N56', model)}/{name}") for name in FILENAMES}
     (local / FILENAMES[0]).write_bytes(convert(native[FILENAMES[0]]))
     (local / FILENAMES[1]).write_bytes(native[FILENAMES[1]])
     (local / "adc-athena.bin.gz").write_bytes((rootfs(IPAD15, IPAD15_ROOTFS) / ADC).read_bytes())
-    return local
+    return local, CONFIG.replace("N56", model)
 
 
 def deploy(ctx, rd, mnt):
-    local = build_config(ctx)
+    local, config_dir = build_config(ctx)
     for path, _ in LIBRARIES:
         put(rd, _local(path), f"{mnt}{path}")
     put(rd, local / "adc-athena.bin.gz", f"{mnt}/{ADC}", 0o644)
     for name in ("AVCaptureSession.plist", "CameraSetup.plist"):
-        put(rd, local / name, f"{mnt}/{CONFIG}/{name}", 0o644)
+        put(rd, local / name, f"{mnt}/{config_dir}/{name}", 0o644)
