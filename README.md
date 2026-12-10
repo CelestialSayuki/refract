@@ -62,7 +62,8 @@ iOS 16.7.16 装在独立的 `System16-1` / `Data16-1` 卷上，与 iOS 12.5.8 �
 | 项 | 状态 | 验证方式 |
 | --- | --- | --- |
 | 开机、显示、GPU | ✅ | 实机进入桌面 |
-| 触屏 | ✅ | `AppleMultitouchN1SPI` attach 到 `multi-touch@0`，`IONameMatched=multi-touch,n61`，Sensor Rows 29 |
+| 触屏 | ✅ | 实机可用；`AppleMultitouchN1SPI` attach 到 `multi-touch@0`，`IONameMatched=multi-touch,n61`，Sensor Rows 29 |
+| 前后摄像头 | ✅ | 实机可用，前、后摄均正常 |
 | USB（lockdown、配对、syslog） | ✅ | 实机 |
 | SSH / 越狱（palera1n rootless、Sileo） | ✅ | `uname` 为 16.7.16，194 个进程，`/var/jb` 正常 |
 | 激活 | ✅ | 实机 |
@@ -71,7 +72,6 @@ iOS 16.7.16 装在独立的 `System16-1` / `Data16-1` 卷上，与 iOS 12.5.8 �
 | Wi-Fi 5 GHz | ✅ | 实机复测：可连接 5 GHz 热点 |
 | 蓝牙 | ✅ | BCM4350C2 身份字节取自本机 12.5.8 配置表 |
 | 充电、电池、震动、音频、NFC、ALS | ✅ | 沿用上游通路，机型值已按 N61 落实 |
-| 触摸 / 前后摄像头 | ⚠️ | 补丁已落盘、驱动侧 attach 已验证，功能仍需实机回执 |
 | 运动（CLOscar）、Touch ID、iCloud 备份 | ⚠️ | 沿用上游补丁，N61 未单独实机回归 |
 
 ## 快速开始
@@ -215,7 +215,7 @@ jetsam 表已按 N61 补入，但重载场景（相机 + 后台 + Safari）仍�
 
 **4. 待回执**
 
-触摸与前后摄像头只做到“补丁落盘 + 驱动 attach 验证”，实际手感与成像需要实机确认后再更新本表。
+触摸与前后摄像头已在实机上确认可用。运动传感器（CLOscar）、Touch ID 与 iCloud 备份沿用上游补丁，N61 上尚未单独回归。
 
 ## 参与开发
 
