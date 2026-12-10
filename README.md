@@ -68,7 +68,7 @@ iOS 16.7.16 装在独立的 `System16-1` / `Data16-1` 卷上，与 iOS 12.5.8 �
 | 激活 | ✅ | 实机 |
 | 基带（Mav10） | ✅ | `hsic-baseband@04100000`、`pdp_ip0` 出现；6 处 telephony 补丁逐字节匹配 |
 | Wi-Fi 2.4 GHz | ✅ | 已关联 2.4 GHz 热点（channel 8 / 20 MHz） |
-| Wi-Fi 5 GHz | ❌ | 扫描结果无 5G，原因见[已知问题](#已知问题) |
+| Wi-Fi 5 GHz | ✅ | 实机复测：可扫描并关联 5 GHz 热点 |
 | 蓝牙 | ✅ | BCM4350C2 身份字节取自本机 12.5.8 配置表 |
 | 充电、电池、震动、音频、NFC、ALS | ✅ | 沿用上游通路，机型值已按 N61 落实 |
 | 触摸 / 前后摄像头 | ⚠️ | 补丁已落盘、驱动侧 attach 已验证，功能仍需实机回执 |
@@ -182,9 +182,11 @@ flowchart LR
 
 ## 已知问题
 
-**1. 扫不到 5 GHz**
+**1. 5 GHz 曾误判为不可用（结论已撤销）**
 
-Wi-Fi 本身是通的（2.4 GHz 已关联），但扫描结果里没有 5G。定位结果：`AppleBCMWLAN` 在 `0xfffffff0060c4fb8` 处读 `ivars+0xb1f` 的 bit `0x20` 判断“是否支持双频”，该位为 0 时把 5G 信道表整段清零，然后打印：
+早期一轮测试的扫描列表里只有 2.4 GHz 热点，据此定位到 `AppleBCMWLAN` 的双频能力位，并写下「扫不到 5G」。后续实机复测，5 GHz 热点可以正常扫描并关联，该结论作废：日志里「Dual band not supported」的清零支路确实存在，但它并不阻断 5 GHz 关联，说明该位不是 5 GHz 可用的前提。下面保留当时的分析，供再次遇到类似现象时参考：
+
+`AppleBCMWLAN` 在 `0xfffffff0060c4fb8` 处读 `ivars+0xb1f` 的 bit `0x20` 判断“是否支持双频”，该位为 0 时把 5G 信道表整段清零，然后打印：
 
 ```text
 Dual band not supported, so assuming 2.4GHz is the basic and should be supported,
@@ -201,7 +203,7 @@ log show --last 10m --predicate 'eventMessage CONTAINS "SROM present"' --style c
 ioreg -r -c AppleBCMWLANCore -l -w0 | tr ',' '\n' | grep -iE 'locale|country|chan|band'
 ```
 
-修复方向按代价排序：① 用户态把 locale / 国家码下发下去（`MobileWiFi` 的 `APPLE80211_IOC_LOCALE` / `countrycode`，可逆、不动内核）；② 内核单指令补丁把该判断改成无条件走双频分支；③ 按 16 的命名规则补齐 `P-tempranillo_*` 板级参数匹配。三条都还需要实机验证，欢迎 PR。
+原先准备的三条修改（用户态下发 locale、内核强制走双频分支、补齐 `P-tempranillo_*` 板级参数）都不需要做了，代码里也没有为此改动。若后续在个别路由器上仍扫不到 5G，先确认热点是否广播 5G SSID、用的是哪个信道（DFS 与 149+ 在部分地区默认不可见），再往上翻上述日志。
 
 **2. 空间**
 
