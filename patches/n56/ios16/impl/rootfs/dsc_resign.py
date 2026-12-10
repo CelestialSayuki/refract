@@ -12,13 +12,25 @@ DYLD = "System/Library/Caches/com.apple.dyld"
 PAGE = 1 << 12
 
 
-def resign(src, dst):
+SKIPPED = []
+
+
+def modules(model):
+    """该机型要打的 cache 补丁模块；机型值未就绪的跳过并记名。"""
     from patches.n56.ios16.impl.rootfs import avgestalt, gpu_compat, motion, telephony
+    chosen = [avgestalt, gpu_compat]                       # 与机型无关或已按机型参数化
+    for module in (telephony, motion):
+        if model in getattr(module, "READY_MODELS", (model,)):
+            chosen.append(module)
+        elif getattr(module, "__name__", "") not in SKIPPED:
+            SKIPPED.append(module.__name__.rsplit(".", 1)[-1])
+    return chosen
+
+
+def resign(src, dst, model="N56"):
     data = bytearray(src.read_bytes())
-    telephony.apply(data)                     # 补丁先打，哈希覆盖补丁后的内容
-    avgestalt.apply(data)
-    gpu_compat.apply(data)
-    motion.apply(data)
+    for module in modules(model):             # 补丁先打，哈希覆盖补丁后的内容
+        module.apply(data, model)
     off, size = struct.unpack_from("<QQ", data, 0x28)
     if off + size != len(data):
         raise ValueError(f"{src.name}: 签名不在文件末尾")
@@ -65,12 +77,16 @@ def resign(src, dst):
     return hashlib.sha256(new_cd).digest()[:20], new_size - size
 
 
-def build():
+def build(model="N56"):
     """SystemOS cryptex 里的全部子缓存 → dyld4k/（补丁 + 4K 页签名），cdhash 写 cdhashes.txt。"""
     OUT.mkdir(parents=True, exist_ok=True)
     rows = []
     for f in sorted((image("cryptex_os") / DYLD).glob("dyld_shared_cache_arm64*")):
-        cdhash, _ = resign(f, OUT / f.name)
+        cdhash, _ = resign(f, OUT / f.name, model)
         rows.append(cdhash.hex())
     (OUT / "cdhashes.txt").write_text("\n".join(rows) + "\n")
+    if SKIPPED:
+        from core import log
+        log.warn(f"dyld cache 跳过机型值未就绪的补丁：{', '.join(SKIPPED)}（{model}）；"
+                 f"对应功能（基带/传感器）本轮不会有")
     return len(rows)

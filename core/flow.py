@@ -648,12 +648,31 @@ class Flow:
 LOGO = "Firmware/all_flash/applelogo@3x~iphone.im4p"
 
 
+def logo_member(archive, device):
+    """选开机 logo 成员：机身分辨率不同用的图不同（6 Plus @3x、6 @2x）。
+
+    device['logo'] 显式声明优先；没声明就 @3x（沿用原行为），IPSW 里没有就退回
+    实际存在的那一个 applelogo@*~iphone.im4p。
+    """
+    declared = device.get("logo") or LOGO
+    if declared in archive.namelist():
+        return declared
+    candidates = [n for n in archive.namelist()
+                  if n.startswith("Firmware/all_flash/applelogo@") and n.endswith("~iphone.im4p")]
+    if not candidates:
+        raise SystemExit("IPSW 里没有开机 logo（Firmware/all_flash/applelogo@*~iphone.im4p）")
+    if len(candidates) > 1:
+        raise SystemExit("IPSW 里有多个开机 logo，需在 devices/<dev>.py 用 logo 指明："
+                         + ", ".join(sorted(candidates)))
+    return candidates[0]
+
+
 def build_logo(ctx, out):
-    """开机 logo：原机 IPSW 的 applelogo@3x，用本机 IM4M 签（APTicket 里有它的摘要）。
+    """开机 logo：原机 IPSW 的 applelogo，用本机 IM4M 签（APTicket 里有它的摘要）。
     iBEC 起来后显示，填上进内核之前的黑屏。"""
     src = ctx.wk("applelogo.im4p")
     with zipfile.ZipFile(ctx.ipsw_input(ctx.native)) as archive:
-        Path(src).write_bytes(archive.read(LOGO))
+        Path(src).write_bytes(archive.read(logo_member(archive, ctx.t["device"])))
     run([ctx.tool("img4"), "-i", src, "-o", out, "-M", ctx.im4m()])
 
 

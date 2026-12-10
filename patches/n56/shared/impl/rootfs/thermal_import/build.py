@@ -21,12 +21,22 @@ from .embed import embed
 
 DAEMON = 'usr/libexec/thermalmonitord'
 NATIVE = 'System/Library/Watchdog/ThermalMonitor.bundle/ThermalMonitor'
-NATIVE_CONFIG = 'System/Library/Watchdog/ThermalMonitor.bundle/N56AP.bundle/Info.plist'
-DEST_CONFIG = 'System/Library/ThermalMonitor/N56AP-Info.plist'
+# 每机型的热控配置 bundle。原生二进制本身 N56/N61 共用同一份（sha256 相同），
+# 只有这份 Info.plist 与产品类名不同。
+CONFIGS = {
+    'N56': dict(native='System/Library/Watchdog/ThermalMonitor.bundle/N56AP.bundle/Info.plist',
+                dest='System/Library/ThermalMonitor/N56AP-Info.plist',
+                sha256='4d2bcb80cce8af4819f02656b766896aade37151d88b346c3d11df6fc0501817'),
+    'N61': dict(native='System/Library/Watchdog/ThermalMonitor.bundle/N61AP.bundle/Info.plist',
+                dest='System/Library/ThermalMonitor/N61AP-Info.plist',
+                sha256='f739e04b9cd1c832fc3c4f6af5996e61abe96b700091241f82bebb7fe972dcc2'),
+}
+NATIVE_CONFIG = CONFIGS['N56']['native']
+DEST_CONFIG = CONFIGS['N56']['dest']
 PATCH_ID = 'rootfs.thermal_platform'
 SOURCE_SHA256 = '643ec8a37d7f34ab14d6596297dd4a815ff60f1f259be46fec1bf73986f0671b'
 NATIVE_SHA256 = 'e183e798e323904ad0148db9bf3c7e0d52d77fb7f4b4f6a5f7346db7c4231aea'
-CONFIG_SHA256 = '4d2bcb80cce8af4819f02656b766896aade37151d88b346c3d11df6fc0501817'
+CONFIG_SHA256 = CONFIGS['N56']['sha256']
 PRESERVE = '--preserve-metadata=identifier,entitlements,requirements,flags'
 BUILDER_VERSION = 1
 
@@ -60,7 +70,8 @@ def signature_record(path):
 def validate(source, artifact, model):
     """One narrow structural audit, not a boot/runtime test."""
     before, after = Image(source), Image(artifact)
-    from .native import N56_CLASS, METHODS, disassembler
+    from .native import METHODS, disassembler
+    model_class = model['class_name']
     if after.chained_command is None:
         raise ValueError('output lost chained fixups')
     if any(k in (0x22, 0x80000022) for k, _, _ in after.commands):
@@ -85,10 +96,10 @@ def validate(source, artifact, model):
         if size != newsize or source[a:a + size] != artifact[b:b + size]:
             raise ValueError('exports/data-in-code bytes changed')
     classes = before.classes()
-    expected = dict(classes, **{N56_CLASS: int(model['class_address'], 16)})
+    expected = dict(classes, **{model_class: int(model['class_address'], 16)})
     if after.classes() != expected:
         raise ValueError('Objective-C class registration differs')
-    methods = after.methods(after.classes()[N56_CLASS])
+    methods = after.methods(after.classes()[model_class])
     if set(methods) != set(METHODS):
         raise ValueError('native method registration differs')
     for name, record in methods.items():
@@ -147,11 +158,11 @@ def unsigned_content(data):
     return raw
 
 
-def build(source, output, native_source):
+def build(source, output, native_source, model='N56'):
     source, output, native_source = Path(source), Path(output).resolve(), Path(native_source)
     raw, native_raw = source.read_bytes(), native_source.read_bytes()
     if sha(raw) != SOURCE_SHA256 or sha(native_raw) != NATIVE_SHA256:
-        raise ValueError('thermal source fingerprint differs: need J96/N66 19H422 and N56 16H88')
+        raise ValueError('thermal source fingerprint differs: need J96/N66 19H422 and 12.5.8 16H88')
     roots = (source.resolve().parents[2], native_source.resolve().parents[4])
     if any(output.is_relative_to(root) for root in roots):
         raise ValueError('thermal output must not be inside a read-only source root')
@@ -160,13 +171,13 @@ def build(source, output, native_source):
     helper_bytes = b''.join(Path(__file__).with_name(name).read_bytes()
                             for name in ('build.py', 'chained.py', 'native.py', 'embed.py'))
     fingerprint = dict(builder_version=BUILDER_VERSION, helper_sha256=sha(helper_bytes),
-                       source_sha256=sha(raw), native_sha256=sha(native_raw))
+                       source_sha256=sha(raw), native_sha256=sha(native_raw), model=model)
     if report_path.exists() and daemon.exists():
         report = json.loads(report_path.read_text())
         if report.get('fingerprint') == fingerprint and report['signature']['sha256'] == sha(daemon.read_bytes()):
             return {'daemon': str(daemon)}
-    unsigned, model = embed(raw, native_raw)
-    structural = validate(raw, unsigned, model)
+    unsigned, profile = embed(raw, native_raw, model)
+    structural = validate(raw, unsigned, profile)
     # Preserve source metadata before writing/re-signing the copy, never the input.
     original_signature = signature_record(source)
     already_signed = False
@@ -185,17 +196,18 @@ def build(source, output, native_source):
     signed = signature_record(daemon)
     if (signed['identifier'], signed['entitlements_sha256']) != (original_signature['identifier'], original_signature['entitlements_sha256']):
         raise ValueError('signature identifier or entitlements changed')
-    validate(raw, daemon.read_bytes(), model)
+    validate(raw, daemon.read_bytes(), profile)
     model_path = output / 'inline-model.json'
-    model_path.write_text(json.dumps(model, indent=2) + '\n')
+    model_path.write_text(json.dumps(profile, indent=2) + '\n')
     report = dict(patch_id=PATCH_ID, fingerprint=fingerprint,
                   source=dict(path=str(source.resolve()), build='19H422', sha256=sha(raw)),
                   native=dict(path=str(native_source.resolve()), build='16H88', sha256=sha(native_raw)),
                   artifact=str(daemon), unsigned_sha256=sha(unsigned), signature=signed,
                   source_signature=original_signature, structural=structural,
                   model_report=str(model_path), signing_inputs=dict(paths=[str(daemon)], cache_plans=[]),
-                  required_config=dict(patch_id='rootfs.n56_model_files', dest=DEST_CONFIG, source=NATIVE_CONFIG,
-                                       sha256=CONFIG_SHA256),
+                  required_config=dict(patch_id='rootfs.n56_model_files',
+                                       dest=CONFIGS[model]['dest'], source=CONFIGS[model]['native'],
+                                       sha256=CONFIGS[model]['sha256']),
                   limitations=['No ARM execution, boot/device/sleep verification',
                                'No new unwind records for imported methods',
                                'No AGGD legacy telemetry or dyld cache writeback',
@@ -205,12 +217,12 @@ def build(source, output, native_source):
     return {'daemon': str(daemon)}
 
 
-def prepare(ctx):
+def prepare(ctx, model='N56'):
     """Reuse a host artifact; obtaining native inputs must never use ctx.ssh."""
     if not hasattr(ctx, '_thermal15_platform'):
         source = Path(ctx.mount_rootfs('j96')) / DAEMON
         native = Path(ctx.mount_rootfs(ctx.native)) / NATIVE   # 16H88 IPSW；donor 快照不含此文件
-        ctx._thermal15_platform = build(source, ctx.wk('thermal'), native)
+        ctx._thermal15_platform = build(source, ctx.wk('thermal'), native, model)
     if hasattr(ctx, 'patch_reports'):
         daemon = Path(ctx._thermal15_platform['daemon'])
         ctx.patch_reports[PATCH_ID] = json.loads((daemon.parent / 'build-report.json').read_text())
@@ -222,15 +234,17 @@ def main():
     parser.add_argument('--source-root', type=Path, required=True,
                         help='read-only roots: <root>/j96 (19H422) and <root>/n56 (16H88)')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--model', default='N56', choices=sorted(CONFIGS))
     args = parser.parse_args()
     for profile, expected in [('j96', '19H422'), ('n56', '16H88')]:
         p = args.source_root / profile / 'System/Library/CoreServices/SystemVersion.plist'
         if plistlib.loads(p.read_bytes()).get('ProductBuildVersion') != expected:
             raise ValueError(f'{profile} root build mismatch')
-    config = args.source_root / 'n56' / NATIVE_CONFIG
-    if sha(config.read_bytes()) != CONFIG_SHA256:
-        raise ValueError('native N56 configuration fingerprint differs')
-    result = build(args.source_root / 'j96' / DAEMON, args.output, args.source_root / 'n56' / NATIVE)
+    config = args.source_root / 'n56' / CONFIGS[args.model]['native']
+    if sha(config.read_bytes()) != CONFIGS[args.model]['sha256']:
+        raise ValueError(f'native {args.model} configuration fingerprint differs')
+    result = build(args.source_root / 'j96' / DAEMON, args.output, args.source_root / 'n56' / NATIVE,
+                   args.model)
     print(json.dumps(result, indent=2))
 
 

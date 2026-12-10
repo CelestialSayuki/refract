@@ -67,10 +67,10 @@ def semantic(record):
     return record['digest'], record['flags'], record['length'], record['aux']
 
 
-def native_files(firmware=None):
+def native_files(firmware=None, approved=OLD_HASHES):
     firmware = DERIVED / 'wifi' if firmware is None else Path(firmware)
     result = {}
-    for name in OLD_HASHES:
+    for name in approved:
         data = (firmware / name).read_bytes()
         result[name] = dict(bytes=len(data), sha256=sha(data))
     return result

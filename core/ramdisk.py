@@ -287,10 +287,18 @@ class Ramdisk:
             self.mount(slice_no, mountpoint, ro=ro)
 
     def require_sep(self):
+        """SEP 必须能应答才能建加密 Data。seputil --ping 的退出码随版本不稳（12.5.8 成功时也可能非 0），
+        以输出里有没有 `ping failed` 为准；加载后 SEP 要几秒才起，多试几次。"""
         self.ensure_sep()
-        result = self.sh("/usr/libexec/seputil --ping 2>&1")
-        if b"ping failed" in result.lower():
-            log.die("SEP 未响应，先完成 SEP 加载")
+        result = b""
+        for attempt in range(6):
+            result = self.sh("/usr/libexec/seputil --ping 2>&1", check=False)
+            if b"ping failed" not in result.lower():
+                if attempt:
+                    log.log(f"SEP 第 {attempt + 1} 次 ping 有应答：{result.decode(errors='replace').strip() or '(空)'}")
+                return
+            time.sleep(1)
+        log.die("SEP 未响应（ping failed 连续 6 次），先完成 SEP 加载")
 
     def copy_tree(self, source, dest, exclude=()):
         """设备内复制目录：两个 tar 在设备上直接接管道，数据不绕经电脑。"""
@@ -317,9 +325,18 @@ class Ramdisk:
         return r.returncode == 0
 
     def ready(self):
-        """ramdisk 是否已在运行且 SSH 可登录。不引导、不等待；成功时登记为当前会话。"""
+        """ramdisk 是否已在运行且 SSH 可登录。不引导、不等待；成功时登记为当前会话。
+
+        只验 SSH 能登录不够：装好的系统（如 iOS16 第二系统）自带 OpenSSH + 同样的 alpine
+        密码，会被误认成恢复 ramdisk，后续挂 /mnt1 立刻失败。ramdisk 的根是内存盘
+        （/dev/md... on /），真实系统的根是 APFS，用这条区分。"""
         self.start_proxy()
         if not self._alive():
+            return False
+        root = self.sh("/sbin/mount", check=False, timeout=15).decode(errors="replace")
+        if not any(("/dev/md" in line and " on / " in line)
+                   or line.startswith("root_device on / (hfs,")
+                   for line in root.splitlines()):
             return False
         self.ctx._ssh = self
         return True
@@ -532,6 +549,10 @@ class Ramdisk:
         return r.returncode == 0
 
     def _bulk_argv(self):
+        # REFRACT_NO_BULK=1：完全跳过快速通道，走普通 SSH。快速通道在长连接下
+        # 偶发反复断流（压缩文件批量写入时尤为明显），关掉它更慢但可靠。
+        if os.environ.get("REFRACT_NO_BULK"):
+            return list(self._ssh_base)
         if self._bulk_ok is None:
             self._bulk_ok = self._start_bulk()
         return self._bulk_base() if self._bulk_ok else list(self._ssh_base)

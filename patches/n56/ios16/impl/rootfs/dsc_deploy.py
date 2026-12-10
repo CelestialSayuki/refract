@@ -12,9 +12,9 @@ DIR = "private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld"
 BS = 0x4000
 
 
-def deploy(rd, mnt):
+def deploy(rd, mnt, model="N56"):
     """System16 已挂在 mnt。"""
-    from patches.n56.ios16.impl.rootfs import avgestalt, gpu_compat, motion, telephony
+    from patches.n56.ios16.impl.rootfs import dsc_resign
     remote_dir = f"{mnt}/{DIR}"
     rd.sh(f'rm -f "{remote_dir}/dyld_shared_cache_arm64.symbols"')
     # 按 cryptex 原版的子缓存清单写回（和 dsc_resign 一致）；dyld4k/ 里可能混着分析工具留下的文件（如 ipsw 的 .a2s）
@@ -28,8 +28,12 @@ def deploy(rd, mnt):
         old = rd.read_range(remote, 0, 0x38)
         if old[:0x28] != data[:0x28] or struct.unpack_from("<Q", old, 0x28)[0] != off:
             raise ValueError(f"{f.name}: 设备上的文件和本地原件对不上")
+        from patches.n56.ios16.impl.rootfs import motion
         legacy_motion = motion.legacy_bytes(data)
-        for pos, before, after in telephony.file_edits(data) + avgestalt.file_edits(data) + gpu_compat.file_edits(data) + motion.file_edits(data):
+        pending = []
+        for module in dsc_resign.modules(model):
+            pending += module.file_edits(data, model)
+        for pos, before, after in pending:
             if rd.read_range(remote, pos, len(after)) not in (before, after, legacy_motion.get(pos)):
                 raise ValueError(f"{f.name} {pos:#x}: 设备上的原指令对不上")
             rd.write_range(remote, pos, after)

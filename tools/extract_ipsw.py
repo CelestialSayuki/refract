@@ -78,20 +78,45 @@ def copy_wifi(ipsw, dest, work):
         dmg.detach(mountpoint)
 
 
-def decrypt_iboot(ipsw, gaster, patcher, out=OUT):
-    """解密 iBSS/iBEC 并给 iBSS 打补丁。设备需处于 DFU（密钥由设备 AES 引擎解开）。"""
-    dest = out / 'extracted/n56ap_ios12'
+def decrypt_iboot(ipsw, gaster, patcher, out=OUT, model='n56', dest_rel=None):
+    """解密 iBSS/iBEC 并给 iBSS 打补丁。设备需处于 DFU（密钥由设备 AES 引擎解开）。
+
+    model    机型短名（n56 / n61）：决定 IPSW 里 Firmware/dfu/iBSS.<model>.RELEASE.im4p 的成员名
+             与产物文件名，不再是写死的 n56。
+    dest_rel 产物目录（相对 out）。默认 extracted/<model>ap_ios12；目标清单会传
+             devices/<dev>.py 的 native.ibss 所在目录，让产物落点与清单一致。
+    """
+    model = model.lower()
+    dest_rel = dest_rel or f'extracted/{model}ap_ios12'
+    dest = out / dest_rel
     dest.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(ipsw) as archive:
+        names = set(archive.namelist())
+    ibss_member = f'Firmware/dfu/iBSS.{model}.RELEASE.im4p'
+    ibec_member = f'Firmware/dfu/iBEC.{model}.RELEASE.im4p'
+    missing = [m for m in (ibss_member, ibec_member) if m not in names]
+    if missing:
+        raise SystemExit('IPSW 里没有该机型的 iBoot：' + ', '.join(missing))
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        ibss = extract_member(ipsw, 'Firmware/dfu/iBSS.n56.RELEASE.im4p', work)
-        ibec = extract_member(ipsw, 'Firmware/dfu/iBEC.n56.RELEASE.im4p', work)
-        run(gaster, 'pwn')
+        ibss = extract_member(ipsw, ibss_member, work)
+        ibec = extract_member(ipsw, ibec_member, work)
+        # 设备可能已处于 pwned DFU（上一次中断留下的）。重复 pwn 会让 USB 句柄紊乱、decrypt 失败。
+        irecovery = shutil.which('irecovery') or str(Path(gaster).parent / 'irecovery')
+        already_pwned = False
+        try:
+            probe = subprocess.run([irecovery, '-q'], capture_output=True, text=True,
+                                   errors='replace', timeout=10).stdout or ''
+            already_pwned = 'PWND' in probe
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if not already_pwned:
+            run(gaster, 'pwn')
         run(gaster, 'decrypt', ibss, work / 'iBSS.dec')
-        run(gaster, 'decrypt', ibec, dest / 'iBEC.n56.dec')
-        subprocess.run([str(patcher), str(work / 'iBSS.dec'), str(dest / 'iBSS.n56.patched')], check=False)
-        if not (dest / 'iBSS.n56.patched').exists():
-            raise SystemExit('iBoot64Patcher 未生成 iBSS')
+        run(gaster, 'decrypt', ibec, dest / f'iBEC.{model}.dec')
+        subprocess.run([str(patcher), str(work / 'iBSS.dec'), str(dest / f'iBSS.{model}.patched')], check=False)
+        if not (dest / f'iBSS.{model}.patched').exists():
+            raise SystemExit(f'iBoot64Patcher 未生成 iBSS.{model}.patched')
 
 
 def generate(n56, n66, j96, out=OUT):

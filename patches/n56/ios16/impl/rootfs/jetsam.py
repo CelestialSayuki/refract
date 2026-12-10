@@ -4,5 +4,6 @@ import plistlib
 from patches.n56.shared.impl.rootfs.jetsam import PLIST, deploy
 
 
-def apply(rd, mnt):
-    return deploy(rd, mnt, plistlib.loads(rd.sh(f'cat "{mnt}/{PLIST.format("D21")}"')))
+def apply(rd, mnt, model="N56"):
+    return deploy(rd, mnt, plistlib.loads(rd.sh(f'cat "{mnt}/{PLIST.format("D21")}"')),
+                  model=model)
