@@ -2,7 +2,7 @@
 
 <img src="docs/assets/logo.png" width="160" alt="Refract">
 
-# Refract
+# Refract · N61
 
 **Apple のサポートが終わった古いデバイスで、より新しい iOS を動かす**
 
@@ -30,7 +30,7 @@ Refract の旧名は `n56-patcher` です。
 
 Refract は新しい機種向けにリリースされた iOS を古いデバイスへ移植します。同世代チップの donor ファームウェアからカーネルコレクション、DeviceTree、TrustCache、起動イメージを再構築し、足りないドライバとユーザーランドを移植して、元のシステムとは別のボリュームにインストールし、DFU から起動します。元のシステムはそのまま使え、複数のシステムを共存させられます。
 
-各ターゲットは「デバイス × システム」の組み合わせです（例：`n56-ios16`）。デバイス、システム、移植設定は別々に記述されるため、新しいデバイスは自分の設定とパッチを追加するだけで済みます。[コード構成とデバイスの追加](docs/patch-layout.md)（中国語）を参照してください。
+各ターゲットは「デバイス × システム」の組み合わせです（例：`n61-ios16`）。デバイス、システム、移植設定は別々に記述されるため、新しいデバイスは自分の設定とパッチを追加するだけで済みます。[コード構成とデバイスの追加](docs/patch-layout.md)（中国語）を参照してください。
 
 > [!WARNING]
 > このツールはデバイス上にボリュームを作成し、システムを書き込みます。作業前に必ずバックアップしてください。本プロジェクトは Apple とは無関係で、現状のまま提供されます。利用は自己責任でお願いします。
@@ -39,6 +39,7 @@ Refract は新しい機種向けにリリースされた iOS を古いデバイ�
 
 | デバイス | チップ | 元のシステム | 移植済みシステム | ドキュメント |
 | --- | --- | --- | --- | --- |
+| iPhone 6（`n61` / iPhone7,2） | A8 | iOS 12.5.8 | **iOS 16.7.16（20H392）** | [docs/n61/16.md](docs/n61/16.md)（中国語） |
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md)（中国語） |
 
 各システムに必要な IPSW、動作する機能、技術的な結論は各デバイスのドキュメントにあります。
@@ -50,13 +51,13 @@ Refract は新しい機種向けにリリースされた iOS を古いデバイ�
 完全なインストールには Xcode の iPhoneOS SDK が必要です。オフラインのホストビルドだけなら Command Line Tools で足ります。Python 3.10 以上が必要です。macOS 付属の Python は変更せず、専用の環境を作ることをおすすめします：
 
 ```sh
-git clone --recursive https://github.com/CelestialSayuki/refract.git
+git clone --recursive https://github.com/Tusi-Toast/refract-n61.git
 cd refract
 tools/bootstrap.sh
 source .venv/bin/activate
 ```
 
-ソースは揃っていて Intel / ARM のツールアーキテクチャだけ直したい場合は `tools/bootstrap.sh --host-only` を使います。`python tools/doctor.py --target n56-ios15` でホスト環境を確認できます。sudo を使うときは、システムの Python に戻らないよう `.venv/bin/python` を明示してください。
+ソースは揃っていて Intel / ARM のツールアーキテクチャだけ直したい場合は `tools/bootstrap.sh --host-only` を使います。`python tools/doctor.py --target n61-ios16` でホスト環境を確認できます。sudo を使うときは、システムの Python に戻らないよう `.venv/bin/python` を明示してください。
 
 `tools/setup.py` は `donors/`（checkra1n のユーザーランド、apfs ツールなど）を生成し、gaster をソースからビルドします。足りない donor と IPSW からの派生入力は `refract.py init` が補います（`all` は自動で先に実行します）。初回ビルドでは iBSS・iBEC の復号のためにデバイスを DFU にしておく必要があります。
 
@@ -72,11 +73,11 @@ checkra1n のダウンロードで `CERTIFICATE_VERIFY_FAILED` が出る場合�
 
 ```sh
 .venv/bin/python refract.py slots identify
-sudo .venv/bin/python refract.py all --system new:16
+sudo .venv/bin/python refract.py all --device n61 --system new:16
 # 以降の起動：
-.venv/bin/python refract.py boot --system 16-1
+.venv/bin/python refract.py boot --device n61 --system 16-1
 # 脱獄セーフモード（今回の起動では rc.d と脱獄 LaunchDaemons を読み込まない）：
-.venv/bin/python refract.py boot --system 16-1 --safe-mode
+.venv/bin/python refract.py boot --device n61 --system 16-1 --safe-mode
 # ローカル Web UI（書き込みを伴う段階には sudo が必要）：
 sudo .venv/bin/python gui.py
 ```

@@ -2,7 +2,7 @@
 
 <img src="docs/assets/logo.png" width="160" alt="Refract">
 
-# Refract
+# Refract · N61
 
 **Newer iOS on Apple devices that Apple no longer supports**
 
@@ -30,7 +30,7 @@ So we call it Refract.
 
 Refract ports iOS releases built for newer models to older devices. It rebuilds the kernel collection, DeviceTree, TrustCache and boot images from donor firmware of the same chip generation, ports the missing drivers and userland components, installs the system on its own volumes next to the device's original system, and boots it from DFU. The original system stays usable, and several systems can live side by side.
 
-Each target is a device × system pair such as `n56-ios16`. Devices, systems and port settings are described separately, so a new device only adds its own configuration and patches. See [code layout and adding a device](docs/patch-layout.md) (Chinese).
+Each target is a device × system pair such as `n61-ios16`. Devices, systems and port settings are described separately, so a new device only adds its own configuration and patches. See [code layout and adding a device](docs/patch-layout.md) (Chinese).
 
 > [!WARNING]
 > This tool creates volumes and writes system files on your device, so back up first. This project is not affiliated with Apple. It is provided as is, and you use it at your own risk.
@@ -39,6 +39,7 @@ Each target is a device × system pair such as `n56-ios16`. Devices, systems and
 
 | Device | Chip | Original system | Ported systems | Docs |
 | --- | --- | --- | --- | --- |
+| iPhone 6 (`n61` / iPhone7,2) | A8 | iOS 12.5.8 | **iOS 16.7.16 (20H392)** | [docs/n61/16.md](docs/n61/16.md) (Chinese) |
 | iPhone 6 Plus (`n56`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n56](docs/n56/README.md) (Chinese) |
 
 Each device's documentation lists the IPSWs every system needs, what works, and the technical notes.
@@ -50,13 +51,13 @@ Each device's documentation lists the IPSWs every system needs, what works, and 
 The full install flow needs the iPhoneOS SDK from Xcode; offline host builds only need the Command Line Tools. Python 3.10+ is required. Use a separate environment instead of changing the Python that ships with macOS:
 
 ```sh
-git clone --recursive https://github.com/CelestialSayuki/refract.git
+git clone --recursive https://github.com/Tusi-Toast/refract-n61.git
 cd refract
 tools/bootstrap.sh
 source .venv/bin/activate
 ```
 
-If you already have the sources and only need to fix Intel / ARM tool architectures, run `tools/bootstrap.sh --host-only`. `python tools/doctor.py --target n56-ios15` checks the host environment. When using sudo, call `.venv/bin/python` explicitly so you do not fall back to the system Python.
+If you already have the sources and only need to fix Intel / ARM tool architectures, run `tools/bootstrap.sh --host-only`. `python tools/doctor.py --target n61-ios16` checks the host environment. When using sudo, call `.venv/bin/python` explicitly so you do not fall back to the system Python.
 
 `tools/setup.py` generates `donors/` (checkra1n userland, apfs tools and so on) and builds gaster from source. Missing donors and IPSW-derived inputs are then filled in by `refract.py init` (`all` runs it first automatically). The first build needs the device in DFU to decrypt iBSS and iBEC.
 
@@ -72,11 +73,11 @@ Put the device in DFU, identify its partitions, then create and install a system
 
 ```sh
 .venv/bin/python refract.py slots identify
-sudo .venv/bin/python refract.py all --system new:16
+sudo .venv/bin/python refract.py all --device n61 --system new:16
 # Later boots:
-.venv/bin/python refract.py boot --system 16-1
+.venv/bin/python refract.py boot --device n61 --system 16-1
 # Jailbreak safe mode (this boot skips rc.d and jailbreak LaunchDaemons):
-.venv/bin/python refract.py boot --system 16-1 --safe-mode
+.venv/bin/python refract.py boot --device n61 --system 16-1 --safe-mode
 # Local web UI; writing stages need sudo:
 sudo .venv/bin/python gui.py
 ```

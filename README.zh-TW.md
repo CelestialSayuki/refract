@@ -2,7 +2,7 @@
 
 <img src="docs/assets/logo.png" width="160" alt="Refract">
 
-# Refract
+# Refract · N61
 
 **讓 Apple 已停止支援的舊裝置跑上更新的 iOS**
 
@@ -30,7 +30,7 @@ Refract 原名 `n56-patcher`。
 
 Refract 把為新機型發布的 iOS 移植到舊裝置上：從同代晶片的 donor 韌體重建核心集合、裝置樹、TrustCache 和開機映像，把缺少的驅動與使用者態元件移植過來，裝在原機系統旁邊的獨立卷上，經 DFU 開機。原機系統保留可用，多個系統可以並存。
 
-每個目標是「裝置 × 系統」，例如 `n56-ios16`。裝置、系統與移植設定分開描述，新裝置只需加自己的設定和補丁，見[程式結構與新增裝置](docs/patch-layout.md)（簡體中文）。
+每個目標是「裝置 × 系統」，例如 `n61-ios16`。裝置、系統與移植設定分開描述，新裝置只需加自己的設定和補丁，見[程式結構與新增裝置](docs/patch-layout.md)（簡體中文）。
 
 > [!WARNING]
 > 本工具會在裝置上建立卷並寫入系統，操作前請自行備份。本專案與 Apple 無關，按現狀提供，風險由使用者自行承擔。
@@ -39,6 +39,7 @@ Refract 把為新機型發布的 iOS 移植到舊裝置上：從同代晶片的 
 
 | 裝置 | 晶片 | 原機系統 | 已移植系統 | 文件 |
 | --- | --- | --- | --- | --- |
+| iPhone 6（`n61` / iPhone7,2） | A8 | iOS 12.5.8 | **iOS 16.7.16（20H392）** | [docs/n61/16.md](docs/n61/16.md)（簡體中文） |
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md)（簡體中文） |
 
 每台裝置各系統所需的 IPSW、可用功能和技術結論都在它的文件裡。
@@ -50,13 +51,13 @@ Refract 把為新機型發布的 iOS 移植到舊裝置上：從同代晶片的 
 完整安裝流程需要 Xcode 的 iPhoneOS SDK；只做離線主機建置時，Command Line Tools 即可。專案需要 Python 3.10+，建議建立獨立環境，不修改 macOS 內建 Python：
 
 ```sh
-git clone --recursive https://github.com/CelestialSayuki/refract.git
+git clone --recursive https://github.com/Tusi-Toast/refract-n61.git
 cd refract
 tools/bootstrap.sh
 source .venv/bin/activate
 ```
 
-已有原始碼、只需修正 Intel / ARM 工具架構時，使用 `tools/bootstrap.sh --host-only`。可執行 `python tools/doctor.py --target n56-ios15` 檢查主機環境。使用 sudo 時請明確指定 `.venv/bin/python`，避免退回系統 Python。
+已有原始碼、只需修正 Intel / ARM 工具架構時，使用 `tools/bootstrap.sh --host-only`。可執行 `python tools/doctor.py --target n61-ios16` 檢查主機環境。使用 sudo 時請明確指定 `.venv/bin/python`，避免退回系統 Python。
 
 `tools/setup.py` 會產生 `donors/`（checkra1n 使用者態、apfs 工具等）並從原始碼建置 gaster；之後缺少的 donor 和 IPSW 衍生輸入由 `refract.py init` 補齊（`all` 會自動先執行）。首次建置需裝置處於 DFU，用於解密 iBSS、iBEC。
 
@@ -72,11 +73,11 @@ source .venv/bin/activate
 
 ```sh
 .venv/bin/python refract.py slots identify
-sudo .venv/bin/python refract.py all --system new:16
+sudo .venv/bin/python refract.py all --device n61 --system new:16
 # 之後開機：
-.venv/bin/python refract.py boot --system 16-1
+.venv/bin/python refract.py boot --device n61 --system 16-1
 # 越獄安全模式（本次開機不跑 rc.d、不載入越獄常駐程式）：
-.venv/bin/python refract.py boot --system 16-1 --safe-mode
+.venv/bin/python refract.py boot --device n61 --system 16-1 --safe-mode
 # 本機網頁介面，寫入階段需要 sudo：
 sudo .venv/bin/python gui.py
 ```
