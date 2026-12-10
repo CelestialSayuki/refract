@@ -24,7 +24,7 @@
 
 ```sh
 python -m unittest discover -s core
-python refract.py list --target n56-ios16             # 查看该目标选中的补丁，不碰设备
+python refract.py --device n61 list --target n61-ios16   # 查看该目标选中的补丁，不碰设备
 ```
 
 - 改了补丁或构建流程：对受影响的目标跑 `refract.py build`。重构类改动要保证没改补丁的目标，启动组件与改动前逐字节一致（16 的 TrustCache 头部含随机 UUID，比对时跳过这 16 字节）。

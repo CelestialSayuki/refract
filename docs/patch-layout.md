@@ -1,6 +1,6 @@
 # 代码结构与新增设备
 
-目标 = 设备 × 系统（如 `n56-ios16`），由 `core/target.py` 合成运行时清单 `ctx.t`；共用 Flow 决定执行阶段。
+目标 = 设备 × 系统（如 `n61-ios16`），由 `core/target.py` 合成运行时清单 `ctx.t`；共用 Flow 决定执行阶段。
 
 ```text
 refract.py               命令行入口（--device 选设备，只有一台时可省略）
@@ -41,7 +41,7 @@ docs/<设备>/             设备文档（README.md）与各系统结论（<版�
 5. `docs/<设备>/README.md`：所需 IPSW、各系统可用功能；主 README 的设备表加一行。
 
 ```sh
-python3 refract.py --device n56 list --target n56-ios16
+python3 refract.py --device n61 list --target n61-ios16
 python3 -m unittest discover -s core
 ```
 
