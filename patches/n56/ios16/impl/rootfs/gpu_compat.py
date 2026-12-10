@@ -30,8 +30,11 @@ EDITS = (   # (地址, 原指令, 新指令, 说明)
 )
 
 
-def file_edits(data):
-    """给一个子缓存文件的字节，返回落在它映射里的 [(文件偏移, 旧, 新)]。"""
+def file_edits(data, model="N56"):
+    """给一个子缓存文件的字节，返回落在它映射里的 [(文件偏移, 旧, 新)]。
+
+    这些是 GPU 驱动/壁纸渲染的改法，跟机型无关；model 只是与其它 cache 模块对齐参数。
+    """
     off, count = struct.unpack_from("<II", data, 0x10)
     maps = [struct.unpack_from("<QQQ", data, off + 32 * i) for i in range(count)]
     out = []
@@ -42,10 +45,10 @@ def file_edits(data):
     return out
 
 
-def apply(data):
+def apply(data, model="N56"):
     """在 bytearray 上打补丁（已打过的跳过），返回打了的条数。"""
     done = 0
-    for pos, old, new in file_edits(data):
+    for pos, old, new in file_edits(data, model):
         cur = bytes(data[pos:pos + 4])
         if cur == new:
             continue

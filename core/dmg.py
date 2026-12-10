@@ -51,9 +51,16 @@ def attachments(dmg):
 
 
 def owners_on(mountpoint):
-    """挂载点存在且不是 noowners。apfs-fuse 默认保留 APFS 记录里的属主。"""
+    """挂载点存在且不是 noowners。apfs-fuse 默认保留 APFS 记录里的属主。
+
+    mount(1) 打印的是内核里登记的真实路径，所以比较前要 realpath：
+    ipsw/ 是指向仓库外 ipsw 的软链时，否则永远比不中。
+    """
     text = subprocess.run(["mount"], check=True, capture_output=True, text=True).stdout
-    line = next((l for l in text.splitlines() if f" on {mountpoint} " in l), None)
+    target = os.path.realpath(str(mountpoint))
+    line = next((l for l in text.splitlines()
+                 if " on " in l
+                 and os.path.realpath(l.split(" on ", 1)[1].split(" (")[0].strip()) == target), None)
     return line is not None and "noowners" not in line
 
 

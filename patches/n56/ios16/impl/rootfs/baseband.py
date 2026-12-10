@@ -13,12 +13,15 @@ from patches.n56.shared.impl.rootfs.baseband_firmware import (
 )
 from patches.n56.ios16.impl.rootfs.common import OUT, REPO, personalized_preboot, put, system_a
 
-IPSW = REPO / "ipsw/iPhone_5.5_12.5.8_16H88_Restore.ipsw"
+
 
 
 def apply(ctx, rd, mnt):
     """mnt：System16 挂载点。个性化的 bbticket / sbl1 取自本机 SystemA（或 donor 快照）。"""
-    root = build_firmware_root(IPSW, OUT / "baseband")
+    # bbfw 按本机机型身份取（N56 → n56ap / N61 → n61ap）
+    native = ctx.t["native"]
+    root = build_firmware_root(REPO / "ipsw" / native["ipsw"], OUT / "baseband",
+                               board=ctx.t["device"]["model"])
     personal = {name: system_a(ctx, f"{DEVICE_FIRMWARE}/{name}") for name in PERSONALIZED}
     with tempfile.TemporaryDirectory() as tmp:
         for name, data in personal.items():

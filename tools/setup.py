@@ -20,6 +20,21 @@ def run(*args, cwd=REPO):
     subprocess.run(args, cwd=cwd, check=True)
 
 
+def sparse_checkout(repo, paths):
+    """git >= 2.25 用子命令；更老的 git（如 macOS 自带 2.24）退回 config + info 文件。"""
+    try:
+        run("git", "sparse-checkout", "set", *paths, cwd=repo)
+        return
+    except subprocess.CalledProcessError:
+        pass
+    run("git", "config", "core.sparseCheckout", "true", cwd=repo)
+    info = subprocess.check_output(["git", "rev-parse", "--git-path", "info/sparse-checkout"],
+                                  cwd=repo, text=True).strip()
+    info = repo / info
+    info.parent.mkdir(parents=True, exist_ok=True)
+    info.write_text("".join(f"/{path}/\n" for path in paths))
+
+
 def exclude_built(submodule, rules):
     exclude = subprocess.check_output(
         ["git", "rev-parse", "--git-path", "info/exclude"], cwd=submodule, text=True
@@ -116,8 +131,8 @@ def setup(checkra1n=True):
         url = modules['submodule "tools/dualra1n"']["url"]
         run("git", "clone", "--filter=blob:none", "--no-checkout", url, str(dualra1n))
     # 同一棵树要同时支持 macOS 和 Linux，两个平台的预编译工具都检出。
-    run("git", "sparse-checkout", "set", "binaries/Darwin", "binaries/Linux",
-        "binaries/.licenses", "other/apfsios14", cwd=dualra1n)
+    sparse_checkout(dualra1n, ["binaries/Darwin", "binaries/Linux",
+                               "binaries/.licenses", "other/apfsios14"])
     entry = subprocess.check_output(
         ["git", "ls-files", "--stage", path], cwd=REPO, text=True
     )

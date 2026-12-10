@@ -12,6 +12,12 @@ import struct
 
 _J71S = 0x1d76b23f8          # _J71s_J72s_J71t_J72t
 _NAME = 0x19f1384ef          # "J71s-J72s-J71t-J72t"
+# 机型只影响 _devices 里的名字（19 字节机型名 + 2 个 NUL，与 N56 版同长）。
+# 能力值与 N56 相同：15 的实现（camera_config.avgestalt_edits）对 N61 也只换名字。
+MODELS = {
+    "N56": b"N56-J72s-J71t-J72t\0\0",
+    "N61": b"N61-J72s-J71t-J72t\0\0",
+}
 
 EDITS = (
     (_NAME, b"J71s-J72s-J71t-J72t\0", b"N56-J72s-J71t-J72t\0\0", "_devices 名字"),
@@ -33,28 +39,35 @@ EDITS = (
 )
 
 
-def _edits():
-    for va, old, new, _ in EDITS:
+def edits(model="N56"):
+    """把 EDITS 里的名字换成该机型（其余条目两机型相同）。"""
+    if model not in MODELS:
+        raise ValueError("unsupported avgestalt model: " + model)
+    return (EDITS[0][:2] + (MODELS[model],) + EDITS[0][3:],) + EDITS[1:]
+
+
+def _edits(model="N56"):
+    for va, old, new, _ in edits(model):
         yield va, (old if isinstance(old, bytes) else bytes.fromhex(old)), \
             (new if isinstance(new, bytes) else bytes.fromhex(new))
 
 
-def file_edits(data):
+def file_edits(data, model="N56"):
     """给一个子缓存文件的字节，返回落在它映射里的 [(文件偏移, 旧, 新)]。"""
     off, count = struct.unpack_from("<II", data, 0x10)
     maps = [struct.unpack_from("<QQQ", data, off + 32 * i) for i in range(count)]
     out = []
-    for va, old, new in _edits():
+    for va, old, new in _edits(model):
         for address, size, fileoff in maps:
             if address <= va and va + len(old) <= address + size:
                 out.append((fileoff + va - address, old, new))
     return out
 
 
-def apply(data):
+def apply(data, model="N56"):
     """在 bytearray 上打补丁（已打过的跳过），返回打了的条数。"""
     done = 0
-    for pos, old, new in file_edits(data):
+    for pos, old, new in file_edits(data, model):
         cur = bytes(data[pos:pos + len(old)])
         if cur == new:
             continue

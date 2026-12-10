@@ -47,7 +47,26 @@ EDITS = (
 )
 
 
-def file_edits(data):
+# N61（iPhone 6）与 N56（6 Plus）共用同一代 Mav10 基带、同一高通 vendor、同一 radio group
+# （见 ios14/impl/rootfs/baseband_product.py 注释：radio 2 = N56/N61/N69 同组）。
+# 本补丁的 EDITS 全部作用在 D20(iPhone 8) 的 iOS16 cache 上——那份 cache 里根本没有 N61
+# 表项，走的是"查表失败分支强制写值"，所有 product 相关能力判断也被固定成常量。
+# 因此 N61 直接复用 N56 的整套值：product 0x11 / radio 1 / vendor 1，getHardwareConfiguration
+# 仍换成 D21 的 0x3f（rootfs 就是 D20/D21 的，设备类型必须认成 iPhone 才给电话能力）。
+# 唯一机型差异是 DIAG HSIC 的 USB 位置（N56=0x4100000），只影响 USB 诊断，不影响激活；
+# 真机 12.5.8 的对应值待后续从 N61 原生 cache 取出再细化。
+READY_MODELS = ("N56", "N61")
+
+
+def _model_values_ready(model):
+    """N56/N61 共用 Mav10 基带与整套 product 值，均可打；其他机型拒绝套错值。"""
+    if model not in READY_MODELS:
+        raise NotImplementedError(
+            f"telephony: {model} 的机型值尚未确定（现支持 {READY_MODELS}），拒绝打半套补丁")
+
+
+def file_edits(data, model="N56"):
+    _model_values_ready(model)
     """给一个子缓存文件的字节，返回落在它映射里的 [(文件偏移, 旧, 新)]。"""
     off, count = struct.unpack_from("<II", data, 0x10)
     maps = [struct.unpack_from("<QQQ", data, off + 32 * i) for i in range(count)]
@@ -60,10 +79,11 @@ def file_edits(data):
     return out
 
 
-def apply(data):
+def apply(data, model="N56"):
     """在 bytearray 上打补丁（已打过的跳过），返回打了的条数。"""
+    _model_values_ready(model)
     done = 0
-    for pos, old, new in file_edits(data):
+    for pos, old, new in file_edits(data, model):
         cur = bytes(data[pos:pos + len(old)])
         if cur == new:
             continue

@@ -161,7 +161,13 @@ class Context:
         finally:
             sys.path.pop(0)
         log.log("解密 iBSS/iBEC：设备需处于 DFU…")
-        extract_ipsw.decrypt_iboot(self.ipsw_input(self.native), self.tool("gaster"), self.tool("iBoot64Patcher"))
+        # 机型短名与产物落点都取自清单（devices/<dev>.py），不再写死 n56；
+        # native.ibss 是相对 ipsw/cache/derived 的路径，解密产物要落在同一目录。
+        rel = self.t["native"]["ibss"]
+        extract_ipsw.decrypt_iboot(self.ipsw_input(self.native), self.tool("gaster"),
+                                   self.tool("iBoot64Patcher"),
+                                   out=Path(extract_ipsw.OUT), model=self.t["device"]["id"],
+                                   dest_rel=os.path.dirname(rel))
 
     def donor(self, key):
         if key in self.t.get("derived", {}):

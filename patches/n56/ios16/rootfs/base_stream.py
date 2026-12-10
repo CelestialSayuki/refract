@@ -19,8 +19,9 @@ class BaseStream(Patch):
     note = "D21 16.7.16 系统镜像 + 展平 cryptex"
 
     def apply(self, ctx, art=None):
-        if os.geteuid() != 0:
-            log.die("系统属主需要以 sudo 运行 rootfs/install")
+        # 不需要 sudo：设备端写入走 SSH（本来就是 root），本地只需只读挂载镜像。
+        # 属主模式由 image() 里的 owners_on() 实测把关（挂载卷无 noowners 即通过），
+        # 早期"必须 euid==0"的硬检查是 apfs-fuse 时代的遗留，在 macOS 上过于保守。
         mnt, rd = system(ctx), ctx.ssh
         if rd.sh(f"test -f {mnt}/.n56-ios16-rootfs && echo yes || true").strip() == b"yes":
             return

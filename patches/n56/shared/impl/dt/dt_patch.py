@@ -171,7 +171,8 @@ def port_filesystems(tree: dict, donor_path=None):
             print(f"  ✓ fstab: removed {vol_name} (role 0x{role:x})")
 
 
-def patch_native(base_path=None, donor_path=None, out_json=None, out_binary=None, repack=None):
+def patch_native(base_path=None, donor_path=None, out_json=None, out_binary=None, repack=None,
+                 model="N56"):
     base_path = base_path or N56_JSONC
     out_json = out_json or OUT_JSONC
     out_binary = out_binary or OUT_BIN
@@ -220,17 +221,22 @@ def patch_native(base_path=None, donor_path=None, out_json=None, out_binary=None
         add_prop(sep_nub, "rom-panic-bytes", 0, 4, 1)
         print("  ✓ Added rom-panic-bytes to /arm-io/sep/iop-sep-nub")
 
-    # 4. Patch touch compatibility alias (multi-touch,n56 -> add multi-touch,j96 fallback)
+    # 4. Patch touch compatibility alias
+    #    N56（6 Plus）：首项 multi-touch,n56（N56 personality 匹配它），j96 作 fallback。
+    #    N61（iPhone 6）：原生 DT 本来就是 multi-touch,n61，而 N61 的 personality
+    #      （AppleMultitouchSPI - C1,N61）匹配的正是它。写死 n56/j96 会让 personality
+    #      匹配不上 → 触控驱动不启动（触摸完全没反应）。
     touch_node = find_node_by_path(root, ["arm-io", "spi2", "multi-touch"])
     if touch_node:
-        add_prop(
-            touch_node,
-            "compatible",
-            "multi-touch,n56\x00multi-touch,j96\x00",
-            32,
-            4,
-        )
-        print("  ✓ Added multi-touch,j96 alias to /arm-io/spi2/multi-touch")
+        model = (model or "N56").upper()
+        if model == "N61":
+            compatible, length = "multi-touch,n61", 16
+            label = "multi-touch,n61"
+        else:
+            compatible, length = "multi-touch,n56\x00multi-touch,j96\x00", 32
+            label = "multi-touch,j96 alias"
+        add_prop(touch_node, "compatible", compatible, length, 4)
+        print(f"  ✓ Set /arm-io/spi2/multi-touch compatible = {label}")
 
         # Drop function-power_ana (analog supply for the touch controller).
         # Its provider is display-pmu,chestnut (phandle 0x4b), a TI display PMU

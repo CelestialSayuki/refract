@@ -12,7 +12,19 @@ REPO = Path(REPO_PATH)
 
 IMG4 = REPO / "tools/img4lib/img4"
 DT_PARSE = REPO / "tools/devicetree-parse/devicetree-parse"
-WIFI_FILES = ("barbera.trx", "barbera.clmb", "barbera.txcb")
+# 各机型的 4345 固件文件名前缀：N56 是 barbera，N61（iPhone 6）是 tempranillo。
+WIFI_PREFIX = {"n56": "barbera", "n61": "tempranillo"}
+WIFI_EXTENSIONS = ("trx", "clmb", "txcb")
+
+
+def wifi_files(native="n56"):
+    prefix = WIFI_PREFIX.get(native)
+    if prefix is None:
+        raise ValueError(f"未登记的 Wi-Fi 固件前缀: {native}")
+    return tuple(f"{prefix}.{ext}" for ext in WIFI_EXTENSIONS)
+
+
+WIFI_FILES = wifi_files()
 
 
 def copy_member(archive, name, output):
@@ -53,32 +65,38 @@ def mounted(image, directory):
         dmgs.detach(directory)
 
 
-def prepare(source, archives, build):
+def prepare(source, archives, build, board="n56ap", native="n56", native_build="16H88"):
     source.mkdir(parents=True, exist_ok=True)
-    for name, board, version in (("j96", "j96ap", build), ("n66", "n66ap", build)):
-        print(f"提取 {board} {version}", flush=True)
+    for name, board_name, version in (("j96", "j96ap", build), ("n66", "n66ap", build)):
+        print(f"提取 {board_name} {version}", flush=True)
         with zipfile.ZipFile(archives[name]) as archive:
-            entries = extract(archive, board, version, source / name)
-    print("提取 N56 原生硬件输入", flush=True)
-    with zipfile.ZipFile(archives["n56"]) as archive:
-        entries = extract(archive, "n56ap", "16H88", source / "n56")
-        with tempfile.TemporaryDirectory(prefix="n56-fw-", dir=source.parent) as temporary:
+            entries = extract(archive, board_name, version, source / name)
+    print(f"提取 {board} 原生硬件输入", flush=True)
+    with zipfile.ZipFile(archives[native]) as archive:
+        entries = extract(archive, board, native_build, source / native)
+        with tempfile.TemporaryDirectory(prefix=f"{native}-fw-", dir=source.parent) as temporary:
             temporary = Path(temporary)
-            image = temporary / "n56.dmg"
+            image = temporary / f"{native}.dmg"
             copy_member(archive, entries["OS"], image)
             with mounted(image, temporary / "root") as root:
                 firmware = root / "usr/share/firmware/wifi/C-4345__s-B1"
-                output = source / "n56/firmware/C-4345__s-B1"
+                output = source / f"{native}/firmware/C-4345__s-B1"
                 output.mkdir(parents=True, exist_ok=True)
-                for name in WIFI_FILES:
+                for name in wifi_files(native):
                     shutil.copy2(firmware / name, output / name)
     return source
 
 
-OUTPUTS = ("j96/KernelCache", "j96/kernel.raw", "j96/StaticTrustCache",
-           "n66/kernel.raw", "n66/DeviceTree.jsonc", "n56/kernel.raw",
-           "n56/DeviceTree.jsonc", *(f"n56/firmware/C-4345__s-B1/{name}" for name in WIFI_FILES))
+def outputs_for(native="n56"):
+    return ("j96/KernelCache", "j96/kernel.raw", "j96/StaticTrustCache",
+            "n66/kernel.raw", "n66/DeviceTree.jsonc", f"{native}/kernel.raw",
+            f"{native}/DeviceTree.jsonc",
+            *(f"{native}/firmware/C-4345__s-B1/{name}" for name in wifi_files(native)))
 
 
-def generate(n56, n66, j96, out, *, build):
-    return prepare(Path(out), {"n56": Path(n56), "n66": Path(n66), "j96": Path(j96)}, build)
+OUTPUTS = outputs_for()
+
+
+def generate(n56, n66, j96, out, *, build, board="n56ap", native="n56", native_build="16H88"):
+    return prepare(Path(out), {native: Path(n56), "n66": Path(n66), "j96": Path(j96)}, build,
+                   board=board, native=native, native_build=native_build)

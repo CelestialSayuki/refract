@@ -38,6 +38,18 @@ CONFIG = "System/Library/PrivateFrameworks/CMCapture.framework/N56"
 NATIVE = "System/Library/Frameworks/MediaToolbox.framework/N56"     # N56 12 SystemA（s1）
 WORK = OUT / "camera"
 
+# 机型相关的能力表目录：iPhone 6 的原生表在 MediaToolbox/CMCapture 的 N61 子目录下
+# （N61 无 OIS，能力位与 N56 不同，必须用自己机型的原生表，不能套 N56 的）。
+CONFIG_BY_MODEL = {"N56": CONFIG, "N61": "System/Library/PrivateFrameworks/CMCapture.framework/N61"}
+NATIVE_BY_MODEL = {"N56": NATIVE, "N61": "System/Library/Frameworks/MediaToolbox.framework/N61"}
+
+
+def _paths(model):
+    """该机型的（目标能力表目录, 原生能力表目录）。"""
+    if model not in CONFIG_BY_MODEL:
+        raise ValueError(f"camera: 机型 {model} 的能力表目录未适配")
+    return CONFIG_BY_MODEL[model], NATIVE_BY_MODEL[model]
+
 
 def _source_cache():
     return rootfs(IPAD15, IPAD15_ROOTFS) / "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
@@ -192,22 +204,24 @@ def build_plugin():
     return results
 
 
-def build_config(ctx):
-    """N56 12 原生能力表（SystemA）→ CMCapture.framework/N56；adc-athena 与 15 J96 / 12 N56 逐字节相同，取自 iPad 15 rootfs。"""
+def build_config(ctx, model="N56"):
+    """本机原生能力表（SystemA）→ CMCapture.framework/<机型>；adc-athena 与 15 J96 / 12 N56 逐字节相同，取自 iPad 15 rootfs。"""
     from patches.n56.shared.impl.rootfs.camera_config import FILENAMES, convert
+    _, native_dir = _paths(model)
     local = WORK / "config"
     local.mkdir(parents=True, exist_ok=True)
-    native = {name: system_a(ctx, f"{NATIVE}/{name}") for name in FILENAMES}
+    native = {name: system_a(ctx, f"{native_dir}/{name}") for name in FILENAMES}
     (local / FILENAMES[0]).write_bytes(convert(native[FILENAMES[0]]))
     (local / FILENAMES[1]).write_bytes(native[FILENAMES[1]])
     (local / "adc-athena.bin.gz").write_bytes((rootfs(IPAD15, IPAD15_ROOTFS) / ADC).read_bytes())
     return local
 
 
-def deploy(ctx, rd, mnt):
-    local = build_config(ctx)
+def deploy(ctx, rd, mnt, model="N56"):
+    config_dir, _ = _paths(model)
+    local = build_config(ctx, model)
     for path, _ in LIBRARIES:
         put(rd, _local(path), f"{mnt}{path}")
     put(rd, local / "adc-athena.bin.gz", f"{mnt}/{ADC}", 0o644)
     for name in ("AVCaptureSession.plist", "CameraSetup.plist"):
-        put(rd, local / name, f"{mnt}/{CONFIG}/{name}", 0o644)
+        put(rd, local / name, f"{mnt}/{config_dir}/{name}", 0o644)
