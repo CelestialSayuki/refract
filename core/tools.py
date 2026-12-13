@@ -3,6 +3,7 @@
 工具位于仓库 tools/，路径由目标清单声明。
 """
 import subprocess
+import time
 
 from . import log
 from .codesign import ensure_path as ensure_codesign_path
@@ -17,6 +18,21 @@ def run(cmd, data=None, check=True, capture=True, timeout=None, env=None):
         err = (r.stderr or b"").decode(errors="replace") if capture else ""
         log.die(f"命令失败({r.returncode}): {' '.join(map(str, cmd))}\n{err}")
     return r
+
+
+def wait_mode(irecovery, mode, timeout=20):
+    """轮询 irecovery -q 直到设备以 mode（DFU/Recovery）应答；重枚举期间的超时、断连都算还没好。"""
+    deadline = time.time() + timeout
+    needle = b"MODE: " + mode.encode()
+    while True:
+        try:
+            if needle in (run([irecovery, "-q"], check=False, timeout=5).stdout or b""):
+                return True
+        except subprocess.TimeoutExpired:
+            pass
+        if time.time() > deadline:
+            return False
+        time.sleep(0.3)
 
 
 class Tools:

@@ -14,7 +14,7 @@ from . import log
 from .context import Context, REPO, STATE_DIR
 from .ramdisk import Ramdisk
 from .apfs import Apfs
-from .tools import Tools, run
+from .tools import Tools, run, wait_mode
 from .trustcache import TrustCache
 from .installation import IndependentInstallation, bind_volumes, restore_layout
 from .volume_inventory import inventory, print_inventory
@@ -691,16 +691,11 @@ def _send_chain_once(ctx, imgs, os_version, irec):
     q = run([irec, "-q"], check=False, timeout=10).stdout or b""
     if b"PWND" not in q:
         run([gaster, "pwn"], capture=False)
-    run([gaster, "reset"], capture=False, check=False); time.sleep(1)
-    log.step(2, 7, "发送 iBSS"); run([irec, "-f", imgs["iBSS"]]); time.sleep(3)
-    log.step(3, 7, "发送 iBEC"); run([irec, "-f", imgs["iBEC"]]); time.sleep(3)
+    run([gaster, "reset"], capture=False, check=False); wait_mode(irec, "DFU", 10)
+    log.step(2, 7, "发送 iBSS"); run([irec, "-f", imgs["iBSS"]]); time.sleep(1); wait_mode(irec, "DFU", 10)
+    log.step(3, 7, "发送 iBEC"); run([irec, "-f", imgs["iBEC"]])
     # iBEC 初始化完 USB 前就往里传（logo/DT/KC）偶尔会让它复位回 DFU：等到它以 Recovery 模式应答再发
-    deadline = time.time() + 20
-    while b"MODE: Recovery" not in (run([irec, "-q"], check=False, timeout=10).stdout or b""):
-        if time.time() > deadline:
-            break
-        time.sleep(1)
-    time.sleep(1)
+    wait_mode(irec, "Recovery", 20)
     if imgs.get("logo") and os.path.exists(imgs["logo"]):
         # iBEC：setpicture optmask，地址/大小缺省即刚上传的这张。0x1 刷新屏幕，0x4 按 restore 图处理：
         # 只有带 0x4 时 iBoot 才按设备颜色策略反色（白色机器白底黑苹果），bgcolor 管不到不透明的 logo 图。
@@ -708,9 +703,9 @@ def _send_chain_once(ctx, imgs, os_version, irec):
         run([irec, "-f", imgs["logo"]], check=False)
         run([irec, "-c", "setpicture 0x5"], check=False)
     log.step(4, 7, "发送 DeviceTree")
-    run([irec, "-f", imgs["DT"]]); run([irec, "-c", "devicetree"]); time.sleep(1)
+    run([irec, "-f", imgs["DT"]]); run([irec, "-c", "devicetree"]); wait_mode(irec, "Recovery", 10)
     log.step(5, 7, "发送 TrustCache")
-    run([irec, "-f", imgs["TC"]]); run([irec, "-c", "firmware"]); time.sleep(1)
+    run([irec, "-f", imgs["TC"]]); run([irec, "-c", "firmware"]); wait_mode(irec, "Recovery", 10)
     log.step(6, 7, "发送 KernelCache"); run([irec, "-f", imgs["KC"]])
     log.step(7, 7, f"启动 iOS {os_version}（bootx）")
     run([irec, "-c", "bootx"])

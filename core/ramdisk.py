@@ -27,7 +27,7 @@ import zipfile
 
 from . import decmpfs, log
 from .tarutil import normalize_args, owner_args
-from .tools import run
+from .tools import run, wait_mode
 from .usbmux import LegacyUsbMuxd
 
 SEP_FIRMWARE = "/mnt1/usr/standalone/firmware/sep-firmware.img4"
@@ -81,7 +81,7 @@ class Ramdisk:
             run([gaster, "pwn"], capture=False)
         log.log("gaster reset…")
         run([gaster, "reset"], capture=False, check=False)
-        time.sleep(1)
+        wait_mode(irecovery, "DFU", 10)
 
     # ---- 引导 ramdisk ----
     def ensure_images(self):
@@ -190,29 +190,24 @@ class Ramdisk:
     def _send_chain(self, irecovery, img):
         self.pwn()
         log.step(1, 6, "发送 iBSS")
-        run([irecovery, "-f", img("iBSS")], capture=False); time.sleep(2)
+        run([irecovery, "-f", img("iBSS")], capture=False); time.sleep(1); wait_mode(irecovery, "DFU", 10)
         log.step(2, 6, "发送 iBEC")
-        run([irecovery, "-f", img("iBEC")], capture=False); time.sleep(3)
+        run([irecovery, "-f", img("iBEC")], capture=False)
         # iBEC 还没以 Recovery 应答就传 ramdisk 会停在 0.x% 然后 iBoot 复位回 DFU：先等它就绪
-        deadline = time.time() + 20
-        while b"MODE: Recovery" not in (run([irecovery, "-q"], check=False, timeout=10).stdout or b""):
-            if time.time() > deadline:
-                break
-            time.sleep(1)
-        time.sleep(1)
+        wait_mode(irecovery, "Recovery", 20)
         logo = img("logo")
         if os.path.exists(logo):
             run([irecovery, "-f", logo], capture=False, check=False)
             run([irecovery, "-c", "setpicture 0x1"], capture=False, check=False)
         log.step(3, 6, "发送 Ramdisk")
         run([irecovery, "-f", img("ramdisk")], capture=False)
-        run([irecovery, "-c", "ramdisk"], capture=False); time.sleep(1)
+        run([irecovery, "-c", "ramdisk"], capture=False); wait_mode(irecovery, "Recovery", 10)
         log.step(4, 6, "发送 DeviceTree")
         run([irecovery, "-f", img("devicetree")], capture=False)
-        run([irecovery, "-c", "devicetree"], capture=False); time.sleep(1)
+        run([irecovery, "-c", "devicetree"], capture=False); wait_mode(irecovery, "Recovery", 10)
         log.step(5, 6, "发送 TrustCache")
         run([irecovery, "-f", img("trustcache")], capture=False)
-        run([irecovery, "-c", "firmware"], capture=False); time.sleep(1)
+        run([irecovery, "-c", "firmware"], capture=False); wait_mode(irecovery, "Recovery", 10)
         log.step(6, 6, "发送 KernelCache + bootx")
         run([irecovery, "-f", img("kernelcache")], capture=False)
         run([irecovery, "-c", "bootx"], capture=False)
@@ -269,7 +264,13 @@ class Ramdisk:
         self._proxy = subprocess.Popen(
             [self.ctx.tool("iproxy"), f"{self.port}:22"],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        time.sleep(1)
+        for _ in range(20):  # 等 iproxy 监听起来或提前退出
+            if self._proxy.poll() is not None:
+                break
+            with socket.socket() as probe:
+                if probe.connect_ex(("127.0.0.1", self.port)) == 0:
+                    break
+            time.sleep(0.25)
         if self._proxy.poll() is not None:
             _, err = self._proxy.communicate()
             self._proxy = None
