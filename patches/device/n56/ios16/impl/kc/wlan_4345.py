@@ -31,6 +31,22 @@ J96 = IOS15 / "j96/kernel.raw"
 N56_12 = IOS15 / "n56/kernel.raw"
 FIRMWARE = IOS15 / "n56/firmware"
 
+# 移植的设备：N61（iPhone 6）覆盖成 "N61"。芯片号与配置表完全相同，只有固件三件套
+# （tempranillo 而非 barbera）、原生固件所在的 12.5.8 内核、以及 hashstore 基线摘要不同。
+MODEL = "N56"
+
+
+def _firmware():
+    return FIRMWARE if MODEL == "N56" else IOS15 / MODEL.lower() / "firmware"
+
+
+def _native_kernel():
+    return N56_12 if MODEL == "N56" else IOS15 / MODEL.lower() / "kernel.raw"
+
+
+def _hashes():
+    return wifi15.model_hashes(MODEL)
+
 UNSUPPORTED, OLD_WORD = 0xfffffff0065f900c, 0xd10083ff      # sub sp, sp, #0x20（工厂"不支持"出口）
 WITH_43452 = 0xfffffff0066337f4
 # 表到 +0x218：[cfg+0x78] 指向 +0x200 的 (偏移, 长度) 数组，init 写 [cfg+0x80]=3 条。只拷 0x210 时第 3 条落在 cave 外，
@@ -114,9 +130,10 @@ def check_43452(kernel, j96):
 
 
 def hashstore(kernel, data):
-    """B1 三项换成 N56 原生固件摘要（与 15 相同的改法）。"""
-    files = wifi15.native_files(FIRMWARE)
-    wifi15.check_native(files, Kernel(N56_12))
+    """B1 三项换成设备原生固件摘要（与 15 相同的改法）。"""
+    approved, _lengths = _hashes()
+    files = wifi15.native_files(_firmware(), approved)
+    wifi15.check_native(files, Kernel(_native_kernel()), approved)
     const = next(s for s in kernel.ksegments(wifi15.BUNDLE) if s["name"] == "__DATA_CONST")
     raw = kernel.read(const["vm"], const["vs"])
     magic = struct.pack("<Q", 0x68617368)
@@ -130,7 +147,7 @@ def hashstore(kernel, data):
     view.__dict__.update(kernel.__dict__)
     view.data = bytes(data)
     out, report = shared.adapt(view, files, storage, header=header, expected_count=count,
-                               approved=wifi15.APPROVED, resize_trx=True)
+                               approved=approved, resize_trx=True)
     shared.add_slide_slots(view, out, report["new_slide_slots"])
     return out, dict(header=hex(header), count=count, allocation=allocation,
                      edits=[dict(name=e["name"], new_digest=e["new_digest"]) for e in report["edits"]],

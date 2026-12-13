@@ -13,4 +13,6 @@ class Jetsam(Patch):
     note = "N56 jetsam 表以 D21 为底"
 
     def apply(self, ctx, art=None):
-        ctx.patch_reports[self.id] = dict(n56_values=jetsam.apply(ctx.ssh, system(ctx)))
+        model = ctx.t["device"]["model"].upper().removesuffix("AP")
+        ctx.patch_reports[self.id] = dict(model=model,
+                                          values=jetsam.apply(ctx.ssh, system(ctx), model))

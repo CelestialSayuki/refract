@@ -75,7 +75,20 @@ def _file_edits(data, edits):
     return out
 
 
-def file_edits(data):
+# 机型值已确定的机型。N61 的枚举/表项还没从它自己的固件里取出来，
+# 打补丁时会被跳过（见 dsc_resign / dsc_deploy），不会套用 N56 的值。
+READY_MODELS = ("N56",)
+
+
+def _model_values_ready(model):
+    """N61 的相关值还没从它自己的固件里取出来，先只放行 N56。"""
+    if model != "N56":
+        raise NotImplementedError(
+            f"motion: {model} 的机型值尚未确定（现只有 N56），拒绝打半套补丁")
+
+
+def file_edits(data, model="N56"):
+    _model_values_ready(model)
     return _file_edits(data, EDITS)
 
 
@@ -84,11 +97,12 @@ def legacy_bytes(data):
     return {pos: old_stub for pos, _, old_stub in _file_edits(data, edits)}
 
 
-def apply(data):
+def apply(data, model="N56"):
     """在 bytearray 上打补丁（已打过的跳过），返回打了的条数。"""
+    _model_values_ready(model)
     done = 0
     legacy = legacy_bytes(data)
-    for pos, old, new in file_edits(data):
+    for pos, old, new in file_edits(data, model):
         cur = bytes(data[pos:pos + len(old)])
         if cur == new:
             continue

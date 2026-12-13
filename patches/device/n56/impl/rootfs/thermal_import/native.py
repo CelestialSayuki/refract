@@ -5,15 +5,31 @@ statistics tail has no counterpart in iOS15 (CommonProduct.aggdTM was removed).
 Temperature math, all constants, filter state and native trap policy are imported.
 """
 from pathlib import Path
+import hashlib
 import struct
 import sys
 
 from .chained import align
 
-N56_CLASS = 'tm2d9881321f8810c8d30c62649d0353ea'
+# 机型常量。N56 与 N61 共用同一份 16H88 ThermalMonitor（二进制逐字节相同，
+# sha256 e183e798…），但里面的产品 ID 比较与类名各自独立：
+#   N56  movz/movk w9,#0x427ac; cmp w8,w9; b.eq
+#   N61  movz/movk w9,#0x43a35; cmp w8,w9; b.ne   （命中走 fallthrough）
+# 两个签名在 N61 12.5.8 的二进制里各出现一次，已现场核对。
+MODELS = {
+    'N56': dict(product=0x427ac, compare=bytes.fromhex('89f584528900a0721f01096b'), branch='b.eq'),
+    'N61': dict(product=0x43a35, compare=bytes.fromhex('a94687528900a0721f01096b'), branch='b.ne'),
+}
 METHODS = ('gasGaugeBatteryTemperature', 'updateAllThermalLoad:', 'suppressStandardBehaviors')
 WRITER_PROLOGUE = bytes.fromhex('f44fbea9fd7b01a9fd430091f30301aaf40300aae20301aa03008052')
 FACTORY_PREFIX = bytes.fromhex('f44fbea9fd7b01a9fd430091f30300aa020400f9081040b9')
+
+
+def thermal_class(model):
+    """N56/N61 的温控类名 = "tm" + md5(机型短名)。"""
+    if model not in MODELS:
+        raise ValueError('unsupported thermal model: ' + model)
+    return 'tm' + hashlib.md5(model.encode()).hexdigest()
 
 
 def disassembler():
@@ -88,21 +104,25 @@ def msgsend_target(image):
     return s['vm'] + 8
 
 
-def discover(native, target):
+def discover(native, target, model='N56'):
     """Derive all addresses from this pair of images; no iOS14 address profile."""
     nc, tc = native.classes(), target.classes()
-    cls = nc[N56_CLASS]
+    spec = MODELS[model]
+    native_class = thermal_class(model)
+    cls = nc[native_class]
     methods = native.methods(cls)
-    product_compare = bytes.fromhex('89f584528900a0721f01096b')
-    product_site = unique_code(native, product_compare, 'native N56 product ID')
+    product_compare = spec['compare']
+    product_site = unique_code(native, product_compare, f'native {model} product ID')
     branch = list(disassembler().disasm(native.data[native.offset(product_site + 12):native.offset(product_site + 12) + 4], product_site + 12))[0]
-    if branch.mnemonic != 'b.eq':
-        raise ValueError('native N56 product comparison differs')
-    selection = list(disassembler().disasm(native.data[native.offset(branch.operands[0].imm):native.offset(branch.operands[0].imm) + 4], branch.operands[0].imm))[0]
-    if selection.mnemonic != 'adr' or selection.op_str.split(',')[0] != 'x9' or selection.operands[1].imm != native.class_reference(N56_CLASS):
-        raise ValueError('native product ID does not select N56 class')
+    if branch.mnemonic != spec['branch']:
+        raise ValueError(f'native {model} product comparison differs')
+    # b.eq 命中在分支目标，b.ne 命中是 fallthrough。
+    selected = branch.operands[0].imm if branch.mnemonic == 'b.eq' else branch.address + 4
+    selection = list(disassembler().disasm(native.data[native.offset(selected):native.offset(selected) + 4], selected))[0]
+    if selection.mnemonic != 'adr' or selection.op_str.split(',')[0] != 'x9' or selection.operands[1].imm != native.class_reference(native_class):
+        raise ValueError(f'native product ID does not select {model} class')
     if set(methods) != set(METHODS):
-        raise ValueError('unexpected native N56 override set')
+        raise ValueError(f'unexpected native {model} override set')
     # Match models still present in both OSes, not an arbitrary gas getter.
     source_input = gas_input(native, cls)
     matches = {gas_input(target, tc[n]) for n in nc.keys() & tc.keys()
@@ -143,7 +163,8 @@ def discover(native, target):
     return dict(methods=methods, native_input=source_input, target_input=target_input,
                 factory=factory, factory_create=create, writer=writer,
                 native_writer=native_writer, sleep=sleep, product_compare=product_compare,
-                native_product_site=product_site, product_id=0x427ac)
+                native_product_site=product_site, product_id=spec['product'],
+                model=model, class_name=native_class)
 
 
 class NativeImporter:
@@ -168,12 +189,15 @@ class NativeImporter:
                 raise ValueError('unexpected N56 page reference')
             address = ins.operands[1].imm + use.operands[1].mem.disp
             self.globals[address] = None
-        if len(self.globals) != 3 or max(self.globals) - min(self.globals) != 8:
-            raise ValueError('unexpected N56 filter state layout')
-        state = metadata.reserve(12, 4)
-        raw = native.data[native.offset(min(self.globals)):native.offset(min(self.globals)) + 12]
-        if bytes(raw) != struct.pack('<3I', 0xbf800000, 0xffffffff, 0xffffffff):
-            raise ValueError('unexpected N56 filter-state initialization')
+        # N56 的 updateAllThermalLoad: 引用 3 个滤波状态字；N61 只有 2 个。
+        count = 2 if profile['model'] == 'N61' else 3
+        size = count * 4
+        if len(self.globals) != count or max(self.globals) - min(self.globals) != size - 4:
+            raise ValueError(f'unexpected {profile["model"]} filter state layout')
+        state = metadata.reserve(size, 4)
+        raw = native.data[native.offset(min(self.globals)):native.offset(min(self.globals)) + size]
+        if bytes(raw) != struct.pack('<' + 'I' * count, 0xbf800000, *([0xffffffff] * (count - 1))):
+            raise ValueError('unexpected native filter-state initialization')
         metadata.write(state, raw)
         for j, address in enumerate(sorted(self.globals)):
             self.globals[address] = state + j * 4

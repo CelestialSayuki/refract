@@ -55,8 +55,11 @@ class KcStep(Patch):
     step = None
 
     def apply(self, ctx, art):
-        module = importlib.import_module("patches.lib.kc_expand" if self.step == "kc_expand"
-                                         else f"patches.device.n56.ios16.impl.kc.{self.step}")
+        # 清单可用 kc_impl 把个别步骤换成设备专属实现（如 N61 的触摸 personality）
+        impl = ctx.t.get("kc_impl", {}).get(self.step,
+                                             "patches.lib.kc_expand" if self.step == "kc_expand"
+                                             else f"patches.device.n56.ios16.impl.kc.{self.step}")
+        module = importlib.import_module(impl)
         if self.step == "palera1n":
             from core.jailbreak_mode import selected_mode
             report = module.build(art, ctx.wk(self.step), mode=selected_mode(ctx.t))

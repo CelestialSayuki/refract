@@ -94,7 +94,15 @@ def decrypt_iboot(ipsw, gaster, patcher, model, ibss_out, ibec_out):
         work = Path(tmp)
         ibss = extract_member(ipsw, member['iBSS'], work)
         ibec = extract_member(ipsw, member['iBEC'], work)
-        run(gaster, 'pwn')
+        # 设备可能已处于 pwned DFU（上一次中断留下的）：重复 pwn 会让 USB 句柄紊乱、decrypt 失败
+        irecovery = shutil.which('irecovery') or str(Path(gaster).parent / 'irecovery')
+        try:
+            pwned = 'PWND' in (subprocess.run([irecovery, '-q'], capture_output=True, text=True,
+                                              errors='replace', timeout=10).stdout or '')
+        except (OSError, subprocess.SubprocessError):
+            pwned = False
+        if not pwned:
+            run(gaster, 'pwn')
         run(gaster, 'decrypt', ibss, work / 'iBSS.dec')
         run(gaster, 'decrypt', ibec, ibec_out)
         subprocess.run([str(patcher), str(work / 'iBSS.dec'), str(ibss_out)], check=False)

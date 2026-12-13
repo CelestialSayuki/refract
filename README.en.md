@@ -40,6 +40,7 @@ Each target is a device × system pair such as `n56-ios16`. Devices, systems and
 | Device | Chip | Original system | Ported systems | Docs |
 | --- | --- | --- | --- | --- |
 | iPhone 6 Plus (`n56`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n56](docs/n56/README.md) (Chinese) |
+| iPhone 6 (`n61`) | A8 | iOS 12.5.8 | iOS 16.7.16 | [docs/n61](docs/n61/README.md) (Chinese) |
 
 Each device's documentation lists the IPSWs every system needs, what works, and the technical notes.
 

@@ -88,3 +88,9 @@ def system_a(ctx, relative):
     if not data:
         raise RuntimeError(f"SystemA 上 {relative} 为空")
     return data
+
+
+def device_model(ctx):
+    """目标机型短名：iPhone 6 Plus → N56，iPhone 6 → N61。"""
+    model = (ctx.t.get("device", {}).get("model") or "n56ap").upper()
+    return model[:-2] if model.endswith("AP") else model
