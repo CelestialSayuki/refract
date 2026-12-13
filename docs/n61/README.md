@@ -13,6 +13,18 @@ iPhone 6：A8（t7000）、1 GB RAM、4.7" 750×1334、PMU d2186、触摸芯片 
 
 13 / 14 / 15 已有 N56 版本，N61 尚未适配。原因是这三版同样需要机型化：触摸 personality、相机能力表路径、thermal 类名与产品号、AVGestalt `_devices`、Wi-Fi 固件集（`tempranillo` 而不是 `barbera`）、蓝牙身份字节。搬运时不要照抄 N56 的产物，按本机 12.5.8 的 DT 与固件重新取值。
 
+## 现状
+
+2026-12 并入主线（PR #25，按分层重排）。结论：**iOS 16.7.16 主要功能可用，其余系统未适配，三项功能待补。**
+
+- **代码结构**：`ports/n61.py` 的 `patch_groups` 是 `shared`、`device/n56`、`device/n56/ios16`、`device/n61/ios16`。N56 的补丁已按机型参数化（默认值不变，N56 ios16 的 KC/DT 构建与并入前逐字节一致），N61 只在 `patches/device/n61/ios16` 里放自己的差异：DT 基底、触摸 personality、Wi-Fi 4345 固件摘要、机型文件、构建输入。同名补丁 id 由后加载的 n61 组覆盖。
+- **可用（作者实机）**：开机、显示、GPU、触屏、前后摄像头、USB、激活、越狱、基带通话、Wi-Fi 2.4/5 GHz、蓝牙、充电、音频、震动、NFC、ALS。
+- **不可用**：运动传感器。`motion` 的 `READY_MODELS` 只含 N56，N61 构建时 dyld cache 阶段会跳过并告警（不套用 N56 的值）；要补需从 N61 自己的固件取 provider/caps 表项与硬件枚举。
+- **未回归**：Touch ID、iCloud 备份（N56 的补丁，N61 没单独测）。
+- **沿用 N56 的值**：`telephony` 的 DIAG HSIC 位置（只影响 USB 诊断，不影响激活与通话）；相机能力位按 N56 写，iPhone 6 无 OIS，需按 N61 原生表核。
+- **未移植的系统**：13 / 14 / 15（见上表）。
+- **验证范围**：本仓库没有 iPhone 6，N61 的 KC/DT/rootfs 在合并时只做了静态与列表检查；上机结论来自 PR 作者的设备。
+
 ## 加一个新系统
 
 1. 在 `ports/n61.py` 的 `PORTS` 里加一条：`patch_groups` 带上 `shared`、`device/n56`、`device/n56/<系统>` 与 `device/n61/<系统>`，`source_profiles` 指定 donor 与 build。
