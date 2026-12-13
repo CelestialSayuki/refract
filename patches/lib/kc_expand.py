@@ -12,6 +12,8 @@ MikeyBus 依赖 CS42L75、IOMikeyBusFamily 等）放不下。
 - __PRELINK_INFO（最高段，内核只按段头找它）上移 D，__PRELINK_DATA 段长 +D；__PRELINK_INFO 段长 +I。
 iBoot（12 n56 iBEC 0x83000e738）取所有段（除 __PAGEZERO）最小 vmaddr 向下 2MB 对齐作虚拟基址；
 __PRELINK_TEXT 原起点到 2MB 对齐基址之间本有余量，N 不超过它则基址与物理布局都不变。
+allow_base_move：允许越过（同样取最小 vmaddr 向下 2MB 对齐作基址、各段按与基址的
+差放物理内存，越过只是基址再低一档、整体物理平移；镜像上限 0x1e000000）。
 
 指向 __PRELINK_TEXT 的引用（第 39 轮后实测全量扫描）：
 - kext 代码里的 adrp（页偏移 −N/4K，配对 add/ldr 的页内偏移不变）；kext 代码段外没有；内核本体没有；
@@ -32,14 +34,13 @@ from pathlib import Path
 
 import numpy as np
 
-from patches.device.n56.impl.kc.j96.kext_layout import prelink_text_chain
+from patches.lib.kext_layout import prelink_text_chain
 from patches.lib.kernel import Kernel
 
-E = 0x100000          # __PLK_TEXT_EXEC 增量
-P = 0x60000           # __PRELINK_TEXT 增量
-D = 0x80000           # __PRELINK_DATA 增量
-I = 0x80000           # __PRELINK_INFO 增量
-N = E + P
+E_ = 0x100000         # __PLK_TEXT_EXEC 增量
+P_ = 0x60000          # __PRELINK_TEXT 增量
+D_ = 0x80000          # __PRELINK_DATA 增量
+I_ = 0x80000          # __PRELINK_INFO 增量
 PAGE = 0x4000
 MASK64 = (1 << 64) - 1
 KASLR_KEY = b'<key>_PrelinkLinkKASLROffsets</key><data>'
@@ -79,7 +80,10 @@ def _adrp_targets(words, pc0):
     return (w & 0x9f000000) == 0x90000000, page
 
 
-def build(input_path, output_dir, skip_stub=False):
+def build(input_path, output_dir, skip_stub=False, sizes=None, allow_base_move=False):
+    """sizes=(E, P, D, I)：不给用本模块默认值（N56）。"""
+    E, P, D, I = sizes or (E_, P_, D_, I_)
+    N = E + P
     work = Path(output_dir)
     work.mkdir(parents=True, exist_ok=True)
     k = Kernel(input_path)
@@ -94,7 +98,7 @@ def build(input_path, output_dir, skip_stub=False):
     highest = max(s[2] + s[3] for s in segs.values() if s[3])
     checks = {
         '__PRELINK_TEXT 是最低段': lowest == pt_vm,
-        'N 不越过 iBoot 的 2MB 对齐基址': pt_vm - N >= (pt_vm & ~0x1fffff),
+        'N 不越过 iBoot 的 2MB 对齐基址': allow_base_move or pt_vm - N >= (pt_vm & ~0x1fffff),
         '__PRELINK_TEXT 与 __PLK_TEXT_EXEC 首尾相接（VA/文件）': hi == te_vm and pt_fo + pt_fs == te_fo,
         '段整段落盘': pt_vs == pt_fs and te_vs == te_fs and pd_vs == pd_fs and pi_vs == pi_fs,
         '__PRELINK_DATA 与 __PRELINK_INFO 首尾相接（VA/文件）': pd_vm + pd_vs == pi_vm and pd_fo + pd_fs == pi_fo,
@@ -319,7 +323,7 @@ def build(input_path, output_dir, skip_stub=False):
     result = work / 'kc.expand.raw'
     result.write_bytes(out)
     tmp.unlink()
-    report['verify'] = verify(k, Kernel(result), owned, skip_stub=skip_stub)
+    report['verify'] = verify(k, Kernel(result), owned, skip_stub=skip_stub, sizes=(E, P, D, I))
     report['output_kernel'] = str(result)
     (work / 'kc-expand.json').write_text(json.dumps(report, indent=2, default=str) + '\n')
     return report
@@ -353,8 +357,10 @@ def _refresh_fips(old, _unused, out, tmp):
     return edits
 
 
-def verify(old, new, owned, skip_stub=False):
+def verify(old, new, owned, skip_stub=False, sizes=None):
     """独立复核：段内容、头链、plist 地址、KASLR 指针与 adrp 目标都等于旧值的映射。"""
+    E, P, D, I = sizes or (E_, P_, D_, I_)
+    N = E + P
     so = {s['name']: s for s in old.segs}
     sn = {s['name']: s for s in new.segs}
     lo, hi = so['__PRELINK_TEXT']['vm'], so['__PRELINK_TEXT']['vm'] + so['__PRELINK_TEXT']['vs']
@@ -458,8 +464,10 @@ def verify(old, new, owned, skip_stub=False):
         if name == '__PLK_TEXT_EXEC':
             bad = [w for w in words if not any(s <= w < e for s, e in owned)]
         else:
+            # KASLR 槽不一定 8 字节对齐（某些 kext 的 __data 有 4 字节对齐的指针），按槽覆盖的字节放行
             bad = [so[name]['vm'] + int(i) for i in diff
-                   if so[name]['vm'] + (int(i) & ~7) not in slot_set and so[name]['vm'] + int(i) not in kmod_fields]
+                   if not any(so[name]['vm'] + int(i) - k in slot_set for k in range(8))
+                   and so[name]['vm'] + int(i) not in kmod_fields]
         if bad:
             raise ValueError(f'{name} 有未登记的改动，首个 {min(bad):#x}')
     pt_old = np.frombuffer(old.read(lo, hi - lo), dtype=np.uint8)

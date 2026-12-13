@@ -547,7 +547,7 @@ def capacity(target, min_run=64):
     appended there (iOS 15 kalloc_type_view_parse walks the header chain; for xnu 22 this is
     unverified).
     """
-    from patches.device.n56.impl.kc.j96.kext_layout import _gaps, prelink_text_chain
+    from patches.lib.kext_layout import _gaps, prelink_text_chain
     k = target.k
     claims = list(k.claims()) + [(p, p + 8, "slot") for p in k.slide_slots()]
     for seg in k.segs:

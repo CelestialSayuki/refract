@@ -9,16 +9,13 @@ import json
 from pathlib import Path
 import plistlib
 import struct
-import sys
-import xml.etree.ElementTree as ET
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from patches.device.n56.impl.kc.sn2400.macho import Kernel
+from patches.lib.kext_layout import check_region, compact_plist
 from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
 from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG
 
 BUNDLE = 'com.apple.driver.AppleSN2400Charger'
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from patches.device.n56.impl.paths import N66 as DONOR, DERIVED, INPUT as TARGET
 PRIVATE = ['com.apple.driver.AppleARMPlatform', 'com.apple.driver.AppleARMPMU',
            'com.apple.driver.AppleEmbeddedTempSensor']
@@ -26,15 +23,6 @@ MASK = (1 << 64) - 1
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
-
-def check_region(va, size, host_va, host_bytes, claims):
-    if va < host_va or va + size > host_va + len(host_bytes):
-        raise ValueError('region is not file-backed by its host segment')
-    for start, end, owner in claims:
-        if va < end and start < va + size:
-            raise ValueError(f'region is claimed by {owner}: {start:#x}..{end:#x}')
-    if any(host_bytes[va - host_va:va - host_va + size]):
-        raise ValueError('region is not zero padding')
 
 def kmod_plan(kmod, source_slots, remap):
     fields = [kmod + off for off in (0x9c, 0xb4, 0xbc)]
@@ -301,17 +289,6 @@ def rewrite_header(n, j, buffers, pieces, remap):
     if len(encoded) != struct.unpack_from('<I', text, 20)[0]:
         raise ValueError('header growth would overwrite donor strings')
     text[32:32 + len(encoded)] = encoded
-
-def compact_plist(xml):
-    root = ET.fromstring(xml)
-    for element in root.iter():
-        if element.tail and not element.tail.strip():
-            element.tail = None
-        if element.tag in ('dict', 'array', 'plist') and element.text and not element.text.strip():
-            element.text = None
-    out = ET.tostring(root, encoding='utf-8', short_empty_elements=False)
-    # 内核 OSUnserializeXML 只认 <true/> / <false/>，<true></true> 是语法错误（整份 prelink plist 作废）
-    return out.replace(b'<true></true>', b'<true/>').replace(b'<false></false>', b'<false/>')
 
 def patch_plist(j, data, info, added_slots, compact_added=False, append=False):
     base = next(s['vm'] for s in j.segs if s['name'] == '__PRELINK_TEXT')

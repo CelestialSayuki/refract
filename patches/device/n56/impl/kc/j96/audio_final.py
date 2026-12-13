@@ -20,7 +20,7 @@ from patches.device.n56.impl.kc.sn2400.macho import Kernel
 from patches.device.n56.impl.kc.sn2400.port import encode_pc, sha
 from .audio_assets import dump
 from .audio_support import MASK, NATIVE_BUNDLE, TARGET_BUNDLE, decode, reservations
-from .kext_layout import _gaps, AGGREGATE_HOSTS, allocate_text_tail, verify_header_chain
+from patches.lib.kext_layout import _gaps, AGGREGATE_HOSTS, allocate_text_tail, verify_header_chain
 
 FACTS = Path(__file__).with_name('audio-final-profile.json')
 SEVEN = (0xfffffff00801b598, 0xfffffff00802c228, 0xfffffff00802c84c,

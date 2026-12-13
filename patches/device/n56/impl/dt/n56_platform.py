@@ -2,7 +2,7 @@
 import codecs
 import struct
 
-from patches.device.n56.impl.dt.dt_patch import add_prop, find_node_by_path, remove_prop
+from patches.lib.devicetree import add_prop, find_node_by_path, remove_prop
 
 # AppleSEPManager (15.x) reads /arm-io/sep/iop-sep-nub "rom-panic-bytes" as a
 # u32, requires it to be a multiple of 8 and builds SEPROMPanicBuffer(value / 8);

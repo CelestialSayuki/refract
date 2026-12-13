@@ -3,7 +3,7 @@ import struct
 from collections import defaultdict
 
 from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
-from patches.device.n56.impl.kc.j96.kext_layout import AGGREGATE_HOSTS, _gaps
+from patches.lib.kext_layout import AGGREGATE_HOSTS, _gaps
 
 MASK = (1 << 64) - 1
 NATIVE_BUNDLE = 'com.apple.driver.AppleCS42L67Audio'

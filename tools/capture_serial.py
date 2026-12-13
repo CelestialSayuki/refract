@@ -2,7 +2,7 @@ import os, sys, termios, select, time
 SERIAL_PORT = "/dev/cu.usbserial-A600YUE4"
 LOG_FILE = sys.argv[1] if len(sys.argv) > 1 else 'vibration-serial.log'
 
-out_f = open(LOG_FILE, "wb")
+out_f = open(LOG_FILE, "ab")   # 追加：重启采集不覆盖已有日志
 try:
     fd = os.open(SERIAL_PORT, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     attrs = termios.tcgetattr(fd)

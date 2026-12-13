@@ -6,8 +6,8 @@ import struct
 import sys
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / 'common'))
-from macho import Kernel
+sys.path.insert(0, str(next(p for p in HERE.parents if (p / "core" / "target.py").is_file())))
+from patches.device.n56.impl.kc.sn2400.macho import Kernel
 
 
 

@@ -265,8 +265,11 @@ def rebuild(source, destination, source_cache, target_cache, image_path, skip_se
     root = source_cache.images[image_path]
     string_pool = bytearray()
     string_addresses = {}
-    extra = next(s for s in old if s['name'] == '__EXTRA_OBJC')
-    extra_index = old.index(extra)
+    extra = next((s for s in old if s['name'] == '__EXTRA_OBJC'), None)
+    if extra is None:          # 无 ObjC 的镜像（如 libLLVM）：抽取结果没有附加段，镜像外字符串无处可放
+        extra, extra_index = {'vm': -1, 'size': 0, 'filesize': 0, 'file': 0}, -1
+    else:
+        extra_index = old.index(extra)
     extra_original_size = extra['filesize']
     additional = []
     unresolved = []
@@ -284,6 +287,8 @@ def rebuild(source, destination, source_cache, target_cache, image_path, skip_se
                 continue
             if text := source_cache.string_at(value):
                 if value not in string_addresses:
+                    if extra_index < 0:
+                        raise ValueError(f"{image_path} 引用镜像外字符串 {value:#x}，但没有 __EXTRA_OBJC 段可放")
                     string_addresses[value] = extra['vm'] + extra_original_size + len(string_pool)
                     string_pool.extend(text)
                 struct.pack_into('<Q', original, position, string_addresses[value])
@@ -339,7 +344,7 @@ def rebuild(source, destination, source_cache, target_cache, image_path, skip_se
     earlier_end = max(s['vm'] - base + s['size'] for s in old
                       if s['name'] not in ('__LINKEDIT', '__EXTRA_OBJC'))
     extra_new_vm = align(earlier_end)
-    extra_shift = extra_new_vm - extra_relative
+    extra_shift = extra_new_vm - extra_relative if extra_index >= 0 else 0
 
     def move(address):
         if extra['vm'] <= address < extra['vm'] + extra['size']:

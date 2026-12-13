@@ -22,9 +22,12 @@ BASEBAND_SLICE = _SLICES.get("baseband")
 ORIGINAL_SLICES = (_SLICES["system"], _SLICES["data"])   # 原机 SystemA 与 DataA
 BASEBAND = "baseband"
 NATIVE = _DEVICE["native"]["version"]
+# 原机自带的其余系统卷（iOS 15 起的 Update/Preboot/Hardware 等）：和基带一样永不动
+SYSTEM_SLICES = {n: name for name, n in _SLICES.items() if name not in ("system", "data", "baseband")}
 ORIGINAL_CONTENT = {str(_SLICES["system"]): f"{NATIVE} Sys", str(_SLICES["data"]): f"{NATIVE} Data",
-                    **({str(BASEBAND_SLICE): BASEBAND} if BASEBAND_SLICE else {})}
-RESERVED = tuple(n for n in (_SLICES["data"], BASEBAND_SLICE) if n)   # 不能给新系统用的分区
+                    **({str(BASEBAND_SLICE): BASEBAND} if BASEBAND_SLICE else {}),
+                    **{str(n): name for n, name in SYSTEM_SLICES.items()}}
+RESERVED = tuple(n for n in (_SLICES["data"], BASEBAND_SLICE, *SYSTEM_SLICES) if n)   # 不能给新系统用的分区
 
 # 可安装版本 → 目标名（ports/<设备>.py 里列出的系统）
 VERSION_TARGETS = target.versions()
@@ -210,6 +213,8 @@ def protection(slice_no, owner=None):
     """分区权限：format 为能否格式化，delete 为能否删除。"""
     if slice_no == BASEBAND_SLICE:
         return {"format": False, "delete": False, "why": "基带数据，永不格式化、不删除"}
+    if slice_no in SYSTEM_SLICES:
+        return {"format": False, "delete": False, "why": f"原机 {SYSTEM_SLICES[slice_no]} 卷，永不格式化、不删除"}
     if slice_no in ORIGINAL_SLICES:
         return {"format": True, "delete": False, "why": "原机分区：可格式化后给系统用，不可删除"}
     if owner:
@@ -226,7 +231,7 @@ def _check_slices(state, system_id, system, data):
     if system == data:
         raise SlotError("System 与 Data 不能是同一个分区")
     if system in RESERVED or data in RESERVED:
-        raise SlotError("原机 Data 与基带分区（" + "、".join(f"s{n}" for n in RESERVED) + "）不能给系统用")
+        raise SlotError("原机 Data、基带与系统分区（" + "、".join(f"s{n}" for n in RESERVED) + "）不能给系统用")
     if data == ORIGINAL_SLICES[0]:
         raise SlotError(f"s{data} 只能做 System")
     for n in (system, data):

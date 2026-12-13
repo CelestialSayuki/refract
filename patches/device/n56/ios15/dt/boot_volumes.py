@@ -5,7 +5,7 @@ from pathlib import Path
 from core.patch import Patch
 from core.tools import run
 from patches.device.n56.impl.dt.boot_volumes import bind_tree
-from patches.device.n56.impl.dt.dt_patch import load_jsonc
+from patches.lib.devicetree import load_jsonc
 
 
 class BootVolumes(Patch):

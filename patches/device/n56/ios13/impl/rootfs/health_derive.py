@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from core import log
 from core.tools import run
 from patches.device.n56.ios13.impl.rootfs.mrm import build_mrm
+from patches.lib.dsc_derive.toolchain import TOOLCHAIN as SHARED   # 抽库/重建/紧凑化等通用工具，与 13.7 专用脚本一起拷进工程目录
 
 
 HERE = Path(__file__).resolve().parent
@@ -103,14 +104,14 @@ def _extractor(ctx, project):
     if not (runtime / "capstone").is_dir():
         log.die(f"Health 抽库依赖尚未安装，请使用 {sys.executable} 运行 tools/setup.py")
     inputs = _fingerprint(source / "src", source / "bin/dyldex", runtime,
-                          TOOLCHAIN / "dyldextractor.patch", Path(ctx.local("requirements.txt")))
+                          SHARED / "dyldextractor.patch", Path(ctx.local("requirements.txt")))
     stamp = extractor / ".refract-source"
     if not stamp.is_file() or stamp.read_text() != inputs:
         if extractor.exists():
             shutil.rmtree(extractor)
         shutil.copytree(source, extractor,
                         ignore=shutil.ignore_patterns(".git"))
-        result = subprocess.run(["patch", "-s", "-p1", "-i", str(TOOLCHAIN / "dyldextractor.patch")],
+        result = subprocess.run(["patch", "-s", "-p1", "-i", str(SHARED / "dyldextractor.patch")],
                                 cwd=extractor, capture_output=True, text=True)
         if result.returncode:
             log.die(f"Health 抽取器补丁应用失败：\n{result.stderr or result.stdout}")
@@ -168,7 +169,7 @@ def derive_health(ctx):
     extractor = _extractor(ctx, project)
     n66, j96 = ctx.mount_rootfs("n66"), ctx.mount_rootfs("j96")
     cache = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
-    inputs = (_fingerprint(TOOLCHAIN, HERE / "health_derive.py")
+    inputs = (_fingerprint(TOOLCHAIN, SHARED, HERE / "health_derive.py")
               + _cache_key(extractor, Path(n66) / cache, Path(j96) / cache))
     if _cached_libraries(output, inputs):
         return str(output)
@@ -178,7 +179,7 @@ def derive_health(ctx):
         stage = full / name
         if stage.exists():
             shutil.rmtree(stage)
-    for source in TOOLCHAIN.glob("*.py"):
+    for source in [*TOOLCHAIN.glob("*.py"), *SHARED.glob("*.py")]:
         destination = scripts / source.name
         text = source.read_text()
         text = text.replace("/Volumes/YukonH17H35.N66OS", n66)

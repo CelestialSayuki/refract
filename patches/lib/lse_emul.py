@@ -4,6 +4,7 @@ EL0 执行 LSE 触发未定义指令（EC=0），进 handle_uncategorized。在�
 （cmp w9, w<UDF 常量>）跳到 cave：解码 LDADD/LDCLR/LDEOR/LDSET/LD{S,U}{MAX,MIN}/SWP/
 LDAPR/CAS，用 LDAXR/STLXR 直接作用于用户地址，写回寄存器、PC+4，再走原函数尾声返回。
 不是 LSE 的照旧走 SIGILL。ext=True 时再加 CASP、RCPC2（LDAPUR/STLUR）、LDRAA/LDRAB。
+fp16=True 时再链进 fp16_emul.c（标量半精度），在 SIGILL 之前试一次。
 
 用户地址缺页：把 cave 里的 LL/SC 区间登记进 copyio 恢复表。原表在 __TEXT,__copyio_vectors、
 无余量，所以把表搬到 cave（原表 + 1 条），并改 sleh 里引用表头/表尾的 adrp/add。
@@ -17,11 +18,13 @@ import struct
 from pathlib import Path
 
 from core.assembly import assemble
+from patches.lib import kcc
 from patches.lib.kernel import text_refs
 
 PANIC = b"Undefined kernel instruction: pc="
 LDUR_CANARY = 0xf85d83a8            # ldur x8, [fp, #-0x28]
 NOP = 0xd503201f
+TABLE_ROWS = 11                     # lse_emul.S 末尾 _lse_table 的 .space 0x18 * 11
 
 
 def adrp(pc, rd, target):
@@ -77,7 +80,7 @@ def locate(kernel):
                 table=table, table_end=table + size, entries=size // 0x18, refs=refs)
 
 
-def build(kernel, data, allocate, work, ext=False):
+def build(kernel, data, allocate, work, ext=False, fp16=False):
     """把模拟写进 data（kernel.data 的可写副本），返回报告。allocate(kernel, size) 给 cave 地址。"""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -85,9 +88,21 @@ def build(kernel, data, allocate, work, ext=False):
     defines = {"CMP_W": f"w{at['cmp_reg']}"}
     if ext:
         defines["LSE_EXT"] = None
-    code, labels = assemble(Path(__file__).with_suffix(".S"), work / "lse_emul.o", defines)
+    source = Path(__file__).with_suffix(".S")
+    if fp16:
+        defines["FP16_EMU"] = None
+        objs = kcc.compile_sources([source], work, defines)
+        objs += kcc.compile_sources([source.with_name("fp16_emul.c")], work, cflags=("-fno-math-errno", "-ffixed-x18"), fp=True)
+        code, _, _ = kcc.link(objs, 0, 0, {})
+        base = allocate(kernel, len(code))
+        code, data_size, labels = kcc.link(objs, base, 0, {})          # adrp 按最终地址重链
+        if data_size:
+            raise ValueError("FP16 模拟不能有可写数据")
+        labels = {k: v - base for k, v in labels.items()}
+    else:
+        code, labels = assemble(source, work / "lse_emul.o", defines)
+        base = allocate(kernel, len(code))
     labels = {k.lstrip("_"): v for k, v in labels.items() if not k.startswith("$")}
-    base = allocate(kernel, len(code))
     code = bytearray(code)
     for label, target in (("lse_done", at["done"]), ("lse_back", at["back"])):
         if struct.unpack_from("<I", code, labels[label])[0] != NOP:
@@ -99,7 +114,7 @@ def build(kernel, data, allocate, work, ext=False):
     rows = [tuple(at["table"] + v - new_table for v in struct.unpack_from("<3q", old, i * 0x18))
             for i in range(at["entries"])]
     rows.append(tuple(base + labels[n] - new_table for n in ("lse_ll_start", "lse_ll_end", "lse_recover")))
-    room = len(code) - labels["lse_table"]
+    room = TABLE_ROWS * 0x18
     if len(rows) * 0x18 > room:
         raise ValueError(f"恢复表 {len(rows)} 条放不进 cave（{room:#x} 字节）")
     for i, row in enumerate(rows):
@@ -112,7 +127,7 @@ def build(kernel, data, allocate, work, ext=False):
         struct.pack_into("<II", data, kernel.offset(pc, 8), adrp(pc, rd, target), add_imm(rd, target))
     struct.pack_into("<I", data, kernel.offset(at["hook"], 4), branch(at["hook"], base + labels["lse_entry"]))
     report = dict(hook=hex(at["hook"]), cmp_reg=at["cmp_reg"], cave=hex(base), size=len(code),
-                  table=hex(new_table), table_end=hex(new_end), ext=ext,
+                  table=hex(new_table), table_end=hex(new_end), ext=ext, fp16=fp16,
                   refs=[hex(pc) for pc, _, _ in at["refs"]],
                   ll=[hex(base + labels["lse_ll_start"]), hex(base + labels["lse_ll_end"])])
     (work / "lse-emul.json").write_text(json.dumps(report, indent=2) + "\n")

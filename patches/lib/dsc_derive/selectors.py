@@ -2,7 +2,7 @@
 再用最终库里同一条 adrp 的目标页换算成 `ldr x1, [xN, #off]`。"""
 import struct
 
-from patches.device.n56.impl.rootfs.companion.toolchain import setup
+from patches.lib.dsc_derive.toolchain import setup
 
 setup()
 import capstone  # noqa: E402

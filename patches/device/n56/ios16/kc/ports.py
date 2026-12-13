@@ -55,7 +55,8 @@ class KcStep(Patch):
     step = None
 
     def apply(self, ctx, art):
-        module = importlib.import_module(f"patches.device.n56.ios16.impl.kc.{self.step}")
+        module = importlib.import_module("patches.lib.kc_expand" if self.step == "kc_expand"
+                                         else f"patches.device.n56.ios16.impl.kc.{self.step}")
         if self.step == "palera1n":
             from core.jailbreak_mode import selected_mode
             report = module.build(art, ctx.wk(self.step), mode=selected_mode(ctx.t))

@@ -1,6 +1,7 @@
 """共享构建、安装和启动管线。"""
 import hashlib
 import os
+import plistlib
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 import subprocess
@@ -78,16 +79,12 @@ class Flow:
 
     def _ensure_sshramdisk(self):
         """缺 SSH ramdisk 时用 SSHRD_Script 生成（脚本会读取机型并等待设备进入 DFU）。"""
-        rd = os.path.join(REPO, self.ctx.t["ramdisk_dir"])      # 不存在正是要生成的情况
-        if all(os.path.exists(os.path.join(rd, f"{name}.img4")) for name in self.SSHRAMDISK_FILES):
-            return
-        log.log("生成 iOS 12.5.8 SSH ramdisk（需要设备处于 DFU）…")
-        subprocess.run(["bash", "sshrd.sh", "12.5.8"], cwd=os.path.dirname(rd), check=True)
+        self.rd.ensure_images()
 
     # ============================ ramdisk ============================
     def ramdisk(self):
         if self.ctx.dry_run:
-            log.log("进入 iOS12.5.8 SSH ramdisk…")
+            log.log(f"进入 iOS {self.ctx.t['ramdisk_version']} SSH ramdisk…")
             log.log("dry-run：跳过设备发送。")
             return
         # 识别分区要先进 ramdisk；之后的阶段（含端到端）直接沿用正在运行的 ramdisk。
@@ -95,7 +92,7 @@ class Flow:
             log.log("ramdisk 已在运行（SSH 已连通），跳过引导。")
             return
         self.init()     # 进 ramdisk 之后就没有 DFU 了，需要 DFU 的准备全在这里做完
-        log.log("进入 iOS12.5.8 SSH ramdisk…")
+        log.log(f"进入 iOS {self.ctx.t['ramdisk_version']} SSH ramdisk…")
         self.rd.boot()
 
     def _need_ramdisk(self):
@@ -645,15 +642,15 @@ class Flow:
             run_stage()
 
 
-LOGO = "Firmware/all_flash/applelogo@3x~iphone.im4p"
-
-
 def build_logo(ctx, out):
-    """开机 logo：原机 IPSW 的 applelogo@3x，用本机 IM4M 签（APTicket 里有它的摘要）。
+    """开机 logo：原机 IPSW 里本机型（BuildManifest DeviceClass）的 AppleLogo，用本机 IM4M 签（APTicket 里有它的摘要）。
     iBEC 起来后显示，填上进内核之前的黑屏。"""
     src = ctx.wk("applelogo.im4p")
     with zipfile.ZipFile(ctx.ipsw_input(ctx.native)) as archive:
-        Path(src).write_bytes(archive.read(LOGO))
+        manifest = plistlib.loads(archive.read("BuildManifest.plist"))
+        identity = next(i for i in manifest["BuildIdentities"]
+                        if i["Info"].get("DeviceClass") == ctx.t["device"]["model"])
+        Path(src).write_bytes(archive.read(identity["Manifest"]["AppleLogo"]["Info"]["Path"]))
     run([ctx.tool("img4"), "-i", src, "-o", out, "-M", ctx.im4m()])
 
 
@@ -661,25 +658,60 @@ def send_chain(ctx, imgs, os_version):
     """设备在 DFU：gaster pwn → iBSS → iBEC → DeviceTree → TrustCache → KernelCache → bootx。"""
     import time
     irec = ctx.tool("irecovery")
+    for attempt in range(3):
+        _send_chain_once(ctx, imgs, os_version, irec)
+        # iBoot panic / 启动链没接上（含 KernelCache 传一半断开）时设备几秒内回到 DFU（LLB=dfu）：
+        # 看 30 秒，回来了就重发；最后一次也要看，三次都回 DFU 就报错，不让调用方空等开机。
+        # 设备正常起来后不在 DFU，irecovery -q 会等到超时，所以按截止时间算
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            time.sleep(2)
+            if _in_dfu(irec):
+                log.log("设备回到 DFU（iBoot panic 或启动链未生效），重发启动链…")
+                break
+        else:
+            return
+    log.die("启动链连发 3 次设备都回到 DFU，启动失败")
+
+
+def _in_dfu(irec):
+    """不在 DFU 时 irecovery -q 会一直等设备，超时即视为不在。"""
+    import subprocess
+    try:
+        return b"MODE: DFU" in (run([irec, "-q"], check=False, timeout=5).stdout or b"")
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def _send_chain_once(ctx, imgs, os_version, irec):
+    import time
+    # irecovery 的输出一律收进管道：进度直通终端/日志管道时 KC 偶发只传到 2.4% 就断（手动收输出则稳定）
     gaster = ctx.tool("gaster")
     log.step(1, 7, "准备 DFU（gaster pwn/reset）")
     q = run([irec, "-q"], check=False, timeout=10).stdout or b""
     if b"PWND" not in q:
         run([gaster, "pwn"], capture=False)
     run([gaster, "reset"], capture=False, check=False); time.sleep(1)
-    log.step(2, 7, "发送 iBSS"); run([irec, "-f", imgs["iBSS"]], capture=False); time.sleep(3)
-    log.step(3, 7, "发送 iBEC"); run([irec, "-f", imgs["iBEC"]], capture=False); time.sleep(3)
+    log.step(2, 7, "发送 iBSS"); run([irec, "-f", imgs["iBSS"]]); time.sleep(3)
+    log.step(3, 7, "发送 iBEC"); run([irec, "-f", imgs["iBEC"]]); time.sleep(3)
+    # iBEC 初始化完 USB 前就往里传（logo/DT/KC）偶尔会让它复位回 DFU：等到它以 Recovery 模式应答再发
+    deadline = time.time() + 20
+    while b"MODE: Recovery" not in (run([irec, "-q"], check=False, timeout=10).stdout or b""):
+        if time.time() > deadline:
+            break
+        time.sleep(1)
+    time.sleep(1)
     if imgs.get("logo") and os.path.exists(imgs["logo"]):
         # iBEC：setpicture optmask，地址/大小缺省即刚上传的这张。0x1 刷新屏幕，0x4 按 restore 图处理：
         # 只有带 0x4 时 iBoot 才按设备颜色策略反色（白色机器白底黑苹果），bgcolor 管不到不透明的 logo 图。
         log.log("显示开机 logo")
-        run([irec, "-f", imgs["logo"]], capture=False, check=False)
-        run([irec, "-c", "setpicture 0x5"], capture=False, check=False)
+        run([irec, "-f", imgs["logo"]], check=False)
+        run([irec, "-c", "setpicture 0x5"], check=False)
     log.step(4, 7, "发送 DeviceTree")
-    run([irec, "-f", imgs["DT"]], capture=False); run([irec, "-c", "devicetree"], capture=False); time.sleep(1)
+    run([irec, "-f", imgs["DT"]]); run([irec, "-c", "devicetree"]); time.sleep(1)
     log.step(5, 7, "发送 TrustCache")
-    run([irec, "-f", imgs["TC"]], capture=False); run([irec, "-c", "firmware"], capture=False); time.sleep(1)
-    log.step(6, 7, "发送 KernelCache"); run([irec, "-f", imgs["KC"]], capture=False)
+    run([irec, "-f", imgs["TC"]]); run([irec, "-c", "firmware"]); time.sleep(1)
+    log.step(6, 7, "发送 KernelCache"); run([irec, "-f", imgs["KC"]])
     log.step(7, 7, f"启动 iOS {os_version}（bootx）")
-    run([irec, "-c", "bootx"], capture=False)
+    run([irec, "-c", "bootx"])
     log.log("启动链已全部发送，观察设备屏幕。")

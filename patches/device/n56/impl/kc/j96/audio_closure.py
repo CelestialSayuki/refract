@@ -16,7 +16,7 @@ from patches.device.n56.impl.kc.audio.image import native_tables
 from patches.device.n56.impl.kc.audio.relocate_audio import Piece, Relocator
 from .audio_assets import dump
 from .audio_support import real, reservations, executable, NATIVE_BUNDLE
-from .kext_layout import allocate_layout, _gaps
+from patches.lib.kext_layout import allocate_layout, _gaps
 from .audio import _add_slides
 
 PROFILE=Path(__file__).with_name('audio-abi-profile.json')

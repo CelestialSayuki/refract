@@ -79,7 +79,7 @@ def _apply(ctx, stock_path, current_path, work):
         if len(stock.data) != len(current.data):
             # Current went through kc_expand; expand stock identically so KPF
             # can run on the same layout and the three-way merge aligns.
-            from patches.device.n56.ios16.impl.kc import kc_expand as _kce
+            from patches.lib import kc_expand as _kce
             exp_rep = _kce.build(stock_path, str(work / 'stock_expanded'), skip_stub=True)
             stock_path = exp_rep['output_kernel']
             stock = Kernel(stock_path)

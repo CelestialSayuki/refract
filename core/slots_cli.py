@@ -158,7 +158,7 @@ def cmd_list(args):
     print(f"设备（ECID，自动读取）: {state.get('device_id') or '未绑定（连接设备后会自动绑定）'}")
     print(f"donor 快照: {'可用' if donor_ready(state) else '不可用'}")
     print("系统:" if systems else "系统: 无")
-    for sid in sorted(systems, key=lambda x: [int(n) for n in x.split("-")]):
+    for sid in sorted(systems, key=lambda x: [(0, int(n), "") if n.isdigit() else (1, 0, n) for n in x.split("-")]):
         print("  " + describe(sid, systems[sid]))
     print("分区:")
     for row in slices:

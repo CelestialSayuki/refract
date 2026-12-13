@@ -4,7 +4,7 @@ from pathlib import Path
 
 from core.patch import Patch
 from core.tools import run
-from patches.device.n56.impl.dt.dt_patch import load_jsonc, find_node_by_path
+from patches.lib.devicetree import load_jsonc, find_node_by_path
 from patches.device.n56.impl.dt.n56_platform import configure
 
 

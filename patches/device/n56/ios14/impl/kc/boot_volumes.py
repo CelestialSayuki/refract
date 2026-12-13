@@ -10,7 +10,7 @@ from core.context import REPO as REPO_PATH
 REPO = Path(REPO_PATH)
 sys.path[:0] = [str(REPO), str(REPO / "tools/bin/pydeps")]
 
-from patches.device.n56.impl.dt.dt_patch import load_jsonc
+from patches.lib.devicetree import load_jsonc
 from patches.device.n56.impl.dt.boot_volumes import bind_tree, validate_slices
 from patches.device.n56.impl.kc.sn2400.macho import Kernel
 from patches.device.n56.impl.kc.sn2400.port import encode_pc

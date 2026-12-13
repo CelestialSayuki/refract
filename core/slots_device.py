@@ -94,7 +94,7 @@ def wipe_slice(ctx, rd, slice_no, encrypted=False):
         rd.require_sep()
     Apfs(ctx).append_volume(name, encrypted=encrypted, index=slice_no)
     if role:
-        Apfs(ctx).set_roles({slice_no: role}, write=True)
+        Apfs(ctx).set_roles({slice_no: role}, write=True, allow_duplicates=True)   # 写回原状，不另查重
     log.log(f"s{slice_no} 已删卷重建为空卷 {name}")
     return 0
 

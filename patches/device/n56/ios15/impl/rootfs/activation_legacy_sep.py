@@ -36,7 +36,7 @@ def add_library(data):
     command_size = (24 + len(name) + 7) & ~7
     command = struct.pack("<6I", 0xc, command_size, 24, 0, 0x10000, 0x10000)
     command += name + bytes(command_size - 24 - len(name))
-    from patches.device.n56.impl.rootfs.companion.toolchain import setup
+    from patches.lib.dsc_derive.toolchain import setup
     setup()
     from runtime_libraries import segments
     first = min(segment["file"] + section["vm"] - segment["vm"]

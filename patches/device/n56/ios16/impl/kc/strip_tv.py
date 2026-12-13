@@ -378,7 +378,7 @@ def strip_data(k, data, bundles):
 # ------------------------------------------------------------------ 验证
 
 def verify(src, out_path, bundles, index, before_refs=None):
-    from patches.device.n56.impl.kc.j96.kext_layout import verify_header_chain
+    from patches.lib.kext_layout import verify_header_chain
     new = Kernel(out_path)
     if set(new.kexts) != set(src.kexts) - set(bundles):
         raise ValueError('输出的 kext 集合不对')

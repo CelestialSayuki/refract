@@ -13,10 +13,10 @@ import struct
 from pathlib import Path
 
 from core.assembly import assemble
+from patches.device.n56.impl.kc.paleinfo_source import SOURCE
 from patches.lib.kernel import Kernel
 from .sep_support import allocate, branch
 
-SOURCE = Path(__file__).resolve().parents[3] / "ios15/impl/kc/paleinfo_runtime.S"
 SELECTOR = 0x1000
 AMFI = "com.apple.driver.AppleMobileFileIntegrity"
 # entry+0x38：cmp w1,#0x5e; b.gt …; cmp w1,#0x5a（b.gt 偏移不同版本会变，只认前后两条）

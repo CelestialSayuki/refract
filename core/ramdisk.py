@@ -14,6 +14,7 @@
 import hashlib
 import os
 import plistlib
+import re
 import shlex
 import shutil
 import socket
@@ -32,6 +33,13 @@ from .usbmux import LegacyUsbMuxd
 SEP_FIRMWARE = "/mnt1/usr/standalone/firmware/sep-firmware.img4"
 
 RAMDISK_SEND = ["iBSS", "iBEC", "ramdisk", "devicetree", "trustcache", "kernelcache"]
+
+
+# rootless-init 跑过后给系统目录打了 restricted 标志，ramdisk 里改不了已有目录的属主/权限/时间：
+# 内容照常写入，目录元数据本来就相同，这几类报错不算失败。个别 restricted 文件（如 fairplayd、lskdd）
+# 连打开都不让，ramdisk 里也清不掉标志：不中止，逐个列出（见 _send 的 warn）
+TAR_DIR_META = re.compile(r"tar: .*: (Cannot (utime|change ownership to|change mode to)|Cannot open: Operation not permitted)"
+                          r"|tar: Error exit delayed from previous errors")
 
 
 class Ramdisk:
@@ -77,9 +85,10 @@ class Ramdisk:
 
     # ---- 引导 ramdisk ----
     def ensure_images(self):
-        """镜像缺失时现场生成 SSHRD iOS 12 镜像（Linux 上替换 PlistBuddy 调用）。"""
-        rd = self.ctx.t["ramdisk_dir"]
-        rd_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), rd)
+        """镜像缺失时现场生成 SSHRD 镜像（版本按设备，Linux 上替换 PlistBuddy 调用）。
+
+        sshrd.sh 固定输出到它旁边的 sshramdisk/：先把那里已有的挪开，生成后搬进本设备目录（state/<设备>/sshramdisk）。"""
+        rd_dir = self.ctx.t["ramdisk_dir"]
         required = ["iBSS", "iBEC", "ramdisk", "devicetree", "trustcache", "kernelcache"]
 
         def missing():
@@ -88,35 +97,74 @@ class Ramdisk:
 
         if not missing():
             return
-        script = os.path.join(os.path.dirname(rd_dir), "sshrd.sh")
+        sshrd = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "SSHRD_Script")
+        script = os.path.join(sshrd, "sshrd.sh")
         if not os.path.isfile(script):
             log.die(f"缺少 SSHRD 构建脚本: {script}")
-        log.log("SSH ramdisk 镜像不存在或不完整，正在生成 iOS 12.5.8 镜像（需要网络和 DFU）…")
+        version = self.ctx.t["ramdisk_version"]
+        log.log(f"SSH ramdisk 镜像不存在或不完整，正在生成 iOS {version} 镜像（需要网络和 DFU）…")
+        default_dir = os.path.join(sshrd, "sshramdisk")
+        parked = default_dir + ".parked"
+        if os.path.exists(default_dir):
+            os.rename(default_dir, parked)
         script_to_run = script
+        with open(script, encoding="utf-8") as source:
+            contents = original = source.read()
         if sys.platform.startswith("linux"):
             helper = os.path.join(os.path.dirname(os.path.dirname(__file__)),
                                   "tools", "sshrd_plist.py")
             replacement = f"{shlex.quote(sys.executable)} {shlex.quote(helper)}"
-            with open(script, encoding="utf-8") as source:
-                contents = source.read()
             contents = contents.replace("../Linux/PlistBuddy", replacement)
             contents = contents.replace("Linux/PlistBuddy", replacement)
+        local = self._local_ipsw(version)
+        if local:
+            # 本机 IPSW 版本对得上时从本地解包，不再用 pzb 远程取（12.0 的 12rd 仍走网络）
+            log.log(f"SSHRD 从本地 IPSW 取文件: {os.path.basename(local)}")
+            contents = re.sub(r'\.\./"\$oscheck"/pzb -g (.+) "\$ipswurl"$',
+                              lambda m: f"unzip -o -j -q {shlex.quote(local)} {m.group(1)}",
+                              contents, flags=re.M)
+        kernel_patch = self.ctx.t.get("ramdisk_kernel_patch")
+        if kernel_patch:
+            # KPloosh 之后、kerneldiff 之前给 ramdisk 内核加设备补丁（模块以 __main__ 原地改 raw）
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            contents = re.sub(r'^(.*KPlooshFinder work/kcache\.raw work/kcache\.patched)$',
+                              lambda m: f"{m.group(1)}\ncd {shlex.quote(root)} && {shlex.quote(sys.executable)} -m "
+                                        f"{kernel_patch} {shlex.quote(sshrd)}/work/kcache.patched; cd - >/dev/null",
+                              contents, flags=re.M)
+        if contents != original:
             descriptor, script_to_run = tempfile.mkstemp(
-                prefix=".sshrd-linux-", suffix=".sh", dir=os.path.dirname(script))
+                prefix=".sshrd-refract-", suffix=".sh", dir=os.path.dirname(script))
             with os.fdopen(descriptor, "w", encoding="utf-8") as patched:
                 patched.write(contents)
         try:
-            result = subprocess.run(["bash", script_to_run, "12.5.8"],
+            result = subprocess.run(["bash", script_to_run, version],
                                     cwd=os.path.dirname(script))
         finally:
             if script_to_run != script:
                 os.unlink(script_to_run)
+            if os.path.exists(default_dir):
+                if os.path.exists(rd_dir):
+                    shutil.rmtree(rd_dir)
+                os.makedirs(os.path.dirname(rd_dir), exist_ok=True)
+                shutil.move(default_dir, rd_dir)
+            if os.path.exists(parked):
+                os.rename(parked, default_dir)
         if result.returncode != 0:
             log.die(f"SSHRD 镜像生成失败，退出码 {result.returncode}")
         still_missing = missing()
         if still_missing:
             log.die("SSHRD 镜像生成后仍缺少: " +
                     ", ".join(f"{name}.img4" for name in still_missing))
+
+    def _local_ipsw(self, version):
+        """ipsw/ 下原机 IPSW 的版本等于 ramdisk 版本时返回其路径。"""
+        name = self.ctx.t.get("source_profiles", {}).get(self.ctx.native, {}).get("ipsw")
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ipsw", name or "")
+        if not name or not os.path.isfile(path):
+            return None
+        with zipfile.ZipFile(path) as archive:
+            manifest = plistlib.loads(archive.read("BuildManifest.plist"))
+        return path if manifest.get("ProductVersion") == version else None
 
     def boot(self):
         """发送 SSHRD 启动链（iBSS→iBEC→ramdisk→DT→TC→KC→bootx），然后起 iproxy。"""
@@ -131,11 +179,27 @@ class Ramdisk:
         self._kill_stale_proxy()  # 密码在流程最前面一次问完
         self.dfu_ensure()
         self.device_ecid = self.read_ecid_dfu() or self.device_ecid
+        for attempt in range(3):
+            self._send_chain(irecovery, img)
+            log.log("ramdisk 启动链已发送，等待 SSH 就绪…")
+            # iBoot panic / 启动链没接上时设备会回到 DFU（LLB=dfu），回到 DFU 就重发
+            if self.wait_ssh(boot=True, back_to_dfu=attempt < 2):
+                return
+            log.log("设备回到 DFU（iBoot panic 或启动链未生效），重发启动链…")
+
+    def _send_chain(self, irecovery, img):
         self.pwn()
         log.step(1, 6, "发送 iBSS")
         run([irecovery, "-f", img("iBSS")], capture=False); time.sleep(2)
         log.step(2, 6, "发送 iBEC")
         run([irecovery, "-f", img("iBEC")], capture=False); time.sleep(3)
+        # iBEC 还没以 Recovery 应答就传 ramdisk 会停在 0.x% 然后 iBoot 复位回 DFU：先等它就绪
+        deadline = time.time() + 20
+        while b"MODE: Recovery" not in (run([irecovery, "-q"], check=False, timeout=10).stdout or b""):
+            if time.time() > deadline:
+                break
+            time.sleep(1)
+        time.sleep(1)
         logo = img("logo")
         if os.path.exists(logo):
             run([irecovery, "-f", logo], capture=False, check=False)
@@ -152,8 +216,6 @@ class Ramdisk:
         log.step(6, 6, "发送 KernelCache + bootx")
         run([irecovery, "-f", img("kernelcache")], capture=False)
         run([irecovery, "-c", "bootx"], capture=False)
-        log.log("ramdisk 启动链已发送，等待 SSH 就绪…")
-        self.wait_ssh(boot=True)
 
     def read_ecid_dfu(self):
         """DFU / 恢复模式下 `irecovery -q` 给出 ECID。读不到返回 None。"""
@@ -267,7 +329,7 @@ class Ramdisk:
                    or line.startswith("root_device on / (hfs,")
                    for line in mounts.splitlines()):
             log.die("请先启动 SSH ramdisk")
-        if not release.startswith("18."):
+        if self.ctx.t.get("data_protection", "encrypted") == "encrypted" and not release.startswith("18."):
             log.die(f"systembag 创建使用 iOS 12 ramdisk，当前内核为 {release}")
 
     def check_mountpoint(self, device, mountpoint):
@@ -298,13 +360,21 @@ class Ramdisk:
         self.sh(f"set -o pipefail 2>/dev/null; /usr/bin/tar -cpf - {options} -C {source} . | "
                 f"( umask 022; /usr/bin/tar --numeric-owner -xpf - -C {dest} )", timeout=3600)
 
-    def wait_ssh(self, boot=False, tries=120):
+    def wait_ssh(self, boot=False, tries=120, back_to_dfu=False):
+        """连通返回 True；back_to_dfu 时设备回到 DFU 返回 False（由调用方重发启动链）。"""
         self.start_proxy()
-        for _ in range(tries):
+        irecovery = self.ctx.tool("irecovery")
+        for i in range(tries):
             if self._alive():
                 self.ctx._ssh = self
                 log.log("ramdisk SSH 已连通。")
-                return
+                return True
+            if back_to_dfu and i % 5 == 4:
+                try:      # 不在 DFU 时 irecovery -q 会一直等设备
+                    if b"MODE: DFU" in (run([irecovery, "-q"], check=False, timeout=5).stdout or b""):
+                        return False
+                except subprocess.TimeoutExpired:
+                    pass
             time.sleep(1)
         log.die("ramdisk SSH 不通" + ("（ramdisk 可能未起来）" if boot else "，先执行 ramdisk 阶段"))
 
@@ -379,13 +449,13 @@ class Ramdisk:
         self.sh("sync")
 
     # ---- SEP ----
-    def _build_sep_firmware(self):
+    def build_sep_firmware(self):
         """s1 和 donor 快照都没有固件时，从 IPSW 提取并用本机 IM4M 个性化（sepi）。"""
         im4m = self.ctx.im4m()
         with open(im4m, "rb") as ticket:
             ticket_id = hashlib.sha256(ticket.read()).hexdigest()[:16]
         output = self.ctx.wk(f"sep-firmware.refract-{ticket_id}.img4")
-        im4p = self.ctx.wk("sep-firmware.n56.im4p")
+        im4p = self.ctx.wk(f"sep-firmware.{self.ctx.t['device']['id']}.im4p")
         if os.path.isfile(output) and os.path.getsize(output) > 0:
             return output
         ipsw = self.ctx.ipsw_input(self.ctx.native)
@@ -400,11 +470,11 @@ class Ramdisk:
                 if sep_member:
                     break
             if not sep_member:
-                log.die("N56 IPSW 中找不到 SEP firmware component")
+                log.die("原机 IPSW 中找不到本机型的 SEP firmware component")
             os.makedirs(os.path.dirname(im4p), exist_ok=True)
             with archive.open(sep_member) as source, open(im4p, "wb") as target:
                 shutil.copyfileobj(source, target)
-        log.log(f"从 N56 IPSW 个性化 SEP firmware: {sep_member} (sepi)…")
+        log.log(f"从原机 IPSW 个性化 SEP firmware: {sep_member} (sepi)…")
         run([self.ctx.tool("img4"), "-i", im4p, "-o", output, "-M", im4m, "-T", "sepi"])
         if not os.path.isfile(output) or os.path.getsize(output) == 0:
             log.die("个性化 SEP IMG4 为空")
@@ -431,7 +501,7 @@ class Ramdisk:
             local = donor_firmware
         else:
             log.log("s1 / donor 均无 SEP 固件，改从 IPSW 个性化加载。")
-            local = self._build_sep_firmware()
+            local = self.build_sep_firmware()
         if local:
             self._load_sep_from(local)
         result = self.sh(ping, check=False)
@@ -561,9 +631,10 @@ class Ramdisk:
         log.warn("快速通道起不来，改用普通 SSH（约 4 MB/s）")
         return False
 
-    def _send(self, cmd, feed, what):
+    def _send(self, cmd, feed, what, benign=None):
         """把 feed(stdin) 写出的数据交给设备上的 cmd。连接断开（退出码 255）就重发；
-        设备命令自己报错（其他非零退出码）不重发，直接中止。返回设备命令的 stdout。"""
+        设备命令自己报错（其他非零退出码）不重发，直接中止——除非 stderr 每一行都匹配 benign。
+        返回设备命令的 stdout。"""
         for attempt in range(1, self.TRIES + 1):
             fallback = attempt == self.TRIES
             proc = subprocess.Popen((list(self._ssh_base) if fallback else self._bulk_argv()) + [cmd],
@@ -584,13 +655,20 @@ class Ramdisk:
                 if feed_error:
                     log.die(f"{what}：本地读取失败\n{feed_error}")
                 return out
+            lines = [line for line in (err or b"").decode(errors="replace").splitlines() if line.strip()]
+            if proc.returncode != 255 and benign and lines and all(benign.search(line) for line in lines):
+                for line in lines:
+                    if "Cannot open" in line:
+                        log.warn(f"{what}：没写进去 {line}")
+                return out
             if proc.returncode != 255:
                 log.die(f"{what}：设备端失败({proc.returncode})\n{(err or b'').decode(errors='replace')}")
             if fallback:
                 log.die(f"{what}：重发 {self.TRIES} 次仍断开\n{(err or b'').decode(errors='replace')}")
             if not self._bulk_alive():
                 self._bulk_ok = None          # 通道整个没了：下次重新起
-            log.warn(f"{what}：连接断开，重发（第 {attempt} 次）")
+            reason = (err or b"").decode(errors="replace").strip().splitlines()
+            log.warn(f"{what}：连接断开，重发（第 {attempt} 次）" + (f"：{reason[-1][:160]}" if reason else ""))
             time.sleep(1)                     # 让设备上被断开的那个进程把已收到的数据处理完再重发
 
     def _tar_stream(self, root, entries, dest, uid, gid, recursive):
@@ -618,14 +696,13 @@ class Ramdisk:
             batches.append(current)
             total += size
         total += sum(st.st_size for _, st in big)
-        sent, shown = 0, 0
+        sent = 0
+        label = f"写入 → {dest}"
         for batch in batches:
             self._tar_batch(root, batch, dest, uid, gid, recursive=False, bulk=True)
             sent += sum(os.lstat(os.path.join(root, rel)).st_size for rel in batch
                         if os.path.isfile(os.path.join(root, rel)) and not os.path.islink(os.path.join(root, rel)))
-            if sent - shown >= 512 << 20:
-                shown = sent
-                log.log(f"  已发送 {sent >> 20}/{total >> 20} MiB")
+            log.progress(label, sent, total)
         if not big:
             return
         tool = f"{dest}/.refract-decmpfs"           # 用它的 --sha256 核对大文件内容
@@ -633,9 +710,10 @@ class Ramdisk:
         self.sh(f'chmod 755 "{tool}"')
         try:
             for rel, st in big:
-                self._send_big(root, rel, st, dest, uid, gid, tool)
+                self._send_big(root, rel, st, dest, uid, gid, tool,
+                               lambda n, base=sent: log.progress(label, base + n, total))
                 sent += st.st_size
-                log.log(f"  已发送 {sent >> 20}/{total >> 20} MiB（{rel}）")
+                log.progress(label, sent, total)
         finally:
             self.sh(f'rm -f "{tool}"', check=False)
 
@@ -660,7 +738,7 @@ class Ramdisk:
 
         try:
             if bulk:
-                self._send(remote, feed, f"流式写入 {root} → {dest}")
+                self._send(remote, feed, f"流式写入 {root} → {dest}", benign=TAR_DIR_META)
             else:
                 proc = subprocess.Popen(self._ssh_base + [remote], stdin=subprocess.PIPE,
                                         stderr=subprocess.PIPE)
@@ -676,7 +754,7 @@ class Ramdisk:
         finally:
             os.unlink(listing.name)
 
-    def _send_big(self, root, rel, st, dest, uid, gid, tool):
+    def _send_big(self, root, rel, st, dest, uid, gid, tool, progress=None):
         """大文件按块写：每块用 dd 写到对应偏移，断了只重发这一块。最后补属主、权限、时间，
         并在设备上算 sha256 与本地比对。"""
         target = f"{dest}/{rel}"
@@ -689,6 +767,8 @@ class Ramdisk:
                 digest.update(data)
                 self._send(f'dd of="{target}" bs=1048576 seek={offset >> 20} conv=notrunc 2>/dev/null',
                            lambda stdin, data=data: stdin.write(data) and None, f"写入 {rel} @{offset >> 20}MiB")
+                if progress:
+                    progress(offset + len(data))
         stamp = time.strftime("%Y%m%d%H%M.%S", time.gmtime(st.st_mtime))
         owner = f"{st.st_uid if uid is None else uid}:{st.st_gid if gid is None else gid}"
         self.sh(f'/usr/sbin/chown {owner} "{target}" && chmod {st.st_mode & 0o7777:o} "{target}" && '
@@ -706,6 +786,8 @@ class Ramdisk:
         self._deploy_file(decmpfs.helper(self.ctx), tool)
         self.sh(f'chmod 755 "{tool}"')
         files = logical = stored = 0
+        sizes = [os.lstat(os.path.join(root, rel)).st_size for rel in rels]
+        total, done = sum(sizes), 0
         try:
             for start in range(0, len(rels), self.BATCH_FILES):
                 batch = rels[start:start + self.BATCH_FILES]
@@ -716,8 +798,8 @@ class Ramdisk:
                            if word.isdigit()]
                 if len(numbers) >= 3:
                     files, logical, stored = files + numbers[0], logical + numbers[1], stored + numbers[2]
-                if start and (start // self.BATCH_FILES) % 20 == 0:
-                    log.log(f"  压缩文件 {start}/{len(rels)}")
+                done += sum(sizes[start:start + self.BATCH_FILES])
+                log.progress(f"写入压缩文件 → {dest}", done, total)
         finally:
             self.sh(f'rm -f "{tool}"', check=False)
         log.log(f"  refract-decmpfs: {files} files, logical {logical} bytes, stored {stored} bytes")

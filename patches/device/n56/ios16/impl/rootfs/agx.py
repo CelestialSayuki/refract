@@ -5,7 +5,7 @@ Metal 找不到驱动，UI 全靠软件合成（第 29 轮"太卡"）。AGXMetal
 Metal / IOGPU 两边同版本（306.6.6 / 65.60.1），A8 编译器 AGXCompilerCore-S2A8 / AGXCompilerConnection-S2A8
 iOS 缓存里本来就带（25.0.0，与 tvOS 同版本）。
 
-做法：复用 15 的 companion 派生流程（patches/device/n56/impl/rootfs/cache_derive/derive.build_one），源 cache 换成
+做法：复用 15 的 companion 派生流程（patches/lib/dsc_derive/derive.build_one），源 cache 换成
 tvOS 20M73、目标 cache 换成 20H392。提取器额外补一处：tvOS 的 libobjc 没有 __objc_scoffs，DyldExtractor
 判断不出"方法名相对全局 selector 基址"，会把带 direct 标志（0x40000000）的方法名当成相对自身。
 回退为从 __objc_opt_ro（objc_opt_t v16）的 relativeMethodSelectorBaseAddressOffset 取基址，只用于带标志的列表。
@@ -22,7 +22,7 @@ import shutil
 import struct
 import subprocess
 
-from patches.device.n56.impl.rootfs.companion.branches import adrp_page
+from patches.lib.dsc_derive.branches import adrp_page
 
 from patches.device.n56.ios16.impl.rootfs.common import OUT, REPO, put
 
@@ -74,7 +74,7 @@ BASE_NEW = '''					if self._usesObjcRoRelativeNames:
 
 
 def _extractor(work):
-    from patches.device.n56.impl.rootfs.cache_derive import derive
+    from patches.lib.dsc_derive import derive
     root = derive.extractor(work)
     fixer = root / "src/DyldExtractor/converter/objc_fixer.py"
     text = fixer.read_text()
@@ -438,10 +438,10 @@ def _sign(path):
 
 
 def build(tv_root):
-    from patches.device.n56.impl.rootfs.companion.toolchain import setup
+    from patches.lib.dsc_derive.toolchain import setup
     setup()
-    from patches.device.n56.impl.rootfs.cache_derive import derive
-    from patches.device.n56.impl.rootfs.cache_derive.cache import CacheIndex
+    from patches.lib.dsc_derive import derive
+    from patches.lib.dsc_derive.cache import CacheIndex
 
     tv = Path(tv_root)
     shutil.rmtree(WORK, ignore_errors=True)

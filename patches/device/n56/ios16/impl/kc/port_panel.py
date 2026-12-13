@@ -22,7 +22,7 @@ from patches.lib.kernel import Kernel
 
 CHESTNUT = "com.apple.driver.AppleChestnutDisplayPMU"
 PINOT = "com.apple.driver.ApplePinotLCD"
-from patches.device.n56.impl.dt.dt_patch import load_jsonc
+from patches.lib.devicetree import load_jsonc
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())
 
 # 施主（8 Plus 的 AppleARMPlatform）地址 -> tvOS 16.6 的 AppleARMPlatform 地址。

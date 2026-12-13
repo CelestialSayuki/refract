@@ -12,9 +12,9 @@ import struct
 from core.assembly import assemble
 from patches.lib.kernel import Kernel
 from patches.device.n56.impl.kc.j96.palera1n import protected_caves
+from patches.device.n56.impl.kc.paleinfo_source import SOURCE
 from .sep_support import branch
 
-SOURCE = Path(__file__).with_suffix('.S')
 SELECTOR = 0x1000
 AMFI = 'com.apple.driver.AppleMobileFileIntegrity'
 SELECTOR_RANGE = bytes.fromhex('286801511f290071')

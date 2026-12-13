@@ -20,7 +20,7 @@ from pathlib import Path
 
 from patches.lib.kernel import Kernel
 
-from patches.device.n56.impl.dt.dt_patch import load_jsonc
+from patches.lib.devicetree import load_jsonc
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())
 DONOR = REPO / "ipsw/cache/derived/ios15-19H422/n66/kernel.raw"
 BUNDLE = "com.apple.driver.AppleSN2400Charger"

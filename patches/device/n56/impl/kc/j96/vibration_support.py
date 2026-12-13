@@ -137,7 +137,7 @@ def code_address(audit, old):
 def verify_raw(target, candidate, donor, audit, reservations):
     """One independent raw check; no packing, KPF, SSV, or device access."""
     require(len(candidate.data) == len(target.data), "KC length changed")
-    from .kext_layout import verify_header_chain
+    from patches.lib.kext_layout import verify_header_chain
     verify_header_chain(candidate, [BUNDLE])  # XNU 15 kalloc_type_view_parse reachability
     masked = bytearray(candidate.data)
     claims = target.claims() + reservations

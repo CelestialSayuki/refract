@@ -16,7 +16,7 @@ from patches.device.n56.impl.kc.vibration.transplant import (
     BUNDLE, CLASS12, CONFIG12, KMOD12, META12, META_TABLE12, SPLIT,
     allocate, intern_strings, make_header,
 )
-from .kext_layout import allocate_text_tail
+from patches.lib.kext_layout import allocate_text_tail
 from .vibration_support import abi_profile, prior_allocations, require, verify_raw
 
 REFERENCES = Path(__file__).resolve().parents[1] / "vibration/native12-code-refs.json"

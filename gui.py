@@ -107,6 +107,7 @@ class Runner:
         try:
             self.proc = subprocess.Popen(command, cwd=REPO, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT, bufsize=1, text=True,
+                                         env=dict(os.environ, REFRACT_GUI="1"),
                                          stdin=subprocess.PIPE if password else subprocess.DEVNULL)
             if password:
                 self.proc.stdin.write(password + "\n")
@@ -498,6 +499,12 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
 #log:empty::before{content:attr(data-empty);color:var(--mut);font-family:var(--sans)}
 #log>div{min-height:1.6em}
 .l-ok{color:var(--log-ok)}.l-warn{color:var(--amber2)}.l-err{color:var(--log-err)}.l-step{color:var(--log-ok)}
+.l-prog{display:flex;align-items:center;gap:8px;color:var(--log-ok)}
+.l-prog .pbar{flex:0 0 220px;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.l-prog .pbar i{display:block;height:100%;background:var(--log-ok);transition:width .2s}
+.l-prog .pnum{font-variant-numeric:tabular-nums;white-space:nowrap}
+.l-prog .plab{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.l-prog.flash{color:var(--amber2)}.l-prog.flash .pbar i{background:var(--amber2)}
 .l-cmd{color:var(--log-cmd)}
 .lts{display:none;color:var(--mut);margin-right:10px;user-select:none}#log.showts .lts{display:inline}
 .console .ph .drysw{font-size:12px}
@@ -1424,6 +1431,23 @@ const ANSI=/\x1b\[[0-9;]*[A-Za-z]/g;
 const PROG=/^\s*(\[[=#>\s-]*\]\s*[\d.]+%|[\d.]+%\s*\[[=#>\s-]*\])\s*$/;   // 进度条：连续的只占一行
 const TAG=/^(\s*)(\[\*\]|\[!\]|\[>\]|\[ERROR\]|\[\d+\/\d+\])/;
 const TAG_CLASS={'[*]':'l-ok','[!]':'l-warn','[ERROR]':'l-err'};
+const PCT=/^\[%\] (\d+)\/(\d+) (\S*)\|(.*)$/;   // 后端 log.progress（REFRACT_GUI=1）：一个步骤一行，原地更新
+let barEl=null,barTimer=0;
+function barSet(el,m){
+ const done=+m[1],total=+m[2]||1,pct=Math.min(100,Math.floor(done*100/total));
+ el._bar={done:m[1],total:m[2],unit:m[3],label:m[4],pct};
+ el.className='l-prog';
+ el.replaceChildren(h('span',{class:'ltag'},'[*]'),h('span',{class:'pbar'},h('i',{style:'width:'+pct+'%'})),
+  h('span',{class:'pnum'},pct+'%  '+m[1]+'/'+m[2]+' '+m[3]),h('span',{class:'plab'},m[4]));
+}
+function barFlash(el,text){
+ // 警告盖在进度条上闪一下；下一次进度更新（或 1.5 秒后）回到进度条
+ clearTimeout(barTimer);
+ const b=el._bar;
+ el.className='l-prog flash';
+ el.replaceChildren(h('span',{class:'ltag'},'[!]'),h('span',{class:'plab'},text.replace(/^\s*\[!\]\s*/,'')));
+ barTimer=setTimeout(()=>{if(el._bar===b&&el.classList.contains('flash'))barSet(el,[0,b.done,b.total,b.unit,b.label])},1500);
+}
 
 function lineEl(text){
  const e=document.createElement('div');
@@ -1466,6 +1490,14 @@ function ingest(text){
  for(const [i,p] of parts.entries()){
   trackLine(p);
   if(p===''&&(lineCount===0||RUN_LINE.test(parts[i+1]||'')))continue;
+  const pm=p.match(PCT);
+  if(pm){
+   if(barEl&&barEl.parentNode&&barEl._bar&&barEl._bar.label===pm[4]){clearTimeout(barTimer);barSet(barEl,pm);continue}
+   barEl=h('div');barSet(barEl,pm);progEl=null;
+   frag.append(barEl);lineCount++;continue;
+  }
+  if(barEl&&barEl.parentNode&&/^\s*\[!\]/.test(p)&&barEl._bar&&barEl._bar.pct<100){barFlash(barEl,p);continue}
+  if(p.trim())barEl=null;
   const el=lineEl(p);
   if(PROG.test(p)){
    if(progEl&&progEl.parentNode){progEl.replaceWith(el);progEl=el;continue}
@@ -1481,7 +1513,7 @@ function ingest(text){
  $('jump').hidden=follow;
 }
 function clearDisplay(){
- logEl.replaceChildren();tailEl=null;progEl=null;gapEl=null;lineCount=0;dropped=0;
+ logEl.replaceChildren();tailEl=null;progEl=null;barEl=null;gapEl=null;lineCount=0;dropped=0;
  $('logcount').textContent='';follow=true;$('jump').hidden=true;
 }
 function resetAll(){

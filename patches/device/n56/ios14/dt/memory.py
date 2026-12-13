@@ -4,7 +4,7 @@ from pathlib import Path
 
 from core.patch import Patch
 from core.tools import run
-from patches.device.n56.impl.dt.dt_patch import add_prop, find_node_by_path, load_jsonc
+from patches.lib.devicetree import add_prop, find_node_by_path, load_jsonc
 
 
 class Memory(Patch):

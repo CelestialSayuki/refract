@@ -6,14 +6,11 @@ import hashlib
 import json
 from pathlib import Path
 import struct
-import sys
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))
 from patches.device.n56.impl.paths import DERIVED, INPUT as BASELINE, N56
-sys.path.insert(0, str(HERE.parent / 'sn2400'))
 from patches.device.n56.impl.kc.sn2400.macho import Kernel
-from patches.device.n56.impl.kc.sn2400.port import check_region
+from patches.lib.kext_layout import check_region
 
 HEADER = 0xfffffff006dc3fa8
 STORAGE = 0xfffffff007002400

@@ -15,7 +15,7 @@ from core.assembly import assemble
 from patches.device.n56.impl.kc.audio.image import native_tables
 from patches.device.n56.impl.kc.audio.relocate_audio import Piece, Relocator
 from patches.device.n56.impl.kc.sn2400.port import sha
-from .kext_layout import allocate_layout, _gaps
+from patches.lib.kext_layout import allocate_layout, _gaps
 from .audio_support import (MASK, NATIVE_BUNDLE, TARGET_BUNDLE, classes, executable,
                             native_range, owner, real, reservations)
 

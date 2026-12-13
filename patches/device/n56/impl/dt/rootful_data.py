@@ -1,5 +1,5 @@
 """Explicit rootful live System15 RW; Data15 keeps its native mount options."""
-from patches.device.n56.impl.dt.dt_patch import add_prop, find_node_by_path
+from patches.lib.devicetree import add_prop, find_node_by_path
 
 
 def configure(tree, system, data):

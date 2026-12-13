@@ -155,10 +155,10 @@ def _local(path):
 
 
 def build_plugin():
-    from patches.device.n56.impl.rootfs.companion.toolchain import setup
+    from patches.lib.dsc_derive.toolchain import setup
     setup()
-    from patches.device.n56.impl.rootfs.cache_derive import derive
-    from patches.device.n56.impl.rootfs.cache_derive.cache import CacheIndex
+    from patches.lib.dsc_derive import derive
+    from patches.lib.dsc_derive.cache import CacheIndex
     import functools
     import runtime_libraries
 

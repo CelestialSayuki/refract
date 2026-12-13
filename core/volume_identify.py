@@ -12,12 +12,12 @@ import re
 from dataclasses import asdict, dataclass
 
 from .apfs import Apfs, NAME_OFF, ROLE_OFF
-from .slots import BASEBAND_SLICE, DATA_MARKER, ID_RE, VERSION_BY_BUILD
+from .slots import BASEBAND_SLICE, DATA_MARKER, ID_RE, ORIGINAL_SLICES, SYSTEM_SLICES, VERSION_BY_BUILD
 
 # ramdisk 根只读，只有 /mnt1–/mnt7；/mnt1、/mnt6、/mnt7 由安装流程占用，探测用 /mnt5。
 MOUNT = "/mnt5"
 SYSTEM_VERSION = "System/Library/CoreServices/SystemVersion.plist"
-ORIGINAL_DATA_SLICE = 2
+ORIGINAL_DATA_SLICE = ORIGINAL_SLICES[1]
 
 
 @dataclass
@@ -72,6 +72,9 @@ def probe(rd, index, name, role, encrypted, deep=False):
         return info
     if index == BASEBAND_SLICE:
         info.kind, info.note = "Baseband", "基带数据（约定，不挂载）"
+        return info
+    if index in SYSTEM_SLICES:
+        info.kind, info.note = SYSTEM_SLICES[index].capitalize(), "原机系统卷（约定，不挂载）"
         return info
     if encrypted and not deep:
         info.note = "加密卷，未探测（需要 deep 识别）"

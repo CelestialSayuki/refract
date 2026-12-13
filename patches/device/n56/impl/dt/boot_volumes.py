@@ -1,5 +1,5 @@
 """Bind System/Data fstab entries to explicit N56 APFS slices."""
-from patches.device.n56.impl.dt.dt_patch import add_prop, find_node_by_path
+from patches.lib.devicetree import add_prop, find_node_by_path
 
 
 def validate_slices(system, data):

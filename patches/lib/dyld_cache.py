@@ -173,3 +173,33 @@ def apply_edits(session, mount, plan):
         if session.read_range(target, offset, len(after)) != after:
             raise ValueError(f'{target}+{offset:#x}: cache edit readback mismatch')
     return dict(files=len(paths), writes=len(writes), trustcache_entries=plan['trustcache_entries'])
+
+
+def patch_words(paths, sites):
+    """paths：改写后的缓存主文件与子文件；按各自映射表把 VA 换成文件偏移。已打过的跳过。
+    返回 [(文件, 偏移)]（这次实际改动的位置）。"""
+    changed = []
+    for va, old, new in sites:
+        for path in paths:
+            with open(path, "r+b") as f:
+                head = f.read(0x20)
+                moff, mcnt = struct.unpack_from("<II", head, 0x10)
+                f.seek(moff)
+                maps = [struct.unpack("<QQQII", f.read(32)) for _ in range(mcnt)]
+                hit = next(((a, fo) for a, size, fo, _, _ in maps if a <= va < a + size), None)
+                if hit is None:
+                    continue
+                off = hit[1] + va - hit[0]
+                f.seek(off)
+                word = struct.unpack("<I", f.read(4))[0]
+                if word == new:
+                    break
+                if word != old:
+                    raise ValueError(f"{va:#x} 原指令不符（缓存版本不对）")
+                f.seek(off)
+                f.write(struct.pack("<I", new))
+                changed.append((path, off))
+                break
+        else:
+            raise ValueError(f"{va:#x} 不在缓存映射里")
+    return changed

@@ -52,7 +52,7 @@ def prepare(ctx):
     deployed = {"/" + dest for _, dest in pairs} | set(LIBRARIES)
 
     # 依赖检查：每个新 Mach-O 的非弱依赖都要在 J96 cache、本包或 J96 rootfs 里找到。
-    from patches.device.n56.ios14.impl.rootfs.companion.toolchain import setup
+    from patches.lib.dsc_derive.toolchain import setup
     setup()
     from runtime_libraries import CacheIndex
     images = set(CacheIndex(j96 / CACHE).images)

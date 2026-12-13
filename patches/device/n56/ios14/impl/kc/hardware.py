@@ -3,10 +3,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 
-from .boot_volumes import REPO
-sys.path.insert(0, str(REPO / "patches/device/n56/impl/kc/vibration"))
 from patches.device.n56.impl.kc.sn2400.macho import Kernel
 from patches.device.n56.impl.kc.n56_touch import touch
 from patches.device.n56.impl.kc.wifi import hashstore_patch as wifi

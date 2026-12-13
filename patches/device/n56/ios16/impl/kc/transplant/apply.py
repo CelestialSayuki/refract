@@ -38,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from patches.device.n56.impl.kc.j96.kext_layout import _gaps, prelink_text_chain, verify_header_chain
+from patches.lib.kext_layout import _gaps, prelink_text_chain, verify_header_chain
 from patches.lib.kernel import SPLIT_KEY, Kernel
 from patches.device.n56.impl.kc.sn2400 import port
 

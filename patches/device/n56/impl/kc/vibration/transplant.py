@@ -12,7 +12,8 @@ import re
 from patches.device.n56.impl.paths import OUTPUT
 from patches.device.n56.impl.kc.vibration.analyze_abi import CODE_END, CODE_START, ROOT, analyze, vtable
 from patches.device.n56.impl.kc.sn2400.macho import Kernel
-from patches.device.n56.impl.kc.sn2400.port import check_region, encode_pc, patch_plist, relocate_code, sha
+from patches.device.n56.impl.kc.sn2400.port import encode_pc, patch_plist, relocate_code, sha
+from patches.lib.kext_layout import check_region
 
 BUNDLE = 'com.apple.driver.AppleDRV2604Vibrator'
 SPLIT = 0xfffffff0086ef1c8

@@ -7,7 +7,8 @@
 load("n56-ios16") 把三者合成运行时清单（ctx.t），补丁和各阶段照旧按键读取。
 native() 是只含原机系统的清单，给原机启动、LLB 这类不涉及新系统的操作用。
 
-当前设备：环境变量 REFRACT_DEVICE（命令行 --device 设置，子进程继承）；devices/ 下只有一台时就是它。
+当前设备：环境变量 REFRACT_DEVICE（命令行 --device 设置，子进程继承）；没给时，devices/ 下只有一台就是它，
+多台就用上次 --device 选的（记在 state/device）。
 设备的本地状态（分区记录、IM4M、donor 快照、LLB 备份…）都在 state/<设备>/。
 """
 import importlib
@@ -19,10 +20,12 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DERIVED_ROOT = "ipsw/cache/derived"
 STATE_ROOT = os.path.join(REPO, "state")
 DEVICE_ENV = "REFRACT_DEVICE"
+LAST_DEVICE = os.path.join(STATE_ROOT, "device")
 
 # 主机工具（checkm8 一代设备共用）
 TOOLS = {
     "img4": "tools/img4lib/img4",
+    "devicetree-parse": "tools/devicetree-parse/devicetree-parse",
     "devicetree-repack": "tools/devicetree-parse/devicetree-repack",
     "iBoot64Patcher": ["tools/SSHRD_Script/Darwin/iBoot64Patcher",
                        "tools/SSHRD_Script/Linux/iBoot64Patcher"],
@@ -63,6 +66,12 @@ def use(name):
     if name not in devices():
         raise KeyError(f"没有设备 {name}（可选 {', '.join(devices())}）")
     os.environ[DEVICE_ENV] = name
+    try:
+        os.makedirs(STATE_ROOT, exist_ok=True)
+        with open(LAST_DEVICE, "w") as f:
+            f.write(name + "\n")
+    except OSError:
+        pass
 
 
 def take_device_arg(argv):
@@ -87,9 +96,16 @@ def current():
     if name:
         return name
     known = devices()
-    if len(known) != 1:
-        raise KeyError(f"有多台设备（{', '.join(known)}），用 --device 指定")
-    return known[0]
+    if len(known) == 1:
+        return known[0]
+    try:
+        with open(LAST_DEVICE) as f:
+            name = f.read().strip()
+    except OSError:
+        name = None
+    if name in known:
+        return name
+    raise KeyError(f"有多台设备（{', '.join(known)}），用 --device 指定")
 
 
 def versions(device_name=None):
@@ -139,7 +155,10 @@ def _base(dev, derived_root):
         "source_root": "donors",
         "root_part": None,
         "mounts": {"native": dev["slices"]["system"], "system_b": None, "data_b": None},
-        "ramdisk_dir": ramdisk["dir"],
+        # SSHRD 生成的镜像按设备放：state/<设备>/sshramdisk
+        "ramdisk_dir": os.path.join(STATE_ROOT, dev["id"], "sshramdisk"),
+        "ramdisk_version": ramdisk.get("version", "12.5.8"),
+        "ramdisk_kernel_patch": ramdisk.get("kernel_patch"),
         "ramdisk_password": ramdisk["password"],
         "ramdisk_port": ramdisk["port"],
         "source_profiles": {native["profile"]: profile},

@@ -18,7 +18,7 @@ carries the same string. Types/IMP offsets and the string data are untouched.
 """
 import struct
 
-from patches.device.n56.impl.rootfs.companion.relative_methods import ENTRY, SMALL, Image, _string
+from patches.lib.dsc_derive.relative_methods import ENTRY, SMALL, Image, _string
 
 SELREFS = '__objc_selrefs'
 

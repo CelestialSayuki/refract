@@ -5,11 +5,9 @@ from collections import Counter
 import json
 from pathlib import Path
 import struct
-import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from macho import Kernel
-from port import BUNDLE, MASK, instructions, sha
+from patches.device.n56.impl.kc.sn2400.macho import Kernel
+from patches.device.n56.impl.kc.sn2400.port import BUNDLE, MASK, instructions, sha
 
 def verify(build_dir, bundle=BUNDLE, candidate_name='kernelcache.sn2400.raw'):
     build_dir = Path(build_dir)

@@ -8,13 +8,12 @@ import struct
 import sys
 
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())))
-from patches.device.n56.impl.paths import ROOT, INPUT as BASELINE
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'sn2400'))  # verify (iOS 13)
-sys.path.insert(0, str(ROOT / 'patches/device/n56/impl/kc/sn2400'))          # macho, port (shared)
-from macho import Kernel
-from port import (DONOR, check_region, instructions, kmod_plan, make_mapper,
-                  patch_plist, relocate_code, resolver, sha)
-from verify import verify
+from patches.device.n56.impl.paths import INPUT as BASELINE
+from patches.device.n56.impl.kc.sn2400.macho import Kernel
+from patches.device.n56.impl.kc.sn2400.port import (DONOR, instructions, kmod_plan, make_mapper,
+                                                    patch_plist, relocate_code, resolver, sha)
+from patches.device.n56.ios13.impl.kc.sn2400.verify import verify
+from patches.lib.kext_layout import check_region
 
 BUNDLE = 'com.apple.driver.AppleChestnutDisplayPMU'
 SN2400_BUNDLE = 'com.apple.driver.AppleSN2400Charger'

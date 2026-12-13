@@ -92,7 +92,7 @@ def _fix_local_symbols(data, commands):
 
 
 def merge(source, destination):
-    from patches.device.n56.impl.rootfs.companion.toolchain import setup
+    from patches.lib.dsc_derive.toolchain import setup
     setup()
     from runtime_libraries import bindings, encode_bindings
 

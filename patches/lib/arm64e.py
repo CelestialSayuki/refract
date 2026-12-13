@@ -1,14 +1,17 @@
 """arm64e 用户态改写到 ARMv8.0（A7–A10 一类无 PAC 核心）。
 
 PAC 一律当成恒等：签名、认证、剥离都不改指针，改完后签名与验证两边一致；
-带认证的跳转/返回/加载改成普通版本，均为等长一对一替换。改不了的（LSE、FP16、
-fjcvtzs、写回或大负偏移的 ldraa 等）原样留着，计数交给内核陷入模拟或后续跳板。
+带认证的跳转/返回/加载改成普通版本，均为等长一对一替换。fjcvtzs Wd, Dn → fcvtzs Wd, Dn：
+|x| < 2^31 时结果相同（向零截断，NaN 得 0）；超出范围 fjcvtzs 按 JS ToInt32 取模，fcvtzs 饱和；
+它设的 Z 标志无人读（clang 的 __builtin_arm_jcvt 不建模标志；21G115 缓存 653 处后续都没有读标志的指令）。
+改不了的（LSE、FP16、写回或大负偏移的 ldraa 等）原样留着，计数交给内核陷入模拟或后续跳板。
 
 只改 S_ATTR_PURE/SOME_INSTRUCTIONS 段；签名按 4K 页重算，cdhash 交给 TrustCache。
 """
 import hashlib
 import mmap
 import os
+import plistlib
 import struct
 
 import numpy as np
@@ -29,7 +32,6 @@ LEFT = (
     ("cas", 0x3FA07C00, 0x08A07C00),
     ("casp", 0xBFA07C00, 0x08207C00),
     ("ldapur", 0x3F200C00, 0x19000000),
-    ("fjcvtzs", 0xFFFFFC00, 0x1E7E0000),
     ("fp16", 0xFFE00000, 0x1EE00000),
     ("fmadd16", 0xFFC00000, 0x1FC00000),
     ("sha3", 0xFF000000, 0xCE000000),
@@ -68,6 +70,7 @@ def rewrite(words):
     if rest:
         stats["left.ldraa"] = rest
 
+    put("fjcvtzs", (w & 0xFFFFFC00) == 0x1E7E0000, np.uint32(0x1E780000) | (w & 0x3FF))
     # ldapr → ldar（更强的序，语义仍正确）
     put("ldapr", (w & 0x3FFFFC00) == 0x38BFC000, np.uint32(0x08DFFC00) | (w & 0xC00003FF))
 
@@ -137,6 +140,289 @@ def as_arm64_process(data):
     return False
 
 
+def _uleb(b, i):
+    v = s = 0
+    while True:
+        c = b[i]
+        i += 1
+        v |= (c & 0x7F) << s
+        s += 7
+        if c < 0x80:
+            return v, i
+
+
+def _sleb(b, i):
+    v = s = 0
+    while True:
+        c = b[i]
+        i += 1
+        v |= (c & 0x7F) << s
+        s += 7
+        if c < 0x80:
+            return (v - (1 << s) if c & 0x40 else v), i
+
+
+def threaded_to_chained(data):
+    """老 arm64e 主程序（LC_DYLD_INFO threaded bind）改成 LC_DYLD_CHAINED_FIXUPS：dyld 只在
+    arm64e 镜像上认 threaded bind，改标 arm64 后会报 bad bind opcode。数据段里的链本身就是
+    DYLD_CHAINED_PTR_ARM64E 格式（同一位布局），只需重写元数据。原地放在 bind（+export）区。"""
+    ncmds, sizeofcmds = struct.unpack_from("<II", data, 16)
+    p, segs, info = 32, [], None
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from("<II", data, p)
+        if cmd == LC_SEGMENT_64:
+            segs.append(struct.unpack_from("<QQQQ", data, p + 24))
+        elif cmd in (0x22, 0x80000022):
+            info = p
+        p += size
+    if info is None:
+        return False
+    rb_off, rb_size, bind_off, bind_size, weak_size, lazy_size = (
+        struct.unpack_from("<IIII", data, info + 8) + struct.unpack_from("<I", data, info + 28)
+        + struct.unpack_from("<I", data, info + 36))
+    exp_off, exp_size = struct.unpack_from("<II", data, info + 40)
+    if not bind_size or data[bind_off] != 0xD0:
+        return False
+    if rb_size or weak_size or lazy_size:
+        raise ValueError("threaded bind 之外还有 rebase/weak/lazy")
+
+    b = bytes(data[bind_off:bind_off + bind_size])
+    i, lib, name, weak, addend, seg, off = 0, 0, b"", 0, 0, 0, 0
+    table, starts = [], []
+    while i < len(b):
+        op, imm = b[i] & 0xF0, b[i] & 0x0F
+        i += 1
+        if op == 0x00:
+            continue
+        if op == 0x10:
+            lib = imm
+        elif op == 0x20:
+            lib, i = _uleb(b, i)
+        elif op == 0x30:
+            lib = (imm | 0xF0) - 0x100 if imm else 0
+        elif op == 0x40:
+            j = b.index(0, i)
+            name, weak, i = b[i:j], imm & 1, j + 1
+        elif op == 0x50:
+            pass
+        elif op == 0x60:
+            addend, i = _sleb(b, i)
+        elif op == 0x70:
+            seg = imm
+            off, i = _uleb(b, i)
+        elif op == 0x80:
+            v, i = _uleb(b, i)
+            off = (off + v) & (2**64 - 1)
+        elif op == 0x90:
+            table.append((lib, name, weak, addend))
+        elif op == 0xD0 and imm == 0:
+            _, i = _uleb(b, i)
+        elif op == 0xD0 and imm == 1:
+            starts.append((seg, off))
+        else:
+            raise ValueError(f"threaded bind 未知 opcode {b[i - 1]:#x}")
+
+    page = 0x4000
+    base = next(s[0] for s in segs if s[2] == 0 and s[3])     # __TEXT：mach 头地址
+    # 64 位链不支持一页多起点：走完所有 threaded 链，按页重新串成一条
+    per_seg = {}
+    for seg, off in starts:
+        while True:
+            at = segs[seg][2] + off
+            v, = struct.unpack_from("<Q", data, at)
+            per_seg.setdefault(seg, {}).setdefault(off // page, []).append(off)
+            if not (v >> 51) & 0x7FF:
+                break
+            off += ((v >> 51) & 0x7FF) * 8
+    for seg, pages in per_seg.items():
+        for pg, offs in pages.items():
+            offs.sort()
+            for k, off in enumerate(offs):
+                at = segs[seg][2] + off
+                v, = struct.unpack_from("<Q", data, at)
+                nxt = (offs[k + 1] - off) // 8 if k + 1 < len(offs) else 0
+                struct.pack_into("<Q", data, at, v & ~(0x7FF << 51) | nxt << 51)
+            pages[pg] = offs[0] % page
+
+    blob = bytearray(28)
+    blob += b"\0" * (-len(blob) % 8)
+    starts_off = len(blob)
+    blob += struct.pack("<I", len(segs)) + b"\0" * (4 * len(segs))
+    for idx in sorted(per_seg):
+        blob += b"\0" * (-len(blob) % 8)
+        struct.pack_into("<I", blob, starts_off + 4 + 4 * idx, len(blob) - starts_off)
+        pages = per_seg[idx]
+        count = max(pages) + 1
+        words = [pages.get(pg, 0xFFFF) for pg in range(count)]
+        size = 22 + 2 * count
+        blob += struct.pack("<IHHQIH", size, page, 1, segs[idx][0] - base, 0, count)
+        blob += struct.pack(f"<{len(words)}H", *words)
+    blob += b"\0" * (-len(blob) % 4)
+    imports_off = len(blob)
+    adds = [t[3] for t in table]
+    fmt = 1 if not any(adds) else 2 if all(-2**31 <= x < 2**31 for x in adds) else 3
+    pool = bytearray()
+    for lib, name, weak, add in table:
+        if not -16 <= lib <= 255 or len(pool) >= 1 << 23:
+            raise ValueError("chained import 字段越界")
+        if fmt == 3:
+            blob += struct.pack("<QQ", (lib & 0xFFFF) | weak << 16 | len(pool) << 32, add & (2**64 - 1))
+        else:
+            v = (lib & 0xFF) | weak << 8 | len(pool) << 9
+            blob += struct.pack("<I", v) if fmt == 1 else struct.pack("<Ii", v, add)
+        pool += name + b"\0"
+    symbols_off = len(blob)
+    blob += pool
+    struct.pack_into("<7I", blob, 0, 0, starts_off, imports_off, symbols_off, len(table), fmt, 0)
+    blob += b"\0" * (-len(blob) % 16)
+
+    data[bind_off:bind_off + bind_size] = b"\0" * bind_size
+    at = _insert_linkedit(data, len(blob))
+    data[at:at + len(blob)] = blob
+    cmds = struct.pack("<IIII", 0x80000034, 16, at, len(blob))
+    if exp_size:
+        cmds += struct.pack("<IIII", 0x80000033, 16, exp_off, exp_size)
+    shrink = 48 - len(cmds)
+    end = 32 + sizeofcmds
+    data[info:end] = cmds + bytes(data[info + 48:end]) + b"\0" * shrink
+    struct.pack_into("<II", data, 16, ncmds + (len(cmds) // 16) - 1, sizeofcmds - shrink)
+    return True
+
+
+def _signature(data):
+    """(LC_CODE_SIGNATURE 位置, __LINKEDIT 位置, 签名偏移, 签名大小, [(类型, blob)])。"""
+    ncmds = _u32(data, 16)
+    p, sigcmd, seg = 32, None, None
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from("<II", data, p)
+        if cmd == LC_CODE_SIGNATURE:
+            sigcmd = p
+        elif cmd == LC_SEGMENT_64 and data[p + 8:p + 24].rstrip(b"\0") == b"__LINKEDIT":
+            seg = p
+        p += size
+    sig_off, sig_size = struct.unpack_from("<II", data, sigcmd + 8)
+    _, _, count = struct.unpack_from(">III", data, sig_off)
+    blobs = []
+    for i in range(count):
+        typ, o = struct.unpack_from(">II", data, sig_off + 12 + i * 8)
+        o += sig_off
+        blobs.append((typ, bytearray(data[o:o + struct.unpack_from(">I", data, o + 4)[0]])))
+    return sigcmd, seg, sig_off, sig_size, blobs
+
+
+def _write_signature(data, sig, blobs, insert=0):
+    """按 blobs 重排 SuperBlob 写回；insert>0 时先在签名前插零字节、CodeDirectory 补页槽
+    （页哈希交给 rehash_macho）。签名区和 __LINKEDIT 按需变长。"""
+    sigcmd, seg, sig_off, sig_size, _ = sig
+    limit = sig_off + insert
+    for _, blob in blobs:
+        if insert and struct.unpack_from(">I", blob, 0)[0] == 0xFADE0C02:
+            hash_off, = struct.unpack_from(">I", blob, 0x10)
+            n_code, = struct.unpack_from(">I", blob, 0x1C)
+            hsize, page = blob[0x24], blob[0x27]
+            if not page or hash_off + n_code * hsize != len(blob):
+                raise ValueError("CodeDirectory 布局不是页槽在末尾")
+            grow = ((limit + (1 << page) - 1) >> page) - n_code
+            blob += b"\0" * (grow * hsize)
+            struct.pack_into(">II", blob, 0x1C, n_code + grow, limit)
+            struct.pack_into(">I", blob, 4, len(blob))
+    sb = bytearray(struct.pack(">III", 0xFADE0CC0, 0, len(blobs)))
+    pos = 12 + 8 * len(blobs)
+    for typ, blob in blobs:
+        sb += struct.pack(">II", typ, pos)
+        pos += len(blob)
+    for _, blob in blobs:
+        sb += blob
+    struct.pack_into(">I", sb, 4, len(sb))
+    size = max(sig_size, len(sb))
+    size += -size % 16
+    data[sig_off:sig_off + sig_size] = b"\0" * insert + sb + b"\0" * (size - len(sb))
+    struct.pack_into("<II", data, sigcmd + 8, sig_off + insert, size)
+    fileoff, = struct.unpack_from("<Q", data, seg + 40)
+    filesize = len(data) - fileoff
+    struct.pack_into("<Q", data, seg + 32, filesize + (-filesize % 0x4000))
+    struct.pack_into("<Q", data, seg + 48, filesize)
+
+
+def _insert_linkedit(data, n):
+    """在内嵌签名前插 n 个零字节，返回插入位置。"""
+    sig = _signature(data)
+    _write_signature(data, sig, sig[4], n)
+    return sig[2]
+
+
+def _der_len(n):
+    if n < 0x80:
+        return bytes([n])
+    raw = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([0x80 | len(raw)]) + raw
+
+
+def _der_items(buf):
+    """DER SET 的元素原始编码列表。"""
+    if buf[0] != 0x31:
+        raise ValueError("DER 权限不是 SET")
+    i, n = 2, buf[1]
+    if n & 0x80:
+        i, n = 2 + (n & 0x7F), int.from_bytes(buf[2:2 + (n & 0x7F)], "big")
+    out, end = [], i + n
+    while i < end:
+        j, m = i + 2, buf[i + 1]
+        if m & 0x80:
+            j, m = i + 2 + (m & 0x7F), int.from_bytes(buf[i + 2:i + 2 + (m & 0x7F)], "big")
+        out.append(bytes(buf[i:j + m]))
+        i = j + m
+    return out
+
+
+def entitlements(data):
+    """内嵌签名里的 XML 权限字典；没有返回 {}。"""
+    for _, blob in _signature(data)[4]:
+        if struct.unpack_from(">I", blob, 0)[0] == 0xFADE7171:
+            return plistlib.loads(bytes(blob[8:]))
+    return {}
+
+
+def add_entitlements(data, keys):
+    """给内嵌签名的 XML 与 DER 权限补布尔真值键（已有的跳过），并改 CodeDirectory 的对应特殊槽
+    （-5 XML、-7 DER）。返回补了哪些键。"""
+    sig = _signature(data)
+    blobs = sig[4]
+    xml = next((b for _, b in blobs if struct.unpack_from(">I", b, 0)[0] == 0xFADE7171), None)
+    if xml is None:
+        return []
+    ents = plistlib.loads(bytes(xml[8:]))
+    keys = [k for k in keys if k not in ents]
+    if not keys:
+        return []
+    ents.update({k: True for k in keys})
+    payload = plistlib.dumps(ents, fmt=plistlib.FMT_XML)
+    xml[:] = struct.pack(">II", 0xFADE7171, 8 + len(payload)) + payload
+    der = next((b for _, b in blobs if struct.unpack_from(">I", b, 0)[0] == 0xFADE7172), None)
+    if der is not None:
+        items = _der_items(der[8:])
+        for k in keys:
+            key = b"\x0c" + _der_len(len(k)) + k.encode()
+            body = key + b"\x01\x01\x01"
+            items.append(b"\x30" + _der_len(len(body)) + body)
+        body = b"".join(sorted(items))
+        payload = b"\x31" + _der_len(len(body)) + body
+        der[:] = struct.pack(">II", 0xFADE7172, 8 + len(payload)) + payload
+    for _, blob in blobs:
+        if struct.unpack_from(">I", blob, 0)[0] != 0xFADE0C02:
+            continue
+        hash_off, n_special = struct.unpack_from(">II", blob, 0x10)[0], struct.unpack_from(">I", blob, 0x18)[0]
+        hsize, htype = blob[0x24], blob[0x25]
+        for slot, b in ((5, xml), (7, der)):
+            if b is None:
+                continue
+            if slot > n_special:
+                raise ValueError("CodeDirectory 特殊槽不够")
+            blob[hash_off - slot * hsize:hash_off - (slot - 1) * hsize] = _hash(htype, bytes(b))[:hsize]
+    _write_signature(data, sig, blobs)
+    return keys
+
+
 def _hash(kind, chunk):
     if kind == 1:
         return hashlib.sha1(chunk).digest()
@@ -145,8 +431,39 @@ def _hash(kind, chunk):
     raise ValueError(f"未知 CodeDirectory 哈希类型 {kind}")
 
 
+CS_ADHOC = 0x2
+EMPTY_REQUIREMENTS = struct.pack(">III", 0xFADE0C01, 12, 0)
+EMPTY_CMS = struct.pack(">II", 0xFADE0B01, 8)
+
+
+def _make_adhoc(data, off, count):
+    """代码改过：Apple 的 CMS 签的是原 CodeDirectory，必然验不过（用户态 SecStaticCode 报 -67061，
+    securityd 拿它校验钥匙串访问控制 → apsd 等拒签）。改成 codesign 式 ad-hoc：CMS 换空壳、CD 置
+    CS_ADHOC、指定要求换空集（否则 "anchor apple" 要求对 ad-hoc 报 -67050）；内核侧照旧靠信任缓存。"""
+    req = None
+    for i in range(count):
+        typ, o = struct.unpack_from(">II", data, off + 12 + i * 8)
+        if typ == 2:
+            req = off + o
+            data[req:req + 12] = EMPTY_REQUIREMENTS
+        elif typ == 0x10000:
+            data[off + o:off + o + 8] = EMPTY_CMS
+    for i in range(count):
+        typ, o = struct.unpack_from(">II", data, off + 12 + i * 8)
+        cd = off + o
+        if struct.unpack_from(">I", data, cd)[0] != 0xFADE0C02:
+            continue
+        flags, hash_off, n_special = struct.unpack_from(">III", data, cd + 0xC)
+        struct.pack_into(">I", data, cd + 0xC, flags | CS_ADHOC)
+        hsize, htype = data[cd + 0x24], data[cd + 0x25]
+        if req is not None and n_special >= 2:
+            at = cd + hash_off - 2 * hsize
+            data[at:at + hsize] = _hash(htype, EMPTY_REQUIREMENTS)[:hsize]
+
+
 def rehash_macho(data):
-    """重算薄 Mach-O 内嵌签名的代码页哈希（页大小不变）；返回 [(cdhash20, 类型)]。"""
+    """重算薄 Mach-O 内嵌签名的代码页哈希（页大小不变），代码有变就转成 ad-hoc（见 _make_adhoc）；
+    返回 [(cdhash20, 类型)]。"""
     ncmds = _u32(data, 16)
     p = 32
     sig = None
@@ -161,12 +478,13 @@ def rehash_macho(data):
     magic, _, count = struct.unpack_from(">III", data, off)
     if magic != 0xFADE0CC0:
         raise ValueError("签名不是 SuperBlob")
-    out = []
+    out, changed, cds = [], False, []
     for i in range(count):
         typ, o = struct.unpack_from(">II", data, off + 12 + i * 8)
         cd = off + o
         if struct.unpack_from(">I", data, cd)[0] != 0xFADE0C02:
             continue
+        cds.append(cd)
         hash_off, = struct.unpack_from(">I", data, cd + 0x10)
         n_code, limit = struct.unpack_from(">II", data, cd + 0x1C)
         hsize, htype, page = data[cd + 0x24], data[cd + 0x25], data[cd + 0x27]
@@ -174,7 +492,14 @@ def rehash_macho(data):
         for k in range(n_code):
             start = k * step
             digest = _hash(htype, bytes(data[start:min(start + step, limit)]))[:hsize]
-            data[cd + hash_off + k * hsize:cd + hash_off + (k + 1) * hsize] = digest
+            slot = slice(cd + hash_off + k * hsize, cd + hash_off + (k + 1) * hsize)
+            if data[slot] != digest:
+                data[slot] = digest
+                changed = True
+    if changed:
+        _make_adhoc(data, off, count)
+    for cd in cds:
+        htype = data[cd + 0x25]
         length = struct.unpack_from(">I", data, cd + 4)[0]
         out.append((_hash(htype, bytes(data[cd:cd + length]))[:20], htype))
     return out
@@ -294,14 +619,21 @@ def dsc_resign(path, page_shift=12):
     return hashlib.sha256(new_cd).digest()[:20]
 
 
-def macho_rewrite(data):
-    """薄 arm64e Mach-O：改写指令、按需改标 arm64、重算签名。返回 (统计, cdhashes)。"""
+def macho_rewrite(data, aliases=None):
+    """薄 arm64e Mach-O：改写指令、按需改标 arm64、重算签名。aliases={已有权限: 要补的权限}
+    （目标内核认的名字不同时用）。返回 (统计, cdhashes)。"""
     total = {}
     for _, size, off in macho_sections(data):
         n = size // 4
         words = np.frombuffer(bytes(data[off:off + n * 4]), dtype=np.uint32).copy()
         merge(total, rewrite(words))
         data[off:off + n * 4] = words.tobytes()
+    if _u32(data, 12) == 2 and threaded_to_chained(data):
+        total["chained"] = 1
+    if aliases:
+        have = entitlements(data)
+        if add_entitlements(data, [v for k, v in aliases.items() if have.get(k)]):
+            total["entitlements"] = 1
     if as_arm64_process(data):
         total["arm64_process"] = 1
     return total, rehash_macho(data)

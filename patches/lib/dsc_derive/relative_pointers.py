@@ -12,7 +12,7 @@ v + (目标段增量 - 所在段增量)。`__swift5_typeref` 是混着符号引�
 """
 import struct
 
-from patches.device.n56.impl.rootfs.companion.relative_methods import Image, segment_deltas
+from patches.lib.dsc_derive.relative_methods import Image, segment_deltas
 
 SKIP = {"__text", "__stubs", "__stub_helper", "__cstring", "__objc_methname", "__objc_classname",
         "__objc_methtype", "__unwind_info", "__eh_frame", "__objc_methlist", "__la_symbol_ptr",

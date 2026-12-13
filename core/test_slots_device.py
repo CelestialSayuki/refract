@@ -7,6 +7,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+os.environ["REFRACT_DEVICE"] = "n56"   # 用例按 N56 的版本、分区与白名单写；core 模块导入时就绑定设备，必须在导入前固定，不跟 state/device 走
+
 from core import log, slots_cli, slots_device
 from core.ramdisk import Ramdisk
 from core.slots import VERSION_BY_BUILD

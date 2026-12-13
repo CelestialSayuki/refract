@@ -1,8 +1,8 @@
 // A8 (ARMv8.0) 用户态 LSE/LDAPR 模拟。从 handle_uncategorized 的 EL0 分支进入：
 // x19 = arm_saved_state64*，[sp,#0x24] = 已 copyin 的指令，x8/w9/CMP_W 是原路径要用的值。
 // CMP_W：原分支比较 UDF 常量用的寄存器（tvOS 16 J42d 是 w21，iPadOS 15 是 w20）。
-// LSE_EXT：另外模拟 CASP、LDAPUR/STLUR 族（RCPC2）、LDRAA/LDRAB（keysOff 下当 LDR），
-// 给 arm64e 改写后剩下的指令。
+// LSE_EXT：另外模拟 CASP、LDAPUR/STLUR 族（RCPC2）、LDRAA/LDRAB（keysOff 下当 LDR）、DIT 读写，
+// 给 arm64e 改写后剩下的指令。FP16_EMU：其余未认出的指令交给 fp16_emul.c 试标量半精度。
 // 内存访问用 LDAXR/STLXR 直接作用于用户地址；缺页由 copyio 恢复表里登记的区间交给 vm_fault，
 // 解决不了就跳 _lse_recover，回到原来的 SIGILL 路径。
 #ifndef CMP_W
@@ -64,6 +64,28 @@ _lse_entry:
     b .Lgo
 #ifdef LSE_EXT
 .Lclass_ext:
+    // DIT（ARMv8.4，corecrypto 读写）：A8 没有。读恒为已开（corecrypto 置位后读回校验，不符就 abort），写忽略
+    and w12, w0, #0xffffffe0
+    mov w13, #0x42a0
+    movk w13, #0xd53b, lsl #16      // MRS Xt, DIT
+    cmp w12, w13
+    b.ne .Ldit_msr
+    cmp x4, #31
+    b.eq .Lskip
+    mov x11, #0x1000000             // PSTATE.DIT
+    str x11, [x10, x4, lsl #3]
+    b .Lskip
+.Ldit_msr:
+    movk w13, #0xd51b, lsl #16      // MSR DIT, Xt
+    cmp w12, w13
+    b.eq .Lskip
+    mov w12, #0xf0ff
+    movk w12, #0xffff, lsl #16
+    and w12, w0, w12
+    mov w13, #0x405f
+    movk w13, #0xd503, lsl #16      // MSR DIT, #imm
+    cmp w12, w13
+    b.eq .Lskip
     mov w12, #0x7c00                // CASP：0 sz 0010000 L 1 Rs o0 11111 Rn Rt
     movk w12, #0xbfa0, lsl #16
     and w12, w0, w12
@@ -319,6 +341,7 @@ _lse_ll_end:
 61: cmp x4, #31                     // 其余：Rt <- old
     b.eq 62f
     str x12, [x10, x4, lsl #3]
+.Lskip:
 62: ldr x10, [x19, #0x108]
     add x10, x10, #4
     str x10, [x19, #0x108]
@@ -327,9 +350,20 @@ _lse_ll_end:
 _lse_done:
     nop                             // b handle_uncategorized 尾声（栈保护检查 + ret）
 
+#ifdef FP16_EMU
+.Lfail:                             // 标量半精度（fp16_emul.c）：处理了就 PC+4 返回
+    str x30, [sp, #0x10]
+    mov x0, x19
+    ldr w1, [sp, #0x44]
+    bl refract_fp16                 // ELF 符号无前导下划线
+    ldr x30, [sp, #0x10]
+    cbnz w0, .Lskip
+#endif
 .globl _lse_recover
-_lse_recover:
+_lse_recover:                       // LL/SC 区间缺页恢复：直接回 SIGILL 路径
+#ifndef FP16_EMU
 .Lfail:
+#endif
     ldp x8, x9, [sp], #0x20
     cmp w9, CMP_W
 .globl _lse_back

@@ -9,7 +9,7 @@ from pathlib import Path
 import struct
 
 from core.dyld_cache import DyldCache
-from patches.device.n56.impl.rootfs.companion.toolchain import setup
+from patches.lib.dsc_derive.toolchain import setup
 
 CACHE = 'System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64'
 DYLIB_COMMANDS = {0xc, 0x80000018, 0x8000001f, 0x20, 0x80000023}

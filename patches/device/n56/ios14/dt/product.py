@@ -18,7 +18,7 @@ from pathlib import Path
 
 from core.patch import Patch
 from core.tools import run
-from patches.device.n56.impl.dt.dt_patch import find_node_by_path, load_jsonc, remove_prop
+from patches.lib.devicetree import find_node_by_path, load_jsonc, remove_prop
 
 PROPERTIES = ("watch-companion",)
 

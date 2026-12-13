@@ -2,7 +2,7 @@
 from copy import deepcopy
 import plistlib
 
-from patches.device.n56.impl.kc.sn2400.port import compact_plist
+from patches.lib.kext_layout import compact_plist
 from patches.device.n56.impl.kc.vibration.transplant import intern_strings
 
 

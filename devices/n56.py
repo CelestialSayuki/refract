@@ -30,5 +30,5 @@ DEVICE = {
     # 覆盖 s1 前要快照下来的原机文件
     "donor_whitelist": "patches.device.n56.donor_whitelist",
 
-    "ramdisk": {"dir": "tools/SSHRD_Script/sshramdisk", "password": "alpine", "port": 2223},
+    "ramdisk": {"version": "12.5.8", "password": "alpine", "port": 2223},
 }

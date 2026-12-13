@@ -1,15 +1,36 @@
-"""Allocate same-version donor segments in the *current* classic KC's padding."""
+"""旧式 prelinked KC 的 kext 布局：在现有 KC 的填充区里分配 donor 段、核对 kext 头链、压紧 prelink plist。"""
 from operator import itemgetter
+import xml.etree.ElementTree as ET
 import re
 import struct
 
 import numpy as np
 
-from patches.device.n56.impl.kc.sn2400.port import check_region
-
 AGGREGATE_HOSTS = frozenset({'__PRELINK_TEXT', '__PLK_TEXT_EXEC', '__PRELINK_DATA'})
 MACH_MAGICS = (0xfeedfacf, 0xcffaedfe)
 LC_SEGMENT_64, LC_SEGMENT_SPLIT_INFO = 0x19, 0x1e
+
+
+def check_region(va, size, host_va, host_bytes, claims):
+    if va < host_va or va + size > host_va + len(host_bytes):
+        raise ValueError('region is not file-backed by its host segment')
+    for start, end, owner in claims:
+        if va < end and start < va + size:
+            raise ValueError(f'region is claimed by {owner}: {start:#x}..{end:#x}')
+    if any(host_bytes[va - host_va:va - host_va + size]):
+        raise ValueError('region is not zero padding')
+
+
+def compact_plist(xml):
+    root = ET.fromstring(xml)
+    for element in root.iter():
+        if element.tail and not element.tail.strip():
+            element.tail = None
+        if element.tag in ('dict', 'array', 'plist') and element.text and not element.text.strip():
+            element.text = None
+    out = ET.tostring(root, encoding='utf-8', short_empty_elements=False)
+    # 内核 OSUnserializeXML 只认 <true/> / <false/>，<true></true> 是语法错误（整份 prelink plist 作废）
+    return out.replace(b'<true></true>', b'<true/>').replace(b'<false></false>', b'<false/>')
 
 
 def _align64(value):

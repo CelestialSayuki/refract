@@ -49,7 +49,9 @@ class Obj:
                                   bind=info >> 4, type=info & 15, shndx=shndx, value=value))
 
 
-def compile_sources(sources, work, defines=None, cflags=()):
+def compile_sources(sources, work, defines=None, cflags=(), fp=False):
+    """fp=True 时去掉 -mgeneral-regs-only（调用方须保证所在上下文能用浮点寄存器）。"""
+    base = [f for f in CFLAGS if not (fp and f == "-mgeneral-regs-only")]
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     flags = [f"-D{k}" if v is None else f"-D{k}={v}" for k, v in (defines or {}).items()]
@@ -57,7 +59,7 @@ def compile_sources(sources, work, defines=None, cflags=()):
     for src in map(Path, sources):
         out = work / (src.name + ".o")
         lang = ["-x", "assembler-with-cpp"] if src.suffix == ".S" else []
-        run([_compiler(), *CFLAGS, *cflags, *flags, *lang, "-c", str(src), "-o", str(out)])
+        run([_compiler(), *base, *cflags, *flags, *lang, "-c", str(src), "-o", str(out)])
         objs.append(Obj(out))
     return objs
 

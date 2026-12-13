@@ -78,19 +78,27 @@ def copy_wifi(ipsw, dest, work):
         dmg.detach(mountpoint)
 
 
-def decrypt_iboot(ipsw, gaster, patcher, out=OUT):
-    """解密 iBSS/iBEC 并给 iBSS 打补丁。设备需处于 DFU（密钥由设备 AES 引擎解开）。"""
-    dest = out / 'extracted/n56ap_ios12'
-    dest.mkdir(parents=True, exist_ok=True)
+def decrypt_iboot(ipsw, gaster, patcher, model, ibss_out, ibec_out):
+    """解密原机 iBSS/iBEC 并给 iBSS 打补丁。设备需处于 DFU（密钥由设备 AES 引擎解开）。
+
+    文件名按 BuildManifest 里本机型（DeviceClass）的条目取。"""
+    import plistlib
+    with zipfile.ZipFile(ipsw) as archive:
+        manifest = plistlib.loads(archive.read('BuildManifest.plist'))
+    identity = next(i for i in manifest['BuildIdentities'] if i['Info'].get('DeviceClass') == model)
+    member = {k: identity['Manifest'][k]['Info']['Path'] for k in ('iBSS', 'iBEC')}
+    ibss_out, ibec_out = Path(ibss_out), Path(ibec_out)
+    for path in (ibss_out, ibec_out):
+        path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        ibss = extract_member(ipsw, 'Firmware/dfu/iBSS.n56.RELEASE.im4p', work)
-        ibec = extract_member(ipsw, 'Firmware/dfu/iBEC.n56.RELEASE.im4p', work)
+        ibss = extract_member(ipsw, member['iBSS'], work)
+        ibec = extract_member(ipsw, member['iBEC'], work)
         run(gaster, 'pwn')
         run(gaster, 'decrypt', ibss, work / 'iBSS.dec')
-        run(gaster, 'decrypt', ibec, dest / 'iBEC.n56.dec')
-        subprocess.run([str(patcher), str(work / 'iBSS.dec'), str(dest / 'iBSS.n56.patched')], check=False)
-        if not (dest / 'iBSS.n56.patched').exists():
+        run(gaster, 'decrypt', ibec, ibec_out)
+        subprocess.run([str(patcher), str(work / 'iBSS.dec'), str(ibss_out)], check=False)
+        if not ibss_out.exists():
             raise SystemExit('iBoot64Patcher 未生成 iBSS')
 
 

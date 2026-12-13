@@ -11,7 +11,7 @@ import struct
 def objc_cache_bindings(data):
     """Bind classes and metaclasses to libobjc's initial method cache, as on 14."""
     from runtime_libraries import commands, segments, DYLIB_COMMANDS
-    from patches.device.n56.impl.rootfs.companion.relative_methods import Image
+    from patches.lib.dsc_derive.relative_methods import Image
 
     image = Image(data)
     classes = set()
