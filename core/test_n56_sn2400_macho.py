@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from patches.device.n56.impl.kc.sn2400 import macho
+from patches.device.t7000.impl.kc.sn2400 import macho
 
 
 class NmBinaryTests(unittest.TestCase):

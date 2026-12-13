@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from core.patch import Patch
-from patches.device.n56.impl.dt.dt_patch import patch_native
+from patches.device.t7000.impl.dt.dt_patch import patch_native
 
 
 class DeviceTree(Patch):

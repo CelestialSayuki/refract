@@ -2,7 +2,7 @@
 
 设备 `n56`：N56AP / iPhone7,1，A8（T7000）。原机系统 iOS 12.5.8（16H88），新系统装在 s1 之外的独立 System / Data 卷上，原机 12 保留可启动。
 
-默认从干净 J96 内核重建 KC，同时生成 iBSS、iBEC、DeviceTree、TrustCache 五个启动镜像。补丁在 `patches/device/n56/`：跨系统共用的算法与设备资源放在根下，各系统的放在 `ios<版本>/`。
+默认从干净 J96 内核重建 KC，同时生成 iBSS、iBEC、DeviceTree、TrustCache 五个启动镜像。补丁在 `patches/device/t7000/`：跨系统共用的算法与设备资源放在根下，各系统的放在 `ios<版本>/`。
 
 ## 共同准备
 
@@ -107,7 +107,7 @@ sudo python3 refract.py all --system new:16
 | 功能 | KC patch ID | 自动带入 |
 | --- | --- | --- |
 | `pmu` | `kc.pmu_d2186` | 基础 KC |
-| `touch` | `kc.mt_n56` | PMU、Chestnut |
+| `touch` | `kc.touch` | PMU、Chestnut |
 | `charging` | `kc.sn2400` | PMU |
 | `chestnut` | `kc.chestnut_kext` | 基础 KC |
 | `wifi` | `kc.wifi` | 基础 KC |

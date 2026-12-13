@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from patches.device.n56.ios13.rootfs.finish import RootfsFinish
+from patches.device.t7000.ios13.rootfs.finish import RootfsFinish
 from patches.lib.systembag import DataBCleanupError, _wipe_data_b
 
 
@@ -62,7 +62,7 @@ class DataBRecoveryTests(unittest.TestCase):
         sb = bytearray(4096)
         sb[NAME_OFF:NAME_OFF + 5] = b"DataB"
         with mock.patch("core.apfs.Apfs.volumes", return_value=[(5, 0, sb)]), \
-                mock.patch("patches.device.n56.ios13.rootfs.finish.wipe_slice") as wipe, \
+                mock.patch("patches.device.t7000.ios13.rootfs.finish.wipe_slice") as wipe, \
                 mock.patch("core.slots.mutate"):
             RootfsFinish._recreate_data_b(ctx)
         wipe.assert_called_once_with(ctx, ctx.ssh, 5)
@@ -70,7 +70,7 @@ class DataBRecoveryTests(unittest.TestCase):
     def test_recreate_rejects_mismatched_device_volume(self):
         ctx = FakeCtx(FakeSsh())
         with mock.patch("core.apfs.Apfs.volumes", return_value=[(5, 0, bytes(4096))]), \
-                mock.patch("patches.device.n56.ios13.rootfs.finish.wipe_slice") as wipe:
+                mock.patch("patches.device.t7000.ios13.rootfs.finish.wipe_slice") as wipe:
             with self.assertRaises(SystemExit):
                 RootfsFinish._recreate_data_b(ctx)
         wipe.assert_not_called()

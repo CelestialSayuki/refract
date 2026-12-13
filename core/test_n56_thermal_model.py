@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from patches.device.n56.impl.rootfs.thermal import inline
+from patches.device.t7000.impl.rootfs.thermal import inline
 
 
 @unittest.skipUnless(sys.platform == "darwin" or shutil.which("clang"),

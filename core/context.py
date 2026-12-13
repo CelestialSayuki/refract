@@ -232,7 +232,17 @@ class Context:
 
     def rootfs_dmg(self, kind):
         """rootfs DMG：优先用 ipsw/cache/，否则从 IPSW 提取到该目录。"""
-        entry = self.t.get("source_profiles", {}).get(kind, {}).get("rootfs_entry")
+        profile = self.t.get("source_profiles", {}).get(kind, {})
+        entry = profile.get("rootfs_entry")
+        if not entry and profile.get("device_class"):
+            # 没写死 DMG 文件名时按 BuildManifest 里该机型的 OS 项取
+            with zipfile.ZipFile(self.ipsw_input(kind)) as archive:
+                manifest = plistlib.loads(archive.read("BuildManifest.plist"))
+            if manifest["ProductBuildVersion"] != profile["build"]:
+                log.die(f"{kind} 需要 build {profile['build']}，IPSW 是 {manifest['ProductBuildVersion']}")
+            entry = next(item["Manifest"]["OS"]["Info"]["Path"]
+                         for item in manifest["BuildIdentities"]
+                         if item["Info"]["DeviceClass"].lower() == profile["device_class"])
         if not entry:
             log.die(f"{kind} profile 未声明 rootfs_entry")
         donor_key = kind + "_rootfs_dmg"
@@ -285,6 +295,8 @@ class Context:
         return self.mount_rootfs(self.t["userland"])
 
     def mount_rootfs(self, kind):
+        # rootfs_alias：补丁里按角色名（如 n66）取 rootfs，实际换成同角色的别台机型（如 N61 取 4.7" 的 n71）
+        kind = self.t.get("rootfs_alias", {}).get(kind, kind)
         with self._mount_lock:
             return self._mount_rootfs(kind)
 

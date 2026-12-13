@@ -5,9 +5,9 @@ from pathlib import Path
 from unittest import mock
 
 from core import iosbuild
-from patches.device.n56.ios14.impl.kc import sep_endpoint, sep_rpc
-from patches.device.n56.impl.kc import mesa_bridge
-from patches.device.n56.ios15.impl.kc import mesa_bridge as mesa15
+from patches.device.t7000.ios14.impl.kc import sep_endpoint, sep_rpc
+from patches.device.t7000.impl.kc import mesa_bridge
+from patches.device.t7000.ios15.impl.kc import mesa_bridge as mesa15
 
 
 class StopCompile(Exception):

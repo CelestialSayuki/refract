@@ -18,7 +18,7 @@ WHITELIST = {
         "usr/local/standalone/firmware/Baseband/Mav10",
         # 蓝牙工具（bluetooth_userland）
         "usr/sbin/BlueTool",
-        # 触摸与机型文件（n56_model_files 的 N61 版）
+        # 触摸与机型文件（model_files 的 N61 版）
         "usr/share/firmware/multitouch/N61.mtprops",
         "System/Library/LaunchDaemons/com.apple.jetsamproperties.N61.plist",
         "System/Library/Frameworks/MediaToolbox.framework/N61",

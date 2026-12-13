@@ -17,15 +17,16 @@ patches/
   lib/                   工具库（不注册补丁）：内核 Mach-O 读取、KC 打包、kext 布局与 KC 扩容、代码洞、LSE 陷入模拟、设备树 jsonc、dyld cache 编辑与 DSC 库派生、arm64e 改写、palera1n/Cydia 上游包、systembag
   shared/                跨设备、跨系统的补丁（如 set_roles、kernelcache、apticket）
   system/<系统>/         某系统、与设备无关（如 system/ios15 的越狱用户态与 launchd 合成器）
-  device/<设备>/         某设备、与系统无关：原机材料、移植算法、donor 白名单
-  device/<设备>/<系统>/  设备 × 系统：内核移植、该系统上的设备适配；ios15/hooks.py 是 15 插进通用流程的步骤
+  device/<SoC>/          同 SoC 多机型共用（t7000 = A8：N56、N61）：移植算法与补丁；机型数值在 models/<机型>.py，适配同 SoC 新机型先加这个文件
+  device/<设备>/         某设备、与系统无关：只放机型自己的东西（如 donor 白名单、机型文件）
+  device/<SoC>/<系统>/   SoC × 系统：内核移植、该系统上的设备适配；ios15/hooks.py 是 15 插进通用流程的步骤
 state/<设备>/            本机状态：分区记录、IM4M、donor 快照、LLB 备份（不进 Git）
 docs/<设备>/             设备文档（README.md）与各系统结论（<版本>.md）
 ```
 
 ## 补丁组
 
-补丁组目录按 `kc/`、`dt/`、`rootfs/` 分层放注册叶子（`Patch` 子类），`impl/` 放实现。目标只加载 `patch_groups` 列出的组，按 `shared` → `system/<系统>` → `device/<设备>` → `device/<设备>/<系统>` 组合（没有的组不写），同名 impl 脚本取后面的组。补丁放在能放的最通用的一层：不依赖本机材料与 donor 的进 `shared` 或 `system`，只和机型有关的进 `device/<设备>`，两者都绑的才进组合层。补丁 ID 按功能命名（如 `kc.audio`），依赖与顺序由 `requires`、`after` 描述；共享组里的补丁只适用部分系统时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
+补丁组目录按 `kc/`、`dt/`、`rootfs/` 分层放注册叶子（`Patch` 子类），`impl/` 放实现。目标只加载 `patch_groups` 列出的组，按 `shared` → `system/<系统>` → `device/<SoC>` → `device/<设备>` → `device/<SoC>/<系统>` 组合（没有的组不写），同名 impl 脚本取后面的组。补丁放在能放的最通用的一层：不依赖本机材料与 donor 的进 `shared` 或 `system`，只和机型有关的进 `device/<设备>`，两者都绑的才进组合层。补丁 ID 按功能命名（如 `kc.audio`），依赖与顺序由 `requires`、`after` 描述；共享组里的补丁只适用部分系统时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
 
 实现要定位仓库根目录时向上找 `core/target.py`，不要写死 `parents[N]`，目录挪动时才不会断。
 

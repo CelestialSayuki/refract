@@ -8,7 +8,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from patches.device.n56.impl.inputs import generate as generate_inputs, outputs_for
+from patches.device.t7000.impl.inputs import generate as generate_inputs, outputs_for
 
 IOS15 = outputs_for("n61")
 

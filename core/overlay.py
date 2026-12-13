@@ -74,10 +74,14 @@ class SourceOverlay(Patch):
             log.die(f"{item.op} 不能使用 device copy")
         return f'src="{source}"; dst="{dest}"; test -e "$src"; {operation}'
 
+    def items_for(self, ctx):
+        """随机型改写条目的补丁覆盖此方法；默认就是 items。"""
+        return self.items
+
     def apply(self, ctx, art=None):
         ssh = ctx.ssh
         ssh.mount(ctx.t["mounts"]["system_b"], self.mount)
-        for item in self.items:
+        for item in self.items_for(ctx):
             kind, profile, path = parse_source(item.source)
             dest = self.mount + "/" + item.dest
             log.log(f"  {item.op}: {item.source} → /{item.dest}")

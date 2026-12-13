@@ -1,6 +1,7 @@
 """覆盖 s1 前的快照必须包含流水线要从原机系统读的每个文件（否则覆盖后再也读不到）。不需要设备。"""
 import importlib
 import unittest
+from types import SimpleNamespace
 
 from core import patch as pm
 from core import target
@@ -12,10 +13,12 @@ class DonorWhitelistTests(unittest.TestCase):
         for device in target.devices():
             covers = importlib.import_module(target.device(device)["donor_whitelist"]).covers
             for name in target.versions(device).values():
-                sel = pm.select(load_target(name))
+                loaded = load_target(name)
+                ctx = SimpleNamespace(t=loaded, mount_rootfs=lambda profile: "/nonexistent")
+                sel = pm.select(loaded)
                 sources = {item.source.split(":", 1)[1]
                            for patch in sel["rootfs"] + sel.get("kc", [])
-                           for item in getattr(patch, "items", ())
+                           for item in (patch.items_for(ctx) if hasattr(patch, "items_for") else getattr(patch, "items", ()))
                            if item.source.startswith("device_s1:")}
                 with self.subTest(target=name):
                     self.assertEqual(sorted(p for p in sources if not covers(p)), [],

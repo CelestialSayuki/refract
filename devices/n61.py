@@ -19,7 +19,6 @@ DEVICE = {
     "charger": "SN2400",
     # 蓝牙产品类型（BCM_4350C2 组，身份字节取自本机 12.5.8 bcm4350 配置表）
     "bluetooth_product_type": "172a43569a472d69a2e455635e5592b4c42ab4d1",
-    "wifi_firmware": "tempranillo",
     "memory": {"base": 0x800000000, "size": 0x40000000},
 
     "native": {

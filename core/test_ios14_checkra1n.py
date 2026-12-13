@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from patches.device.n56.ios14.impl.rootfs import checkra1n
+from patches.device.t7000.ios14.impl.rootfs import checkra1n
 
 
 class Checkra1nHelperTests(unittest.TestCase):

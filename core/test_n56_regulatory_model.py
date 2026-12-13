@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from core import iosbuild
 from core.tools import run
-from patches.device.n56.impl.rootfs.regulatory_model import reader
+from patches.device.t7000.impl.rootfs.regulatory_model import reader
 
 
 class Context:

@@ -22,17 +22,37 @@ N56 = 'iPhone_5.5_12.5.8_16H88_Restore.ipsw'
 N66 = 'iPhone_5.5_13.7_17H35_Restore.ipsw'
 J96 = 'iPad_64bit_TouchID_13.7_17H35_Restore.ipsw'
 N56_ROOTFS = '038-87140-057.dmg'
+N61 = 'iPhone_4.7_12.5.8_16H88_Restore.ipsw'
+N61_ROOTFS = '038-87263-058.dmg'
 WIFI = 'usr/share/firmware/wifi/C-4345__s-B1'
 WIFI_FILES = ('barbera.trx', 'barbera.clmb', 'barbera.txcb')
-OUTPUTS = (
-    'extracted/n56ap_ios12/kernelcache.release.iphone7.decompressed',
-    'extracted/n56ap_ios12/DeviceTree.n56ap.jsonc',
+BOARD_WIFI_PREFIX = {'n56': 'barbera', 'n61': 'tempranillo'}
+
+
+def wifi_dir(board):
+    """原机 B1 固件在 derived 下的目录：N56 保持旧位置，N61 放 wifi/n61。"""
+    return 'wifi/C-4345__s-B1' if board == 'n56' else f'wifi/{board}/C-4345__s-B1'
+
+
+def native_outputs(board):
+    board = board.lower()
+    if board not in BOARD_WIFI_PREFIX:
+        raise ValueError(f'unsupported native board: {board}')
+    prefix = BOARD_WIFI_PREFIX[board]
+    return (
+        f'extracted/{board}ap_ios12/kernelcache.release.iphone7.decompressed',
+        f'extracted/{board}ap_ios12/DeviceTree.{board}ap.jsonc',
+        *(f"{wifi_dir(board)}/{name.replace('barbera', prefix)}" for name in WIFI_FILES),
+    )
+
+
+SHARED_OUTPUTS = (
     'extracted/n66ap_ios13/kernelcache.release.n66.decompressed',
     'extracted/n66ap_ios13/DeviceTree.n66ap.jsonc',
     'extracted/j96ap_ios13/kernelcache.release.ipad5',
     'extracted/j96ap_ios13/038-68261-036.dmg.trustcache',
-    *(f'wifi/C-4345__s-B1/{name}' for name in WIFI_FILES),
 )
+OUTPUTS = native_outputs('n56') + SHARED_OUTPUTS
 
 
 def run(*cmd):
@@ -66,14 +86,15 @@ def make_devicetree(ipsw, member, dest, work):
         subprocess.run([str(DT_PARSE), str(binary)], stdout=f, check=True)
 
 
-def copy_wifi(ipsw, dest, work):
-    image = extract_member(ipsw, N56_ROOTFS, work)
-    mountpoint = work / 'n56-rootfs'
+def copy_wifi(ipsw, dest, work, rootfs_entry=N56_ROOTFS, prefix='barbera'):
+    image = extract_member(ipsw, rootfs_entry, work)
+    mountpoint = work / 'native-rootfs'
     source = Path(dmg.attach(image, mountpoint))
     try:
         dest.mkdir(parents=True, exist_ok=True)
         for name in WIFI_FILES:
-            shutil.copyfile(source / WIFI / name, dest / name)
+            native = name.replace('barbera', prefix)
+            shutil.copyfile(source / WIFI / native, dest / native)
     finally:
         dmg.detach(mountpoint)
 
@@ -110,28 +131,36 @@ def decrypt_iboot(ipsw, gaster, patcher, model, ibss_out, ibec_out):
             raise SystemExit('iBoot64Patcher 未生成 iBSS')
 
 
-def generate(n56, n66, j96, out=OUT):
+def generate(native, n66, j96, out=OUT, native_board='n56', rootfs_entry=None):
+    native_board = native_board.lower()
+    if native_board not in BOARD_WIFI_PREFIX:
+        raise ValueError(f'unsupported native board: {native_board}')
+    rootfs_entry = rootfs_entry or (N56_ROOTFS if native_board == 'n56' else N61_ROOTFS)
     extracted = out / 'extracted'
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        make_kernel(n56, 'kernelcache.release.iphone7', extracted / 'n56ap_ios12/kernelcache.release.iphone7.decompressed', work)
-        make_devicetree(n56, 'Firmware/all_flash/DeviceTree.n56ap.im4p', extracted / 'n56ap_ios12/DeviceTree.n56ap.jsonc', work)
+        native_dir = extracted / f'{native_board}ap_ios12'
+        make_kernel(native, 'kernelcache.release.iphone7', native_dir / 'kernelcache.release.iphone7.decompressed', work)
+        make_devicetree(native, f'Firmware/all_flash/DeviceTree.{native_board}ap.im4p', native_dir / f'DeviceTree.{native_board}ap.jsonc', work)
         make_kernel(n66, 'kernelcache.release.n66', extracted / 'n66ap_ios13/kernelcache.release.n66.decompressed', work)
         make_devicetree(n66, 'Firmware/all_flash/DeviceTree.n66ap.im4p', extracted / 'n66ap_ios13/DeviceTree.n66ap.jsonc', work)
         copy_member(j96, 'kernelcache.release.ipad5', extracted / 'j96ap_ios13/kernelcache.release.ipad5', work)
         copy_member(j96, 'Firmware/038-68261-036.dmg.trustcache', extracted / 'j96ap_ios13/038-68261-036.dmg.trustcache', work)
-        copy_wifi(n56, out / 'wifi/C-4345__s-B1', work)
+        copy_wifi(native, out / wifi_dir(native_board), work, rootfs_entry, BOARD_WIFI_PREFIX[native_board])
 
 
 def main():
     ipsw = REPO / 'ipsw'
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--n56-ipsw', type=Path, default=ipsw / N56)
+    parser.add_argument('--native-board', choices=tuple(BOARD_WIFI_PREFIX), default='n56')
+    parser.add_argument('--native-ipsw', type=Path, default=None, help='所选板的原机 12.5.8 IPSW（默认 N56 用 --n56-ipsw，N61 用 ipsw/ 下的 iPhone_4.7）')
     parser.add_argument('--n66-ipsw', type=Path, default=ipsw / N66)
     parser.add_argument('--j96-ipsw', type=Path, default=ipsw / J96)
     parser.add_argument('--out', type=Path, default=OUT)
     args = parser.parse_args()
-    generate(args.n56_ipsw, args.n66_ipsw, args.j96_ipsw, args.out)
+    native = args.native_ipsw or (args.n56_ipsw if args.native_board == 'n56' else ipsw / N61)
+    generate(native, args.n66_ipsw, args.j96_ipsw, args.out, args.native_board)
     print('derived inputs ready:', args.out.resolve())
 
 
