@@ -17,6 +17,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 | 功能 | 说明 |
 | --- | --- |
 | 显示与触摸 | 横屏由 SkyLight 内部合成，触摸翻译成指针、滚动、右键 |
+| Safari / 网页 | 网页加载、JavaScript 与 HTTPS 正常；JavaScriptCore 的 Gigacage（80–96 GB 保留映射）放不进 64 GB 用户 VA，在 DSC 里关掉（等价 `GIGACAGE_ENABLED=0`） |
 | Wi-Fi、蓝牙 | 蓝牙键盘配对可用 |
 | 音频、摄像头 | 麦克风录音要 GUI 用户身份并授权（TCC） |
 | Touch ID | 录入、验密、解锁 |
@@ -79,6 +80,7 @@ ipsw/UniversalMac_12.6_21G115_Restore.ipsw           # macOS 用户态
 
 用户态（`patches/system/macos12/impl/rootfs`、`patches/device/t7001/macos12/impl/rootfs`）：
 
+- `gigacage.py`：JavaScriptCore 的 `shouldBeEnabled()` 直接返回 false（等价 `GIGACAGE_ENABLED=0`），不申请 80–96 GB 的 Gigacage 虚拟保留区。macOS 默认大 Gigacage 的 `mmap` 在 iOS 15 内核的 36-bit 用户 VA（64 GB）下必然 ENOMEM，WebContent 启动即 BRK（Safari 打不开网页）。
 - `kernelmanagerd.py`：只留 bundle id → 路径的查询，与 iPadOS 的 driverkitd 并存；`IOStorageFamily.kext` 的资源保留在系统卷里。
 - `akd_identity.py`：akd 对 Apple ID 服务器报 `J81AP`（弱依赖 dylib，配置在 `/private/var/db/refract-akd-identity.plist`）。
 - `apsd.py`：给 apsd 插弱依赖 `refract-apsid.dylib`（见"iPad 激活栈"）。

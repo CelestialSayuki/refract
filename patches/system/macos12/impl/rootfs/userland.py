@@ -21,7 +21,7 @@ from pathlib import Path
 
 from core import decmpfs, log
 from patches.lib import arm64e
-from patches.system.macos12.impl.rootfs import akd_identity, apsd, biometrickit, coremedia, fips, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock
+from patches.system.macos12.impl.rootfs import akd_identity, apsd, biometrickit, coremedia, fips, gigacage, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock
 
 DYLD = "System/Library/dyld"
 DSC = "dyld_shared_cache_arm64e"
@@ -116,7 +116,7 @@ def _dsc(src, out, extra=()):
 
 def _dsc_modules(extra):
     """DSC 补丁模块：系统层的，加设备层的（ports 的 dsc_patches）。apply 都是 patch_words，已打过的跳过。"""
-    return [skylight, metal, coremedia, *(importlib.import_module(m) for m in extra)]
+    return [skylight, metal, coremedia, gigacage, *(importlib.import_module(m) for m in extra)]
 
 
 def _dsc_names(src):
