@@ -21,7 +21,8 @@ PORTS = {
                          "patches.device.t7001.macos12.impl.rootfs.oscar",
                          "patches.device.t7001.macos12.impl.rootfs.ios_activation"],
         "dsc_patches": ["patches.device.t7001.macos12.impl.rootfs.metal_compiler",
-                        "patches.device.t7001.macos12.impl.rootfs.native_rotation"],
+                        "patches.device.t7001.macos12.impl.rootfs.native_rotation",
+                        "patches.device.t7001.macos12.impl.rootfs.nanozone"],
         "bases": {"dt": "dt.base", "kc": "kc.j81_clean"},
         "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],
         # 15.8.8 T7000 内核不建 commpage 文本页（pmap_create_sharedpages 文本出参恒 0），PFZ 无处可放
