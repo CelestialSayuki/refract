@@ -1394,7 +1394,8 @@ function bootEntries(){
  for(const id of sortedIds()){
   const r=VS.systems[id],b=r.boot;
   const state=!r.installed?t('sys.'+r.install_status):!b?t('boot.unbuilt'):b.stale?t('boot.stale'):t('boot.built');
-  list.push({key:id,label:'iOS '+r.os_version,name:id+' · iOS '+r.os_version,ok:r.bootable,
+  const os=(r.version.startsWith('macos')?'macOS ':'iOS ')+r.os_version;
+  list.push({key:id,label:os,name:id+' · '+os,ok:r.bootable,
    meta:[id,'s'+r.system+'/s'+r.data,r.config.jailbreak_mode,state].filter(Boolean).join(' · ')});
  }
  return list;
@@ -1884,7 +1885,7 @@ const VT={
  sysHint:"新建在顶部下拉，配置在选项里改。装好的系统不能换分区：要改成覆盖 s1s2 安装，删除后重新新建。",
  confirmBoot:"启动会重新发送启动链，设备需进入 DFU。继续？",confirmDelete:"删除 {id}：设备上的 s{sys}、s{data} 会被删除（s1 只清空），记录和启动包一起删。不可撤销，继续？",
  tOrphans:"设备上未记录的系统",cSystemVol:"System 卷",cDataVol:"Data 卷",adopt:"认领",orphanHint:"这些卷没有对应记录（比如旧版本装的）。认领时会检查版本并写入系统编号。",
- confirmAdopt:"认领 iOS {v}：检查 System 版本，并在 Data 卷写入系统编号。继续？",
+ confirmAdopt:"认领 {v}：检查 System 版本，并在 Data 卷写入系统编号。继续？",
  tSlices:"分区明细",cSlice:"分区",cVolume:"设备上的卷",cBelongs:"属于",cContent:"实际内容",empty:"（空）",format:"格式化",needDonor:"覆盖原机 12 System 前必须先完成 donor 快照",
  confirmFormat:"确认清空 {s} 的全部内容？此操作不可撤销。",sliceHint:"分区跟着系统分配和删除，只有 s1、s2 能单独格式化。",
  tDevice:"设备与 donor 快照",rebind:"改绑",deviceUnbound:"未绑定（连接设备后自动绑定）",rebindConfirm:"把记录切换到当前连接的设备？原快照保留。",donorOk:"donor 快照可用",donorNo:"donor 快照不可用",
@@ -1899,7 +1900,7 @@ const VT={
  sysHint:"Create systems from the top menu; change settings in Options. An installed system can't change partitions: to switch to overwrite s1/s2 install, delete it and create it again.",
  confirmBoot:"Boot re-sends the boot chain; the device must be in DFU. Continue?",confirmDelete:"Delete {id}: removes s{sys} and s{data} from the device (s1 is only wiped), plus its record and boot files. This can't be undone. Continue?",
  tOrphans:"Unrecorded systems on the device",cSystemVol:"System volume",cDataVol:"Data volume",adopt:"Adopt",orphanHint:"These volumes have no record (e.g. installed by an older version). Adopting checks the version and writes a system ID.",
- confirmAdopt:"Adopt iOS {v}: checks the System version and writes the system ID on Data. Continue?",
+ confirmAdopt:"Adopt {v}: checks the System version and writes the system ID on Data. Continue?",
  tSlices:"Partition details",cSlice:"Partition",cVolume:"Volume on device",cBelongs:"Belongs to",cContent:"Content",empty:"(empty)",format:"Format",needDonor:"A donor snapshot is required before overwriting the stock iOS 12 System",
  confirmFormat:"Erase all content of {s}? This cannot be undone.",sliceHint:"Partitions are assigned and removed with systems. Only s1 and s2 can be formatted here.",
  tDevice:"Device and donor snapshot",rebind:"Rebind",deviceUnbound:"Not bound (binds automatically when a device connects)",rebindConfirm:"Switch the record to the connected device? The old snapshot is kept.",donorOk:"donor snapshot ready",donorNo:"no donor snapshot",
@@ -1914,7 +1915,7 @@ const VT={
  sysHint:"新建在頂部下拉選單，設定在選項裡改。已安裝的系統不能換分區：要改成覆蓋 s1s2 安裝，刪除後重新新建。",
  confirmBoot:"啟動會重新發送啟動鏈，裝置需進入 DFU。繼續？",confirmDelete:"刪除 {id}：裝置上的 s{sys}、s{data} 會被刪除（s1 只清空），記錄和啟動包一起刪除。無法復原，繼續？",
  tOrphans:"裝置上未記錄的系統",cSystemVol:"System 卷",cDataVol:"Data 卷",adopt:"認領",orphanHint:"這些卷沒有對應記錄（例如舊版本安裝的）。認領時會檢查版本並寫入系統編號。",
- confirmAdopt:"認領 iOS {v}：檢查 System 版本，並在 Data 卷寫入系統編號。繼續？",
+ confirmAdopt:"認領 {v}：檢查 System 版本，並在 Data 卷寫入系統編號。繼續？",
  tSlices:"分區明細",cSlice:"分區",cVolume:"裝置上的卷",cBelongs:"屬於",cContent:"實際內容",empty:"（空）",format:"格式化",needDonor:"覆寫原機 12 System 前必須先完成 donor 快照",
  confirmFormat:"確認清空 {s} 的全部內容？此操作無法復原。",sliceHint:"分區隨系統分配和刪除，只有 s1、s2 能單獨格式化。",
  tDevice:"裝置與 donor 快照",rebind:"改綁",deviceUnbound:"未綁定（連接裝置後自動綁定）",rebindConfirm:"把記錄切換到目前連接的裝置？原快照保留。",donorOk:"donor 快照可用",donorNo:"donor 快照不可用",
@@ -1929,7 +1930,7 @@ const VT={
  sysHint:"新規作成は上部のメニュー、設定はオプションで変更します。インストール済みのシステムはパーティションを変更できません。s1s2 上書きインストールにするには、削除してから作り直してください。",
  confirmBoot:"起動はブートチェーンを再送します。デバイスは DFU である必要があります。続けますか？",confirmDelete:"{id} を削除：デバイスの s{sys}、s{data} を削除し（s1 は消去のみ）、記録と起動ファイルも削除します。元に戻せません。続けますか？",
  tOrphans:"記録のないシステム",cSystemVol:"System ボリューム",cDataVol:"Data ボリューム",adopt:"引き取る",orphanHint:"記録のないボリュームです（旧バージョンで入れたものなど）。引き取るとバージョンを確認し、システム番号を書き込みます。",
- confirmAdopt:"iOS {v} を引き取ります：System のバージョンを確認し、Data にシステム番号を書き込みます。続けますか？",
+ confirmAdopt:"{v} を引き取ります：System のバージョンを確認し、Data にシステム番号を書き込みます。続けますか？",
  tSlices:"パーティション詳細",cSlice:"パーティション",cVolume:"デバイス上のボリューム",cBelongs:"所属",cContent:"実際の内容",empty:"（空）",format:"フォーマット",needDonor:"純正 iOS 12 の System を上書きする前に donor スナップショットが必要です",
  confirmFormat:"{s} の内容をすべて消去しますか？元に戻せません。",sliceHint:"パーティションはシステムと一緒に割り当て・削除されます。単独でフォーマットできるのは s1 と s2 だけです。",
  tDevice:"デバイスと donor スナップショット",rebind:"再バインド",deviceUnbound:"未バインド（デバイス接続時に自動バインド）",rebindConfirm:"記録を接続中のデバイスに切り替えますか？元のスナップショットは残ります。",donorOk:"donor スナップショットあり",donorNo:"donor スナップショットなし",
@@ -2066,7 +2067,7 @@ function vrender(){
    h('td',{class:'mono'},'s'+n+' · '+name+' · '+VS.versions[v].label),
    h('td',null,h('span',{class:'sel'},sel)),
    h('td',{class:'vacts'},vbtn(vt('adopt'),()=>vact({action:'adopt',version:v,system:'s'+n,data:'s'+sel.value},
-    [vt('adopt')+' · s'+n,vt('confirmAdopt',{v:VS.versions[v].os_version}),'edit']),!dataVols.length)));
+    [vt('adopt')+' · s'+n,vt('confirmAdopt',{v:(v.startsWith('macos')?'macOS ':'iOS ')+VS.versions[v].os_version}),'edit']),!dataVols.length)));
  }));
  // 分区明细（只读）；只有 s1/s2 原机分区保留格式化
  $('slices').replaceChildren(...VS.slices.map(row=>{
