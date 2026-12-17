@@ -5,8 +5,9 @@
 iOS 上由 oscard 查询 AppleOscarFirmware 后用 com_apple_oscar_firmware_userclient 送进去；macOS 没有 oscard，传感器永远没有事件。
 oscard 只依赖 CoreFoundation / AggregateDictionary / IOKit / libSystem，路径与 macOS 相同，只需改平台、重签。
 启动项按 IOKit 匹配 AppleOscarFirmware 拉起（com.apple.iokit.matching），原样搬。
-自动旋转：refract-rotate（rotate.c，LaunchAgent，登录用户会话里跑）读加速度计 → SLSSetDisplayRotation 转屏，
-并把角度写进 Darwin 通知 com.refract.display-rotation 的状态，触摸插件（touch_plugin.c）据此换算触摸坐标。
+自动旋转：refract-rotate（rotate.c，LaunchAgent，在 LoginWindow 与 Aqua 会话里运行）启动时及屏幕配置变更时同步
+SkyLight 真实旋转角度，并读加速度计 → SLSSetDisplayRotation 转屏，把角度写进 Darwin 通知
+com.refract.display-rotation 的状态，触摸插件（touch_plugin.c）据此换算触摸坐标。
 """
 import plistlib
 import shutil
@@ -21,7 +22,7 @@ FIRMWARE = "usr/standalone/firmware/oscar"
 ROTATE = "usr/libexec/refract-rotate"
 ROTATE_PLIST = "System/Library/LaunchAgents/com.refract.rotate.plist"
 ROTATE_AGENT = dict(Label="com.refract.rotate", ProgramArguments=["/" + ROTATE], RunAtLoad=True, KeepAlive=True,
-                    LimitLoadToSessionType=["Aqua"])
+                    LimitLoadToSessionType=["Aqua", "LoginWindow"])
 
 
 def build(ctx):
@@ -42,6 +43,7 @@ def build(ctx):
     agent = root / ROTATE
     subprocess.run(["clang", "-arch", "arm64", "-mmacosx-version-min=12.0", "-O2",
                     "-framework", "CoreFoundation", "-framework", "CoreGraphics", "-framework", "IOKit",
+                    "-Wl,-sectcreate,__CGPreLoginApp,__cgpreloginapp,/dev/null",
                     str(Path(__file__).with_name("rotate.c")), "-o", str(agent)], check=True)
     hashes.append(ios_binary.sign(agent))
     (root / ROTATE_PLIST).parent.mkdir(parents=True, exist_ok=True)
