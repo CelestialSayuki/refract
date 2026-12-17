@@ -121,7 +121,9 @@ def snapshot_device(session, system_slice, dest, device_id, expected_build, entr
     """
     entries = tuple(whitelist() if entries is None else entries)
     session.mount(system_slice, "/mnt1", ro=True)
-    staging = tempfile.mkdtemp(prefix="refract-donor-")
+    parent = os.path.dirname(os.path.abspath(dest))
+    os.makedirs(parent, exist_ok=True)
+    staging = tempfile.mkdtemp(prefix="refract-donor-", dir=parent)
     try:
         # iOS 15 起 SEP 固件不在 System 卷，在 Preboot 的 <boot-manifest-hash>/ 下：s1 没有就从那里取
         sep = "usr/standalone/firmware/sep-firmware.img4"

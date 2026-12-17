@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 os.environ["REFRACT_DEVICE"] = "n56"   # 用例按 N56 的版本、分区与白名单写；core 模块导入时就绑定设备，必须在导入前固定，不跟 state/device 走
 
@@ -90,6 +91,27 @@ class DonorSnapshotTests(unittest.TestCase):
         with open(os.path.join(self.dest, "manifest.json"), encoding="utf-8") as stream:
             data = json.load(stream)
         self.assertEqual(sorted(data["whitelist"]), sorted(union()))
+
+    def test_snapshot_device_stages_in_dest_parent_to_avoid_exdev(self):
+        class DummySession:
+            def mount(self, *_args, **_kwargs): pass
+            def umount(self, *_args, **_kwargs): pass
+            def sh(self, *_args, **_kwargs): return b""
+            def ssh_argv(self): return ["true"]
+
+        captured = {}
+        real_mkdtemp = tempfile.mkdtemp
+
+        def spy_mkdtemp(*args, **kwargs):
+            captured["dir"] = kwargs.get("dir")
+            return real_mkdtemp(*args, **kwargs)
+
+        with mock.patch("core.donors.tempfile.mkdtemp", side_effect=spy_mkdtemp), \
+             mock.patch("core.donors.subprocess.Popen", side_effect=RuntimeError("stop-early")):
+            with self.assertRaises(RuntimeError):
+                donors.snapshot_device(DummySession(), 1, self.dest, "ECID-TEST", "16H88",
+                                       entries=("System/Library/CoreServices/SystemVersion.plist",))
+        self.assertEqual(captured["dir"], os.path.dirname(os.path.abspath(self.dest)))
 
 
 if __name__ == "__main__":
