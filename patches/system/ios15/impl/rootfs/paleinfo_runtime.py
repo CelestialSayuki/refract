@@ -45,7 +45,7 @@ def prepare(ctx):
     obj=root/'paleinfo.arm64.o'
     subprocess.run(['xcrun','--sdk','macosx','clang','-target','arm64-apple-ios12.0','-isysroot',sdk,
         '-Wno-incompatible-sysroot','-Wno-deprecated-declarations','-march=armv8-a','-mno-outline-atomics',
-        f'-DN56_PALEINFO_FLAGS={flags}', '-O2','-Wall','-Wextra','-Werror','-c',str(TOOLS/'paleinfo.c'),'-o',str(obj)],check=True)
+        f'-DREFRACT_PALEINFO_FLAGS={flags}', '-O2','-Wall','-Wextra','-Werror','-c',str(TOOLS/'paleinfo.c'),'-o',str(obj)],check=True)
     subprocess.run(['xcrun','--sdk','macosx','clang','-target','arm64-apple-ios12.0','-nostdlib',
         '-Wno-incompatible-sysroot',str(obj),str(TOOLS/'paleinfo-libSystem-ios12.tbd'),
         '-Wl,-e,_main','-Wl,-platform_version,ios,12.0,12.0','-o',str(output)],check=True)

@@ -77,7 +77,7 @@ def material(out,public_key=None):
     if public_key is None:
         directory=out/'ssh/client';directory.mkdir(parents=True,exist_ok=True);private=directory/('id_'+alg)
         if not private.exists():
-            args=['ssh-keygen','-q','-t',alg,'-N','','-C','n56-ios15-rootful-client','-f',str(private)]
+            args=['ssh-keygen','-q','-t',alg,'-N','','-C','refract-ios15-rootful-client','-f',str(private)]
             if alg=='rsa':args[4:4]=['-b','3072']
             subprocess.run(args,check=True,capture_output=True)
         private.chmod(0o600);public_key=private.with_name(private.name+'.pub')
