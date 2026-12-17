@@ -22,7 +22,7 @@ So we call it Refract.
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
-[Supported devices](#supported-devices) · [Quick start](#quick-start) · [Contributing](#contributing) · [Author](#author) · [Support the project](#support-the-project)
+[Website](https://celestialsayuki.com/refract/) · [Supported devices](#supported-devices) · [Quick start](#quick-start) · [Contributing](#contributing) · [Author](#author) · [Support the project](#support-the-project)
 
 </div>
 

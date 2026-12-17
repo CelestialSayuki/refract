@@ -22,7 +22,7 @@ Refract 原名 `n56-patcher`。
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
-[支持的设备](#支持的设备) · [快速开始](#快速开始) · [参与开发](#参与开发) · [作者](#作者) · [支持项目](#支持项目)
+[网站](https://celestialsayuki.com/refract/) · [支持的设备](#支持的设备) · [快速开始](#快速开始) · [参与开发](#参与开发) · [作者](#作者) · [支持项目](#支持项目)
 
 </div>
 

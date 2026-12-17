@@ -22,7 +22,7 @@ Refract の旧名は `n56-patcher` です。
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
-[対応デバイス](#対応デバイス) · [クイックスタート](#クイックスタート) · [開発に参加する](#開発に参加する) · [作者](#作者) · [プロジェクトの支援](#プロジェクトの支援)
+[ウェブサイト](https://celestialsayuki.com/refract/) · [対応デバイス](#対応デバイス) · [クイックスタート](#クイックスタート) · [開発に参加する](#開発に参加する) · [作者](#作者) · [プロジェクトの支援](#プロジェクトの支援)
 
 </div>
 
