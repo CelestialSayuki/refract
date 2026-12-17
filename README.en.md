@@ -4,7 +4,7 @@
 
 # Refract
 
-**Newer iOS on Apple devices that Apple no longer supports**
+**Newer systems on Apple devices that Apple no longer supports**
 
 Refract was formerly known as `n56-patcher`.
 
@@ -28,9 +28,9 @@ So we call it Refract.
 
 ---
 
-Refract ports iOS releases built for newer models to older devices. It rebuilds the kernel collection, DeviceTree, TrustCache and boot images from donor firmware of the same chip generation, ports the missing drivers and userland components, installs the system on its own volumes next to the device's original system, and boots it from DFU. The original system stays usable, and several systems can live side by side.
+Refract ports system releases built for newer models to older devices: newer iOS on iPhones, and macOS on an iPad. It rebuilds the kernel collection, DeviceTree, TrustCache and boot images from donor firmware of the same chip generation, ports the missing drivers and userland components, installs the system on its own volumes next to the device's original system, and boots it from DFU. The original system stays usable, and several systems can live side by side.
 
-Each target is a device × system pair such as `n56-ios16`. Devices, systems and port settings are described separately, so a new device only adds its own configuration and patches. See [code layout and adding a device](docs/patch-layout.md) (Chinese).
+Each target is a device × system pair such as `n56-ios16` or `j81-macos12`. Devices, systems and port settings are described separately, so a new device only adds its own configuration and patches. See [code layout and adding a device](docs/patch-layout.md) (Chinese).
 
 > [!WARNING]
 > This tool creates volumes and writes system files on your device, so back up first. This project is not affiliated with Apple. It is provided as is, and you use it at your own risk.
@@ -41,8 +41,9 @@ Each target is a device × system pair such as `n56-ios16`. Devices, systems and
 | --- | --- | --- | --- | --- |
 | iPhone 6 Plus (`n56`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n56](docs/n56/README.md) (Chinese) |
 | iPhone 6 (`n61`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n61](docs/n61/README.md) (Chinese) |
+| iPad Air 2 (`j81`) | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) (Chinese) |
 
-Only iOS 16.7.16 on N61 has been verified on a device. 13.7, 14.8 and 15.8.8 are wired into the patch chain but have not been built or booted yet.
+Only iOS 16.7.16 on N61 has been verified on a device. 13.7, 14.8 and 15.8.8 are wired into the patch chain but have not been built or booted yet. macOS 12.6 on J81 runs on a device; its documentation lists what works and what doesn't.
 
 Each device's documentation lists the IPSWs every system needs, what works, and the technical notes.
 
@@ -129,7 +130,7 @@ New devices, new systems and fixes are welcome. Please read [CONTRIBUTING.md](CO
 
 If this project helped you, [tips are welcome](DONATE.md) 🥺
 
-Honestly: getting newer iOS running bit by bit has used **over US$3,000 worth of AI token quota** so far… If it saved you some time, even the price of a coffee would mean a lot 🥺🙏
+Honestly: getting newer systems running bit by bit has used **over US$3,000 worth of AI token quota** so far… If it saved you some time, even the price of a coffee would mean a lot 🥺🙏
 
 ## License
 
