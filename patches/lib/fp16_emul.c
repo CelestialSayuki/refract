@@ -303,6 +303,51 @@ static int emulate(uint8_t *c, uint32_t w)
 {
     unsigned rd = w & 31, rn = w >> 5 & 31, rm = w >> 16 & 31;
 
+    if ((w & 0xfffffc00) == 0x1e7e0000) {               /* FJCVTZS Wd, Dn（FEAT_JSCVT；arm64e 的 JSC JIT 无条件使用） */
+        /* 双精度按 JavaScript 的 ToInt32 截断：向零取整、模 2^32。Z=1 当且仅当结果精确（无舍入、不溢出、不是 -0.0）；
+         * NaN/无穷 结果 0 并报 InvalidOp，溢出报 InvalidOp，不精确报 Inexact；NZCV = 0:Z:00。FZ 下次正规数当 0 并报 IDC。 */
+        uint64_t b = Q(c, rn)[0], sig = b & 0xfffffffffffffull, mag = 0;
+        unsigned e = b >> 52 & 0x7ff, sign = b >> 63, fl = 0;
+        int z = 1;
+        if (e == 0x7ff) {
+            fl = 1;
+            z = 0;
+        } else {
+            if (e == 0 && sig && (FPCR(c) & (1u << 24))) {
+                sig = 0;
+                fl = 0x80;
+            }
+            if (e == 0) {
+                if (sig) { z = 0; fl |= 0x10; }
+                else if (sign) z = 0;
+            } else {
+                int ovf = 0;
+                sig |= 1ull << 52;
+                if (e < 1023) {
+                    z = 0;
+                    fl |= 0x10;
+                } else if (e < 1075) {
+                    unsigned sh = 1075 - e;
+                    mag = sig >> sh;
+                    if (sig & ((1ull << sh) - 1)) { z = 0; fl |= 0x10; }
+                    ovf = sign ? mag > 0x80000000ull : mag > 0x7fffffffull;
+                } else {
+                    unsigned sh = e - 1075;
+                    mag = sh < 64 ? sig << sh : 0;
+                    ovf = 1;
+                }
+                if (ovf) {
+                    z = 0;
+                    fl = (fl & ~0x10u) | 1;
+                }
+            }
+        }
+        wr_x(c, rd, sign ? (uint32_t)(0 - (uint32_t)mag) : (uint32_t)mag, 0);
+        CPSR(c) = (CPSR(c) & 0x0fffffff) | (uint32_t)z << 30;
+        FPSR(c) |= fl;
+        return 1;
+    }
+
     if ((w & 0x9fc00400) == 0x0f000000 || (w & 0xdfc00400) == 0x5f000000)   /* 按元素 .h（向量/标量） */
         return fp16_elem(c, w);
     if ((w & 0xbf20f400) == 0x2e008400 || (w & 0xff20f400) == 0x7e008400)   /* SQRDMLAH/SQRDMLSH 同型 */
