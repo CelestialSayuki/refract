@@ -15,7 +15,7 @@ import tempfile
 PLIST = "System/Library/LaunchDaemons/com.apple.jetsamproperties.{}.plist"
 
 # 从 N56 表原样取的值（路径相对 Version4）。
-N56_VALUES = (
+NATIVE_VALUES = (
     ("PListDevice",),
     ("System", "Override", "Global", "KernelHighWaterMark"),
     ("XPCService", "Override", "com.apple.WebKit.WebContent", "ActiveSoftMemoryLimit"),
@@ -28,13 +28,13 @@ N56_VALUES = (
 )
 
 
-def compose(n56, base):
-    """base 表为底，套上 N56_VALUES；返回新表。"""
-    if n56["Version4"]["PListDevice"]["MemoryCapacity"] != "1024":
-        raise ValueError("N56 jetsam 表不是 1 GB 机型")
+def compose(native, base):
+    """base 表为底，套上 NATIVE_VALUES；返回新表。"""
+    if native["Version4"]["PListDevice"]["MemoryCapacity"] != "1024":
+        raise ValueError("原机 jetsam 表不是 1 GB 机型")
     out = copy.deepcopy(base)
-    for path in N56_VALUES:
-        src, dst = n56["Version4"], out["Version4"]
+    for path in NATIVE_VALUES:
+        src, dst = native["Version4"], out["Version4"]
         for key in path[:-1]:
             src, dst = src[key], dst.setdefault(key, {})
         dst[path[-1]] = copy.deepcopy(src[path[-1]])
@@ -50,4 +50,4 @@ def deploy(rd, mnt, base, model="N56"):
         tmp.flush()
         rd.deploy_path(tmp.name, dest)
     rd.sh(f'/usr/sbin/chown 0:0 "{dest}" && chmod 644 "{dest}" && sync')
-    return len(N56_VALUES)
+    return len(NATIVE_VALUES)

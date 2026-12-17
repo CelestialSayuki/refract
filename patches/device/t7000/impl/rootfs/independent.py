@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 from core import log
+from core.patch import stream_skip
 from patches.lib.systembag import ensure_systembag
 
 
@@ -18,7 +19,7 @@ def deploy_base(ctx):
         return
     source = ctx.mount_userland()
     log.log(f'写入 {ctx.t["os_version"]} 系统 → s{ctx.t["mounts"]["system_b"]}…')
-    session.deploy_path(source, "/mnt6")
+    session.deploy_path(source, "/mnt6", skip=stream_skip(ctx))
     session.ensure()
     session.sh(f"touch /mnt6/.refract-{ctx.t['version']}-rootfs")
 

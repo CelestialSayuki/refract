@@ -21,7 +21,7 @@ static int allow_readonly_root;
 typedef struct { char *text; jsmntok_t tokens[256]; int count; } document;
 
 static int failure(const char *message) {
-    fprintf(stderr, "n56 rootful runtime: %s (errno=%d)\n", message, errno);
+    fprintf(stderr, "refract rootful runtime: %s (errno=%d)\n", message, errno);
     return 78;
 }
 

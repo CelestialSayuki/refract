@@ -79,18 +79,18 @@ void invalidate_icache(void) { realpanic("offline host must never invalidate exe
 void *jit_alloc(size_t n, size_t size) { (void)n; (void)size; realpanic("ARM JIT prohibited"); return NULL; }
 void jit_free(void *p) { (void)p; realpanic("ARM JIT prohibited"); }
 
-void n56_audit_match(xnu_pf_patch_t *patch, void *stream) {
+void refract_audit_match(xnu_pf_patch_t *patch, void *stream) {
     fputs("{\"type\":\"match\",\"name\":", events);
     quote(events, patch->name ? patch->name : "ptr_to_data");
     fprintf(events, ",\"address\":\"0x%016" PRIx64 "\"}\n", xnu_ptr_to_va(stream));
 }
-void n56_audit_result(xnu_pf_patch_t *patch) {
+void refract_audit_result(xnu_pf_patch_t *patch) {
     fputs("{\"type\":\"patch\",\"name\":", events);
     quote(events, patch->name ? patch->name : "ptr_to_data");
     fprintf(events, ",\"required\":%s,\"found\":%s}\n",
             patch->is_required ? "true" : "false", patch->has_fired ? "true" : "false");
 }
-void n56_audit_policy(bool ssv, bool livefs, bool arv) {
+void refract_audit_policy(bool ssv, bool livefs, bool arv) {
     fprintf(events, "{\"type\":\"policy\",\"ssv_required\":%s,\"livefs_marker\":%s,\"optional_arv\":%s,"
             "\"apfs_patch_rename\":\"%s\",\"livefs_patch\":false,\"root_remount_rw_patch\":%s,"
             "\"apfs_vfsop_mount\":\"%s\"}\n",
@@ -103,7 +103,7 @@ void n56_audit_policy(bool ssv, bool livefs, bool arv) {
     if (!ssv && !(xnu_platform() == PLATFORM_TVOS && gKernelVersion.darwinMajor < 24))
         realpanic("SSV livefs guard not found (required for iOS; absent in tvOS <Darwin24)");
 }
-void n56_audit_finish(void) {
+void refract_audit_finish(void) {
     fprintf(events, "{\"type\":\"finish\",\"darwin\":%u,\"darwin_minor\":%u,\"xnu\":%u,"
             "\"platform\":%u,\"flags\":\"0x%016" PRIx64 "\",\"kbase\":\"0x%016" PRIx64 "\","
             "\"kslide\":\"0x%016" PRIx64 "\",\"p_flags_offset\":%u,\"bootargs\":",
@@ -124,7 +124,7 @@ static struct load_command *command_at(size_t offset) {
     return lc;
 }
 
-uint32_t *n56_select_shellcode(uint32_t count) {
+uint32_t *refract_select_shellcode(uint32_t count) {
     if (cave_va) realpanic("shellcode allocator invoked twice");
     uint64_t need = (uint64_t)count * 4;
     FILE *f = fopen(cave_file, "rb");

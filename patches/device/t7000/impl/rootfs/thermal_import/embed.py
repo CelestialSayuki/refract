@@ -116,7 +116,7 @@ def write_image(image, metadata, code, classlist, additions):
     extended += struct.pack('<' + 'H' * len(starts), *starts)
     records = list(image.chain_segments)
     records[data_index] = extended
-    records.insert(len(records) - 1, None)  # new __N56TEXT before __LINKEDIT
+    records.insert(len(records) - 1, None)  # new __RFTEXT before __LINKEDIT
     chunks = {}
 
     def append(name, raw, alignment=8):
@@ -145,21 +145,21 @@ def write_image(image, metadata, code, classlist, additions):
                 # runtime already scans. Do not put it in an unknown segment.
                 old_classlist = image.section('__objc_classlist')
                 p = old_classlist['command'] - at
-                raw[p:p + 16] = b'__n56_oldclasses'.ljust(16, b'\0')
+                raw[p:p + 16] = b'__rf_oldclasses'.ljust(16, b'\0')
             elif name == '__DATA':
                 new_size = old_data['size'] + PAGE
                 struct.pack_into('<Q', raw, 32, new_size)
                 struct.pack_into('<Q', raw, 48, new_size)
                 struct.pack_into('<I', raw, 64, len(old_data['sections']) + 2)
-                raw.extend(section_record('__n56_data', '__DATA', metadata.base,
+                raw.extend(section_record('__rf_data', '__DATA', metadata.base,
                                           classlist - metadata.base, data_file))
                 raw.extend(section_record('__objc_classlist', '__DATA', classlist,
                                           metadata.cursor - (classlist - metadata.base),
                                           data_file + classlist - metadata.base, 0x10000000))
                 struct.pack_into('<I', raw, 4, len(raw))
             elif name == '__LINKEDIT':
-                section = section_record('__text', '__N56TEXT', code_vm, len(code), code_file, 0x80000400, 2)
-                rewritten.append(struct.pack('<II16sQQQQiiII', 25, 152, b'__N56TEXT', code_vm,
+                section = section_record('__text', '__RFTEXT', code_vm, len(code), code_file, 0x80000400, 2)
+                rewritten.append(struct.pack('<II16sQQQQiiII', 25, 152, b'__RFTEXT', code_vm,
                                              PAGE, code_file, PAGE, 5, 5, 1, 0) + section)
                 struct.pack_into('<4Q', raw, 24, link_vm, align(len(linkedit)), link_file, len(linkedit))
         elif kind == 2:

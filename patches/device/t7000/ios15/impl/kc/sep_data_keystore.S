@@ -16,5 +16,5 @@ sks61_unsupported:
     movk w0, #0xe000, lsl #16
     ret
 .p2align 2
-.ascii "N56-SKS61-EMPTY-V0\0"
+.ascii "REF-SKS61-EMPTY-V0\0"
 .p2align 2

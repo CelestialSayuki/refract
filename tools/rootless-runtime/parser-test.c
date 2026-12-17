@@ -1,4 +1,4 @@
-#define main n56_runtime_main
+#define main refract_runtime_main
 #include "runtime.c"
 #undef main
 #include <assert.h>

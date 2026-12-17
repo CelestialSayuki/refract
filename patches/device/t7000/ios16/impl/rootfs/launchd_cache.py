@@ -1,8 +1,8 @@
 """iOS 16 System16 launchd.plist 修改：注入 palera1n bootstrap 开机任务与 oscard。
 
 向 System/Library/xpc/launchd.plist 注入 com.refract.ios16.bootstrap（开机初始化脚本）和 com.apple.oscard（M8 固件加载，见 rootfs/oscar）：
-  rootless：/var/jb/bin/sh /var/jb/etc/n56/bootstrap-init.sh（bootstrap.py 部署）
-  rootful ：/bin/sh /usr/libexec/n56/bootstrap-init.sh（rootful.py 部署）
+  rootless：/var/jb/bin/sh /var/jb/etc/refract/bootstrap-init.sh（bootstrap.py 部署）
+  rootful ：/bin/sh /usr/libexec/refract/bootstrap-init.sh（rootful.py 部署）
 16 的 launchd 只认签名的缓存，改完用 ad-hoc 分离签名重写 .sig。原件留一份 .before-refract。
 """
 import hashlib
@@ -23,15 +23,15 @@ OSCARD = "/System/Library/LaunchDaemons/com.apple.oscard.plist"
 def _bootstrap_job(mode="rootless"):
     """返回注入 launchd cache 的 job dict；rootless 走 /var/jb，rootful 走系统卷原生路径。"""
     if mode == "rootful":
-        shell, script = "/bin/sh", "/usr/libexec/n56/bootstrap-init.sh"
+        shell, script = "/bin/sh", "/usr/libexec/refract/bootstrap-init.sh"
         path, home = "/usr/bin:/bin:/usr/sbin:/sbin", "/var/root"
     else:
-        shell, script = "/var/jb/bin/sh", "/var/jb/etc/n56/bootstrap-init.sh"
+        shell, script = "/var/jb/bin/sh", "/var/jb/etc/refract/bootstrap-init.sh"
         path = "/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
         home = "/var/jb/var/root"
     program, arguments = shell, [shell, script]
     if mode == "rootful":
-        # 照 15：rootful 由 paleinfo 助手先从内核导出再 exec 原任务（N56_PALEINFO_FD），导出失败照常启动
+        # 照 15：rootful 由 paleinfo 助手先从内核导出再 exec 原任务（REFRACT_PALEINFO_FD），导出失败照常启动
         program, arguments = PALEINFO, [PALEINFO, "--exec", shell, script]
     return {
         "Label": LABEL,

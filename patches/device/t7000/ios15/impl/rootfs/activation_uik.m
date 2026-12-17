@@ -20,7 +20,7 @@ static pthread_mutex_t key_lock = PTHREAD_MUTEX_INITIALIZER;
 
 __attribute__((constructor))
 static void adapter_loaded(void) {
-    NSLog(@"N56UIK: legacy adapter loaded");
+    NSLog(@"RefractUIK: legacy adapter loaded");
 }
 
 static NSError *key_error(CFErrorRef error) {
@@ -99,7 +99,7 @@ static SecKeyRef generate_key(NSURL *file, NSError **error) {
         CFRelease(key);
         return NULL;
     }
-    NSLog(@"N56UIK: generated legacy SEA reference");
+    NSLog(@"RefractUIK: generated legacy SEA reference");
     return key;
 }
 
@@ -134,16 +134,16 @@ static int perform_action(unsigned action) {
             } else {
                 success = [[NSFileManager defaultManager] fileExistsAtPath:current.path];
             }
-            if (success) NSLog(@"N56UIK: committed legacy SEA reference");
+            if (success) NSLog(@"RefractUIK: committed legacy SEA reference");
         }
     }
-    if (!success) NSLog(@"N56UIK: action %u failed %@ (%ld)", action, error.domain, (long)error.code);
+    if (!success) NSLog(@"RefractUIK: action %u failed %@ (%ld)", action, error.domain, (long)error.code);
     return success ? 0 : (int)0xe00002c2;
 }
 
 // The daemon's existing Security import is also the entry for two small
 // adapters: copy_uik(flag, legacy*, error**) and begin/commit(action).
-static SecKeyRef n56_copy_system_key(uint32_t type, CFErrorRef *error, NSError **legacy_error) {
+static SecKeyRef refract_copy_system_key(uint32_t type, CFErrorRef *error, NSError **legacy_error) {
     if (!(type & copy_uik_flag) && type != uik_action && type != 2 && type != 3)
         return SecKeyCopySystemKey(type, error);
     SecKeyRef result;
@@ -163,7 +163,7 @@ static SecKeyRef n56_copy_system_key(uint32_t type, CFErrorRef *error, NSError *
             } else if (!result && error) {
                 *error = (__bridge_retained CFErrorRef)failure;
             }
-            if (!result) NSLog(@"N56UIK: read failed %@ (%ld)", failure.domain, (long)failure.code);
+            if (!result) NSLog(@"RefractUIK: read failed %@ (%ld)", failure.domain, (long)failure.code);
         }
         pthread_mutex_unlock(&key_lock);
     }
@@ -174,5 +174,5 @@ static SecKeyRef n56_copy_system_key(uint32_t type, CFErrorRef *error, NSError *
 
 __attribute__((used, section("__DATA,__interpose")))
 static const struct { const void *replacement; const void *original; } interpose = {
-    (const void *)n56_copy_system_key, (const void *)SecKeyCopySystemKey
+    (const void *)refract_copy_system_key, (const void *)SecKeyCopySystemKey
 };

@@ -55,7 +55,7 @@ def patch_data(source):
 def build_bluetoothd(ctx):
     directory = Path(ctx.wk("bluetooth"))
     source = directory / "bluetoothd.18H17"
-    output = directory / "bluetoothd.n56"
+    output = directory / "bluetoothd.native"
     directory.mkdir(parents=True, exist_ok=True)
 
     shutil.copy2(Path(ctx.mount_rootfs("j96")) / "usr/sbin/bluetoothd", source)

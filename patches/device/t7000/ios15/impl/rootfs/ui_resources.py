@@ -451,7 +451,7 @@ def metadata_check(ours, theirs=None):
                     else ((value, True) for value in capabilities))
     for capability, required in requirements:
         if bool(required) != (capability in A8_CAPABILITIES):
-            return 'unsupported-n56-a8-capability:' + capability
+            return 'unsupported-a8-capability:' + capability
     return None
 
 

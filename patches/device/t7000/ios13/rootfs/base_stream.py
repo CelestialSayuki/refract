@@ -17,7 +17,7 @@
 import os
 
 from core import log
-from core.patch import Patch
+from core.patch import Patch, stream_skip
 
 
 class RootfsBaseStream(Patch):
@@ -45,9 +45,9 @@ class RootfsBaseStream(Patch):
                '&& /bin/rm -rf /mnt6/.[!.]* /mnt6/*')
 
         # 4) 流式写入（直连管道，不经内存）。镜像里的透明压缩文件保持压缩（core/decmpfs），
-        #    比整体 tar 解压写入省约 1.5–2 GiB；N56_DECMPFS=0 退回纯 tar。
+        #    比整体 tar 解压写入省约 1.5–2 GiB；REFRACT_DECMPFS=0 退回纯 tar。
         log.log("流式写入 rootfs（约 25 分钟）…")
-        ssh.deploy_path(mnt, "/mnt6")
+        ssh.deploy_path(mnt, "/mnt6", skip=stream_skip(ctx))
 
         # 5) 流式拷贝会杀掉 iproxy，重连；核验关键文件
         ssh.ensure()

@@ -19,9 +19,9 @@ from .macho import (PAGE, Image, Metadata, align, section_record, code_segment,
 HERE = Path(__file__).resolve().parent
 N56_CLASS = "tm2d9881321f8810c8d30c62649d0353ea"
 METHODS = (
-    ("gasGaugeBatteryTemperature", "i16@0:8", "n56_gas_temperature"),
-    ("updateAllThermalLoad:", "v24@0:8@16", "n56_update_thermal_load"),
-    ("suppressStandardBehaviors", "v16@0:8", "n56_suppress_behaviors"),
+    ("gasGaugeBatteryTemperature", "i16@0:8", "refract_gas_temperature"),
+    ("updateAllThermalLoad:", "v24@0:8@16", "refract_update_thermal_load"),
+    ("suppressStandardBehaviors", "v16@0:8", "refract_suppress_behaviors"),
 )
 
 
@@ -37,9 +37,9 @@ class ThermalProfile:
 
 
 def compile_model(output):
-    source = output / "n56-model.S"
+    source = output / "thermal-model.S"
     source.write_text((HERE / "model.S").read_text() + "\n" + (HERE / "factory.S").read_text())
-    obj = output / "n56-model.o"
+    obj = output / "thermal-model.o"
     if sys.platform == "darwin":
         cmd = ["xcrun", "clang", "-target", "arm64-apple-macos11", "-c",
                str(source), "-o", str(obj)]
@@ -148,14 +148,14 @@ def relocate_linkedit(image, metadata, code, extra_bindings, method_addresses):
                 for index in range(struct.unpack_from("<I", raw, 64)[0]):
                     section = 72 + index * 80
                     if raw[section:section + 16].rstrip(b"\0") == b"__objc_classlist":
-                        raw[section:section + 16] = b"__n56_oldcls".ljust(16, b"\0")
+                        raw[section:section + 16] = b"__rf_oldcls".ljust(16, b"\0")
             elif name == "__DATA":
                 size = old_data["size"] + PAGE
                 struct.pack_into("<Q", raw, 32, size)
                 struct.pack_into("<Q", raw, 48, size)
                 count, = struct.unpack_from("<I", raw, 64)
                 struct.pack_into("<I", raw, 64, count + 2)
-                raw.extend(section_record("__n56_data", "__DATA", metadata.base,
+                raw.extend(section_record("__rf_data", "__DATA", metadata.base,
                                           metadata.classlist - metadata.base, data_file))
                 raw.extend(section_record("__objc_classlist", "__DATA", metadata.classlist,
                                           metadata.classlist_size, data_file + metadata.classlist - metadata.base,
@@ -214,11 +214,11 @@ def embed(data, output, profile):
     selectors = image.selectors()
     config = json.loads((HERE / "bindings.json").read_text())
     external = {"objc_msgSend": image.stub(b"_objc_msgSend"),
-                "n56_set_virtual_temperature": profile.set_virtual_temperature,
-                "n56_input_values": input_slot,
-                "n56_class_reference": class_slot,
-                "n56_factory_resume": profile.factory + 0x18,
-                "n56_factory_create": profile.factory_create}
+                "refract_set_virtual_temperature": profile.set_virtual_temperature,
+                "refract_input_values": input_slot,
+                "refract_class_reference": class_slot,
+                "refract_factory_resume": profile.factory + 0x18,
+                "refract_factory_create": profile.factory_create}
     for symbol, name in config["selectors"].items():
         external[symbol.lstrip("_")] = selectors[name][0]
     for symbol, (kind, value) in config["references"].items():
@@ -234,7 +234,7 @@ def embed(data, output, profile):
     for index, value in enumerate([value for _, value in old_classes] + [cls]):
         metadata.pointer(metadata.classlist + index * 8, value)
     starts = [base + labels[label] for _, _, label in METHODS]
-    factory = base + labels["n56_create_product"]
+    factory = base + labels["refract_create_product"]
     result = relocate_linkedit(image, metadata, linked[PAGE:], extra_bindings, starts + [factory])
     branch = encode_pc(0x14000000, profile.factory, factory, 26, 0)
     struct.pack_into("<I", result, image.offset(profile.factory), branch)

@@ -97,6 +97,6 @@ def outputs_for(native="n56"):
 OUTPUTS = outputs_for()
 
 
-def generate(n56, n66, j96, out, *, build, board="n56ap", native="n56", native_build="16H88"):
-    return prepare(Path(out), {native: Path(n56), "n66": Path(n66), "j96": Path(j96)}, build,
+def generate(native_src, n66, j96, out, *, build, board="n56ap", native="n56", native_build="16H88"):
+    return prepare(Path(out), {native: Path(native_src), "n66": Path(n66), "j96": Path(j96)}, build,
                    board=board, native=native, native_build=native_build)

@@ -2,5 +2,5 @@
 from patches.device.t7000.impl.inputs import OUTPUTS, generate as generate_inputs
 
 
-def generate(n56, n66, j96, out):
-    return generate_inputs(n56, n66, j96, out, build="19H422")
+def generate(native_src, n66, j96, out):
+    return generate_inputs(native_src, n66, j96, out, build="19H422")

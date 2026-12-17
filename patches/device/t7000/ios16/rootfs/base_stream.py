@@ -7,7 +7,7 @@ dyld 在 cryptex 嫁接失败时退回 /System/Library/Caches/com.apple.dyld/，
 import os
 
 from core import log
-from core.patch import Patch
+from core.patch import Patch, stream_skip
 from patches.device.t7000.ios16.impl.rootfs.common import image
 from patches.device.t7000.ios16.rootfs._common import system
 
@@ -26,8 +26,10 @@ class BaseStream(Patch):
         if rd.sh(f"test -f {mnt}/.refract-ios16-rootfs && echo yes || true").strip() == b"yes":
             return
         log.log(f'写入 16.7.16 系统 → s{ctx.t["mounts"]["system_b"]}…')
-        rd.deploy_path(str(image("os")), mnt)
-        rd.deploy_path(str(image("cryptex_os")), f"{mnt}/private/preboot/Cryptexes/OS")
-        rd.deploy_path(str(image("cryptex_app")), f"{mnt}/private/preboot/Cryptexes/App")
+        rd.deploy_path(str(image("os")), mnt, skip=stream_skip(ctx))
+        rd.deploy_path(str(image("cryptex_os")), f"{mnt}/private/preboot/Cryptexes/OS",
+                       skip=stream_skip(ctx, "private/preboot/Cryptexes/OS"))
+        rd.deploy_path(str(image("cryptex_app")), f"{mnt}/private/preboot/Cryptexes/App",
+                       skip=stream_skip(ctx, "private/preboot/Cryptexes/App"))
         rd.sh(f"ln -sfn ../../../private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld "
               f"{mnt}/System/Library/Caches/com.apple.dyld && touch {mnt}/.refract-ios16-rootfs && sync")

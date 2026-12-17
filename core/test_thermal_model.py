@@ -1,4 +1,4 @@
-"""Regression tests for building the embedded N56 thermal model without Xcode."""
+"""Regression tests for building the embedded thermal model without Xcode."""
 import shutil
 import subprocess
 import sys
@@ -18,7 +18,7 @@ class CompileModelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             payload = inline.compile_model(output)
-            self.assertTrue((output / "n56-model.o").is_file())
+            self.assertTrue((output / "thermal-model.o").is_file())
             self.assertEqual(len(payload.sections), 2)
             self.assertLessEqual(payload.sections[0]["size"], inline.PAGE)
 

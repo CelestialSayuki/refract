@@ -6,7 +6,7 @@ N56 的 12 SEP 不支持系统 UIK：bump/commit 走静态链入的 aks_system_k
 - 5 处 UIK 调用（建激活请求 bump、storeUCRT commit、注销 bump+commit、UCRT 修复 bump）把
   mov w0,#2 改成 mov w0,#-2，bl aks_system_key_operation 改成 bl SecKeyCopySystemKey 存根（op 仍在 x1）；
 - 加载 /usr/lib/refract-mobileactivation.dylib（activation_uik.m）：构造函数把主程序 __got 里
-  SecKeyCopySystemKey 一槽换成适配函数，type 2/3 与 -2 走 Library/uik/n56-*.key 里的 SEA 引用密钥。
+  SecKeyCopySystemKey 一槽换成适配函数，type 2/3 与 -2 走 Library/uik/refract-*.key 里的 SEA 引用密钥。
   16 自带的 legacy UIK 路径只认 Library/uik/uik.pem，我们不建这个文件，不会触发。
 type 9（DAK，设备证书）照 15 不管，失败只记日志。
 

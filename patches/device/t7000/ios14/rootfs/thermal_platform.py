@@ -14,7 +14,3 @@ class ThermalPlatform(SourceOverlay):
 
     def patch(self, ctx, name, item):
         return prepare(ctx)[name]
-
-    def apply(self, ctx, art=None):
-        super().apply(ctx, art)
-        ctx.ssh.sh(f'rm -f "{self.mount}/usr/lib/n56-thermal.dylib"')

@@ -22,6 +22,11 @@ class DyldCache(Patch):
         sorted(getattr(m, "READY_MODELS", ()) for m in (telephony, motion)),
     ]).encode()).hexdigest()[:16]
 
+    def replaces(self, ctx):
+        # .symbols 只供符号化，dsc_deploy 会删掉（约 590 MB）：写系统时就不写
+        from patches.device.t7000.ios16.impl.rootfs.dsc_deploy import DIR
+        return (f"{DIR}/dyld_shared_cache_arm64.symbols",)
+
     def apply(self, ctx, art=None):
         from patches.device.t7000.ios16.impl.rootfs.common import device_model
         model = device_model(ctx)

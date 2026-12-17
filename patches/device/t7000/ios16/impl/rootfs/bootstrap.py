@@ -22,7 +22,7 @@ def _ensure_keys():
     private = KEYDIR / "id_ed25519"
     if not private.exists():
         subprocess.run(
-            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "n56-ios16-rootless",
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "refract-ios16-rootless",
              "-f", str(private)],
             check=True, capture_output=True
         )
@@ -33,12 +33,12 @@ def _ensure_keys():
 def _bootstrap_init_sh(pubkey_text):
     return """\
 #!/var/jb/bin/sh
-# n56 iOS 16 rootless 首次启动初始化——由 com.refract.ios16.bootstrap LaunchDaemon 调用
+# refract iOS 16 rootless 首次启动初始化——由 com.refract.ios16.bootstrap LaunchDaemon 调用
 set -u
 PATH=/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/usr/sbin:/sbin
 export PATH HOME=/var/jb/var/root TMPDIR=/var/tmp NO_PASSWORD_PROMPT=1
 
-echo 'n56 ios16: bootstrap-init start'
+echo 'refract ios16: bootstrap-init start'
 
 # paleinfo：照 15 由内核 AMFI 私有调用 0x1000 实时导出（kslide 是本次开机的真值）；导出失败就不留文件，不伪造
 mkdir -p /var/jb/.palera1n
@@ -46,18 +46,18 @@ rm -f /var/jb/.palera1n/paleinfo
 if /usr/libexec/refract-paleinfo --export; then
     cp /private/var/run/refract-paleinfo /var/jb/.palera1n/paleinfo && chmod 600 /var/jb/.palera1n/paleinfo
 else
-    echo 'n56 ios16: paleinfo export failed'
+    echo 'refract ios16: paleinfo export failed'
 fi
 
 # 上游 prep_bootstrap.sh 只需跑一次（跑完会删掉自己）；与 iOS 15 一样去掉其中启动 openssh 的那行，
 # sshd 由下面统一加载
 if [ -f /var/jb/prep_bootstrap.sh ]; then
-    echo 'n56 ios16: prep_bootstrap'
+    echo 'refract ios16: prep_bootstrap'
     ln -sf ../libexec/sudo/libsudo_util.0.dylib /var/jb/usr/lib/libsudo_util.0.dylib
     mkdir -p /var/jb/.refract
-    sed 's|^/var/jb/Library/dpkg/info/openssh-server.extrainst_ install $|# n56: sshd loaded by bootstrap-init|' \\
+    sed 's|^/var/jb/Library/dpkg/info/openssh-server.extrainst_ install $|# refract: sshd loaded by bootstrap-init|' \\
         /var/jb/prep_bootstrap.sh > /var/jb/.refract/prep-bootstrap-deferred-ssh.sh
-    /var/jb/bin/sh /var/jb/.refract/prep-bootstrap-deferred-ssh.sh || echo 'n56 ios16: prep_bootstrap failed (continuing)'
+    /var/jb/bin/sh /var/jb/.refract/prep-bootstrap-deferred-ssh.sh || echo 'refract ios16: prep_bootstrap failed (continuing)'
     rm -f /var/jb/prep_bootstrap.sh
 fi
 
@@ -87,15 +87,15 @@ fi
 
 # 加载 OpenSSH daemon（端口 22 / 2222）；原版系统没有 /usr/bin/launchctl，用 bootstrap 自带的
 if ! /var/jb/usr/bin/launchctl print system/com.openssh.sshd >/dev/null 2>&1; then
-    echo 'n56 ios16: loading com.openssh.sshd'
+    echo 'refract ios16: loading com.openssh.sshd'
     /var/jb/usr/bin/launchctl bootstrap system /var/jb/Library/LaunchDaemons/com.openssh.sshd.plist
 fi
 
 # Sileo 与依赖：未装时离线安装一次。uicache 只在安装时跑（iOS 15 经验：每次开机重跑会让 Sileo 崩）
 if ! dpkg-query -W -f='${Status}' org.coolstar.sileo 2>/dev/null | grep -q 'install ok installed'; then
-    echo 'n56 ios16: installing offline debs'
-    dpkg -i /var/jb/.refract/offline-debs/*.deb || echo 'n56 ios16: dpkg -i failed (continuing)'
-    dpkg --configure -a || echo 'n56 ios16: dpkg --configure failed (continuing)'
+    echo 'refract ios16: installing offline debs'
+    dpkg -i /var/jb/.refract/offline-debs/*.deb || echo 'refract ios16: dpkg -i failed (continuing)'
+    dpkg --configure -a || echo 'refract ios16: dpkg --configure failed (continuing)'
     count=0
     while [ "$count" -lt 5 ]; do
         uicache -p /var/jb/Applications/Sileo.app && break
@@ -108,15 +108,15 @@ fi
 # refract.py boot --safe-mode（boot-args 带 refract_safe=1）时都跳过，sshd 照常（palera1n 安全模式也保留 sshd）
 case " $(sysctl -n kern.bootargs 2>/dev/null) " in
 *" refract_safe=1 "*)
-    echo 'n56 ios16: safe mode, skipping rc.d and LaunchDaemons' ;;
+    echo 'refract ios16: safe mode, skipping rc.d and LaunchDaemons' ;;
 *)
     for script in /var/jb/etc/rc.d/*; do
-        if [ -x "$script" ]; then "$script" || echo "n56 ios16: $script failed"; fi
+        if [ -x "$script" ]; then "$script" || echo "refract ios16: $script failed"; fi
     done
     /var/jb/usr/bin/launchctl bootstrap system /var/jb/Library/LaunchDaemons || true ;;
 esac
 
-echo 'n56 ios16: bootstrap-init done'
+echo 'refract ios16: bootstrap-init done'
 """
 
 
@@ -149,24 +149,24 @@ def _upstream_tar():
 
 def deploy(ctx, rd, mnt):
     """mnt：Data16 挂载点（已 protect 挂载、已初始化）。"""
-    jb, n56 = f"{mnt}/jb", f"{mnt}/.refract-ios16"
+    jb, state = f"{mnt}/jb", f"{mnt}/.refract-ios16"
     debs = _offline_debs()
     private_key, public_key = _ensure_keys()
     pubkey_text = public_key.read_text().strip()
     rd.sh(f"test -f {mnt}/.refract-ios16-data")
-    if rd.sh(f"test -f {n56}/bootstrap-ssh-installed && echo yes || true").strip() != b"yes":
+    if rd.sh(f"test -f {state}/bootstrap-ssh-installed && echo yes || true").strip() != b"yes":
         rd.sh(f"mkdir -p {jb} && umask 022 && tar --numeric-owner -xpf - -C {mnt}", data=_upstream_tar(),
               timeout=1800)
-    rd.sh(f"mkdir -p {jb}/etc/n56 {jb}/var/root/.ssh {jb}/.refract/offline-debs {jb}/.palera1n")
+    rd.sh(f"mkdir -p {jb}/etc/refract {jb}/var/root/.ssh {jb}/.refract/offline-debs {jb}/.palera1n")
     for deb in debs:
         put(rd, deb, f"{jb}/.refract/offline-debs/{deb.name}", 0o644)
     with tempfile.TemporaryDirectory() as tmp:
-        files = {"init": (_bootstrap_init_sh(pubkey_text).encode(), f"{jb}/etc/n56/bootstrap-init.sh", 0o755),
+        files = {"init": (_bootstrap_init_sh(pubkey_text).encode(), f"{jb}/etc/refract/bootstrap-init.sh", 0o755),
                  "keys": ((pubkey_text + "\n").encode(), f"{jb}/var/root/.ssh/authorized_keys", 0o600)}
         for name, (data, dest, mode) in files.items():
             (Path(tmp) / name).write_bytes(data)
             put(rd, Path(tmp) / name, dest, mode)
     rd.sh(f"/usr/sbin/chown -R 0:0 {jb}/.refract {jb}/var/root/.ssh && chmod 700 {jb}/var/root/.ssh && "
-          f"mkdir -p {n56} && touch {n56}/bootstrap-ssh-installed && sync")
+          f"mkdir -p {state} && touch {state}/bootstrap-ssh-installed && sync")
     rd.sh(f"ls {jb}/usr/sbin/sshd {jb}/Library/LaunchDaemons/com.openssh.sshd.plist")
     return dict(private_key=str(private_key))

@@ -7,7 +7,7 @@ from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
 
 TRANSACT = 0xfffffff006889160
 ORIGINAL = 0xd10283ff
-MAGIC = b'N56SEP-XFER-V2'
+MAGIC = b'REFSEP-XFER-V2'
 FORBIDDEN = ('cas', 'swp', 'ldadd', 'ldclr', 'ldeor', 'ldset', 'ldsmax', 'ldsmin',
     'ldumax', 'ldumin', 'stadd', 'stclr', 'steor', 'stset', 'stsmax', 'stsmin',
     'stumax', 'stumin', 'ldapr', 'ldapur', 'stlur', 'pac', 'aut', 'braa', 'brab',

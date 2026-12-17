@@ -31,10 +31,10 @@ fi
 if [ ! -e /private/var/run/refract-jb-boot ]; then
     touch /private/var/run/refract-jb-boot
     if /binpack/usr/bin/refract-bootarg refract_safe=1; then
-        echo 'n56: safe mode, skipping /etc/rc.d and /Library/LaunchDaemons'
+        echo 'refract: safe mode, skipping /etc/rc.d and /Library/LaunchDaemons'
     else
         for script in /etc/rc.d/*; do
-            if [ -x "$script" ]; then "$script" || echo "n56: $script failed"; fi
+            if [ -x "$script" ]; then "$script" || echo "refract: $script failed"; fi
         done
         /binpack/bin/launchctl load /Library/LaunchDaemons
     fi
@@ -49,7 +49,7 @@ exec /binpack/usr/sbin/dropbear -F -E -p 127.0.0.1:44 -S /binpack/bin/bash -r /p
 def prepare(ctx):
     if hasattr(ctx, "_checkra1n_overlay"):
         return ctx._checkra1n_overlay
-    assets = Path(os.environ.get("N56_CHECKRA1N_ASSETS", Path(ctx.src("checkra1n"))))
+    assets = Path(os.environ.get("REFRACT_CHECKRA1N_ASSETS", Path(ctx.src("checkra1n"))))
     root = Path(ctx.wk("checkra1n/rootfs"))
     if root.exists():
         shutil.rmtree(root)

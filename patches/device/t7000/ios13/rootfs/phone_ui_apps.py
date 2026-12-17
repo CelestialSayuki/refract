@@ -58,8 +58,4 @@ class PhoneUiApps(SourceOverlay):
             source = os.path.join(n66, relative)
             ssh.deploy_path(source, "/mnt6/" + relative)
 
-        ssh.sh("rm -f /mnt6/usr/libexec/n56-register-apps "
-               "/mnt6/usr/libexec/n56-app-identifiers.plist "
-               "/mnt6/System/Library/LaunchDaemons/com.refract.phone-apps.register.plist "
-               "/mnt6/System/Library/LaunchDaemons/com.refract.phone-apps.frameworks.plist")
         ssh.sync()

@@ -22,7 +22,7 @@ def build(flags):
     sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
     subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-target", "arm64-apple-ios12.0", "-isysroot", sdk,
                     "-Wno-incompatible-sysroot", "-Wno-deprecated-declarations", "-march=armv8-a",
-                    "-mno-outline-atomics", f"-DN56_PALEINFO_FLAGS={flags}", '-DN56_DARWIN_RELEASE="22."',
+                    "-mno-outline-atomics", f"-DREFRACT_PALEINFO_FLAGS={flags}", '-DREFRACT_DARWIN_RELEASE="22."',
                     "-O2", "-Wall", "-Wextra", "-Werror", "-c", str(TOOLS / "paleinfo.c"), "-o", str(obj)], check=True)
     subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-target", "arm64-apple-ios12.0", "-nostdlib",
                     "-Wno-incompatible-sysroot", str(obj), str(TOOLS / "paleinfo-libSystem-ios12.tbd"),

@@ -9,7 +9,7 @@ import struct
 
 HERE = Path(__file__).resolve().parent
 from patches.device.t7000.impl.model import hw
-from patches.device.t7000.impl.paths import DERIVED, INPUT as BASELINE, N56, NATIVE_BOARD
+from patches.device.t7000.impl.paths import DERIVED, INPUT as BASELINE, NATIVE_KERNEL, NATIVE_BOARD
 from patches.device.t7000.impl.kc.sn2400.macho import Kernel
 from patches.lib.kext_layout import check_region
 
@@ -167,7 +167,7 @@ def build(output_dir, input_path=BASELINE):
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     k = Kernel(input_path)
-    native = N56.read_bytes()
+    native = NATIVE_KERNEL.read_bytes()
     for item in native_files().values():
         if bytes.fromhex(item['sha256']) not in native:
             raise ValueError('native payload digest is absent from its original kernel')

@@ -81,7 +81,7 @@ def prepare(ctx):
     directory.mkdir(parents=True, exist_ok=True)
     root = Path(ctx.mount_rootfs('j96'))
     model = device_model(ctx)
-    output = directory / 'locationd.n56'
+    output = directory / 'locationd.native'
     output.write_bytes(patch_locationd((root / LOCATIOND).read_bytes(), model))
     subprocess.run(['codesign', '-s', '-', '-f', PRESERVE_METADATA, str(output)],
                    check=True, capture_output=True)

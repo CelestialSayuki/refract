@@ -20,7 +20,7 @@ typedef struct { char *text; jsmntok_t tokens[256]; int count; } document;
 
 static int failure(const char *message) {
     int saved = errno;
-    fprintf(stderr, "n56 rootless runtime: %s (errno=%d)\n", message, saved);
+    fprintf(stderr, "refract rootless runtime: %s (errno=%d)\n", message, saved);
     openlog("refract-rootless-bootstrap", LOG_CONS | LOG_PID, LOG_DAEMON);
     syslog(LOG_ERR, "%s (errno=%d)", message, saved);
     closelog();

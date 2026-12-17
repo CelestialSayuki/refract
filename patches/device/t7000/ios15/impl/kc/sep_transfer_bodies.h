@@ -1,5 +1,5 @@
-#ifndef N56_SEP_TRANSFER_BODIES_H
-#define N56_SEP_TRANSFER_BODIES_H
+#ifndef REFRACT_SEP_TRANSFER_BODIES_H
+#define REFRACT_SEP_TRANSFER_BODIES_H
 #include "sep_transfer_runtime.h"
 /* Preparation only: zero means valid/copied bytes, NEVER operation success.
  * No send, completion, storage write, wake, or endpoint publication here.

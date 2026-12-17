@@ -16,5 +16,5 @@ def prepare(source, archives=None):
     return inputs.prepare(Path(source), archives, "18H17")
 
 
-def generate(n56, n66, j96, out):
-    return inputs.generate(n56, n66, j96, out, build="18H17")
+def generate(native_src, n66, j96, out):
+    return inputs.generate(native_src, n66, j96, out, build="18H17")

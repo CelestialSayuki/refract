@@ -54,7 +54,7 @@ clang -arch x86_64 tools/palera1n-kpf/host/paleinfo-user-test.c -o /tmp/paleinfo
 ## User-mode paleinfo ABI (not kerninfo)
 
 The original ABI is in `vendor/include/paleinfo.h`; `include/paleinfo-user.h`
-provides `n56_paleinfo_read_fd(fd, &info)` and validation, without opening a device
+provides `refract_paleinfo_read_fd(fd, &info)` and validation, without opening a device
 or writing storage. The caller supplies an FD for the boot-chain ramdisk transport.
 The first LE uint32 is the byte offset to a packed 48-byte paleinfo v2:
 

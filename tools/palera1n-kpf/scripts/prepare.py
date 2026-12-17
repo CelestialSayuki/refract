@@ -48,7 +48,7 @@ def main():
     && (palera1n_flags & palerain_option_force_revert)
     && (palera1n_flags & palerain_option_rootful) &&''')
     s = replace_once(s, '''    if (is_ssv_required)
-        palera1n_flags |= palerain_option_ssv;''', '''    n56_audit_policy(is_ssv_required, livefs_string_match != NULL,
+        palera1n_flags |= palerain_option_ssv;''', '''    refract_audit_policy(is_ssv_required, livefs_string_match != NULL,
                      optional_arv_strings_match != NULL);
     if (is_ssv_required)
         palera1n_flags |= palerain_option_ssv;''')
@@ -57,11 +57,11 @@ def main():
     s = replace_once(s, '    kpf_kernel_version_init(text_const_range);', '''    kpf_kernel_version_init(text_const_range);
     if (!((gKernelVersion.darwinMajor == 21 && xnu_platform() == PLATFORM_IOS) ||
           (gKernelVersion.darwinMajor == 22 && (xnu_platform() == PLATFORM_IOS || xnu_platform() == PLATFORM_TVOS))))
-        panic("n56 offline profile requires Darwin21/iOS or Darwin22/iOS-tvOS");''')
+        panic("refract offline profile requires Darwin21/iOS or Darwin22/iOS-tvOS");''')
     start = s.index('    uint64_t matches[count];', s.index('static void kpf_find_shellcode_area('))
     end = s.index('\n}', start)
     s = s[:start] + '''    (void)xnu_text_exec_patchset;
-    shellcode_area = n56_select_shellcode(count);
+    shellcode_area = refract_select_shellcode(count);
     if (!shellcode_area) panic("Missing patch: shellcode_area (no protected cave)");
 ''' + s[end:]
     # No /cores mount or execve hook: main thread owns SSV/livefs/installation.
@@ -80,7 +80,7 @@ def main():
                      '    /* Preserve /sbin/launchd: no jbinit payload has been installed. */')
     # Keep module_entry for host API, without an overlay command dependency.
     s = replace_once(s, '    command_register("overlay", "loads an overlay disk image", kpf_overlay_cmd);', '')
-    s = replace_once(s, '    tick_1 = get_ticks();', '    n56_audit_finish();\n    tick_1 = get_ticks();')
+    s = replace_once(s, '    tick_1 = get_ticks();', '    refract_audit_finish();\n    tick_1 = get_ticks();')
     (OUT / 'kpf-main.c').write_text(s)
 
     s = (VENDOR / 'src/drivers/xnu/xnu.c').read_text()
@@ -122,8 +122,8 @@ void xnu_pf_apply(xnu_pf_range_t *range, xnu_pf_patchset_t *patchset) {
     # Both maskmatch and pointer-to-data callbacks get exact successful sites.
     old = 'patch->patch.has_fired = true;'
     assert s.count(old) == 2
-    s = s.replace(old, old + '\n            n56_audit_match((xnu_pf_patch_t *)patch, cacheable_stream);')
-    s = replace_once(s, '        free(o_patch);', '        n56_audit_result(o_patch);\n        free(o_patch);')
+    s = s.replace(old, old + '\n            refract_audit_match((xnu_pf_patch_t *)patch, cacheable_stream);')
+    s = replace_once(s, '        free(o_patch);', '        refract_audit_result(o_patch);\n        free(o_patch);')
     # Bounds for pointer-to-data strings, in addition to the pointer granule.
     s = replace_once(s, 'pointer < (patch->range->va + patch->range->size)',
                      'patch->datasz <= patch->range->size && pointer - patch->range->va <= patch->range->size - patch->datasz')

@@ -10,5 +10,13 @@
 	<true/>
 	<key>com.apple.private.security.storage-exempt.heritable</key>
 	<true/>
+	<!-- iOS 15 起打开 effaceable 用户客户端要在这里列出类名（MACF 平台策略，否则 0xe00002e2），
+	     读 BAG1、往 APFS 卷里写 keybag cookie（APFSVolumePayloadSet）用；restored_external 也是这样声明的 -->
+	<key>com.apple.security.iokit-user-client-class</key>
+	<array>
+		<string>AppleEffaceableStorageUserClient</string>
+		<string>AppleKeyStoreUserClient</string>
+		<string>AppleAPFSUserClient</string>
+	</array>
 </dict>
 </plist>

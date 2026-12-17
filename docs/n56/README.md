@@ -30,7 +30,7 @@ ipsw/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw    # J96
 sudo .venv/bin/python refract.py all --system new:13
 ```
 
-Touch ID 已接入 iOS 12 SEP 收发桥。iOS 13 用 `--data-protection none` 时需要自备 `state/n56/keybags.tar`，默认的 `encrypted` 不需要。技术结论见 [13.md](13.md)。
+Touch ID 已接入 iOS 12 SEP 收发桥，录入未验证。iOS 13 用 `--data-protection none` 时需要自备 `state/n56/keybags.tar`，默认的 `encrypted` 不需要。技术结论见 [13.md](13.md)。
 
 ## iOS 14.8
 
@@ -50,9 +50,9 @@ sudo .venv/bin/python refract.py all --system new:14
 
 | 已可用 |
 | --- |
-| 触屏、显示、Wi-Fi、蓝牙、基带、音频、震动、传感器、相机、健康、激活与 iCloud、越狱、Touch ID、NFC/Apple Pay、Apple Watch 配对、iCloud 备份（需加密 Data） |
+| 触屏、显示、Wi-Fi、蓝牙、基带、音频、震动、传感器、相机、健康、激活与 iCloud、越狱、NFC/Apple Pay、Apple Watch 配对、iCloud 备份（需加密 Data） |
 
-Touch ID（功能 `touchid`）默认开启，内核已接入 iOS 12 SEP 收发桥，包含初始化、录入和匹配的协议转换。指纹模块需与 SEP 原厂配对，换过模块的机器和原生 iOS 12 一样无法录入。
+Touch ID（功能 `touchid`）默认开启，内核已接入 iOS 12 SEP 收发桥，包含初始化、录入和匹配的协议转换。录入未在原厂配对的指纹模块上验证。
 
 16 GB 机型空间很紧，装之前请先看 [14.md](14.md) 的“空间”一节。现状、首次开机和技术细节都在这份文档里。
 
@@ -76,7 +76,7 @@ sudo python3 refract.py all --system new:15
 | --- |
 | 触屏、显示、Wi-Fi、蓝牙、基带、音频、震动、充电、传感器、相机、健康、激活与 iCloud、iCloud 备份、NFC/Apple Pay、Apple Watch 配对、越狱（rootless/rootful、Sileo、SSH） |
 
-Touch ID 收发桥已接入；换过指纹模块的机器和原生 12 一样无法录入。现状和技术细节见 [15.md](15.md)。
+Touch ID 未验证，外部报告原机指纹正常的设备录入失败，见 [15.md](15.md)。
 
 ## iOS 16.7.16
 

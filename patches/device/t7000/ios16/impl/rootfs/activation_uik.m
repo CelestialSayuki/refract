@@ -98,7 +98,7 @@ static SecKeyRef generate_key(NSURL *file, NSError **error) {
         CFRelease(key);
         return NULL;
     }
-    NSLog(@"N56UIK: generated legacy SEA reference");
+    NSLog(@"RefractUIK: generated legacy SEA reference");
     return key;
 }
 
@@ -133,15 +133,15 @@ static int perform_action(unsigned action) {
             } else {
                 success = [[NSFileManager defaultManager] fileExistsAtPath:current.path];
             }
-            if (success) NSLog(@"N56UIK: committed legacy SEA reference");
+            if (success) NSLog(@"RefractUIK: committed legacy SEA reference");
         }
     }
-    if (!success) NSLog(@"N56UIK: action %u failed %@ (%ld)", action, error.domain, (long)error.code);
+    if (!success) NSLog(@"RefractUIK: action %u failed %@ (%ld)", action, error.domain, (long)error.code);
     return success ? 0 : (int)0xe00002c2;
 }
 
 // SecKeyCopySystemKey 的替身：UIK 两种类型和 bump/commit 走 SEA 引用密钥，其余类型（SIK、DAK…）照旧。
-static SecKeyRef n56_copy_system_key(uint32_t type, CFErrorRef *error) {
+static SecKeyRef refract_copy_system_key(uint32_t type, CFErrorRef *error) {
     if (type != uik_action && type != 2 && type != 3)
         return SecKeyCopySystemKey(type, error);
     SecKeyRef result;
@@ -153,7 +153,7 @@ static SecKeyRef n56_copy_system_key(uint32_t type, CFErrorRef *error) {
             NSError *failure = nil;
             result = copy_key(type == 2, &failure);
             if (!result && error) *error = (__bridge_retained CFErrorRef)failure;
-            if (!result) NSLog(@"N56UIK: read failed %@ (%ld)", failure.domain, (long)failure.code);
+            if (!result) NSLog(@"RefractUIK: read failed %@ (%ld)", failure.domain, (long)failure.code);
         }
         pthread_mutex_unlock(&key_lock);
     }
@@ -175,12 +175,12 @@ static void adapter_loaded(void) {
         if (got[i] != original) continue;
         uintptr_t page = (uintptr_t)&got[i] & ~(uintptr_t)(getpagesize() - 1);
         if (mprotect((void *)page, getpagesize(), PROT_READ | PROT_WRITE) != 0) {
-            NSLog(@"N56UIK: mprotect failed %d", errno);
+            NSLog(@"RefractUIK: mprotect failed %d", errno);
             break;
         }
-        got[i] = (void *)n56_copy_system_key;
+        got[i] = (void *)refract_copy_system_key;
         mprotect((void *)page, getpagesize(), PROT_READ);
         replaced++;
     }
-    NSLog(@"N56UIK: legacy adapter loaded, %d slot(s)", replaced);
+    NSLog(@"RefractUIK: legacy adapter loaded, %d slot(s)", replaced);
 }

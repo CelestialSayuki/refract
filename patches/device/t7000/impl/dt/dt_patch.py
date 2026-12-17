@@ -16,10 +16,10 @@ from patches.lib.devicetree import add_prop, collect_phandles, find_node_by_path
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 EXTRACTED = str(DERIVED / "extracted")
-N56_JSONC = os.path.join(EXTRACTED, f"{NATIVE_BOARD}ap_ios12", f"DeviceTree.{NATIVE_BOARD}ap.jsonc")
+NATIVE_JSONC = os.path.join(EXTRACTED, f"{NATIVE_BOARD}ap_ios12", f"DeviceTree.{NATIVE_BOARD}ap.jsonc")
 N66_JSONC = os.path.join(EXTRACTED, "n66ap_ios13", "DeviceTree.n66ap.jsonc")
-OUT_JSONC = str(OUTPUT / "DeviceTree.n56_native.jsonc")
-OUT_BIN = str(OUTPUT / "DeviceTree.n56_native.bin")
+OUT_JSONC = str(OUTPUT / "DeviceTree.native.jsonc")
+OUT_BIN = str(OUTPUT / "DeviceTree.native.bin")
 
 # ---- role configuration (must match on-disk APFS volume roles) -------------
 # Stock iOS 13 values; s4/s5 superblocks are patched to match (see docstring).
@@ -107,7 +107,7 @@ def port_filesystems(tree: dict, donor_path=None):
 
 def patch_native(base_path=None, donor_path=None, out_json=None, out_binary=None, repack=None,
                  model="N56"):
-    base_path = base_path or N56_JSONC
+    base_path = base_path or NATIVE_JSONC
     out_json = out_json or OUT_JSONC
     out_binary = out_binary or OUT_BIN
     print(f"Loading native N56AP DeviceTree: {base_path}")
@@ -227,7 +227,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, default=OUTPUT)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    OUT_JSONC = str(args.out / "DeviceTree.n56_native.jsonc")
-    OUT_BIN = str(args.out / "DeviceTree.n56_native.bin")
+    OUT_JSONC = str(args.out / "DeviceTree.native.jsonc")
+    OUT_BIN = str(args.out / "DeviceTree.native.bin")
     repack_tool = args.repack
     patch_native(model=NATIVE_BOARD.upper())

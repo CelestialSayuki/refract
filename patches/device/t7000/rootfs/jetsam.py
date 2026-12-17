@@ -20,4 +20,4 @@ class Jetsam(Patch):
             base = plistlib.load(stream)
         mnt = "/mnt6"
         ctx.ssh.mount(ctx.t["mounts"]["system_b"], mnt)
-        ctx.patch_reports[self.id] = dict(n56_values=deploy(ctx.ssh, mnt, base))
+        ctx.patch_reports[self.id] = dict(native_values=deploy(ctx.ssh, mnt, base))

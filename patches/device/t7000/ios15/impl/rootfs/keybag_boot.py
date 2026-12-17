@@ -30,7 +30,7 @@ LOCK = "/mnt7/.refract-ios15-keybag-init.lock"
 REMOTE = "/mnt6/.refract-bootstrap/sep-data"
 MARKER = "/mnt7/.refract-ios15-data"
 PROFILE = Path(__file__).parents[1] / "kc/sep_data-keybag-16H88.json"
-HELPER_CONTRACT = b"N56_SYSTEMBAG_RECOVERY_GUARD_V2"
+HELPER_CONTRACT = b"REFRACT_SYSTEMBAG_RECOVERY_GUARD_V2"
 
 
 def encrypted(ctx):
@@ -148,7 +148,7 @@ def framework_proof(raw, patched=False):
     normalized[at:at + 4] = bytes.fromhex(point["before"])
     if patched:
         # systembag.patch_framework 还会 NOP 掉两处 volume cookie 复用分支
-        for off, before in systembag.FORCE_NEW_VOLUME_COOKIE:
+        for off, before in systembag.PROFILES["16H88"]["cookie"]:
             if normalized[off:off + 4] != systembag.NOP:
                 raise ValueError("native12 MKB volume-cookie NOP mismatch")
             normalized[off:off + 4] = before
@@ -273,7 +273,7 @@ def prepare_framework(ctx):
         framework_proof(output.read_bytes(), patched=True)
         _codesign(output)
         return str(output)
-    supplied = os.environ.get("N56_IOS15_MKB_NATIVE")
+    supplied = os.environ.get("REFRACT_IOS15_MKB_NATIVE")
     native = Path(supplied) if supplied else Path(ctx.wk("keybag/native/MobileKeyBag"))
     if not native.is_file():
         work = Path(ctx.wk("keybag/native"))
@@ -293,7 +293,7 @@ def prepare_framework(ctx):
     raw = native.read_bytes()
     framework_proof(raw)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(systembag.patch_framework(raw))
+    output.write_bytes(systembag.patch_framework(raw)[0])
     _codesign(output, sign=True)
     proof = framework_proof(output.read_bytes(), patched=True)
     proof.update(path=str(output), signed=True, sha256=_sha(output.read_bytes()))
@@ -340,7 +340,7 @@ def prepare(ctx):
     # The framework/proof is prepared even if helper compilation is unavailable.
     # Main owns the narrow shared build_helper SDK/header fallback.
     framework = prepare_framework(ctx)
-    supplied = os.environ.get("N56_IOS15_SYSTEMBAG_HELPER")
+    supplied = os.environ.get("REFRACT_IOS15_SYSTEMBAG_HELPER")
     output = Path(ctx.wk("keybag/bootstrap/create_systembag"))
     if supplied:
         candidate = Path(supplied)
@@ -441,8 +441,8 @@ def before_protected_create(ctx):
     session.verify_ramdisk()
     _protect_other_volumes(session.sh("/sbin/mount").decode())
     session.require_sep()
-    output = session.sh('/usr/libexec/seputil --ping 2>&1; rc=$?; printf "\\nN56_SEP_PING_RC=%d\\n" "$rc"; test "$rc" -eq 0')
-    if b"N56_SEP_PING_RC=0" not in output or b"ping failed" in output.lower():
+    output = session.sh('/usr/libexec/seputil --ping 2>&1; rc=$?; printf "\\nREFRACT_SEP_PING_RC=%d\\n" "$rc"; test "$rc" -eq 0')
+    if b"REFRACT_SEP_PING_RC=0" not in output or b"ping failed" in output.lower():
         raise ValueError("native SEP ping did not positively succeed; protected creation must not start")
     return dict(enabled=True, native_sep_ping=True, before_newfs_required=True)
 

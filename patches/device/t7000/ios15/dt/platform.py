@@ -5,7 +5,7 @@ from pathlib import Path
 from core.patch import Patch
 from core.tools import run
 from patches.lib.devicetree import load_jsonc, find_node_by_path
-from patches.device.t7000.impl.dt.n56_platform import configure
+from patches.device.t7000.impl.dt.a8_platform import configure
 
 
 class Platform(Patch):

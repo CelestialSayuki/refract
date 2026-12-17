@@ -5,7 +5,7 @@ import struct
 import subprocess
 from .sep_transfer_body import FLAGS
 
-MAGIC=b'N56SEP-LIVE-V1'
+MAGIC=b'REFSEP-LIVE-V1'
 NAMES=('sep_transfer_acm_build_live','sep_transfer_art_manifest_copy_live',
        'sep_transfer_art_load_copy_live','sep_transfer_art_persist_length_live','sep_transfer_xart_receive_live')
 

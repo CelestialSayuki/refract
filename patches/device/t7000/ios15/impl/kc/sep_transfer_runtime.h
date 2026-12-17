@@ -1,5 +1,5 @@
-#ifndef N56_SEP_TRANSFER_RUNTIME_H
-#define N56_SEP_TRANSFER_RUNTIME_H
+#ifndef REFRACT_SEP_TRANSFER_RUNTIME_H
+#define REFRACT_SEP_TRANSFER_RUNTIME_H
 /* Command translation belongs to the client (Mesa), not this wire engine.
  * descriptor bits 0..7 = native type, 8..23 = parameter/subcommand,
  * bit24 = type16 subchannel framing. bits25..31 must be zero.

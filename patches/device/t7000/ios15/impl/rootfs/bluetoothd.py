@@ -68,7 +68,7 @@ def _sign(path):
 def build_bluetoothd(ctx):
     directory = Path(ctx.wk("bluetooth"))
     directory.mkdir(parents=True, exist_ok=True)
-    output = directory / "bluetoothd.n56"
+    output = directory / "bluetoothd.native"
     source = Path(ctx.mount_rootfs("j96")) / "usr/sbin/bluetoothd"
     product = bytes.fromhex(ctx.t["device"].get("bluetooth_product_type") or N56_DEVICE_TYPE.hex())
     output.write_bytes(patch_data(source.read_bytes(), product))

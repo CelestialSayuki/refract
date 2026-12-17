@@ -9,7 +9,7 @@ from pathlib import Path
 import struct
 import subprocess
 
-MAGIC = b"N56SEP-BODY-V2"
+MAGIC = b"REFSEP-BODY-V2"
 EXPORTS = ("sep_transfer_acm_body", "sep_transfer_art_storage_body",
            "sep_transfer_xart_body", "sep_transfer_art_record_view")
 FLAGS = ("-mcpu=generic", "-march=armv8-a", "-mno-outline-atomics")

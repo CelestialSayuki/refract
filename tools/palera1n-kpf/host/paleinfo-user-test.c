@@ -12,10 +12,10 @@ int main(void) {
         .rootdev = "disk0s1s8" };
     assert(fwrite(&expected, sizeof(expected), 1, f) == 1); fflush(f);
     struct paleinfo actual;
-    assert(n56_paleinfo_read_fd(fileno(f), &actual) == 0);
+    assert(refract_paleinfo_read_fd(fileno(f), &actual) == 0);
     assert(memcmp(&actual, &expected, sizeof(actual)) == 0);
     actual.version = 1;
-    assert(n56_paleinfo_validate(&actual) == -1 && errno == EINVAL);
+    assert(refract_paleinfo_validate(&actual) == -1 && errno == EINVAL);
     fclose(f);
     puts("paleinfo v2 synthetic FD ABI: OK (native host, no device)");
     return 0;

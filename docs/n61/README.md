@@ -64,7 +64,8 @@ sudo .venv/bin/python refract.py --device n61 all --system new:<版本>
 
 - 可用：开机、显示、GPU、触屏、前后摄像头、USB、激活、越狱、基带通话、Wi-Fi 2.4 / 5 GHz、蓝牙、充电、音频、震动、NFC、ALS。
 - 不可用：运动传感器。`MOTION_16_READY` 为 False，dyld cache 阶段会跳过并告警，不套用 N56 的值。要补需从 N61 固件取 provider、caps 表项与硬件枚举。
-- 未回归：Touch ID 和 iCloud 备份。它们是 N56 的补丁，N61 没单独测。
+- 未回归：iCloud 备份，它是 N56 的补丁，N61 没单独测。
+- 未验证：Touch ID，同 N56（见 N56 的 [16.md](../n56/16.md)）。
 - 沿用 N56 的值：`telephony` 的 DIAG HSIC 位置，只影响 USB 诊断。相机能力位按 N56 写，iPhone 6 无 OIS，需按 N61 原生表核。
 
 ### iOS 15.8.8

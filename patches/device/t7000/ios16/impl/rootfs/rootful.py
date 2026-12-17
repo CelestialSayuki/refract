@@ -4,7 +4,7 @@
 - 用户态：procursus CF1800 rootful bootstrap 解到 System16 根；其中 private/var/* 落到 Data16。
 - SSH：CF1800 不带 openssh，与 15 一样用 checkra1n overlay 的 dropbearmulti（端口 22，密钥 + root/alpine）。
   dropbear 不支持 ed25519，客户端密钥是 state/<设备>/ios16-ssh/id_rsa。
-- 首次开机由 launchd_cache 注入的 com.refract.ios16.bootstrap 跑 /usr/libexec/n56/bootstrap-init.sh：
+- 首次开机由 launchd_cache 注入的 com.refract.ios16.bootstrap 跑 /usr/libexec/refract/bootstrap-init.sh：
   prep_bootstrap、root 密码、dropbear、离线装 Sileo（只一次）。
 """
 import io
@@ -26,11 +26,11 @@ OUT = REPO / "ipsw/cache/derived/ios16-20H392/rootful"
 KEYDIR = Path(target.state_dir()) / "ios16-ssh"
 OFFLINE_DEBS = ("dhinakg-keyring_2023.04.02_all-rootful.deb", "libkrw0-tfp0_1.1.1_iphoneos-arm.deb")
 
-LIBEXEC = "/usr/libexec/n56"
+LIBEXEC = "/usr/libexec/refract"
 INIT = LIBEXEC + "/bootstrap-init.sh"
 DEBS = "/.refract/offline-debs"
 SSH_LABEL = "com.refract.ios16.dropbear"
-HOST_KEY = "/var/lib/n56/dropbear_rsa_host_key"
+HOST_KEY = "/var/lib/refract/dropbear_rsa_host_key"
 
 
 def _artifacts():
@@ -67,7 +67,7 @@ def _rsa_key():
     KEYDIR.mkdir(parents=True, exist_ok=True)
     private = KEYDIR / "id_rsa"
     if not private.exists():
-        subprocess.run(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "", "-C", "n56-ios16-rootful",
+        subprocess.run(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "", "-C", "refract-ios16-rootful",
                         "-f", str(private)], check=True, capture_output=True)
     return private, Path(str(private) + ".pub")
 
@@ -110,17 +110,17 @@ def _dropbear_job():
 def _init_sh(pubkey_text):
     return """\
 #!/bin/sh
-# n56 iOS 16 rootful 开机初始化——由 com.refract.ios16.bootstrap LaunchDaemon 调用
+# refract iOS 16 rootful 开机初始化——由 com.refract.ios16.bootstrap LaunchDaemon 调用
 set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH HOME=/var/root TMPDIR=/var/tmp NO_PASSWORD_PROMPT=1
 
-echo 'n56 ios16 rootful: bootstrap-init start'
+echo 'refract ios16 rootful: bootstrap-init start'
 
 # 上游 prep_bootstrap.sh 只跑一次（跑完删掉自己）；CF1800 没有 openssh 那行
 if [ -f /prep_bootstrap.sh ]; then
-    echo 'n56 ios16 rootful: prep_bootstrap'
-    /bin/sh /prep_bootstrap.sh || echo 'n56 ios16 rootful: prep_bootstrap failed (continuing)'
+    echo 'refract ios16 rootful: prep_bootstrap'
+    /bin/sh /prep_bootstrap.sh || echo 'refract ios16 rootful: prep_bootstrap failed (continuing)'
     rm -f /prep_bootstrap.sh
 fi
 
@@ -138,20 +138,20 @@ fi
 
 # dropbear（端口 22）；主机密钥首次生成
 if [ ! -s """ + HOST_KEY + """ ]; then
-    mkdir -p /var/lib/n56
+    mkdir -p /var/lib/refract
     """ + LIBEXEC + """/dropbearmulti dropbearkey -t rsa -f """ + HOST_KEY + """
     chmod 600 """ + HOST_KEY + """
 fi
 if ! launchctl print system/""" + SSH_LABEL + """ >/dev/null 2>&1; then
-    echo 'n56 ios16 rootful: loading dropbear'
+    echo 'refract ios16 rootful: loading dropbear'
     launchctl bootstrap system """ + LIBEXEC + """/dropbear.plist
 fi
 
 # Sileo 与依赖：未装时离线安装一次；uicache 只在安装时跑
 if ! dpkg-query -W -f='${Status}' org.coolstar.sileo 2>/dev/null | grep -q 'install ok installed'; then
-    echo 'n56 ios16 rootful: installing offline debs'
-    dpkg -i """ + DEBS + """/*.deb || echo 'n56 ios16 rootful: dpkg -i failed (continuing)'
-    dpkg --configure -a || echo 'n56 ios16 rootful: dpkg --configure failed (continuing)'
+    echo 'refract ios16 rootful: installing offline debs'
+    dpkg -i """ + DEBS + """/*.deb || echo 'refract ios16 rootful: dpkg -i failed (continuing)'
+    dpkg --configure -a || echo 'refract ios16 rootful: dpkg --configure failed (continuing)'
     count=0
     while [ "$count" -lt 5 ]; do
         uicache -p /Applications/Sileo.app && break
@@ -164,15 +164,15 @@ fi
 # refract.py boot --safe-mode（boot-args 带 refract_safe=1）时都跳过，sshd 照常（palera1n 安全模式也保留 sshd）
 case " $(sysctl -n kern.bootargs 2>/dev/null) " in
 *" refract_safe=1 "*)
-    echo 'n56 ios16 rootful: safe mode, skipping rc.d and LaunchDaemons' ;;
+    echo 'refract ios16 rootful: safe mode, skipping rc.d and LaunchDaemons' ;;
 *)
     for script in /etc/rc.d/*; do
-        if [ -x "$script" ]; then "$script" || echo "n56 ios16 rootful: $script failed"; fi
+        if [ -x "$script" ]; then "$script" || echo "refract ios16 rootful: $script failed"; fi
     done
     launchctl bootstrap system /Library/LaunchDaemons || true ;;
 esac
 
-echo 'n56 ios16 rootful: bootstrap-init done'
+echo 'refract ios16 rootful: bootstrap-init done'
 """
 
 

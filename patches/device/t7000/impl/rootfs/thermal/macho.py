@@ -123,8 +123,8 @@ def section_record(name, segment, address, size, offset, flags=0, alignment=3):
 
 
 def code_segment(address, offset, size):
-    section = section_record("__text", "__N56TEXT", address, size, offset, 0x80000400, 2)
-    return struct.pack("<II16sQQQQiiII", 25, 72 + len(section), b"__N56TEXT", address,
+    section = section_record("__text", "__RFTEXT", address, size, offset, 0x80000400, 2)
+    return struct.pack("<II16sQQQQiiII", 25, 72 + len(section), b"__RFTEXT", address,
                        PAGE, offset, PAGE, 5, 5, 1, 0) + section
 
 

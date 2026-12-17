@@ -2,14 +2,14 @@
 // References resolve to the target daemon's code and metadata at build time.
 .text
 .p2align 2
-.globl _n56_gas_temperature
-_n56_gas_temperature:
-    adrp x8, _n56_input_values@PAGE
-    ldr x8, [x8, _n56_input_values@PAGEOFF]
+.globl _refract_gas_temperature
+_refract_gas_temperature:
+    adrp x8, _refract_input_values@PAGE
+    ldr x8, [x8, _refract_input_values@PAGEOFF]
     ldr w0, [x8]
     ret
-.globl _n56_update_thermal_load
-_n56_update_thermal_load:
+.globl _refract_update_thermal_load
+_refract_update_thermal_load:
     sub sp, sp, #0xa0
     stp d13, d12, [sp, #0x10]
     stp d11, d10, [sp, #0x20]
@@ -22,26 +22,26 @@ _n56_update_thermal_load:
     stp x29, x30, [sp, #0x90]
     add x29, sp, #0x90
     mov x19, x0
-    adrp x1, _n56_sel_gasGaugeBatteryTemperature@PAGE
-    ldr x1, [x1, _n56_sel_gasGaugeBatteryTemperature@PAGEOFF]
+    adrp x1, _refract_sel_gasGaugeBatteryTemperature@PAGE
+    ldr x1, [x1, _refract_sel_gasGaugeBatteryTemperature@PAGEOFF]
     bl _objc_msgSend
     mov x22, x0
-    adrp x24, _n56_input_values@PAGE
-    ldr x24, [x24, _n56_input_values@PAGEOFF]
+    adrp x24, _refract_input_values@PAGE
+    ldr x24, [x24, _refract_input_values@PAGEOFF]
     ldp w25, w8, [x24, #4]
     str w8, [sp, #8]
     ldp w8, w26, [x24, #0xc]
     str w8, [sp, #0xc]
     ldr w27, [x24, #0x60]
-    adrp x20, _n56_sel_findComponent@PAGE
-    ldr x20, [x20, _n56_sel_findComponent@PAGEOFF]
+    adrp x20, _refract_sel_findComponent@PAGE
+    ldr x20, [x20, _refract_sel_findComponent@PAGEOFF]
     mov w2, #0xd
     mov x0, x19
     mov x1, x20
     bl _objc_msgSend
     mov x23, x0
-    adrp x1, _n56_sel_dieTempMaxAverage@PAGE
-    ldr x1, [x1, _n56_sel_dieTempMaxAverage@PAGEOFF]
+    adrp x1, _refract_sel_dieTempMaxAverage@PAGE
+    ldr x1, [x1, _refract_sel_dieTempMaxAverage@PAGEOFF]
     mov x0, x19
     bl _objc_msgSend
     scvtf d0, w0
@@ -49,8 +49,8 @@ _n56_update_thermal_load:
     ldr d11, Lconstant_50bf0
     fdiv d0, d0, d11
     fcvt s0, d0
-    adrp x21, _n56_sel_calculateControlEffort@PAGE
-    ldr x21, [x21, _n56_sel_calculateControlEffort@PAGEOFF]
+    adrp x21, _refract_sel_calculateControlEffort@PAGE
+    ldr x21, [x21, _refract_sel_calculateControlEffort@PAGEOFF]
     mov x0, x23
     mov x1, x21
     bl _objc_msgSend
@@ -58,15 +58,15 @@ _n56_update_thermal_load:
     mov x0, x19
     mov x1, x20
     bl _objc_msgSend
-    adrp x1, _n56_sel_currentLoadingIndex@PAGE
-    ldr x1, [x1, _n56_sel_currentLoadingIndex@PAGEOFF]
+    adrp x1, _refract_sel_currentLoadingIndex@PAGE
+    ldr x1, [x1, _refract_sel_currentLoadingIndex@PAGEOFF]
     bl _objc_msgSend
     mul w8, w0, w0
     scvtf d0, w8
     fdiv d0, d0, d11
     fcvt s0, d0
-    adrp x23, _n56_power_filtered@PAGE
-    ldr s1, [x23, _n56_power_filtered@PAGEOFF]
+    adrp x23, _refract_power_filtered@PAGE
+    ldr s1, [x23, _refract_power_filtered@PAGEOFF]
     fcmp s1, #0.0
     b.mi Lcode_a014
     fsub s0, s0, s1
@@ -75,10 +75,10 @@ _n56_update_thermal_load:
     fmul s0, s0, s2
     fadd s0, s1, s0
 Lcode_a014:
-    str s0, [x23, _n56_power_filtered@PAGEOFF]
+    str s0, [x23, _refract_power_filtered@PAGEOFF]
     bic w8, w27, w27, asr #31
-    adrp x28, _n56_power_filtered@PAGE
-    ldr w9, [x28, _n56_power_slow@PAGEOFF]
+    adrp x28, _refract_power_filtered@PAGE
+    ldr w9, [x28, _refract_power_slow@PAGEOFF]
     mov x10, x8
     tbnz w9, #0x1f, Lcode_a04c
     sub w10, w8, w9
@@ -90,9 +90,9 @@ Lcode_a014:
     fadd s0, s0, s1
     fcvtzs w10, s0
 Lcode_a04c:
-    str w10, [x28, _n56_power_slow@PAGEOFF]
-    adrp x27, _n56_power_filtered@PAGE
-    ldr w9, [x27, _n56_power_fast@PAGEOFF]
+    str w10, [x28, _refract_power_slow@PAGEOFF]
+    adrp x27, _refract_power_filtered@PAGE
+    ldr w9, [x27, _refract_power_fast@PAGEOFF]
     tbnz w9, #0x1f, Lcode_a07c
     sub w8, w8, w9
     scvtf s0, w8
@@ -103,7 +103,7 @@ Lcode_a04c:
     fadd s0, s0, s1
     fcvtzs w8, s0
 Lcode_a07c:
-    str w8, [x27, _n56_power_fast@PAGEOFF]
+    str w8, [x27, _refract_power_fast@PAGEOFF]
     scvtf d12, w22
     nop
     ldr d0, Lconstant_50cf8
@@ -123,7 +123,7 @@ Lcode_a07c:
     fadd d0, d1, d0
     fcvtzs w1, d0
     mov w0, #0x19
-    bl _n56_set_virtual_temperature
+    bl _refract_set_virtual_temperature
     nop
     ldr d0, Lconstant_50d18
     fmul d0, d12, d0
@@ -140,7 +140,7 @@ Lcode_a07c:
     fadd d0, d1, d0
     fcvtzs w1, d0
     mov w0, #0x1b
-    bl _n56_set_virtual_temperature
+    bl _refract_set_virtual_temperature
     nop
     ldr d0, Lconstant_50d38
     fmul d0, d12, d0
@@ -157,7 +157,7 @@ Lcode_a07c:
     fadd d0, d1, d0
     fcvtzs w1, d0
     mov w0, #0x1c
-    bl _n56_set_virtual_temperature
+    bl _refract_set_virtual_temperature
     nop
     ldr d0, Lconstant_50d58
     fmul d0, d12, d0
@@ -176,7 +176,7 @@ Lcode_a07c:
     fadd d0, d1, d0
     fcvtzs w1, d0
     mov w0, #0x1d
-    bl _n56_set_virtual_temperature
+    bl _refract_set_virtual_temperature
     nop
     ldr d0, Lconstant_50d78
     fmul d0, d8, d0
@@ -187,13 +187,13 @@ Lcode_a07c:
     ldr d1, Lconstant_50d88
     fmul d1, d10, d1
     fadd d0, d1, d0
-    ldr w8, [x28, _n56_power_slow@PAGEOFF]
+    ldr w8, [x28, _refract_power_slow@PAGEOFF]
     scvtf d1, w8
     nop
     ldr d2, Lconstant_50d90
     fmul d1, d1, d2
     fadd d0, d0, d1
-    ldr s1, [x23, _n56_power_filtered@PAGEOFF]
+    ldr s1, [x23, _refract_power_filtered@PAGEOFF]
     fcvt d1, s1
     nop
     ldr d2, Lconstant_50d98
@@ -201,7 +201,7 @@ Lcode_a07c:
     fadd d0, d0, d1
     fcvtzs w1, d0
     mov w0, #0x1a
-    bl _n56_set_virtual_temperature
+    bl _refract_set_virtual_temperature
     nop
     ldr d0, Lconstant_50da0
     fmul d0, d12, d0
@@ -218,7 +218,7 @@ Lcode_a07c:
     fadd d0, d1, d0
     fcvtzs w1, d0
     mov w0, #0x1e
-    bl _n56_set_virtual_temperature
+    bl _refract_set_virtual_temperature
     nop
     ldr d0, Lconstant_50db8
     fmul d0, d12, d0
@@ -229,13 +229,13 @@ Lcode_a07c:
     ldr d1, Lconstant_50dc8
     fmul d1, d8, d1
     fadd d0, d0, d1
-    ldr w8, [x27, _n56_power_fast@PAGEOFF]
+    ldr w8, [x27, _refract_power_fast@PAGEOFF]
     scvtf d1, w8
     nop
     ldr d2, Lconstant_50dd0
     fmul d1, d1, d2
     fadd d0, d0, d1
-    ldr s1, [x23, _n56_power_filtered@PAGEOFF]
+    ldr s1, [x23, _refract_power_filtered@PAGEOFF]
     fcvt d1, s1
     nop
     ldr d2, Lconstant_50dd8
@@ -243,7 +243,7 @@ Lcode_a07c:
     fadd d0, d0, d1
     fcvtzs w1, d0
     mov w0, #0x1f
-    bl _n56_set_virtual_temperature
+    bl _refract_set_virtual_temperature
     ldr s0, [x24, #0x78]
     scvtf s8, s0
     mov w2, #0xe
@@ -313,22 +313,22 @@ Lcode_a07c:
     fcvt s0, d10
     mov x1, x21
     bl _objc_msgSend
-    adrp x0, _n56_class_ContextAwareThermalManager@PAGE
-    ldr x0, [x0, _n56_class_ContextAwareThermalManager@PAGEOFF]
-    adrp x1, _n56_sel_sharedInstance@PAGE
-    ldr x1, [x1, _n56_sel_sharedInstance@PAGEOFF]
+    adrp x0, _refract_class_ContextAwareThermalManager@PAGE
+    ldr x0, [x0, _refract_class_ContextAwareThermalManager@PAGEOFF]
+    adrp x1, _refract_sel_sharedInstance@PAGE
+    ldr x1, [x1, _refract_sel_sharedInstance@PAGEOFF]
     bl _objc_msgSend
-    adrp x1, _n56_sel_isContextTriggered@PAGE
-    ldr x1, [x1, _n56_sel_isContextTriggered@PAGEOFF]
+    adrp x1, _refract_sel_isContextTriggered@PAGE
+    ldr x1, [x1, _refract_sel_isContextTriggered@PAGEOFF]
     mov w2, #0
     bl _objc_msgSend
     mov x20, x0
     nop
-    adrp x22, _n56_ivar_aggdTM@PAGE
-    ldrsw x22, [x22, _n56_ivar_aggdTM@PAGEOFF]
+    adrp x22, _refract_ivar_aggdTM@PAGE
+    ldrsw x22, [x22, _refract_ivar_aggdTM@PAGEOFF]
     ldr x0, [x19, x22]
-    adrp x21, _n56_sel_updateAggregateDictStats@PAGE
-    ldr x21, [x21, _n56_sel_updateAggregateDictStats@PAGEOFF]
+    adrp x21, _refract_sel_updateAggregateDictStats@PAGE
+    ldr x21, [x21, _refract_sel_updateAggregateDictStats@PAGEOFF]
     mov v0.16b, v9.16b
     mov w2, #0
     mov x3, x20
@@ -362,8 +362,8 @@ Lcode_a07c:
     ldp d13, d12, [sp, #0x10]
     add sp, sp, #0xa0
     b _objc_msgSend
-.globl _n56_suppress_behaviors
-_n56_suppress_behaviors:
+.globl _refract_suppress_behaviors
+_refract_suppress_behaviors:
     stp d9, d8, [sp, #-0x50]!
     stp x24, x23, [sp, #0x10]
     stp x22, x21, [sp, #0x20]
@@ -371,19 +371,19 @@ _n56_suppress_behaviors:
     stp x29, x30, [sp, #0x40]
     add x29, sp, #0x40
     mov x19, x0
-    adrp x20, _n56_sel_findComponent@PAGE
-    ldr x20, [x20, _n56_sel_findComponent@PAGEOFF]
+    adrp x20, _refract_sel_findComponent@PAGE
+    ldr x20, [x20, _refract_sel_findComponent@PAGEOFF]
     mov w2, #0
     mov x1, x20
     bl _objc_msgSend
-    adrp x1, _n56_sel_initBrightnessTable@PAGE
-    ldr x1, [x1, _n56_sel_initBrightnessTable@PAGEOFF]
+    adrp x1, _refract_sel_initBrightnessTable@PAGE
+    ldr x1, [x1, _refract_sel_initBrightnessTable@PAGEOFF]
     mov x2, #0
     bl _objc_msgSend
-    adrp x21, _n56_sel_setTHERMAL_TRAP_LOAD@PAGE
-    ldr x21, [x21, _n56_sel_setTHERMAL_TRAP_LOAD@PAGEOFF]
-    adrp x22, _n56_sel_setTHERMAL_TRAP_SLEEP@PAGE
-    ldr x22, [x22, _n56_sel_setTHERMAL_TRAP_SLEEP@PAGEOFF]
+    adrp x21, _refract_sel_setTHERMAL_TRAP_LOAD@PAGE
+    ldr x21, [x21, _refract_sel_setTHERMAL_TRAP_LOAD@PAGEOFF]
+    adrp x22, _refract_sel_setTHERMAL_TRAP_SLEEP@PAGE
+    ldr x22, [x22, _refract_sel_setTHERMAL_TRAP_SLEEP@PAGEOFF]
     mov w23, #0xd
     nop
     ldr s8, Lconstant_50de8
@@ -518,12 +518,12 @@ Lconstant_50dec:
     .byte 0x00, 0x00, 0x68, 0x42
 .data
 .p2align 2
-.globl _n56_power_filtered
-_n56_power_filtered:
+.globl _refract_power_filtered
+_refract_power_filtered:
     .long 0xbf800000
-.globl _n56_power_slow
-_n56_power_slow:
+.globl _refract_power_slow
+_refract_power_slow:
     .long -1
-.globl _n56_power_fast
-_n56_power_fast:
+.globl _refract_power_fast
+_refract_power_fast:
     .long -1

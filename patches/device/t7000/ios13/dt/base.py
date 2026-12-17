@@ -14,4 +14,4 @@ class DtBase(Patch):
     def apply(self, ctx, art=None):
         run_impl(ctx, "dt/dt_patch.py", ["--repack", ctx.tool("devicetree-repack"),
                                         "--out", ctx.work], output_dir=ctx.work)
-        return ctx.wk("DeviceTree.n56_native.bin")
+        return ctx.wk("DeviceTree.native.bin")

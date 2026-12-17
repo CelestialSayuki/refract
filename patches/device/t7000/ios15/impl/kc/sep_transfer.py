@@ -31,7 +31,7 @@ GET_ENDPOINT = 0xfffffff006888b50
 TRANSACT = 0xfffffff006889160
 RECEIVE = 0xfffffff006888dbc
 TRANSACT_ORIGINAL = 0xd10283ff
-RUNTIME_MAGIC = b"N56SEP-XFER-V2"
+RUNTIME_MAGIC = b"REFSEP-XFER-V2"
 CONTEXT_SELECT = 0xfffffff0068f5d48
 CONTEXT_LEGACY = 0xfffffff0068f5e74
 # This branch chooses the entire native cmd-1/17-byte-response path, not just

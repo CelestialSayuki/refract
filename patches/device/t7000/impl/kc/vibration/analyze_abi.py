@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import sys
 
-from patches.device.t7000.impl.paths import ROOT, DERIVED, INPUT, N56 as DONOR_KERNEL, OUTPUT
+from patches.device.t7000.impl.paths import ROOT, DERIVED, INPUT, NATIVE_KERNEL as DONOR_KERNEL, OUTPUT
 from patches.device.t7000.impl.kc.sn2400.macho import Kernel
 from patches.device.t7000.impl.kc.sn2400.port import instructions
 

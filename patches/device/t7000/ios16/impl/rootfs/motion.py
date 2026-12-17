@@ -1,6 +1,6 @@
 """20H392 的 locationd、CoreLocation、CoreMotion 识别 N56 并启用原有 M8 能力。
 
-locationd 通过 n56-closcar.dylib 创建 CLOscar，原有 SPU 分支保留。
+locationd 通过 refract-closcar.dylib 创建 CLOscar，原有 SPU 分支保留。
 CoreLocation、CoreMotion 的能力表由 dsc_resign / dsc_deploy 更新。
 """
 import struct
@@ -12,7 +12,7 @@ from patches.device.t7000.ios16.impl.rootfs.activation import _add_library
 from patches.device.t7000.ios16.impl.rootfs.common import OUT, os_root, put, sign
 
 LOCATIOND = "usr/libexec/locationd"
-LIBRARY = "usr/lib/n56-closcar.dylib"
+LIBRARY = "usr/lib/refract-closcar.dylib"
 FACTORY_SLOT = 0x101CEFDE8  # oscar_cl.c 的 FACTORY_SLOT
 STUB = bytes.fromhex("80068052b7f6ff17")             # mov w0,#0x34; b 出口（各份出口偏移相同）
 CAPS = 0x1457A03C01  # iOS 15 的 N56 能力位按 20H392 的布局换算

@@ -15,9 +15,9 @@ import subprocess
 
 from core import log, slots
 from core.apfs import Apfs
-from core.context import STATE_DIR
+from core import target
 from core.patch import Patch
-from core.slots_cli import STATE_PATH
+from core.slots_cli import state_path
 from core.slots_device import volume_name, wipe_slice
 from core.tarutil import owner_args
 from patches.lib.systembag import (
@@ -60,7 +60,7 @@ class RootfsFinish(Patch):
                 or volume is None or volume_name(volume) != "DataB"):
             log.die("自动重建只适用于已绑定的 s5/DataB")
         wipe_slice(ctx, ctx.ssh, 5)
-        slots.mutate(STATE_PATH, lambda state: slots.mark_formatted(state, 5))
+        slots.mutate(state_path(), lambda state: slots.mark_formatted(state, 5))
 
     @staticmethod
     def _clean_data_b(ssh):
@@ -86,7 +86,7 @@ class RootfsFinish(Patch):
         ssh = ctx.ssh
         apfs14 = ctx.donor("apfs14")
         encrypted = ctx.t.get("data_protection") == "encrypted"
-        keybags = None if encrypted else os.path.join(STATE_DIR, "keybags.tar")
+        keybags = None if encrypted else os.path.join(target.generation_dir(), "keybags.tar")
 
         ssh.mount(ctx.t["mounts"]["system_b"], "/mnt6")
         data_b = ctx.t["mounts"]["data_b"]
