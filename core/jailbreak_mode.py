@@ -6,7 +6,8 @@ MODE_STAGES={'build','boot','rootfs','patch-rootfs','volumes','install','all'}
 
 
 def ios_major(target):
-    version=str(target.get('version',''))
+    # 借 iOS 内核与启动链的系统（如 macOS 用户态）按 kernel_family 归类
+    version=str(target.get('kernel_family') or target.get('version',''))
     match=re.fullmatch(r'ios(\d+)',version)
     if match:return int(match.group(1))
     match=re.match(r'^(\d+)(?:\.|$)',str(target.get('os_version','')))

@@ -28,6 +28,40 @@ ORIGINAL_CONTENT = {str(_SLICES["system"]): f"{NATIVE} Sys", str(_SLICES["data"]
                     **({str(BASEBAND_SLICE): BASEBAND} if BASEBAND_SLICE else {}),
                     **{str(n): name for n, name in SYSTEM_SLICES.items()}}
 RESERVED = tuple(n for n in (_SLICES["data"], BASEBAND_SLICE, *SYSTEM_SLICES) if n)   # 不能给新系统用的分区
+# 覆盖 s1s2 安装：系统直接占原机 System/Data 这一对（原机系统作废），容器里不多出一对卷，
+# 刷机时也和原厂布局一致。原机 Data 只能和原机 System 成对给出去
+OVERWRITE_PAIR = ORIGINAL_SLICES
+NATIVE_NAMES_BY_SLICE = {ORIGINAL_SLICES[0]: "System", ORIGINAL_SLICES[1]: "Data"}
+
+
+def is_overwrite_pair(system, data):
+    return (system, data) == OVERWRITE_PAIR
+
+
+def overwrite_owner(state, system_id=None):
+    """s1/s2 已被别的系统占用时返回它的编号，否则 None。"""
+    owners = slice_owners(state)
+    for n in OVERWRITE_PAIR:
+        owner = owners.get(n)
+        if owner and owner[0] != system_id:
+            return owner[0]
+    return None
+
+
+def default_placement(version):
+    """默认安装位置：所有系统默认 overwrite（覆盖 s1s2 安装）；目标清单可写 default_placement: "new" 改成空闲分区。"""
+    from core.context import load_target
+    return load_target(VERSION_TARGETS[version]).get("default_placement", "overwrite")
+
+
+def default_slices(state, version):
+    """新系统缺省的 (System, Data)：目标默认覆盖且 s1/s2 空着时给 s1s2，否则取最小空号（要先识别分区）。"""
+    if default_placement(version) == "overwrite" and not overwrite_owner(state):
+        return OVERWRITE_PAIR
+    identified = state.get("identified")
+    if not identified:
+        raise SlotError("还没识别过设备分区：先运行 refract.py slots identify，或用 --slices 指定")
+    return tuple(free_slices(state, identified, 2))
 
 # 可安装版本 → 目标名（ports/<设备>.py 里列出的系统）
 VERSION_TARGETS = target.versions()
@@ -39,7 +73,7 @@ VERSION_BY_BUILD = {_DEVICE["native"]["build"]: NATIVE,
 # 安装时写入 Data 卷的标记文件（内容为系统编号），用于识别 Data 卷属于哪个系统
 DATA_MARKER = "/.refract-slot"
 
-ID_RE = re.compile(r"(1[3-9])-([1-9][0-9]{0,2})")
+ID_RE = re.compile(r"(1[3-9]|macos1[2-9])-([1-9][0-9]{0,2})")
 
 
 class SlotError(ValueError):
@@ -59,8 +93,71 @@ def version_of(system_id):
     return system_id.split("-")[0]
 
 
-def volume_names(system_id):
-    return {"system": f"System{system_id}", "data": f"Data{system_id}"}
+# 系统名称就是 System 卷名，Data 卷叫「名称 - Data」（照 Mac 的 Macintosh HD / Macintosh HD - Data）。
+# 卷名在容器里按名字找（apfs.append_volume），不能和原机卷或别的系统重名；APFS 卷名上限 255 字节。
+DATA_SUFFIX = " - Data"
+NATIVE_NAMES = {"system", "data", "hardware", "preboot", "update", "xart", "vm", "recovery",
+                "baseband data", "isc preboot"}
+
+
+def os_label(version):
+    """版本的显示名：macos12 → macOS 12，15 → iOS 15。"""
+    return f"macOS {version[5:]}" if version.startswith("macos") else f"iOS {version}"
+
+
+def volume_names(name):
+    return {"system": name, "data": name + DATA_SUFFIX}
+
+
+def _taken_names(state, exclude_id=None):
+    return {n.casefold() for sid, r in state["systems"].items() if sid != exclude_id
+            for n in r["names"].values()}
+
+
+def check_name(state, name, system_id=None):
+    """名称合法则返回去掉首尾空白后的名称，否则抛 SlotError。"""
+    name = (name or "").strip()
+    if not name:
+        raise SlotError("名称不能为空")
+    if "/" in name or any(ord(c) < 0x20 or c == "\x7f" for c in name):
+        raise SlotError("名称不能含 / 或控制字符")
+    if len((name + DATA_SUFFIX).encode()) > 255:
+        raise SlotError("名称太长（加上「 - Data」不能超过 255 字节）")
+    names = volume_names(name)
+    if {n.casefold() for n in names.values()} & NATIVE_NAMES:
+        raise SlotError(f"名称 {name} 和原机卷名冲突")
+    if {n.casefold() for n in names.values()} & _taken_names(state, system_id):
+        raise SlotError(f"名称 {name} 已被别的系统使用")
+    return name
+
+
+def default_name(state, version):
+    """默认名称：版本显示名，重名时加 (2)、(3)…"""
+    base, n = os_label(version), 1
+    taken = _taken_names(state)
+    while True:
+        name = base if n == 1 else f"{base} ({n})"
+        if not {v.casefold() for v in volume_names(name).values()} & taken:
+            return name
+        n += 1
+
+
+def may_be_on_device(state, system_id):
+    """设备上可能已有这个系统的卷：装过、最近一次识别里有它的分区、或它的分区被 Refract 清空/建过（s1 不算，原机卷名不改）。"""
+    record = get_system(state, system_id)
+    known = {int(k) for k in state.get("identified", {})} | {int(k) for k in state.get("content", {})}
+    return record["installed"] or bool({record["system"], record["data"]} & known - {1})
+
+
+def set_name(state, system_id, name):
+    """改系统名称（记录里的卷名）。设备上已有的卷要同时改名，见 slots_device.rename_volumes。"""
+    record = get_system(state, system_id)
+    if record.get("adopted"):
+        raise SlotError(f"{system_id} 是认领的系统，卷名沿用设备上的原名，不能改")
+    name = check_name(state, name, system_id)
+    new = _copy(state)
+    new["systems"][system_id]["names"] = volume_names(name)
+    return new
 
 
 def default_config(version):
@@ -230,8 +327,9 @@ def _check_slices(state, system_id, system, data):
             raise SlotError(f"分区号非法: {n}")
     if system == data:
         raise SlotError("System 与 Data 不能是同一个分区")
-    if system in RESERVED or data in RESERVED:
-        raise SlotError("原机 Data、基带与系统分区（" + "、".join(f"s{n}" for n in RESERVED) + "）不能给系统用")
+    if system in RESERVED or data in RESERVED and not is_overwrite_pair(system, data):
+        raise SlotError("原机 Data、基带与系统分区（" + "、".join(f"s{n}" for n in RESERVED) + "）不能给系统用"
+                        f"（原机 Data 只能用于覆盖 s{OVERWRITE_PAIR[0]}s{OVERWRITE_PAIR[1]} 安装：System s{OVERWRITE_PAIR[0]} + Data s{OVERWRITE_PAIR[1]}）")
     if data == ORIGINAL_SLICES[0]:
         raise SlotError(f"s{data} 只能做 System")
     for n in (system, data):
@@ -240,8 +338,8 @@ def _check_slices(state, system_id, system, data):
             raise SlotError(f"s{n} 已属于 {owner[0]}")
 
 
-def new_system(state, version, system, data, config, names=None):
-    """建一条系统记录（还没装）。返回 (新 state, 编号)。"""
+def new_system(state, version, system, data, config, names=None, name=None):
+    """建一条系统记录（还没装）。返回 (新 state, 编号)。name 是系统名称，缺省取 default_name。"""
     if version not in VERSION_TARGETS:
         raise SlotError(f"版本 {version} 不可安装")
     sid = next_id(state, version)
@@ -250,7 +348,9 @@ def new_system(state, version, system, data, config, names=None):
         raise SlotError(f"未知的 Data 保护模式: {config.get('data_protection')}")
     new = _copy(state)
     new["systems"][sid] = {"version": version, "system": system, "data": data,
-                           "names": names or volume_names(sid), "config": dict(config),
+                           "names": names or volume_names(check_name(state, name) if name
+                                                          else default_name(state, version)),
+                           "config": dict(config),
                            "installed": False, "adopted": False, "boot": None}
     return new, sid
 

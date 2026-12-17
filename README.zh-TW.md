@@ -92,7 +92,7 @@ flowchart LR
 ```
 
 > [!IMPORTANT]
-> - 刷機後舊 IM4M 和舊開機包都會失效。`build` 只檢查 `state/<裝置>/IM4M.bin` 是否存在，不判斷是否過期，單獨建置前要先執行 `extract-im4m`。
+> - 第一次送開機鏈時，Refract 在 iBEC 裡往 NVRAM 寫一個隨機標記 `refract-id`。刷機會清掉它，下次送開機鏈時 Refract 發現標記沒了，就把這台裝置以前的記錄移到 `state/<裝置>/stale/`，重新開一份，需要重新 `extract-im4m`、快照、安裝。IM4M 一換，開機包會自動重簽。
 > - `--dry-run` 只列印流程，不存取裝置，不寫入裝置，也不產生建置產物。
 > - 多系統分割區、開機和 donor 快照見 [docs/volumes.md](docs/volumes.md)（簡體中文）。
 > - 網頁介面支援简体中文、English、繁體中文、日本語，在頂欄切換；主控台日誌來自命令列，保持簡體中文。
@@ -105,7 +105,7 @@ flowchart LR
 | --- | --- |
 | `ipsw/` | 自行下載的 IPSW；衍生輸入由建置自動產生到 `ipsw/cache/derived/` |
 | `donors/` | `tools/setup.py` 產生的韌體輸入 |
-| `state/<裝置>/` | 本機狀態：IM4M、系統與分割區記錄、donor 快照、LLB 備份 |
+| `state/<裝置>/<ECID>/<標記>/` | 這台裝置這次刷機後的狀態：IM4M、系統與分割區記錄、donor 快照、LLB 備份 |
 | `build/` | 建置結果 |
 
 ## 參與開發

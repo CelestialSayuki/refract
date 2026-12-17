@@ -1,8 +1,8 @@
 // A8 (ARMv8.0) 用户态 LSE/LDAPR 模拟。从 handle_uncategorized 的 EL0 分支进入：
 // x19 = arm_saved_state64*，[sp,#0x24] = 已 copyin 的指令，x8/w9/CMP_W 是原路径要用的值。
-// CMP_W：原分支比较 UDF 常量用的寄存器（tvOS 16 J42d 是 w21，iPadOS 15 是 w20）。
+// CMP_W：原分支比较 UDF 常量用的寄存器（tvOS 16 J42d 是 w21，iPadOS 15 J81 是 w20）。
 // LSE_EXT：另外模拟 CASP、LDAPUR/STLUR 族（RCPC2）、LDRAA/LDRAB（keysOff 下当 LDR）、DIT 读写，
-// 给 arm64e 改写后剩下的指令。FP16_EMU：其余未认出的指令交给 fp16_emul.c 试标量半精度。
+// 给 arm64e 改写后剩下的指令（macOS 用户态用）。FP16_EMU：其余未认出的指令交给 fp16_emul.c 试标量半精度。
 // 内存访问用 LDAXR/STLXR 直接作用于用户地址；缺页由 copyio 恢复表里登记的区间交给 vm_fault，
 // 解决不了就跳 _lse_recover，回到原来的 SIGILL 路径。
 #ifndef CMP_W
@@ -109,8 +109,54 @@ _lse_entry:
     mov w13, #0x0400
     movk w13, #0xf820, lsl #16
     cmp w12, w13
-    b.ne .Lfail
+    b.ne .Lpac_class
     mov x14, #19                    // 19 = LDRAA/LDRAB
+    b .Lgo
+    // 非 HINT 编码的指针认证指令（arm64e JIT 运行时生成，构建期改写管不到）。A8 没有 PAC，
+    // 指针从不签名：PAC*/AUT*/XPAC* 等于 NOP，带认证的跳转等于普通 BR/BLR/RET。
+    // w8 = 等价的原生指令，.Lpac 能写就原地换掉再重执行，否则逐次模拟。
+.Lpac_class:
+    lsr w12, w0, #16
+    mov w13, #0xdac1                // PACIA..AUTDZB、XPACI/XPACD：1 1 0 11010110 00001 opcode Rn Rd
+    cmp w12, w13
+    b.ne 1f
+    ubfx w12, w0, #10, #6
+    cmp w12, #17
+    b.hi .Lfail
+    mov w8, #0x201f
+    movk w8, #0xd503, lsl #16       // NOP
+    mov x14, #20                    // 20 = 无副作用，可原地换 NOP
+    b .Lgo
+1:  mov w12, #0xf800                // BRA*/BLRA*/RETA*：1101011 Z opc(3) 11111 00001 M Rn Rm
+    movk w12, #0xfe1f, lsl #16
+    and w12, w0, w12
+    mov w13, #0x0800
+    movk w13, #0xd61f, lsl #16
+    cmp w12, w13
+    b.ne 2f
+    ubfx w12, w0, #21, #3           // 0 br，1 blr，2 ret
+    cmp w12, #2
+    b.hi .Lfail
+    b.ne 3f
+    tbnz w0, #24, .Lfail            // RET 没有 Z 形式
+    mov w8, #0x03c0
+    movk w8, #0xd65f, lsl #16       // RET
+    mov x14, #21                    // 21 = 认证跳转
+    b .Lgo
+3:  lsl w8, w3, #5                  // BR/BLR Xn
+    orr w8, w8, w12, lsl #21
+    mov w13, #0xd61f0000
+    orr w8, w8, w13
+    mov x14, #21
+    b .Lgo
+2:  mov w12, #0xfc00                // PACGA Xd, Xn, Xm：没有原生等价，逐次模拟
+    movk w12, #0xffe0, lsl #16
+    and w12, w0, w12
+    mov w13, #0x3000
+    movk w13, #0x9ac0, lsl #16
+    cmp w12, w13
+    b.ne .Lfail
+    mov x14, #22                    // 22 = PACGA
     b .Lgo
 #endif
 .Lamo:
@@ -134,6 +180,7 @@ _lse_ll_start:
     b.eq .Lrcpc
     cmp x14, #19
     b.eq .Lldra
+    b.hi .Lpac
     // CASP：Rs/Rt 必须是偶数，X30 配 XZR 的少见组合交回 SIGILL
     cmp x2, #30
     b.hs .Lfail
@@ -236,6 +283,53 @@ _lse_ll_start:
     b 62f
 9:  str x5, [x10, x3, lsl #3]
     b 62f
+.Lpac:
+    cmp x14, #22
+    b.eq .Lpacga
+    ldr x11, [x19, #0x108]          // pc
+    mrs x9, daif                    // AT 结果在 PAR_EL1，关中断免得被别处的 AT 覆盖
+    msr daifset, #3
+    at s1e0w, x11                   // 用户态可写（MAP_JIT 的 JIT 区）才原地改
+    isb
+    mrs x12, par_el1
+    msr daif, x9
+    tbnz x12, #0, .Lpac_emu
+    str w8, [x11]                   // 在 LL 区间里：缺页交给 copyio 恢复
+    dc cvau, x11
+    dsb ish
+    ic ivau, x11
+    dsb ish
+    isb
+    b .Lretry                       // PC 不动，重新执行原生指令
+.Lpac_emu:
+    cmp x14, #20
+    b.eq 62f                        // PAC/AUT/XPAC：PC+4
+    ubfx x12, x0, #21, #3
+    cmp x12, #2
+    b.ne 1f
+    ldr x13, [x10, #30 * 8]         // RETA*：PC <- X30
+    b 3f
+1:  mov x13, x5                     // BRA*/BLRA*：PC <- Xn
+    cbz x12, 3f
+    add x9, x11, #4                 // BLRA*：X30 <- PC+4（Xn 先取过）
+    str x9, [x10, #30 * 8]
+3:  str x13, [x19, #0x108]
+    b .Lretry
+.Lpacga:
+    eor x12, x5, x6, ror #23        // 只要求同输入同输出：Xd 高 32 位放散列，低 32 位清零
+    movz x13, #0x7c15
+    movk x13, #0x7f4a, lsl #16
+    movk x13, #0x79b9, lsl #32
+    movk x13, #0x9e37, lsl #48
+    mul x12, x12, x13
+    and x12, x12, #0xffffffff00000000
+    cmp x4, #31
+    b.eq 62f
+    str x12, [x10, x4, lsl #3]
+    b 62f
+.Lretry:
+    add sp, sp, #0x20
+    b _lse_done
 #endif
 .Lll:
     cmp x1, #0

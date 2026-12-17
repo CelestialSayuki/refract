@@ -9,7 +9,8 @@ import struct
 
 SEG, INFO, CS = 0x19, 0x80000022, 0x1d
 LIBS = {0xc, 0x80000018, 0x8000001f, 0x80000023}
-CODE, REFS, META = '__n56_selcode', '__n56_selrefs', '__n56_selmeta'
+CODE, REFS, META = '__rf_selcode', '__rf_selrefs', '__rf_selmeta'
+MAGIC = b'RFSEL1\0\0'
 
 
 def _align(n, a=16): return (n+a-1)&-a
@@ -233,7 +234,7 @@ def append_selector_refs(macho,names):
     code += [0xa8c17bfd,0xd65f03c0]
     blob=_words(code);image.data[image.offset(tail,len(blob)):image.offset(tail,len(blob))+len(blob)]=blob
     struct.pack_into('<Q',image.data,image.offset(initializer),tail)
-    proof=struct.pack('<8sIIQQ',b'N56SEL1\0',len(slots),len(blob),function,tail)
+    proof=struct.pack('<8sIIQQ',MAGIC,len(slots),len(blob),function,tail)
     proof += b''.join(struct.pack('<QQ',literal,slot) for literal,slot in zip(literals,slots))
     image.data[image.offset(meta,len(proof)):image.offset(meta,len(proof))+len(proof)]=proof
     if data_seg['index']>15:raise ValueError('dyld segment index overflow')
@@ -255,7 +256,7 @@ def selector_registration_info(macho):
     image=Image(macho);meta=image.section(META);refs=image.section(REFS);code=image.section(CODE)
     if not meta or not refs or not code:raise ValueError('no selector registration proof sections')
     magic,count,used,function,ctor=struct.unpack_from('<8sIIQQ',image.data,meta['off'])
-    if magic!=b'N56SEL1\0' or meta['size']!=32+16*count or refs['size']!=8*count:
+    if magic!=MAGIC or meta['size']!=32+16*count or refs['size']!=8*count:
         raise ValueError('bad selector metadata')
     _,bind_points=_stream(image,True);_,rebase_points=_stream(image,False)
     init=image.section('__mod_init_func')

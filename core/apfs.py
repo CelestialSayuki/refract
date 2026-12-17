@@ -23,6 +23,15 @@ NAME_OFF = 0x2C0
 FS_FLAGS_OFF = 0x108            # apfs_fs_flags (u64)；bit0=APFS_FS_UNENCRYPTED
 APFS_FS_UNENCRYPTED = 0x1
 ALLOC_COUNT_OFF = 0x58          # apfs_fs_alloc_count (u64)：卷已用块数（不挂载即可读）
+FEATURES_OFF = 0x28             # apfs_features (u64)
+NEXT_OBJ_ID_OFF = 0xB0          # apfs_next_obj_id (u64)：新 inode 从这里分配
+UUID_OFF = 0xF0                 # apfs_vol_uuid
+VOLGRP_OFF = 0x3F0              # apfs_volume_group_id (uuid)
+# 卷组：macOS 原生卷组里 System/Data 都带 VOLGRP_SYSTEM_INO_SPACE；System 的 inode 从高位区间分配，
+# Data 留在低位，两边 inode 号不撞（内核按这个区间在两卷间互译）。卷组 UUID 取 Data 卷自己的 UUID。
+# 卷组只存在两个卷的超级块里（Mac 镜像上手改后 fsck_apfs 全 OK、diskutil 认出卷组）。
+VOLGRP_SYSTEM_INO_SPACE = 0x10
+SYSTEM_INO_BASE = 0x0FFFFFFF00000010
 
 
 def human(n):
@@ -199,10 +208,20 @@ class Apfs:
         if index > limit:
             log.die(f"APFS 容器没有 s{index} 槽位（上限 s{limit}）")
         protection = " -P" if encrypted else ""
+        # 槽位 0（s1）建出来自动是 System 角色，容器里已有别的 System 卷（装好的系统）时 newfs_apfs
+        # 按角色唯一报 EEXIST：先把它们的 role 临时清 0，建完写回（J81 实测）
+        others = {v[0]: struct.unpack_from("<H", v[2], ROLE_OFF)[0] for v in volumes} if index == 1 else {}
+        others = {n: role for n, role in others.items() if role == 1}
+        if others:
+            self.update_superblocks({n: {"role": 0} for n in others}, write=True)
         log.log(f"追加 {name} → s{index}")
-        # newfs_apfs 的 fsindex 为零基索引；显式指定以保留布局中的空洞。
-        self.ssh.sh(f"/sbin/newfs_apfs -A{protection} -o fsindex={index - 1} "
-                    f"-v {shlex.quote(name)} /dev/disk0s1", timeout=180)
+        try:
+            # newfs_apfs 的 fsindex 为零基索引；显式指定以保留布局中的空洞。
+            self.ssh.sh(f"/sbin/newfs_apfs -A{protection} -o fsindex={index - 1} "
+                        f"-v {shlex.quote(name)} /dev/disk0s1", timeout=180)
+        finally:
+            if others:
+                self.update_superblocks({n: {"role": role} for n, role in others.items()}, write=True)
         volume = next((v for v in self.volumes()
                        if v[2][NAME_OFF:NAME_OFF + 256].split(b"\0")[0].decode() == name), None)
         if volume is None or volume[0] != index:
@@ -210,6 +229,63 @@ class Apfs:
         return volume
 
     # ---- 改 role ----
+    def update_superblocks(self, changes, write=False):
+        """changes: {卷号: {"role": u16, "features_or": u64, "next_obj_id": u64, "volume_group": 卷号, "name": 卷名}}。
+        与 set_roles 同样的流程：先卸载容器内所有卷，再按最新 checkpoint 读卷超级块，备份、写、读回、重新枚举核对。
+        "volume_group": n 表示卷组 UUID 取 s{n} 的卷 UUID。不查角色唯一性（第二套 System/Data 本来就重复）。"""
+        if write:
+            mnt = self.ssh.sh("/sbin/mount").decode(errors="replace")
+            for line in mnt.splitlines():
+                if line.startswith("/dev/disk0s1s") and " on " in line:
+                    self.ssh.sh(f'/sbin/umount "{line.split(" on ", 1)[1].split(" (", 1)[0]}"')
+            if "/dev/disk0s1s" in self.ssh.sh("/sbin/mount").decode(errors="replace"):
+                log.die("容器内仍有卷挂载，无法改卷超级块")
+        vols = {idx: (paddr, sb) for idx, paddr, sb in self.volumes()}
+        expected = {}
+        os.makedirs(self.backup_dir, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        for idx, change in sorted(changes.items()):
+            if idx not in vols:
+                log.die(f"s{idx} 不存在")
+            paddr, sb = vols[idx]
+            if not self.checksum_ok(sb):
+                log.die(f"s{idx}: 现有校验和无效，拒绝改动")
+            new = bytearray(sb)
+            if "role" in change:
+                struct.pack_into("<H", new, ROLE_OFF, change["role"])
+            if "features_or" in change:
+                struct.pack_into("<Q", new, FEATURES_OFF,
+                                 struct.unpack_from("<Q", new, FEATURES_OFF)[0] | change["features_or"])
+            if "next_obj_id" in change:
+                current = struct.unpack_from("<Q", new, NEXT_OBJ_ID_OFF)[0]
+                if current > change["next_obj_id"]:
+                    log.die(f"s{idx}: next_obj_id 已是 {current:#x}，不能往回改")
+                struct.pack_into("<Q", new, NEXT_OBJ_ID_OFF, change["next_obj_id"])
+            if "volume_group" in change:
+                new[VOLGRP_OFF:VOLGRP_OFF + 16] = vols[change["volume_group"]][1][UUID_OFF:UUID_OFF + 16]
+            if "name" in change:
+                raw = change["name"].encode()
+                if len(raw) > 255:
+                    log.die(f"s{idx}: 卷名超过 255 字节")
+                new[NAME_OFF:NAME_OFF + 256] = raw.ljust(256, b"\0")
+            new = self.with_checksum(new)
+            expected[idx] = bytes(new[0x28:0x400])   # 校验和之外的字段整体核对
+            log.log(f"s{idx}: {', '.join(f'{k}={v:#x}' if isinstance(v, int) else f'{k}={v}' for k, v in change.items())}")
+            if not write:
+                continue
+            bak = os.path.join(self.backup_dir, f"block-{paddr}-s{idx}-{stamp}.bin")
+            with open(bak, "wb") as f:
+                f.write(sb)
+            self.write_block(paddr, new)
+            if self.read_block(paddr) != new:
+                log.die(f"s{idx}: 读回不一致！用备份恢复: {bak}")
+        if write:
+            fresh = {idx: sb for idx, _, sb in self.volumes()}
+            for idx, want in expected.items():
+                if fresh.get(idx, b"")[0x28:0x400] != want:
+                    log.die(f"s{idx}: 改完重新枚举读到的超级块与写入的不一致（未生效）")
+                log.log(self.describe(idx, 0, fresh[idx]))
+
     def set_roles(self, targets, write=False, allow_duplicates=False):
         """targets: {卷号: role}；write=False 仅 dry-run。写入前会卸载容器内所有卷。"""
         if write:

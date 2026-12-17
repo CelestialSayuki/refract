@@ -4,7 +4,7 @@
 
 动作：
   list                       列出系统、分区与设备状态
-  new <版本> [--slices 4/5]   新建系统记录（不碰设备；分区默认取最小空号），配置取目标默认值
+  new <版本> [--slices 4/5]   新建系统记录（不碰设备；分区默认覆盖 s1s2 安装），配置取目标默认值
   set <编号> [--slices 4/5] [--features …] [--jailbreak-mode …] [--data-protection …] [--bootargs …]
                              改系统的分区（仅未装时）或配置
   identify                   在设备上识别分区（System 看版本、Data 看系统标记），核对系统记录（需要 ramdisk）
@@ -26,8 +26,13 @@ import sys
 from . import device_identity, donors, slots, target
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATE_PATH = os.environ.get("REFRACT_SLOTS_STATE") or os.path.join(target.state_dir(), "volumes.json")
-DONOR_ROOT = os.environ.get("REFRACT_DONOR_ROOT") or os.path.join(target.state_dir(), "donors")
+def state_path():
+    """这一代的分区与系统记录（随 iBEC 里的设备标记分代，见 core/generation.py）。"""
+    return os.environ.get("REFRACT_SLOTS_STATE") or os.path.join(target.generation_dir(), "volumes.json")
+
+
+def donor_root():
+    return os.environ.get("REFRACT_DONOR_ROOT") or os.path.join(target.generation_dir(), "donors")
 DEVICE_WORK = os.path.join(REPO, "build", "slots")
 TARGET = next(iter(slots.VERSION_TARGETS.values()))   # 设备操作（识别、删除、快照…）用的目标；slots --target 可改
 SOURCE_BUILD = target.device(target.current())["native"]["build"]   # 原机 SystemA 的 build
@@ -38,19 +43,19 @@ def workdir_of(system_id):
 
 
 def _state():
-    return slots.load_state(STATE_PATH)
+    return slots.load_state(state_path())
 
 
 def _update(fn):
     """所有写入都经过这里：加锁、读取、修改、保存（CLI 与网页不会互相覆盖）。"""
-    return slots.mutate(STATE_PATH, fn)
+    return slots.mutate(state_path(), fn)
 
 
 def _donor_dir(state):
     device_id = state.get("device_id")
     if not device_id:
         return None
-    return os.path.join(DONOR_ROOT, device_id)
+    return os.path.join(donor_root(), device_id)
 
 
 def donor_ready(state):
@@ -137,7 +142,7 @@ def describe(sid, record):
     if record.get("adopted"):
         state += "（认领）"
     boot_text = "未构建" if not boot else ("过期" if boot.get("stale") else "已构建")
-    return (f"{sid:<7} iOS {record['version']:<3} s{record['system']}/s{record['data']}  {state}  "
+    return (f"{sid:<9} {record['names']['system']}  s{record['system']}/s{record['data']}  {state}  "
             f"Data {config['data_protection']}{'  ' + mode if mode else ''}  启动包 {boot_text}")
 
 
@@ -186,14 +191,31 @@ def cmd_new(args):
         if args.slices:
             system, data = parse_pair(args.slices)
         else:
-            if not state.get("identified"):
-                raise slots.SlotError("还没识别过设备分区：先运行 slots identify，或用 --slices 指定")
-            system, data = slots.free_slices(state, state["identified"], 2)
+            system, data = slots.default_slices(state, args.version)
         config = _config_from(args, slots.default_config(args.version))
-        new, holder["id"] = slots.new_system(state, args.version, system, data, config)
+        new, holder["id"] = slots.new_system(state, args.version, system, data, config, name=args.name)
         return new
     state = _update(apply)
     print("新建 " + describe(holder["id"], state["systems"][holder["id"]]))
+    return 0
+
+
+def cmd_rename(args):
+    """改系统名称。设备上已有它的卷（装过，或最近一次识别里有）时进 ramdisk 一起改卷名。"""
+    from . import slots_device
+    state = _state()
+    record = slots.get_system(state, args.id)
+    new_state = slots.set_name(state, args.id, args.name)
+    names = new_state["systems"][args.id]["names"]
+    if slots.may_be_on_device(state, args.id):
+        ctx, flow = _device_flow("device")
+        try:
+            for index in slots_device.rename_volumes(ctx, record, names):
+                print(f"s{index} 已改名")
+        finally:
+            flow.close()
+    _update(lambda s: slots.set_name(s, args.id, args.name))
+    print(f"{args.id} 改名为「{names['system']}」（Data 卷「{names['data']}」）")
     return 0
 
 
@@ -239,7 +261,7 @@ def cmd_snapshot(args):
     ctx, flow = _device_flow("snapshot")
     try:
         device_id = _state()["device_id"]
-        dest = os.path.join(DONOR_ROOT, device_id)
+        dest = os.path.join(donor_root(), device_id)
         manifest = slots_device.snapshot_device(ctx, flow.rd, dest, device_id, SOURCE_BUILD)
         print(f"快照完成：{len(manifest['files'])} 个文件 → {dest}")
     finally:
@@ -311,11 +333,15 @@ def cmd_delete(args):
             for index, kind in ((record["data"], "data"), (record["system"], "system")):
                 if index not in present:
                     continue
-                if index == 1:
-                    slots.check_format(_state(), 1, donor_ready(_state()))
-                    slots_device.wipe_slice(ctx, flow.rd, 1)
-                    _update(lambda s: slots.mark_formatted(s, 1))
-                    print("s1 已清空（原机分区不删除）")
+                if index in slots.ORIGINAL_SLICES:
+                    # 原机分区不删除，清空并改回原机卷名（覆盖 s1s2 安装时卷名是系统名）
+                    slots.check_format(_state(), index, donor_ready(_state()))
+                    slots_device.wipe_slice(ctx, flow.rd, index)
+                    native = slots.NATIVE_NAMES_BY_SLICE[index]
+                    if volume_name(next(v for v in Apfs(ctx).volumes() if v[0] == index)) != native:
+                        Apfs(ctx).update_superblocks({index: {"name": native}}, write=True)
+                    _update(lambda s, n=index: slots.mark_formatted(s, n))
+                    print(f"s{index} 已清空（原机分区不删除）")
                     continue
                 name = volume_name(present[index])
                 if name != record["names"][kind]:
@@ -434,7 +460,8 @@ def build_parser():
     sub.add_parser("status").set_defaults(fn=cmd_list, json=False)
     n = sub.add_parser("new")
     n.add_argument("version")
-    n.add_argument("--slices", default=None, help="分区号，如 4/5；缺省取最小空号")
+    n.add_argument("--slices", default=None, help="分区号，如 4/5；缺省覆盖 s1s2 安装（1/2），s1/s2 被占时取最小空号")
+    n.add_argument("--name", default=None, help="系统名称（System 卷名，Data 卷为「名称 - Data」）；缺省如 iOS 15")
     _config_args(n)
     n.set_defaults(fn=cmd_new)
     st = sub.add_parser("set")
@@ -442,6 +469,10 @@ def build_parser():
     st.add_argument("--slices", default=None, help="改分区（仅未装时）")
     _config_args(st)
     st.set_defaults(fn=cmd_set)
+    rn = sub.add_parser("rename", help="改系统名称；设备上已有的卷一起改名（需要 ramdisk）")
+    rn.add_argument("id")
+    rn.add_argument("name")
+    rn.set_defaults(fn=cmd_rename)
     sub.add_parser("identify").set_defaults(fn=cmd_identify)
     i = sub.add_parser("install")
     i.add_argument("id")

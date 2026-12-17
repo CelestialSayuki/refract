@@ -8,6 +8,8 @@ import os
 import plistlib
 import zipfile
 
+from patches.shared.ibss.pmu_hib_flag import PmuHibFlag
+
 from . import log, target
 from .context import Context, REPO
 from .flow import build_logo, send_chain
@@ -35,7 +37,7 @@ def _members(archive, model):
 def build(ctx):
     w, t = ctx.wk, Tools(ctx)
     log.log(f"构建 iOS 12 启动组件 → {ctx.work}")
-    t.img4_sign(ctx.donor("ibss_src"), w("boot_iBSS.img4"), "ibss")
+    t.img4_sign(PmuHibFlag().apply(ctx, ctx.donor("ibss_src")), w("boot_iBSS.img4"), "ibss")
     t.iboot_patch(ctx.donor("ibec_dec"), w("iBEC.patched"), BOOTARGS)
     t.kairos(w("iBEC.patched"), w("iBEC.kairos"), ROOT_PART)
     t.img4_sign(w("iBEC.kairos"), w("boot_iBEC.img4"), "ibec")

@@ -4,13 +4,14 @@
  * 在 ramdisk 上按苹果透明压缩（decmpfs）的存法写文件，保留 IPSW 镜像里原有的压缩数据。
  * 主机端（core/decmpfs.py）从只读挂载的镜像读出每个文件的 com.apple.decmpfs 头和资源分支，
  * 经 stdin 流过来；这里写成“数据分支为空 + 两个扩展属性 + UF_COMPRESSED”，再设属主、
- * 权限和时间，最后按普通方式读回、核对大小与 sha256。任何一项不符就退出非零。
+ * 权限和时间，最后用 fstat 核对逻辑大小（取自 decmpfs 头，不解压）。任何一步失败就退出非零。
+ * 不再整文件读回算 sha256：那要内核把每个文件解压一遍，A8X 单线程跑 8GB 逻辑数据，管道大半时间空等；
+ * 传输正确性由 SSH 的逐包校验保证，写入步骤的返回值都检查了。
  *
  * 流格式（小端）：
- *   "N56DECMP1\n"
+ *   "REFRACTDECMP2\n"
  *   重复：u32 路径长度（0 表示结束）| 路径（相对 dest-root）| u32 mode | u32 uid | u32 gid
  *         | i64 mtime 秒 | i64 mtime 纳秒 | u32 头长度 | 头 | u64 资源分支长度 | 资源分支
- *         | 32 字节 sha256（解压后的内容）
  */
 #include <CommonCrypto/CommonDigest.h>
 #include <errno.h>
@@ -24,7 +25,7 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 
-#define MAGIC "N56DECMP1\n"
+#define MAGIC "REFRACTDECMP2\n"
 
 static void fail(const char *path, const char *what) {
     fprintf(stderr, "refract-decmpfs: %s: %s: %s\n", path ? path : "-", what, strerror(errno));
@@ -88,7 +89,6 @@ int main(int argc, char **argv) {
     read_exact(magic, sizeof magic);
     if (memcmp(magic, MAGIC, sizeof magic)) { errno = EINVAL; fail(NULL, "流格式不符"); }
     unsigned long long files = 0, logical = 0, stored = 0;
-    static uint8_t chunk[1 << 20];
     for (;;) {
         uint32_t path_len = u32();
         if (!path_len) break;
@@ -105,8 +105,6 @@ int main(int argc, char **argv) {
         uint8_t *hdr = blob(hdr_len);
         uint64_t rsrc_len = u64();
         uint8_t *rsrc = blob(rsrc_len);
-        uint8_t want[32];
-        read_exact(want, sizeof want);
         if (hdr_len < 16) { errno = EINVAL; fail(path, "decmpfs 头太短"); }
         uint64_t size;
         memcpy(&size, hdr + 8, 8);
@@ -123,27 +121,12 @@ int main(int argc, char **argv) {
         if (fstat(fd, &st) || fchflags(fd, st.st_flags | UF_COMPRESSED)) fail(path, "设压缩标志");
         if (fchown(fd, uid, gid)) fail(path, "chown");
         if (fchmod(fd, mode & 07777)) fail(path, "chmod");
+        /* 设了 UF_COMPRESSED 后 st_size 是 decmpfs 头里的逻辑大小：对不上说明头没生效 */
+        if (fstat(fd, &st)) fail(path, "fstat");
+        if ((uint64_t)st.st_size != size) { errno = EIO; fail(path, "逻辑大小与 decmpfs 头不符"); }
         close(fd);
         struct timeval times[2] = {{sec, (int)(nsec / 1000)}, {sec, (int)(nsec / 1000)}};
         if (lutimes(path, times)) fail(path, "utimes");
-
-        /* 读回：经内核解压后的内容必须与镜像原文件一致。 */
-        fd = open(path, O_RDONLY | O_NOFOLLOW);
-        if (fd < 0) fail(path, "回读 open");
-        CC_SHA256_CTX sha;
-        CC_SHA256_Init(&sha);
-        uint64_t got = 0;
-        for (;;) {
-            ssize_t n = read(fd, chunk, sizeof chunk);
-            if (n < 0) fail(path, "回读");
-            if (n == 0) break;
-            CC_SHA256_Update(&sha, chunk, (CC_LONG)n);
-            got += (uint64_t)n;
-        }
-        close(fd);
-        uint8_t have[32];
-        CC_SHA256_Final(have, &sha);
-        if (got != size || memcmp(have, want, 32)) { errno = EIO; fail(path, "回读内容与镜像不符"); }
 
         files++; logical += size; stored += hdr_len + rsrc_len;
         free(rel); free(path); free(hdr); free(rsrc);

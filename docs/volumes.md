@@ -8,11 +8,11 @@
 
 - 编号：`版本-序号`，如 `15-1`。同一版本可以装多份（比如 `15-1` rootless、`15-2` rootful）。
 - System / Data 分区号。
-- 卷名：新装的是 `System<编号>` / `Data<编号>`；认领的沿用设备上的原名。
+- 卷名：系统名称就是 System 卷名，Data 卷是 `名称 - Data`（照 Mac 的 Macintosh HD / Macintosh HD - Data）。默认名称如 `iOS 15`、`macOS 12`，同版本再装一个是 `iOS 15 (2)`；新建时 `--name` 或网页分区卡上的“名称”可自定。认领的沿用设备上的原名，不能改。
 - 配置：feature、越狱方式、Data 加密、boot-args。构建、启动、重建都用它，和界面上当时勾了什么无关。
 - 状态：是否已装、启动包输入哈希、是否过期。
 
-编号和分区号都取最小空号：删掉 `15-1`（s4/s5）后，下次新建还是 `15-1`，分区还是 s4/s5。
+编号取最小空号；分区默认覆盖 s1s2 安装，选「新分区」或 s1/s2 被占时取最小空号：删掉 `15-1`（s4/s5）后，下次新建还是 `15-1`，选新分区还是 s4/s5。
 
 分区内容（`content`）单独记录分区上实际放着什么（`12 Sys`、`15-1 Data`、空）。donor 门禁看的是它。
 
@@ -20,8 +20,10 @@
 
 | 分区 | 给系统用 | 格式化 | 删除 |
 |---|---|---|---|
-| s1（原机 12 System） | 可以做 System，需要 donor 快照 | 可以，需要 donor 快照 | 禁止（删系统时只清空） |
-| s2（原机 12 Data） | 禁止 | 可以 | 禁止 |
+| s1（原机 System） | 可以做 System，需要 donor 快照 | 可以，需要 donor 快照 | 禁止（删系统时只清空） |
+| s2（原机 Data） | 只能和 s1 成对做 Data（覆盖 s1s2 安装） | 可以 | 禁止（删系统时只清空） |
+
+**覆盖 s1s2 安装**（`--slices 1/2`，网页分区卡「安装位置」里选；所有系统默认都是它：不给 `--slices` 时 s1/s2 空着就覆盖，被别的系统占着才取最小空号；端口清单写 `default_placement: "new"` 可改回空闲分区）。这一代还没有 donor 快照时（新设备、刷机后），第一次写盘会在进 ramdisk、核对设备身份后先从 s1 自动抓；s1 上已不是原机系统又没有快照时拒绝。装好的系统不能换位置，要换就删除后重新新建：系统直接占原机 System/Data，原机系统与数据作废，容器里只剩原厂那几个卷，不多出一对空分区，刷机时也和原厂布局一致。s1/s2 装上后卷名改成系统名称，删系统时清空并改回 System/Data。
 | s3（基带） | 禁止 | 禁止 | 禁止 |
 | 其他 | 可以 | 随系统 | 随系统成对删除 |
 
@@ -29,13 +31,13 @@
 
 ```sh
 python3 refract.py slots identify             # 读设备分区（新系统分配分区以它为准）
-sudo python3 refract.py all --system new:15   # 新建并装一个 iOS 15，分区取最小空号
+sudo python3 refract.py all --system new:15   # 新建并装一个 iOS 15，默认覆盖 s1s2 安装
 sudo python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
 ```
 
 网页里：顶部选“新建 iOS …”，执行写盘阶段时，本次还没读过分区就先进 ramdisk 读；读完在阶段卡片上确认 System/Data 分区与 Data 加密，点“确认分区并执行”才建记录并开始写盘。
 
-`volumes` 阶段：设备上已有的卷，名字必须是这个系统的（s1 除外），否则拒绝；Data 删卷重建（加密 Data 的卷密钥由 systembag 保护，只清空文件解不开），缺的卷按记录里的号新建，System 删卷后按原号原名重建（不用 rm，快照一并释放）。iOS 15 只在这里新建的 Data 卷上创建 systembag。`--keep-data`（实验性，未在设备上验证）保留 Data。
+`volumes` 阶段：设备上已有的卷，名字必须是这个系统的（s1/s2 还是原机卷名时放行），否则拒绝；Data 删卷重建（加密 Data 的卷密钥由 systembag 保护，只清空文件解不开），缺的卷按记录里的号新建，System 删卷后按原号原名重建（不用 rm，快照一并释放）。iOS 15 只在这里新建的 Data 卷上创建 systembag。`--keep-data`（实验性，未在设备上验证）保留 Data。
 
 记账在各阶段完成时自动做：`patch-rootfs` 写完补丁和 Data 上的系统编号标记后记为已装；`build` / `boot` 按 `boot.json` 记下启动包哈希。端到端、分步、`slots install` 结果相同。
 
@@ -56,9 +58,10 @@ sudo python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootfu
 - 原版 LLB 备份在 `state/llb/<ECID>/llb.img4`，每次读到原版都会更新（刷机后 ticket 会变）。
 - 端到端可用 `all --llb dfu|restore` 在启动前设置，网页里是“装完后的开机方式”。
 
-## 删除、认领、格式化
+## 改名、删除、认领、格式化
 
-- `slots delete <编号>`：只删卷名与记录一致的卷（s1 只清空），然后删记录和 `build/systems/<编号>`。没装过、设备上也没有它的卷时只删记录。
+- `slots rename <编号> <名称>`：改系统名称。设备上已有它的卷时进 ramdisk 改卷超级块里的卷名，再改记录；网页在“系统与分区”里点“改名”。
+- `slots delete <编号>`：只删卷名与记录一致的卷（s1/s2 只清空并改回原机卷名），然后删记录和 `build/systems/<编号>`。没装过、设备上也没有它的卷时只删记录。
 - `slots adopt <版本> sN sM`：认领设备上已装、没有记录的系统。检查 System 版本，给 Data 写新编号标记；配置按目标默认，标为“配置未知”，启动前会重建启动包。
 - `slots format sN`：清空分区内容（文件级）。用到它的系统变成未装。
 
@@ -66,7 +69,7 @@ sudo python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootfu
 
 - 设备 ID 是 ECID，自动读取：DFU 阶段用 `irecovery -q`，ramdisk 内用 `ioreg -p IODeviceTree -k unique-chip-id`。第一次读到时写入记录，之后不一致就拒绝，用 `slots rebind-device` 改绑。
 - 写盘前核对身份。
-- 覆盖 s1 之前必须有 donor 快照（`slots snapshot`，存 `state/donors/<ECID>/`，白名单见 `patches/device/n56/donor_whitelist.py`）。12.5.8 rootfs 里没有 `Mav10` 基带固件、`factorydata`、`sep-firmware.img4`，只能从设备拿。
+- 覆盖 s1 之前必须有 donor 快照（写盘时自动抓，也可手动 `slots snapshot`，存 `state/donors/<ECID>/`，白名单见 `patches/device/n56/donor_whitelist.py`）。12.5.8 rootfs 里没有 `Mav10` 基带固件、`factorydata`、`sep-firmware.img4`，只能从设备拿。
 
 ## 分区识别
 

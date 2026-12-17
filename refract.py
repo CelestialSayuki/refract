@@ -18,14 +18,15 @@
   status        读取设备上各卷的版本与 role（需要 ramdisk）
 
 设备上的每个系统有一条记录（编号如 15-1：版本、System/Data 分区、自己的配置、启动包状态）。
-volumes 到 boot 的阶段都作用于 --system 指定的系统；--system new:<版本> 新建一个，分区取最小空号。
+volumes 到 boot 的阶段都作用于 --system 指定的系统；--system new:<版本> 新建一个，默认覆盖 s1s2 安装（s1/s2 被占时取最小空号）。
 系统的查看、删除、认领、分区识别、donor 快照用 refract.py slots，见 slots --help。
 LLB 位置（换成 logo 让设备默认进 DFU / 写回原版）用 refract.py llb status|dfu|restore；
+平时保持原版 LLB（睡眠唤醒要靠它），dfu 只在 agent 调试需要重启自动回 DFU 时用；
 原机 iOS 12 经 DFU 启动用 refract.py slots boot 12。
 
 示例：
   python3 refract.py slots identify                             # 先识别设备分区
-  sudo python3 refract.py all --system new:15                   # 新装一个 iOS 15（分区取最小空号）
+  sudo python3 refract.py all --system new:15                   # 新装一个 iOS 15（默认覆盖 s1s2 安装）
   sudo python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
   python3 refract.py boot --system 15-1                         # 启动已装的系统
   python3 refract.py build --system 14-1 --with watch --without camera   # 改配置并记住
@@ -90,19 +91,22 @@ def build_parser():
     p.add_argument("--n66-ipsw", default=None, help="目标版本的 iPhone 6s Plus IPSW")
     p.add_argument("--j96-ipsw", default=None, help="目标版本的 iPad mini 4 IPSW")
     p.add_argument("--system", default=None, metavar="ID",
-                   help="系统编号（如 15-1，slots list 查看）或 new:<版本>（新建，分区取最小空号）。"
+                   help="系统编号（如 15-1，slots list 查看）或 new:<版本>（新建，默认覆盖 s1s2 安装）。"
                         "卷号、卷名、配置取自系统记录，目标随版本，工作目录 build/systems/<编号>；"
                         "同时给出的 --features/--with/--without/--jailbreak-mode/--data-protection/--bootargs 会记入该系统"
                         "（--dry-run 或另指 --workdir 时只在本次生效）")
     p.add_argument("--slices", default=None, metavar="SYS/DATA",
-                   help="配合 --system new:<版本> 指定分区号，如 4/5")
+                   help="配合 --system new:<版本> 指定分区号，如 4/5；1/2 = 覆盖 s1s2 安装（占原机 System/Data，原机系统作废，需要 donor 快照）")
+    p.add_argument("--name", default=None,
+                   help="配合 --system new:<版本> 指定系统名称（System 卷名，Data 卷为「名称 - Data」），"
+                        "缺省如 iOS 15、macOS 12；已有系统改名用 slots rename")
     p.add_argument("--workdir", default=None, help="产物工作目录")
     p.add_argument("--keep-data", action="store_true",
                    help="实验性：安装时不重建 Data 卷（未在设备上验证）")
     p.add_argument("--recreate-data-b", action="store_true",
                    help="iOS 13 的 s5/DataB 清理失败时，允许清空并重建该卷")
     p.add_argument("--llb", choices=("dfu", "restore"), default=None,
-                   help="all：装完、启动前设置开机方式：dfu=开机默认进 DFU，restore=写回原版 LLB（正常开机进 iOS 12）")
+                   help="all：装完、启动前设置开机方式：dfu=开机默认进 DFU（仅 agent 调试用，唤醒会掉 DFU），restore=写回原版 LLB（正常开机进 iOS 12）")
     p.add_argument("--allow-manual", action="store_true", help="执行 manual 的 patch")
     p.add_argument("--dry-run", action="store_true", help="只演练，不碰设备/不产出")
     p.add_argument("--no-identity-check", action="store_true", help="boot 时不校验设备身份")
@@ -127,9 +131,9 @@ def resolve_system(args):
     返回 (编号, 记录, 状态, commit)。记录里的配置已是合并后的；commit() 才真正写入（新建或改配置），
     由 make_flow 在补丁选择通过之后调用，命令行给错 feature 时不会把错配置记进去。"""
     from core import slots
-    from core.slots_cli import STATE_PATH
+    from core.slots_cli import state_path
     spec = args.system
-    state = slots.load_state(STATE_PATH)
+    state = slots.load_state(state_path())
     if spec.startswith("new:"):
         version = spec[4:]
         if version not in slots.VERSION_TARGETS:
@@ -142,16 +146,20 @@ def resolve_system(args):
             except ValueError:
                 log.die("--slices 格式应为 4/5")
         else:
-            identified = state.get("identified")
-            if not identified:
-                log.die("还没识别过设备分区：先运行 refract.py slots identify，或用 --slices 指定")
-            system, data = slots.free_slices(state, identified, 2)
+            try:
+                system, data = slots.default_slices(state, version)
+            except slots.SlotError as exc:
+                log.die(str(exc))
+            if slots.is_overwrite_pair(system, data):
+                log.log("默认覆盖 s1s2 安装（System s1 + Data s2，原机系统作废）；要装到空闲分区用 --slices")
         config = slots.default_config(version)
     else:
         if spec not in state["systems"]:
             log.die(f"没有系统 {spec}（refract.py slots list 查看）")
         if args.slices:
             log.die("--slices 只用于 new:<版本>；已有系统的分区在 slots 里改")
+        if args.name:
+            log.die("--name 只用于 new:<版本>；已有系统改名用 refract.py slots rename <编号> <名称>")
         config = dict(state["systems"][spec]["config"])
         version = state["systems"][spec]["version"]
     features = config["features"]
@@ -171,18 +179,18 @@ def resolve_system(args):
         config["bootargs"] = args.bootargs
     try:
         if spec.startswith("new:"):
-            preview, sid = slots.new_system(state, version, system, data, config)
+            preview, sid = slots.new_system(state, version, system, data, config, name=args.name)
 
             def commit():
                 holder = {}
 
                 def create(st):
-                    new, holder["id"] = slots.new_system(st, version, system, data, config)
+                    new, holder["id"] = slots.new_system(st, version, system, data, config, name=args.name)
                     return new
-                slots.mutate(STATE_PATH, create)
+                slots.mutate(state_path(), create)
                 if holder["id"] != sid:
                     log.die(f"编号 {sid} 已被占用，请重试")
-                log.log(f"新建系统 {sid}：System s{system} · Data s{data}")
+                log.log(f"新建系统 {sid}「{preview['systems'][sid]['names']['system']}」：System s{system} · Data s{data}")
         else:
             sid = spec
             changed = config != state["systems"][sid]["config"]
@@ -191,7 +199,7 @@ def resolve_system(args):
             def commit():
                 # 演练、或另指 --workdir 的试验性构建只在本次生效，不改系统记录
                 if changed and not args.dry_run and args.workdir is None:
-                    slots.mutate(STATE_PATH, lambda st: slots.set_config(st, sid, config))
+                    slots.mutate(state_path(), lambda st: slots.set_config(st, sid, config))
                     log.log(f"{sid} 的配置已更新")
     except slots.SlotError as exc:
         log.die(str(exc))
@@ -201,20 +209,27 @@ def resolve_system(args):
 def system_binding(sid, record, state, stage):
     """权限与 donor 门禁。返回 donor 快照目录或 None。build、boot 不碰分区，不做门禁。
 
-    写盘阶段：目标为 s1，或者 s1 已不是原机 12 时，必须有可用快照；否则设备端来源会读到错误的分区。
+    写盘阶段：目标为 s1，或者 s1 已不是原机系统时，必须有可用快照；否则设备端来源会读到错误的分区。
+    没有快照、但 s1 上还是原机系统（或还没识别过）时不拦：进 ramdisk 后自动从 s1 抓（flow._need_ramdisk）。
+    返回 (donor 快照目录或 None, 是否要自动抓)。
     """
     from core import slots
     from core.slots_cli import donor_ready, _donor_dir
     ready = donor_ready(state)
+    auto = False
     if stage in SLOT_DEVICE_STAGES:
-        if not ready and (record["system"] == slots.ORIGINAL_SLICES[0] or slots.content_of(state, slots.ORIGINAL_SLICES[0]) != slots.purpose(slots.NATIVE, "Sys")):
-            log.die("需要 donor 快照：目标为 s1，或 s1 上已不是原机 12 系统，设备端来源只能从快照读取")
+        s1 = str(slots.ORIGINAL_SLICES[0])
+        native = state.get("content", {}).get(s1, slots.purpose(slots.NATIVE, "Sys")) == slots.purpose(slots.NATIVE, "Sys")
+        if not ready:
+            if not native:
+                log.die("需要 donor 快照：s1 上已不是原机系统，设备端来源只能从快照读取，而快照没有了（刷机后重新抓）")
+            auto = True
         for index in (record["system"], record["data"]):
             try:
-                slots.check_format(state, index, ready)
+                slots.check_format(state, index, ready or auto)
             except slots.SlotError as exc:
                 log.die(str(exc))
-    return _donor_dir(state) if ready else None
+    return (_donor_dir(state) if ready else None), auto
 
 
 def make_flow(args):
@@ -239,7 +254,7 @@ def make_flow(args):
         config = record["config"]
         ctx.slot = {"id": sid, "version": record["version"], "system": record["system"],
                     "data": record["data"], "names": dict(record["names"])}
-        ctx.donor_dir = system_binding(sid, record, state, args.stage)
+        ctx.donor_dir, ctx.donor_auto = system_binding(sid, record, state, args.stage)
         ctx.keep_data = bool(getattr(args, "keep_data", False))
         ctx.llb_mode = getattr(args, "llb", None)
         ctx.t["features"] = list(config["features"])
@@ -338,16 +353,16 @@ def main(argv=None):
 def record_stage(ctx, stage):
     """阶段完成后记账：补丁写完即已装；启动包按 boot.json 记下输入哈希。"""
     from core import slots
-    from core.slots_cli import STATE_PATH, boot_sha
+    from core.slots_cli import state_path, boot_sha
     sid = ctx.slot["id"]
     if stage in ("patch-rootfs", "install", "all"):
-        slots.mutate(STATE_PATH, lambda st: slots.record_installed(st, sid))
+        slots.mutate(state_path(), lambda st: slots.record_installed(st, sid))
         log.log(f"{sid} 已记为已装")
     boot_json = ctx.wk("boot.json")
     if stage in ("build", "boot", "all") and os.path.isfile(boot_json):
         with open(boot_json, encoding="utf-8") as stream:
             sha = boot_sha(json.load(stream))
-        slots.mutate(STATE_PATH, lambda st: slots.record_boot(st, sid, sha))
+        slots.mutate(state_path(), lambda st: slots.record_boot(st, sid, sha))
 
 
 def _terminate_as_interrupt(signum, frame):

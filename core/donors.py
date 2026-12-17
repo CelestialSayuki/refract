@@ -1,7 +1,7 @@
 """设备 SystemA 的 donor 快照。
 
 覆盖 System 卷之前，把设备 donor 白名单（devices/<设备>.py 的 donor_whitelist）中所有条目完整拷到本地
-state/<设备>/donors/<ECID>/，并写入 manifest.json（路径、大小、sha256）。之后所有
+<这一代>/donors/<ECID>/，并写入 manifest.json（路径、大小、sha256）。之后所有
 device_s1 来源都从快照读取，不再依赖设备上的原 SystemA。
 """
 import hashlib
@@ -123,7 +123,25 @@ def snapshot_device(session, system_slice, dest, device_id, expected_build, entr
     session.mount(system_slice, "/mnt1", ro=True)
     staging = tempfile.mkdtemp(prefix="refract-donor-")
     try:
-        names = " ".join(shlex.quote(e) for e in entries)
+        # iOS 15 起 SEP 固件不在 System 卷，在 Preboot 的 <boot-manifest-hash>/ 下：s1 没有就从那里取
+        sep = "usr/standalone/firmware/sep-firmware.img4"
+        preboot = target.device(target.current()).get("slices", {}).get("preboot")
+        if sep in entries and preboot and session.sh(
+                f'test -e /mnt1/{sep} || echo missing', check=False).strip() == b"missing":
+            session.sh(f"mkdir -p /mnt8 && /sbin/mount_apfs -o ro /dev/disk0s1s{preboot} /mnt8")
+            try:
+                data = session.sh(f'h=$(ls -d /mnt8/[0-9A-F]*/{sep} | head -1) && cat "$h"', timeout=120)
+            finally:
+                session.sh("/sbin/umount /mnt8", check=False)
+            if not data:
+                raise DonorError(f"s1 和 Preboot（s{preboot}）都没有 {sep}")
+            os.makedirs(os.path.join(staging, os.path.dirname(sep)), exist_ok=True)
+            with open(os.path.join(staging, sep), "wb") as stream:
+                stream.write(data)
+            entries_on_system = tuple(e for e in entries if e != sep)
+        else:
+            entries_on_system = entries
+        names = " ".join(shlex.quote(e) for e in entries_on_system)
         producer = subprocess.Popen(
             session.ssh_argv() + [f"/usr/bin/tar -cpf - -C /mnt1 {names}"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)

@@ -15,7 +15,7 @@ DEFAULT_MODULE = 'core.objc_selectors'
 
 
 def helper_identity():
-    name = os.environ.get('N56_COMPANION_SELECTOR_HELPER', DEFAULT_MODULE)
+    name = os.environ.get('REFRACT_COMPANION_SELECTOR_HELPER', DEFAULT_MODULE)
     spec = importlib.util.find_spec(name)
     if spec is None or spec.origin is None:
         return {'module': name, 'available': False}

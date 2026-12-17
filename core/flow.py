@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 
 from . import log
-from .context import Context, REPO, STATE_DIR
+from .context import Context, REPO
 from .ramdisk import Ramdisk
 from .apfs import Apfs
 from .tools import Tools, run, wait_mode
@@ -107,7 +107,27 @@ class Flow:
                 bind_identity(self.rd)
             except SlotError as exc:
                 log.die(str(exc))
+            self._auto_donor()
             self._refresh_donor()
+
+    def _auto_donor(self):
+        """新设备或刷机后（这一代还没有 donor 快照）第一次写盘：s1 上还是原机系统，先从 s1 抓快照。"""
+        if not getattr(self.ctx, "donor_auto", False) or self.ctx.donor_dir:
+            return
+        from . import slots_device
+        from .slots_cli import SOURCE_BUILD, _donor_dir, _state, donor_ready
+        state = _state()
+        dest = _donor_dir(state)
+        from . import donors
+        log.log("这一代还没有 donor 快照：先从 s1 的原机系统抓取…")
+        try:
+            slots_device.snapshot_device(self.ctx, self.rd, dest, state["device_id"], SOURCE_BUILD)
+        except donors.DonorError as exc:
+            log.die(f"自动抓 donor 快照失败（s1 上可能已不是原机系统）：{exc}")
+        if not donor_ready(_state()):
+            log.die("donor 快照抓取后校验不通过")
+        self.ctx.donor_dir = dest
+        self.ctx._donor_checked = True
 
     def _refresh_donor(self):
         """快照里有每次刷机都会变的个性化文件（SEP 固件、基带票据）。设备刷过机后旧快照不能用，
@@ -115,8 +135,12 @@ class Flow:
         donor = getattr(self.ctx, "donor_dir", None)
         if not donor or getattr(self.ctx, "_donor_checked", False):
             return
-        from . import donors
-        from .slots_cli import SOURCE_BUILD
+        from . import donors, slots
+        from .slots_cli import SOURCE_BUILD, _state
+        if slots.content_of(_state(), slots.ORIGINAL_SLICES[0]) != slots.purpose(slots.NATIVE, "Sys"):
+            # s1 上已不是原机系统（覆盖 s1s2 安装后是这个系统自己）：没有可比对的，沿用快照
+            self.ctx._donor_checked = True
+            return
         try:
             donors.refresh_if_stale(self.rd, self.ctx.t["mounts"]["native"], donor,
                                     os.path.basename(donor), SOURCE_BUILD)
@@ -133,11 +157,11 @@ class Flow:
         """
         from .slots_device import delete_slice, ensure_slot_volumes, validate_slot_volume_names, wipe_slice
         from . import slots
-        from .slots_cli import STATE_PATH
+        from .slots_cli import state_path
         slot = self.ctx.slot
 
         def mark(number):
-            slots.mutate(STATE_PATH, lambda s: slots.mark_formatted(s, number))
+            slots.mutate(state_path(), lambda s: slots.mark_formatted(s, number))
 
         present = {v[0]: v for v in Apfs(self.ctx).volumes()}
         validate_slot_volume_names(self.ctx, present.values())
@@ -151,6 +175,18 @@ class Flow:
         if slot["system"] in present:
             wipe_slice(self.ctx, self.rd, slot["system"], encrypted=False)
         mark(slot["system"])
+        change = {}
+        if slot["system"] == 1:
+            # 覆盖 s1s2 安装：wipe_slice 沿用了原机卷名，改成这个系统的名称
+            change["name"] = slot["names"]["system"]
+        if self.ctx.t["volumes"].get("volume_group"):
+            # macOS 卷组：System 的 inode 从高位区间分配，必须在铺内容之前切（之后建的文件才不和 Data 撞号）；
+            # role 也提前设成 System：设 firmlink 的 fsctl 只认 System 卷（改超级块不过角色唯一性检查）
+            from . import apfs as apfs_mod
+            change.update(role=1, next_obj_id=apfs_mod.SYSTEM_INO_BASE,
+                          features_or=apfs_mod.VOLGRP_SYSTEM_INO_SPACE)
+        if change:
+            Apfs(self.ctx).update_superblocks({slot["system"]: change}, write=True)
         if keep:
             log.warn(f"--keep-data：保留 s{slot['data']} 的原数据（实验性，未在设备上验证）")
 
@@ -163,8 +199,8 @@ class Flow:
 
     # ============================ extract-im4m =======================
     def extract_im4m(self):
-        """刷机后重提本机 IM4M（APTicket）：从 LLB 位置（/dev/disk2）里的 img4 取出 → state/<设备>/IM4M.bin，
-        读到原版 LLB 时顺带更新 state/<设备>/llb/<ECID>/llb.img4 备份。
+        """刷机后重提本机 IM4M（APTicket）：从 LLB 位置（/dev/disk2）里的 img4 取出 → <这一代>/IM4M.bin，
+        读到原版 LLB 时顺带更新 <这一代>/llb/<ECID>/llb.img4 备份。
 
         ⚠ 刷机后 onboard APTicket 变化；所有启动组件用 -M 签名，必须先跑本步产出本地新件，
           否则 build 无法签名。
@@ -272,6 +308,14 @@ class Flow:
         """
         ran = skipped = 0
         resumable = "stream" not in roles
+        if "stream" in roles:
+            # 后面的 overlay/finalize 会整文件替换或删除的路径：写系统时跳过（Patch.replaces）
+            self.ctx.stream_skip = set()
+            for p in self.sel.get("rootfs", []):
+                if p.role in ("overlay", "finalize") and (not p.manual or self.allow_manual):
+                    self.ctx.stream_skip |= {str(x).lstrip("/") for x in p.replaces(self.ctx)}
+            if self.ctx.stream_skip:
+                log.log(f"写系统跳过 {len(self.ctx.stream_skip)} 个由后续补丁替换/删除的文件")
         ckpt = self._checkpoint_dir()
         if not self.ctx.dry_run:
             os.makedirs(ckpt, exist_ok=True)
@@ -324,12 +368,20 @@ class Flow:
         ids = lambda layer: [p.id for p in self.sel.get(layer, [])]
         common = dict(target=t["name"], mounts=t["mounts"], data_protection=t.get("data_protection", "encrypted"),
                       mode=selected_mode(t) if ios_major(t) >= 15 else None)
-        raw = {"iBSS": dict(target=t["name"]), "logo": dict(target=t["name"]),
+        raw = {"iBSS": dict(target=t["name"], ibss=ids("ibss")), "logo": dict(target=t["name"]),
                "iBEC": dict(target=t["name"], bootargs=t["bootargs"], root_part=t.get("root_part"), ibec=ids("ibec")),
                "DT": dict(common, dt=ids("dt")), "KC": dict(common, kc=ids("kc")),
                "TC": dict(common, rootfs=ids("rootfs"))}
-        return {name: hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
+        # 全部组件都用 -M IM4M 签名：ticket 换了（刷机后 extract-im4m）就得重签
+        ticket = self._im4m_digest()
+        return {name: hashlib.sha256(json.dumps(dict(value, im4m=ticket), sort_keys=True).encode()).hexdigest()[:16]
                 for name, value in raw.items()}
+
+    def _im4m_digest(self):
+        if not self.ctx.im4m_is_fresh():
+            return None
+        with open(self.ctx.im4m(), "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()[:16]
 
     def _component_file(self, name):
         return self.ctx.wk(f"boot_{name}.img4")
@@ -418,7 +470,11 @@ class Flow:
         log.log("iBSS…")
         if self.ctx.dry_run:
             return
-        self.t.img4_sign(self.ctx.donor("ibss_src"), out, "ibss")
+        source = self.ctx.donor("ibss_src")
+        for patch in self.sel.get("ibss", []):
+            log.log(f"  ibss transform: {patch.id}")
+            source = patch.apply(self.ctx, source)
+        self.t.img4_sign(source, out, "ibss")
 
     def _build_ibec(self, out):
         log.log("iBEC（iBoot64Patcher boot-args + kairos root-matching + 签名）…")
@@ -616,8 +672,10 @@ class Flow:
             return
         derived = [os.path.normpath(os.path.join(self.ctx.derived_root, self.ctx.t["derived"][key]))
                    for key in ("ibss_src", "ibec_dec")]
-        if all(os.path.exists(path) for path in derived) and not self.sel.get("ibec"):
-            return      # 已解密：不需要 DFU（设备可能已在 ramdisk 里，识别分区先于安装）
+        from .patch import Patch
+        needs_device = any(type(p).prepare is not Patch.prepare for p in self.sel.get("ibec", []))
+        if all(os.path.exists(path) for path in derived) and not needs_device:
+            return      # 已解密、iBEC 补丁也没有要设备配合的准备：不需要 DFU（设备可能已在 ramdisk 里，识别分区先于安装）
         self.rd.dfu_ensure()
         self.ctx.derived("ibss_src")
         self.ctx.derived("ibec_dec")
@@ -658,8 +716,16 @@ def send_chain(ctx, imgs, os_version):
     """设备在 DFU：gaster pwn → iBSS → iBEC → DeviceTree → TrustCache → KernelCache → bootx。"""
     import time
     irec = ctx.tool("irecovery")
+    from . import generation
     for attempt in range(3):
-        _send_chain_once(ctx, imgs, os_version, irec)
+        try:
+            _send_chain_once(ctx, imgs, os_version, irec)
+        except generation.IBootLost as e:
+            # iBoot panic：设备自己回 DFU，从 pwn 开始重发
+            if attempt == 2 or not wait_mode(irec, "DFU", 30):
+                log.die(f"{e}，设备没回到 DFU")
+            log.log(f"{e}（多为 iBoot panic），设备已回 DFU，从头重发启动链…")
+            continue
         # iBoot panic / 启动链没接上（含 KernelCache 传一半断开）时设备几秒内回到 DFU（LLB=dfu）：
         # 看 30 秒，回来了就重发；最后一次也要看，三次都回 DFU 就报错，不让调用方空等开机。
         # 设备正常起来后不在 DFU，irecovery -q 会等到超时，所以按截止时间算
@@ -696,6 +762,9 @@ def _send_chain_once(ctx, imgs, os_version, irec):
     log.step(3, 7, "发送 iBEC"); run([irec, "-f", imgs["iBEC"]])
     # iBEC 初始化完 USB 前就往里传（logo/DT/KC）偶尔会让它复位回 DFU：等到它以 Recovery 模式应答再发
     wait_mode(irec, "Recovery", 20)
+    from . import generation
+    if generation.ensure(ctx, irec):
+        log.die("这台设备刷过机（NVRAM 里的标记已换新），启动包是按旧 ticket 签的：先进 ramdisk 重新 extract-im4m、安装")
     if imgs.get("logo") and os.path.exists(imgs["logo"]):
         # iBEC：setpicture optmask，地址/大小缺省即刚上传的这张。0x1 刷新屏幕，0x4 按 restore 图处理：
         # 只有带 0x4 时 iBoot 才按设备颜色策略反色（白色机器白底黑苹果），bgcolor 管不到不透明的 logo 图。
@@ -707,6 +776,6 @@ def _send_chain_once(ctx, imgs, os_version, irec):
     log.step(5, 7, "发送 TrustCache")
     run([irec, "-f", imgs["TC"]]); run([irec, "-c", "firmware"]); wait_mode(irec, "Recovery", 10)
     log.step(6, 7, "发送 KernelCache"); run([irec, "-f", imgs["KC"]])
-    log.step(7, 7, f"启动 iOS {os_version}（bootx）")
+    log.step(7, 7, f"启动 {'macOS' if ctx.t.get('userland') == 'mac' else 'iOS'} {os_version}（bootx）")
     run([irec, "-c", "bootx"])
     log.log("启动链已全部发送，观察设备屏幕。")

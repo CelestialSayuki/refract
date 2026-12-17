@@ -232,7 +232,7 @@ static void load_tweaks(void)
 }
 
 __attribute__((constructor))
-static void n56_systemhook_init(void)
+static void refract_systemhook_init(void)
 {
     g_safe_mode = boot_arg_present("refract_safe=1");
     if (g_safe_mode) return;             /* 安全模式：仅保留原样转发的 posix_spawn */

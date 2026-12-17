@@ -67,7 +67,7 @@ def probe(rd, index, name, role, encrypted, deep=False):
     卷已被安装流程挂着（如 SystemA 在 /mnt1、System14 在 /mnt6）时直接读原挂载点，也不卸载它。
     """
     info = VolumeIdentity(index=index, name=name, role=role, encrypted=encrypted)
-    if index == ORIGINAL_DATA_SLICE:
+    if index == ORIGINAL_DATA_SLICE and name == "Data":       # 覆盖 s1s2 安装后卷名是系统名，照常识别
         info.kind, info.note = "Data", "原机 DataA（约定，不挂载）"
         return info
     if index == BASEBAND_SLICE:

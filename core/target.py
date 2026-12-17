@@ -9,7 +9,7 @@ native() 是只含原机系统的清单，给原机启动、LLB 这类不涉及�
 
 当前设备：环境变量 REFRACT_DEVICE（命令行 --device 设置，子进程继承）；没给时，devices/ 下只有一台就是它，
 多台就用上次 --device 选的（记在 state/device）。
-设备的本地状态（分区记录、IM4M、donor 快照、LLB 备份…）都在 state/<设备>/。
+设备的本地状态在 state/<设备>/；随刷机作废的（分区记录、IM4M、donor 快照、LLB 备份…）在 <ECID>/<标记>/ 下，见 core/generation.py。
 """
 import importlib
 import os
@@ -74,6 +74,43 @@ def use(name):
         pass
 
 
+def connected():
+    """DFU / 恢复模式下 `irecovery -q` 报的 MODEL 对应的设备名；没连、读不到或不认识返回 None。
+    正常开机或 ramdisk 里 irecovery 连不上，这时按上次选的设备。"""
+    import re
+    import subprocess
+    tool = next((os.path.join(REPO, rel) for rel in TOOLS["irecovery"] if os.path.exists(os.path.join(REPO, rel))), None)
+    if tool is None:
+        return None
+    try:
+        out = subprocess.run([tool, "-q"], capture_output=True, text=True, timeout=4).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(r"^MODEL:\s*(\S+)", out, re.M)
+    if not match:
+        return None
+    for name in devices():
+        if device(name).get("model") == match.group(1).lower():
+            return name
+    return None
+
+
+def present():
+    """本机 USB 上有没有 iPhone / iPad（含 DFU、恢复、正常开机；不含别的 Apple 外设）。"""
+    import plistlib
+    import subprocess
+    try:
+        raw = subprocess.check_output(["/usr/sbin/ioreg", "-a", "-r", "-c", "IOUSBHostDevice", "-l", "-w0", "-d", "1"],
+                                      stderr=subprocess.DEVNULL, timeout=3)
+        devices_ = plistlib.loads(raw)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+    pids = {0x1227, 0x1281, 0x1280, 0x1222}              # DFU、恢复
+    names = ("iphone", "ipad", "mobile device", "dfu", "recovery")
+    return any(d.get("idVendor") == 0x05AC and (d.get("idProduct") in pids or
+               any(n in str(d.get("USB Product Name", "")).lower() for n in names)) for d in devices_)
+
+
 def take_device_arg(argv):
     """从命令行取走 --device（或由 --target 的设备部分推出），在载入其余 core 模块之前调用。"""
     for i, arg in enumerate(argv):
@@ -131,6 +168,33 @@ def state_dir(device_name=None):
         os.makedirs(path, exist_ok=True)
         for name in legacy:
             shutil.move(os.path.join(STATE_ROOT, name), os.path.join(path, name))
+    return path
+
+
+GENERATION_FILE = "generation.json"
+# 跟着设备的一次刷机走的状态（刷机后全部作废）；其余（SSH 密钥、sshramdisk 等）留在设备目录
+GENERATION_ITEMS = ("volumes.json", "volumes.json.lock", "IM4M.bin", "keybags.tar", "donors", "llb")
+
+
+def current_generation(device_name=None):
+    """当前这一代的 (ECID, 标记)；还没在 iBEC 里分过代时返回 None。见 core/generation.py。"""
+    import json
+    try:
+        with open(os.path.join(state_dir(device_name), GENERATION_FILE)) as f:
+            current = json.load(f).get("current")
+    except (OSError, ValueError):
+        return None
+    return tuple(current) if current else None
+
+
+def generation_dir(device_name=None):
+    """这一代设备状态的目录：state/<设备>/<ECID>/<标记>；还没分代时就是 state/<设备>（旧的平铺布局）。"""
+    base = state_dir(device_name)
+    current = current_generation(device_name)
+    if not current:
+        return base
+    path = os.path.join(base, *current)
+    os.makedirs(path, exist_ok=True)
     return path
 
 

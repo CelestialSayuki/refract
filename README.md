@@ -94,7 +94,7 @@ flowchart LR
 ```
 
 > [!IMPORTANT]
-> - 刷机后旧 IM4M 和旧启动包都会失效。`build` 只检查 `state/<设备>/IM4M.bin` 是否存在，不判断是否过期，单独构建前要先运行 `extract-im4m`。
+> - 第一次发启动链时，Refract 在 iBEC 里往 NVRAM 写一个随机标记 `refract-id`。刷机会清掉它，下次发启动链时 Refract 发现标记没了，就把这台设备以前的记录挪进 `state/<设备>/stale/`，开一份新的，需要重新 `extract-im4m`、快照、安装。IM4M 一换，启动包会自动重签。
 > - `--dry-run` 只打印流程，不访问设备，不写设备，也不生成构建产物。
 > - 多系统分区、启动和 donor 快照见 [docs/volumes.md](docs/volumes.md)。
 > - 网页界面支持简体中文、English、繁體中文、日本語，在顶栏切换；控制台日志来自命令行，保持中文。
@@ -107,7 +107,7 @@ flowchart LR
 | --- | --- |
 | `ipsw/` | 自行下载的 IPSW；派生输入由构建自动生成到 `ipsw/cache/derived/` |
 | `donors/` | `tools/setup.py` 生成的固件输入 |
-| `state/<设备>/` | 本机状态：IM4M、系统与分区记录、donor 快照、LLB 备份 |
+| `state/<设备>/<ECID>/<标记>/` | 这台设备这一次刷机后的状态：IM4M、系统与分区记录、donor 快照、LLB 备份 |
 | `build/` | 生成结果 |
 
 ## 参与开发

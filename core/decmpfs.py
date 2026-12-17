@@ -5,11 +5,11 @@ IPSW 的系统镜像里 95% 的文件是透明压缩的：数据分支为空，�
 这种存法，原样 tar 过去会全部解压，System14 因此多占约 1.85 GiB。
 
 这里在主机上用 XATTR_SHOWCOMPRESSION 读出原始压缩数据，经 tools/refract-decmpfs.c 在设备上按同样
-的存法写回，写完逐个读回核对 sha256。其余条目（目录、符号链接、未压缩文件、未验证的压缩类型）
-仍走 tar。设置环境变量 N56_DECMPFS=0 可整体退回纯 tar。
+的存法写回，写完用 fstat 核对逻辑大小（不解压读回：那会让 A8X 把每个文件解一遍，写入速度掉到几 MB/s）。
+设备端分几路并行写（core/ramdisk 的 DECMPFS_PARALLEL）。其余条目（目录、符号链接、未压缩文件、未验证的压缩类型）
+仍走 tar。设置环境变量 REFRACT_DECMPFS=0 可整体退回纯 tar。
 """
 import ctypes
-import hashlib
 import os
 import stat
 import struct
@@ -22,10 +22,10 @@ XATTR_NOFOLLOW = 0x0001
 XATTR_SHOWCOMPRESSION = 0x0020
 DECMPFS = b"com.apple.decmpfs"
 RESOURCE_FORK = b"com.apple.ResourceFork"
-MAGIC = b"N56DECMP1\n"
+MAGIC = b"REFRACTDECMP2\n"
 # 宿主内核 AppleFSCompressionTypeZlib 声明提供的类型（iOS 12.5.8 与 15.8.8 相同）：3/4 zlib、7/8 LZVN、
-# 11/12 LZFSE（单数放属性，双数放资源分支）、9/10 未压缩。写入后逐个读回核对 sha256。
-# 4、9 已在 iOS 12.5.8 ramdisk 上实测。
+# 11/12 LZFSE（单数放属性，双数放资源分支）、9/10 未压缩。
+# 4、9 已在 iOS 12.5.8 ramdisk 上实测；macOS 系统卷主要是 8。
 VERIFIED_TYPES = frozenset({3, 4, 7, 8, 9, 10, 11, 12})
 
 _libc = ctypes.CDLL(None, use_errno=True)
@@ -37,7 +37,7 @@ _libc.getxattr.restype = ctypes.c_ssize_t
 def enabled():
     # macOS XATTR_SHOWCOMPRESSION 是 Darwin 专有接口；Linux 上 apfs-fuse/hdiutil
     # 已经把 Apple 压缩文件透明解压，改走普通 tar 流即可。
-    return sys.platform == "darwin" and os.environ.get("N56_DECMPFS", "1") != "0"
+    return sys.platform == "darwin" and os.environ.get("REFRACT_DECMPFS", "1") != "0"
 
 
 def _xattr(path, name):
@@ -111,10 +111,6 @@ def encode(root, rel, uid=None, gid=None):
     path = os.path.join(root, rel)
     st = os.lstat(path)
     header, fork = raw_compressed(path, st)
-    digest = hashlib.sha256()
-    with open(path, "rb") as stream:
-        for chunk in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(chunk)
     name = os.fsencode(rel)
     return b"".join((
         struct.pack("<I", len(name)), name,
@@ -123,7 +119,6 @@ def encode(root, rel, uid=None, gid=None):
         struct.pack("<qq", int(st.st_mtime), st.st_mtime_ns % 1_000_000_000),
         struct.pack("<I", len(header)), header,
         struct.pack("<Q", len(fork)), fork,
-        digest.digest(),
     ))
 
 

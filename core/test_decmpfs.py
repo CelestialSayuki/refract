@@ -1,4 +1,3 @@
-import hashlib
 import io
 import os
 import shutil
@@ -28,8 +27,7 @@ def decode(stream):
         header = data.read(header_len)
         (fork_len,) = struct.unpack("<Q", data.read(8))
         fork = data.read(fork_len)
-        records.append(dict(path=path, mode=mode, uid=uid, gid=gid, sec=sec, header=header,
-                            fork=fork, sha=data.read(32)))
+        records.append(dict(path=path, mode=mode, uid=uid, gid=gid, sec=sec, header=header, fork=fork))
     assert data.read() == b""
     return records
 
@@ -96,13 +94,12 @@ class DecmpfsTests(unittest.TestCase):
         expected_fork = decmpfs._xattr(os.path.join(self.root, "sub/big.txt"),
                                       decmpfs.RESOURCE_FORK) or b""
         self.assertEqual(record["fork"], expected_fork)
-        self.assertEqual(record["sha"], hashlib.sha256(self.text).digest())
 
     def test_disable_switch(self):
-        with patch.dict(os.environ, {"N56_DECMPFS": "0"}):
+        with patch.dict(os.environ, {"REFRACT_DECMPFS": "0"}):
             self.assertFalse(decmpfs.enabled())
         with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("N56_DECMPFS", None)
+            os.environ.pop("REFRACT_DECMPFS", None)
             self.assertTrue(decmpfs.enabled())
 
 

@@ -31,7 +31,7 @@ ensure_codesign_path()
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 仓库根
 IPSW_DIR = os.path.join(REPO, "ipsw")     # 用户自行下载的 IPSW，不进 Git
 DERIVED_DIR = os.path.join(IPSW_DIR, "cache", "derived")   # 从 IPSW 生成的构建输入
-STATE_DIR = target.state_dir()   # 当前设备的本地状态（IM4M、分区记录、快照…），见 core/target.py
+STATE_DIR = target.state_dir()   # 当前设备的目录（SSH 密钥、sshramdisk…）；随刷机作废的状态在 target.generation_dir()
 
 
 def load_target(name):
@@ -68,7 +68,7 @@ class Context:
         self._device_system_verified = False
         self.patch_reports = {}
         self.installation = None
-        # donor 快照目录（state/<设备>/donors/<ECID>）。设置后所有 device_s1 来源从快照读取，
+        # donor 快照目录（<这一代>/donors/<ECID>，见 target.generation_dir）。设置后所有 device_s1 来源从快照读取，
         # 不再依赖设备上的原 SystemA；覆盖 s1 之后必须使用快照。
         self.donor_dir = None
         # 系统绑定（refract.py --system）：{'id': '15-1', 'version': '15', 'system': 4, 'data': 5, 'names': {...}}
@@ -174,17 +174,17 @@ class Context:
         return self.req(rel)
 
     def im4m(self):
-        """本次设备的 IM4M（state/<设备>/IM4M.bin）。
+        """这一代设备的 IM4M（<这一代>/IM4M.bin，见 target.generation_dir）。
 
         ⚠ 刷机后 onboard APTicket 变化，所有启动组件用 -M 签名；务必先 extract-im4m。
         """
-        local = os.path.join(STATE_DIR, "IM4M.bin")
+        local = os.path.join(target.generation_dir(), "IM4M.bin")
         if not os.path.exists(local):
             log.die(f"缺少 {local}：请先运行 extract-im4m")
         return local
 
     def im4m_is_fresh(self):
-        return os.path.exists(os.path.join(STATE_DIR, "IM4M.bin"))
+        return os.path.exists(os.path.join(target.generation_dir(), "IM4M.bin"))
 
     def wk(self, name):
         """工作目录下的路径（产物）。"""

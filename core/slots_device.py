@@ -12,7 +12,7 @@ import re
 
 from . import log
 from .apfs import Apfs, NAME_OFF
-from .slots import DATA_MARKER, ID_RE, VERSION_BY_BUILD
+from .slots import DATA_MARKER, ID_RE, NATIVE_NAMES_BY_SLICE, VERSION_BY_BUILD
 from .volume_identify import MOUNT, _read_plist
 
 DELETE_TOOL = "/sbin/apfs_deletefs"
@@ -30,16 +30,48 @@ def volume_name(volume):
 
 
 def validate_slot_volume_names(ctx, volumes):
-    """按系统记录核对已有卷名。原机 System s1 由 donor 门禁校验。"""
+    """按系统记录核对已有卷名。原机分区（s1/s2）还是原机卷名时放行：覆盖 s1s2 安装第一次装，
+    原机 System 由 donor 门禁把关。"""
     slot = ctx.slot
     present = {v[0]: v for v in volumes}
     for index, kind in ((slot["system"], "Sys"), (slot["data"], "Data")):
-        if index == 1 or index not in present:
+        if index not in present:
             continue
         name = volume_name(present[index])
         expected = slot_volume_name(slot, kind)
-        if name != expected:
+        if name != expected and name != NATIVE_NAMES_BY_SLICE.get(index):
             log.die(f"s{index} 的卷名为 {name}，与槽位 {expected} 不符；拒绝使用")
+
+
+def rename_volumes(ctx, record, names):
+    """把 record（改名前的系统记录）在设备上的卷改成 names；设备上没有的卷跳过。返回改了的分区号。
+
+    卷名只在卷超级块里（apfs_volname），和 role 一样离线改超级块。卷名在容器里不能重名。"""
+    apfs = Apfs(ctx)
+    present = {v[0]: v for v in apfs.volumes()}
+    others = {volume_name(v).casefold(): n for n, v in present.items()}
+    changes = {}
+    for kind in ("system", "data"):
+        index = record[kind]
+        if index not in present:
+            continue
+        name = volume_name(present[index])
+        if name == NATIVE_NAMES_BY_SLICE.get(index) != record["names"][kind]:   # 原机分区还是原机卷名：不改
+            continue
+        if name != record["names"][kind]:
+            log.die(f"s{index} 的卷名为 {name}，与记录 {record['names'][kind]} 不符；拒绝改名")
+        holder = others.get(names[kind].casefold())
+        if holder not in (None, index):
+            log.die(f"容器里 s{holder} 已叫 {names[kind]}")
+        if name != names[kind]:
+            changes[index] = {"name": names[kind]}
+    if changes:
+        apfs.update_superblocks(changes, write=True)
+        after = {v[0]: volume_name(v) for v in Apfs(ctx).volumes()}
+        for index, change in changes.items():
+            if after.get(index) != change["name"]:
+                log.die(f"s{index} 改名后读回 {after.get(index)}")
+    return sorted(changes)
 
 
 def ensure_slot_volumes(ctx, rd):
@@ -137,7 +169,7 @@ def snapshot_device(ctx, rd, dest, device_id, expected_build):
     return donors.snapshot_device(rd, ctx.t["mounts"]["native"], dest, device_id, expected_build)
 
 
-__all__ = ["slot_volume_name", "volume_name", "validate_slot_volume_names",
+__all__ = ["slot_volume_name", "volume_name", "validate_slot_volume_names", "rename_volumes",
            "ensure_slot_volumes", "wipe_slice", "delete_slice",
            "identify_slice", "write_data_marker", "snapshot_device", "MOUNT"]
 

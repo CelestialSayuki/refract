@@ -22,8 +22,10 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 from . import decmpfs, log
 from .tarutil import normalize_args, owner_args
@@ -35,7 +37,7 @@ SEP_FIRMWARE = "/mnt1/usr/standalone/firmware/sep-firmware.img4"
 RAMDISK_SEND = ["iBSS", "iBEC", "ramdisk", "devicetree", "trustcache", "kernelcache"]
 
 
-# rootless-init 跑过后给系统目录打了 restricted 标志，ramdisk 里改不了已有目录的属主/权限/时间：
+# macOS 跑过后 rootless-init 给系统目录打了 restricted 标志，ramdisk 里改不了已有目录的属主/权限/时间：
 # 内容照常写入，目录元数据本来就相同，这几类报错不算失败。个别 restricted 文件（如 fairplayd、lskdd）
 # 连打开都不让，ramdisk 里也清不掉标志：不中止，逐个列出（见 _send 的 warn）
 TAR_DIR_META = re.compile(r"tar: .*: (Cannot (utime|change ownership to|change mode to)|Cannot open: Operation not permitted)"
@@ -54,6 +56,7 @@ class Ramdisk:
         self.bulk_port = self.port + 100
         self._bulk_proxy = None
         self._bulk_ok = None      # None 未尝试；True 可用；False 起不来，改用普通 SSH
+        self._bulk_lock = threading.Lock()
         self.device_ecid = None   # 设备 ECID（16 位小写十六进制），DFU 或 ramdisk 内读取
         self._ssh_base = [
             ctx.tool("sshpass"), "-p", self.password, "ssh",
@@ -179,8 +182,16 @@ class Ramdisk:
         self._kill_stale_proxy()  # 密码在流程最前面一次问完
         self.dfu_ensure()
         self.device_ecid = self.read_ecid_dfu() or self.device_ecid
+        from . import generation
         for attempt in range(3):
-            self._send_chain(irecovery, img)
+            try:
+                self._send_chain(irecovery, img)
+            except generation.IBootLost as e:
+                # iBoot panic：设备自己回 DFU，从 pwn 开始重发
+                if attempt == 2 or not wait_mode(irecovery, "DFU", 30):
+                    log.die(f"{e}，设备没回到 DFU")
+                log.log(f"{e}（多为 iBoot panic），设备已回 DFU，从头重发启动链…")
+                continue
             log.log("ramdisk 启动链已发送，等待 SSH 就绪…")
             # iBoot panic / 启动链没接上时设备会回到 DFU（LLB=dfu），回到 DFU 就重发
             if self.wait_ssh(boot=True, back_to_dfu=attempt < 2):
@@ -195,6 +206,9 @@ class Ramdisk:
         run([irecovery, "-f", img("iBEC")], capture=False)
         # iBEC 还没以 Recovery 应答就传 ramdisk 会停在 0.x% 然后 iBoot 复位回 DFU：先等它就绪
         wait_mode(irecovery, "Recovery", 20)
+        # 设备代次（NVRAM 标记）；ramdisk 不依赖本机 ticket，开了新一代也照常进
+        from . import generation
+        generation.ensure(self.ctx, irecovery)
         logo = img("logo")
         if os.path.exists(logo):
             run([irecovery, "-f", logo], capture=False, check=False)
@@ -330,8 +344,9 @@ class Ramdisk:
                    or line.startswith("root_device on / (hfs,")
                    for line in mounts.splitlines()):
             log.die("请先启动 SSH ramdisk")
-        if self.ctx.t.get("data_protection", "encrypted") == "encrypted" and not release.startswith("18."):
-            log.die(f"systembag 创建使用 iOS 12 ramdisk，当前内核为 {release}")
+        # systembag 只在认识其 MobileKeyBag 的 ramdisk 上建（patches/lib/systembag.PROFILES）：12.5.8、15.8.8
+        if self.ctx.t.get("data_protection", "encrypted") == "encrypted" and not release.startswith(("18.", "21.")):
+            log.die(f"systembag 创建需要 iOS 12.5.8 或 15.8.8 的 ramdisk，当前内核为 {release}")
 
     def check_mountpoint(self, device, mountpoint):
         mounts = self.sh("/sbin/mount").decode()
@@ -447,6 +462,18 @@ class Ramdisk:
                     f"{(r.stderr or b'').decode(errors='replace')}")
         return r.stdout or b""
 
+    def _sh_retry(self, cmd, what, timeout=120):
+        """可重复执行的命令：连接断开（退出码 255）时重来，其余失败照常中止。"""
+        for attempt in range(1, self.TRIES + 1):
+            r = self._login_retry(lambda: (lambda r: (r.returncode, r.stderr, r))(
+                subprocess.run(self._ssh_base + [cmd], capture_output=True, timeout=timeout)))
+            if r.returncode == 0:
+                return r.stdout or b""
+            if r.returncode != 255 or attempt == self.TRIES:
+                log.die(f"远端命令失败({r.returncode}): {cmd}\n{(r.stderr or b'').decode(errors='replace')}")
+            log.warn(f"{what}：连接断开，重来（第 {attempt} 次）")
+            time.sleep(1)
+
     def ssh_argv(self):
         return list(self._ssh_base)
 
@@ -506,8 +533,22 @@ class Ramdisk:
             return
         log.log("加载原生 SEP 固件…")
         # 优先 s1 上的固件；s1 已清空时用 donor 快照；都没有就从 IPSW 个性化生成。
-        if b"/mnt1" not in self.sh("/sbin/mount", check=False):
-            self.mount_install_volume(self.ctx.t["mounts"]["native"], "/mnt1", ro=True)
+        # 覆盖 s1s2 安装后 s1 是目标系统卷、可能已读写挂在 /mnt6（再挂 busy）：挂着就不碰，固件走下面两条
+        native = self.ctx.t["mounts"]["native"]
+        mounted_native = False
+        if f"disk0s1s{native} on ".encode() not in self.sh("/sbin/mount", check=False):
+            self.mount_install_volume(native, "/mnt1", ro=True)
+            mounted_native = True
+        if mounted_native and (getattr(self.ctx, "slot", None) or {}).get("system") == native:
+            # 覆盖 s1 安装：s1 马上要读写挂到 /mnt6，只读挂在 /mnt1 会让那次挂载 Resource busy
+            has_native = self.sh(f'test -s "{SEP_FIRMWARE}" && echo yes', check=False).strip() == b"yes"
+            if has_native:
+                self.sh(f'/usr/libexec/seputil --load "{SEP_FIRMWARE}"', check=False)
+            self.sh("/sbin/umount /mnt1", check=False)
+            if has_native:
+                result = self.sh(ping, check=False)
+                log.log("SEP ping: " + result.decode(errors="replace").strip())
+                return
         donor = getattr(self.ctx, "donor_dir", None)
         donor_firmware = (os.path.join(donor, "usr/standalone/firmware/sep-firmware.img4")
                           if donor else None)
@@ -568,15 +609,22 @@ class Ramdisk:
         """从设备打包并读回（例如备份）。remote_path_expr 形如 '-C /mnt7 keybags'。"""
         return self.sh(f"/usr/bin/tar -cf - {remote_path_expr}")
 
-    def deploy_path(self, source, dest, uid=None, gid=None):
-        """流式写入本地文件或目录，不生成中间 tar；镜像里的透明压缩文件保持压缩（见 core/decmpfs）。"""
+    def deploy_path(self, source, dest, uid=None, gid=None, skip=()):
+        """流式写入本地文件或目录，不生成中间 tar；镜像里的透明压缩文件保持压缩（见 core/decmpfs）。
+        skip：目录里不写的文件（相对 source），由后续补丁整文件替换或删除的（core.patch.stream_skip）。"""
         source = os.path.abspath(source)
         if os.path.isdir(source):
             self.sh(f'mkdir -p "{dest}"')
-            if decmpfs.enabled():
+            skip = {os.path.normpath(p) for p in skip}
+            if decmpfs.enabled() or skip:
                 tar, compressed = decmpfs.split_tree(source)
+                tar = [p for p in tar if p not in skip]
+                compressed = [p for p in compressed if p not in skip]
+                if not decmpfs.enabled():
+                    tar, compressed = tar + compressed, []
                 self._tar_stream(source, tar, dest, uid, gid, recursive=False)
-                self._decmpfs_stream(source, compressed, dest, uid, gid)
+                if compressed:
+                    self._decmpfs_stream(source, compressed, dest, uid, gid)
             else:
                 self._tar_stream(source, ["."], dest, uid, gid, recursive=True)
             return
@@ -610,6 +658,7 @@ class Ramdisk:
     BATCH_FILES = 3000           # 一批 decmpfs 的文件数上限（平均每个约 11KB，一批约 33MB）
     CHUNK = 32 << 20             # 大文件按块写，每块单独重发
     TRIES = 6                    # 前几次走大窗口通道，最后一次走普通 SSH
+    DECMPFS_PARALLEL = 3         # 压缩文件同时几路写：瓶颈是设备端逐文件的元数据操作，A8 / A8X 有 2–3 核
 
     def _bulk_base(self):
         base = list(self._ssh_base)
@@ -629,9 +678,11 @@ class Ramdisk:
         # 偶发反复断流（压缩文件批量写入时尤为明显），关掉它更慢但可靠。
         if os.environ.get("REFRACT_NO_BULK"):
             return list(self._ssh_base)
-        if self._bulk_ok is None:
-            self._bulk_ok = self._start_bulk()
-        return self._bulk_base() if self._bulk_ok else list(self._ssh_base)
+        with self._bulk_lock:            # 并行写压缩文件时多个线程会同时来要通道
+            if self._bulk_ok is None:
+                self._bulk_ok = self._start_bulk()
+            ok = self._bulk_ok
+        return self._bulk_base() if ok else list(self._ssh_base)
 
     def _start_bulk(self):
         spec = f"{self.bulk_port}:{self.bulk_port}"
@@ -697,7 +748,7 @@ class Ramdisk:
         if not entries:
             return
         if recursive:
-            # 只在关闭透明压缩（N56_DECMPFS=0）时走到这里：整棵树一条流，用普通 SSH 保稳
+            # 只在关闭透明压缩（REFRACT_DECMPFS=0）时走到这里：整棵树一条流，用普通 SSH 保稳
             self._tar_batch(root, entries, dest, uid, gid, recursive=True, bulk=False)
             return
         batches, big, total = [], [], 0
@@ -793,9 +844,10 @@ class Ramdisk:
                     progress(offset + len(data))
         stamp = time.strftime("%Y%m%d%H%M.%S", time.gmtime(st.st_mtime))
         owner = f"{st.st_uid if uid is None else uid}:{st.st_gid if gid is None else gid}"
-        self.sh(f'/usr/sbin/chown {owner} "{target}" && chmod {st.st_mode & 0o7777:o} "{target}" && '
-                f'TZ=UTC touch -t {stamp} "{target}"')
-        got = self.sh(f'"{tool}" --sha256 "{target}"', timeout=600).decode().strip()
+        # 这两步可重复执行：连接断了（ssh 255）就重来，不让一次断线白费整个大文件
+        self._sh_retry(f'/usr/sbin/chown {owner} "{target}" && chmod {st.st_mode & 0o7777:o} "{target}" && '
+                       f'TZ=UTC touch -t {stamp} "{target}"', what=f"设置 {rel} 属主")
+        got = self._sh_retry(f'"{tool}" --sha256 "{target}"', what=f"核对 {rel}", timeout=600).decode().strip()
         if got != digest.hexdigest():
             log.die(f"{rel} 写入后内容与镜像不符（设备 {got[:16]}…，本地 {digest.hexdigest()[:16]}…）")
 
@@ -807,24 +859,36 @@ class Ramdisk:
         tool = f"{dest}/.refract-decmpfs"
         self._deploy_file(decmpfs.helper(self.ctx), tool)
         self.sh(f'chmod 755 "{tool}"')
-        files = logical = stored = 0
         sizes = [os.lstat(os.path.join(root, rel)).st_size for rel in rels]
-        total, done = sum(sizes), 0
-        try:
-            for start in range(0, len(rels), self.BATCH_FILES):
-                batch = rels[start:start + self.BATCH_FILES]
-                out = self._send(f'"{tool}" "{dest}"',
-                                 lambda stdin, batch=batch: decmpfs.write_stream(stdin, root, batch, uid, gid) and None,
-                                 f"压缩文件写入 {root} → {dest}")
-                numbers = [int(word) for word in out.decode(errors="replace").replace(",", " ").split()
-                           if word.isdigit()]
+        totals = {"files": 0, "logical": 0, "stored": 0, "done": 0}
+        total = sum(sizes)
+        lock = threading.Lock()
+
+        def one(start):
+            batch = rels[start:start + self.BATCH_FILES]
+            out = self._send(f'"{tool}" "{dest}"',
+                             lambda stdin: decmpfs.write_stream(stdin, root, batch, uid, gid) and None,
+                             f"压缩文件写入 {root} → {dest}")
+            numbers = [int(word) for word in out.decode(errors="replace").replace(",", " ").split()
+                       if word.isdigit()]
+            with lock:
                 if len(numbers) >= 3:
-                    files, logical, stored = files + numbers[0], logical + numbers[1], stored + numbers[2]
-                done += sum(sizes[start:start + self.BATCH_FILES])
-                log.progress(f"写入压缩文件 → {dest}", done, total)
+                    for key, n in zip(("files", "logical", "stored"), numbers):
+                        totals[key] += n
+                totals["done"] += sum(sizes[start:start + self.BATCH_FILES])
+                log.progress(f"写入压缩文件 → {dest}", totals["done"], total)
+
+        self._bulk_argv()                 # 先把快速通道起好，别让几个线程同时去起
+        pool = ThreadPoolExecutor(self.DECMPFS_PARALLEL)
+        try:
+            futures = [pool.submit(one, start) for start in range(0, len(rels), self.BATCH_FILES)]
+            for future in futures:
+                future.result()           # 任一批失败（log.die）在这里抛出，剩下没开始的批取消
         finally:
+            pool.shutdown(wait=True, cancel_futures=True)
             self.sh(f'rm -f "{tool}"', check=False)
-        log.log(f"  refract-decmpfs: {files} files, logical {logical} bytes, stored {stored} bytes")
+        log.log(f"  refract-decmpfs: {totals['files']} files, logical {totals['logical']} bytes, "
+                f"stored {totals['stored']} bytes")
 
     def pull_file(self, source, dest):
         os.makedirs(os.path.dirname(dest), exist_ok=True)

@@ -12,7 +12,7 @@ MikeyBus 依赖 CS42L75、IOMikeyBusFamily 等）放不下。
 - __PRELINK_INFO（最高段，内核只按段头找它）上移 D，__PRELINK_DATA 段长 +D；__PRELINK_INFO 段长 +I。
 iBoot（12 n56 iBEC 0x83000e738）取所有段（除 __PAGEZERO）最小 vmaddr 向下 2MB 对齐作虚拟基址；
 __PRELINK_TEXT 原起点到 2MB 对齐基址之间本有余量，N 不超过它则基址与物理布局都不变。
-allow_base_move：允许越过（同样取最小 vmaddr 向下 2MB 对齐作基址、各段按与基址的
+allow_base_move：允许越过（J81 iBEC 0x11948–0x1196c 同样取最小 vmaddr 向下 2MB 对齐作基址、各段按与基址的
 差放物理内存，越过只是基址再低一档、整体物理平移；镜像上限 0x1e000000）。
 
 指向 __PRELINK_TEXT 的引用（第 39 轮后实测全量扫描）：
@@ -464,7 +464,7 @@ def verify(old, new, owned, skip_stub=False, sizes=None):
         if name == '__PLK_TEXT_EXEC':
             bad = [w for w in words if not any(s <= w < e for s, e in owned)]
         else:
-            # KASLR 槽不一定 8 字节对齐（某些 kext 的 __data 有 4 字节对齐的指针），按槽覆盖的字节放行
+            # KASLR 槽不一定 8 字节对齐（J81 com.apple.nke.ppp 的 __data 有 4 字节对齐的指针），按槽覆盖的字节放行
             bad = [so[name]['vm'] + int(i) for i in diff
                    if not any(so[name]['vm'] + int(i) - k in slot_set for k in range(8))
                    and so[name]['vm'] + int(i) not in kmod_fields]

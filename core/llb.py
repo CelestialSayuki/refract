@@ -5,14 +5,14 @@ N56 没有 NOR。ASP 存储下挂三个块设备：LLB（IOLLBFirmwareDevice，S
 SecureROM 只认 LLB 位置上类型为 illb 的 img4；换成 logo（同一张 ticket，类型不对）就加载失败
 落进 DFU。写入做法照 restored_external，见 tools/refract-llb.c。
 
-备份放 state/<设备>/llb/<ECID>/llb.img4：每次读到原版 LLB 都更新（刷机后 ticket 会变），读到 logo 时不动。
+备份放 <这一代>/llb/<ECID>/llb.img4（target.generation_dir）：每次读到原版 LLB 都更新（刷机后 ticket 会变），读到 logo 时不动。
 """
 import os
 import subprocess
 import tempfile
 
 from . import log, target
-from .context import REPO, STATE_DIR
+from .context import REPO
 from .tools import run
 
 LLB_CLASS = "IOLLBFirmwareDevice"
@@ -88,7 +88,7 @@ class Llb:
         ecid = self.rd.device_ecid or self.rd.read_ecid_ramdisk()
         if not ecid:
             log.die("读不到设备 ECID，无法定位 LLB 备份")
-        return os.path.join(STATE_DIR, "llb", ecid, "llb.img4")
+        return os.path.join(target.generation_dir(), "llb", ecid, "llb.img4")
 
     def _im4m(self, img4):
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,7 +100,7 @@ class Llb:
                 return f.read()
 
     def extract_im4m(self):
-        """读 LLB 位置：原版就更新备份；取出 ticket 写到 state/<设备>/IM4M.bin。"""
+        """读 LLB 位置：原版就更新备份；取出 ticket 写到 <这一代>/IM4M.bin。"""
         kind, img4 = self.current()
         if kind == "illb":
             path = self.backup_path()
@@ -112,8 +112,7 @@ class Llb:
             log.log("LLB 位置当前是 logo（默认进 DFU），ticket 相同，照常提取")
         else:
             log.die(f"LLB 位置是未知类型 {kind}，不提取")
-        out = os.path.join(STATE_DIR, "IM4M.bin")
-        os.makedirs(STATE_DIR, exist_ok=True)
+        out = os.path.join(target.generation_dir(), "IM4M.bin")
         with open(out, "wb") as f:
             f.write(self._im4m(img4))
         log.log(f"新 IM4M: {out} ({os.path.getsize(out)} 字节)")

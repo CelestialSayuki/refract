@@ -2,7 +2,7 @@
 
 一个 patch = 一层里的一件事，一个文件。requires 补齐依赖，after 安排已选补丁的顺序。
 
-layer  : ibec | kc | dt | rootfs   （iBSS/TrustCache 是目标级固定组件）
+layer  : ibss | ibec | kc | dt | rootfs   （TrustCache 是目标级固定组件）
 role   : base | transform | overlay | stream | finalize
   - base      : 提供某层的起始二进制（kc 的起始内核、dt 的起始设备树）。每层选且仅选一个。
   - transform : 在起始二进制上原地叠加的变换（kc 的 pmu/mt/chestnut…、dt 的功能补充）。顺序由 requires/after 决定。
@@ -22,7 +22,7 @@ import os
 
 from . import log
 
-LAYER_ORDER = ["ibec", "dt", "kc", "rootfs"]
+LAYER_ORDER = ["ibss", "ibec", "dt", "kc", "rootfs"]
 ROLE_ORDER = {"base": 0, "transform": 1, "stream": 2, "overlay": 3, "finalize": 4}
 _REGISTRY = []
 
@@ -52,6 +52,12 @@ class Patch:
     def prepare(self, ctx):
         """提前准备需要 DFU 的构建输入。"""
         pass
+
+    def replaces(self, ctx):
+        """rootfs 的 overlay/finalize：系统卷上（相对卷根）本 patch 会整文件替换或删除的路径。
+        写系统（stream）时跳过它们，大文件不必先写原版再覆盖。rootfs 与 patch-rootfs 的补丁选择必须一致：
+        改了 feature 导致声明它的 patch 不再选中时，要重跑 rootfs。"""
+        return ()
 
     def __repr__(self):
         return f"<{self.id} {self.layer}/{self.role} feat={self.feature}>"
@@ -105,6 +111,26 @@ def _topo(patches):
     for p in patches:
         visit(p)
     return out
+
+
+def files_under(root):
+    """目录里的全部文件与符号链接（相对 root），供覆盖层整目录写入的 patch 声明 replaces。"""
+    root = str(root)
+    paths = set()
+    for here, dirs, files in os.walk(root):
+        rel = os.path.relpath(here, root)
+        for name in files + [d for d in dirs if os.path.islink(os.path.join(here, d))]:
+            paths.add(name if rel == "." else f"{rel}/{name}")
+    return paths
+
+
+def stream_skip(ctx, prefix=""):
+    """写系统时要跳过的路径（flow 在跑 stream 前收集），换算成相对 prefix 的路径。"""
+    prefix = prefix.strip("/")
+    paths = getattr(ctx, "stream_skip", None) or set()
+    if not prefix:
+        return set(paths)
+    return {p[len(prefix) + 1:] for p in paths if p.startswith(prefix + "/")}
 
 
 def select(target):

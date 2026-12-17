@@ -47,13 +47,32 @@ class AllocationTests(unittest.TestCase):
         with self.assertRaises(slots.SlotError):
             with_system(state, system=6, data=5)
 
+    def test_overwrite_pair_takes_s1_s2_together_only(self):
+        state, sid = with_system(system=1, data=2)
+        self.assertEqual((state["systems"][sid]["system"], state["systems"][sid]["data"]), (1, 2))
+        with self.assertRaises(slots.SlotError):
+            with_system(system=4, data=2)
+
     def test_system_may_take_s1(self):
         state, sid = with_system(system=1, data=4)
         self.assertEqual(state["systems"][sid]["system"], 1)
 
     def test_new_system_gets_its_own_volume_names(self):
         state, sid = with_system()
-        self.assertEqual(state["systems"][sid]["names"], {"system": "System15-1", "data": "Data15-1"})
+        self.assertEqual(state["systems"][sid]["names"], {"system": "iOS 15", "data": "iOS 15 - Data"})
+        state, sid2 = with_system(state, system=6, data=7)
+        self.assertEqual(state["systems"][sid2]["names"], {"system": "iOS 15 (2)", "data": "iOS 15 (2) - Data"})
+
+    def test_names_can_be_set_and_are_checked(self):
+        state, sid = with_system()
+        state = slots.set_name(state, sid, "  我的 iOS  ")
+        self.assertEqual(state["systems"][sid]["names"], {"system": "我的 iOS", "data": "我的 iOS - Data"})
+        for bad in ("", "a/b", "Data", "x" * 250):
+            with self.assertRaises(slots.SlotError):
+                slots.set_name(state, sid, bad)
+        state2, sid2 = with_system(state, system=6, data=7)
+        with self.assertRaises(slots.SlotError):
+            slots.set_name(state2, sid2, "我的 iOS")
 
 
 class ChangeTests(unittest.TestCase):

@@ -408,6 +408,46 @@ def add_entitlements(data, keys):
         body = b"".join(sorted(items))
         payload = b"\x31" + _der_len(len(body)) + body
         der[:] = struct.pack(">II", 0xFADE7172, 8 + len(payload)) + payload
+    _reseal(data, sig, blobs, xml, der)
+    return keys
+
+
+def _der_key(item):
+    """DER 权限元素（SEQUENCE{UTF8String 键, 值}）的键。"""
+    i = 2 + (item[1] & 0x7F if item[1] & 0x80 else 0)
+    n = item[i + 1]
+    j = i + 2
+    if n & 0x80:
+        j, n = i + 2 + (n & 0x7F), int.from_bytes(item[i + 2:i + 2 + (n & 0x7F)], "big")
+    return bytes(item[j:j + n]).decode()
+
+
+def remove_entitlements(data, keys):
+    """从内嵌签名的 XML 与 DER 权限里删键，改 CodeDirectory 的对应特殊槽。返回删了哪些键。"""
+    sig = _signature(data)
+    blobs = sig[4]
+    xml = next((b for _, b in blobs if struct.unpack_from(">I", b, 0)[0] == 0xFADE7171), None)
+    if xml is None:
+        return []
+    ents = plistlib.loads(bytes(xml[8:]))
+    keys = [k for k in keys if k in ents]
+    if not keys:
+        return []
+    for k in keys:
+        del ents[k]
+    payload = plistlib.dumps(ents, fmt=plistlib.FMT_XML)
+    xml[:] = struct.pack(">II", 0xFADE7171, 8 + len(payload)) + payload
+    der = next((b for _, b in blobs if struct.unpack_from(">I", b, 0)[0] == 0xFADE7172), None)
+    if der is not None:
+        body = b"".join(i for i in _der_items(der[8:]) if _der_key(i) not in keys)
+        payload = b"\x31" + _der_len(len(body)) + body
+        der[:] = struct.pack(">II", 0xFADE7172, 8 + len(payload)) + payload
+    _reseal(data, sig, blobs, xml, der)
+    return keys
+
+
+def _reseal(data, sig, blobs, xml, der):
+    """权限 blob 改过后重算 CodeDirectory 的 -5（XML）、-7（DER）特殊槽并写回签名。"""
     for _, blob in blobs:
         if struct.unpack_from(">I", blob, 0)[0] != 0xFADE0C02:
             continue
@@ -420,7 +460,6 @@ def add_entitlements(data, keys):
                 raise ValueError("CodeDirectory 特殊槽不够")
             blob[hash_off - slot * hsize:hash_off - (slot - 1) * hsize] = _hash(htype, bytes(b))[:hsize]
     _write_signature(data, sig, blobs)
-    return keys
 
 
 def _hash(kind, chunk):

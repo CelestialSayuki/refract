@@ -15,58 +15,103 @@ from core.tools import run
 
 FRAMEWORK = "/System/Library/PrivateFrameworks/MobileKeyBag.framework/MobileKeyBag"
 REMOTE = "/mnt6/.refract-bootstrap"
-# KBSaveSystemBagHandle 第 5 参数：mov w4, #0 → #1，沿用已有 BAG1 包裹材料。
-PRESERVE_BAG1 = (0x8d20, bytes.fromhex("04008052"), bytes.fromhex("24008052"))
-
-# KBMapVolume 默认复用 APFS 卷里已存的 cookie。跨 ramdisk 会话这个 cookie
-# 会失效，导致 aks_set_keybag_for_volume_with_cookie -> 0xe007c018。两处 NOP
-# 让 APFSVolumePayloadGet 的成功分支也走 "Not cookie... KBSetCookie" 路径，
-# 每次都用当前 SEP 会话重新生成并写回 volume cookie。
-FORCE_NEW_VOLUME_COOKIE = (
-    (0x5ee4, bytes.fromhex("e0060034")),  # cbz w0, 0x5fc0
-    (0x5f0c, bytes.fromhex("21020054")),  # b.ne 0x5f50
-)
+# 各版本 MobileKeyBag 的补丁点与 helper 偏移（ramdisk 里是独立文件，按字节特征选，不认识就拒绝）。
+# preserve：KBSaveSystemBagHandle 第 5 参数 mov w4, #0 → #1（0 = "Saving SystemBag with EFFACEABLE ROLL"，
+#   非 0 = "NO EFFACEABLE ROLL"），沿用已有 BAG1 包裹材料，不重置 effaceable 区。
+# cookie：KBMapVolume 默认复用 APFS 卷里已存的 cookie。跨 ramdisk 会话这个 cookie 会失效，导致
+#   aks_set_keybag_for_volume_with_cookie -> 0xe007c018。两处 NOP 让 APFSVolumePayloadGet 的成功分支也走
+#   "Not cookie in this volume, attempting to write it" → KBSetCookie，每次用当前 SEP 会话重写 cookie。
+# offsets：tools/systembag/create_systembag.c 的 OFF_*（相对 MKBKeyBagCreateSystem 所在镜像的基址）。
+PROFILES = {
+    "16H88": dict(
+        preserve=(0x8d20, bytes.fromhex("04008052"), bytes.fromhex("24008052")),
+        cookie=((0x5ee4, bytes.fromhex("e0060034")), (0x5f0c, bytes.fromhex("21020054"))),
+        offsets=None),   # helper 里的默认值
+    # J81 的 15.8.8 ramdisk（与 IPSW 098-68700-067.dmg 里的同一份）
+    "19H422": dict(
+        preserve=(0xacb4, bytes.fromhex("04008052"), bytes.fromhex("24008052")),
+        cookie=((0x7f8c, bytes.fromhex("60090034")), (0x7fb4, bytes.fromhex("61020054"))),
+        offsets=dict(OFF_MKB_KEYBAG_CREATE_SYSTEM=0xad78, OFF_KB_LOAD_LOAD_KEYBAG_FILE=0x4dc8,
+                     OFF_GET_DATA=0x114f0, OFF_AKS_LOAD_BAG=0x22cb4, OFF_AKS_SET_SYSTEM=0x238c0,
+                     OFF_AKS_GET_SYSTEM=0x2374c, OFF_KB_MAP_DEVICE_BAG=0x8144, OFF_AKS_UNLOAD_BAG=0x22de8,
+                     OFF_KEYBAG_KEYS_CFSTRING=0x3e160)),
+    # macOS 12.6（21G115）DSC 里的 MobileKeyBag：只用来编开机加载 systembag 的 --load 工具（不打框架补丁）。
+    # 没导出 MKBKeyBagCreateSystem，锚点换 MKBKeyBagCreateWithData；偏移相对 0x18a420000（DSC 内同一镜像，滑动一致）。
+    # KeyBagKeys 在运行时建 CFString。macOS 的 KBLoadLoadKeyBagFile 不解 iOS 写的加密外层（_MKBPAYLOAD），
+    # self_decrypt：helper 自己读 BAG1 locker 解密（照 iOS KBSecureLoadObjectWithCrypto）。
+    "macos12-21G115": dict(
+        preserve=None, cookie=(), anchor="MKBKeyBagCreateWithData", runtime_keys=True, self_decrypt=True,
+        offsets=dict(OFF_MKB_KEYBAG_CREATE_SYSTEM=0x139b0, OFF_KB_LOAD_LOAD_KEYBAG_FILE=0xff40,
+                     OFF_GET_DATA=0x15e70, OFF_AKS_LOAD_BAG=0x20328, OFF_AKS_SET_SYSTEM=0x21034,
+                     OFF_AKS_GET_SYSTEM=0x20eb8, OFF_KB_MAP_DEVICE_BAG=0x11470, OFF_AKS_UNLOAD_BAG=0x20464)),
+}
 NOP = bytes.fromhex("1f2003d5")
 
 
+def profile_of(data):
+    for name, profile in PROFILES.items():
+        if not profile["preserve"]:
+            continue
+        offset, before, _ = profile["preserve"]
+        if data[offset:offset + 4] == before and all(data[o:o + 4] == b for o, b in profile["cookie"]):
+            return name
+    raise ValueError("不认识这版 MobileKeyBag（补丁点字节都对不上），拒绝打补丁")
+
+
 def patch_framework(data):
-    patches = [PRESERVE_BAG1, *((off, before, NOP) for off, before in FORCE_NEW_VOLUME_COOKIE)]
-    for offset, before, after in patches:
-        if data[offset:offset + 4] != before:
-            raise ValueError("MobileKeyBag 与 16H88 ramdisk 版本不符，拒绝打补丁")
-        data = data[:offset] + after + data[offset + 4:]
-    return data
+    """返回 (打过补丁的 MobileKeyBag, 版本名)。"""
+    name = profile_of(data)
+    profile = PROFILES[name]
+    offset, _, after = profile["preserve"]
+    data = data[:offset] + after + data[offset + 4:]
+    for offset, _ in profile["cookie"]:
+        data = data[:offset] + NOP + data[offset + 4:]
+    return data, name
 
 
-def build_helper(ctx):
+def build_helper(ctx, profile="16H88"):
     source = Path(REPO) / "tools/systembag/create_systembag.c"
-    output = ctx.wk("systembag/create_systembag")
+    output = ctx.wk(f"systembag/create_systembag.{profile}")
     Path(output).parent.mkdir(parents=True, exist_ok=True)
+    spec = PROFILES[profile]
+    defines = [f"-D{k}={v:#x}" for k, v in (spec["offsets"] or {}).items()]
+    if spec.get("anchor"):
+        defines.append(f'-DANCHOR_SYMBOL="{spec["anchor"]}"')
+    if spec.get("runtime_keys"):
+        defines.append("-DKEYBAG_KEYS_RUNTIME")
+    if profile.startswith("macos"):
+        # 跑在 macOS 用户态上：macOS 平台、arm64（A8X 无 PAC）
+        if sys.platform != "darwin":
+            log.die("macOS 的 systembag 加载工具需要在 macOS 上编译")
+        libs = []
+        if spec.get("self_decrypt"):
+            defines.append("-DSELF_DECRYPT_PAYLOAD")
+            libs = ["-framework", "CoreFoundation", "-framework", "IOKit"]
+        run(["clang", "-arch", "arm64", "-mmacosx-version-min=12.0", "-O2", *defines, str(source),
+             *libs, "-o", output])
+        run(["codesign", "-s", "-", "-f", "--entitlements", str(source.with_suffix(".entitlements")), output])
+        return output
     if sys.platform == "darwin":
-        probe = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"],
-                               capture_output=True, text=True)
-        if probe.returncode:
-            # This helper only imports POSIX libSystem. Use the bounded iOS12
-            # toolchain fallback; do not turn it into an arbitrary iOS SDK.
-            run([sys.executable, str(source.with_name("build_helper.py")), output])
-            return output
-        sdk = probe.stdout.strip()
+        sdk = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"],
+                             capture_output=True, text=True, check=True).stdout.strip()
         run(["clang", "-arch", "arm64", "-isysroot", sdk, "-miphoneos-version-min=12.0", "-O2",
-             str(source), "-o", output])
+             *defines, str(source), "-o", output])
     else:
         # Linux：不用 Apple SDK，走仓库内最小 iOS SDK + clang 交叉编译。
-        build_macho(source, output, min_version="12.0", optimize="-O2")
+        build_macho(source, output, min_version="12.0", optimize="-O2", cflags=defines)
     run(["codesign", "-s", "-", "-f", "--entitlements",
          str(source.with_suffix(".entitlements")), output])
     return output
 
 
 def build_framework(ctx):
+    """返回 (打过补丁的 MobileKeyBag 路径, 版本名)。"""
     native = ctx.ssh.pull_file(FRAMEWORK, ctx.wk("systembag/MobileKeyBag.native"))
     output = Path(ctx.wk("systembag/MobileKeyBag.preserve-BAG1"))
-    output.write_bytes(patch_framework(Path(native).read_bytes()))
+    data, profile = patch_framework(Path(native).read_bytes())
+    output.write_bytes(data)
     run(["codesign", "-s", "-", "-f", str(output)])
-    return str(output)
+    return str(output), profile
 
 
 def _remote(ssh, cmd, check=True):
@@ -169,16 +214,19 @@ def ensure_systembag(ctx, artifacts=None, force=False):
             return
 
     log.log("创建 systembag（保留 BAG1）…")
-    helper = artifacts["helper"] if artifacts else build_helper(ctx)
-    framework = artifacts["framework"] if artifacts else build_framework(ctx)
+    if artifacts:
+        helper, framework = artifacts["helper"], artifacts["framework"]
+    else:
+        framework, profile = build_framework(ctx)
+        helper = build_helper(ctx, profile)
     ssh.deploy_path(helper, f"{REMOTE}/create_systembag")
     ssh.deploy_path(framework, f"{REMOTE}/MobileKeyBag.preserve-BAG1")
     ssh.sh(f'chmod 755 "{REMOTE}/create_systembag" "{REMOTE}/MobileKeyBag.preserve-BAG1"; '
            'mkdir -p /mnt7/keybags && chmod 700 /mnt7/keybags')
-    cmd = (f'echo N56_CREATE_BEGIN; '
+    cmd = (f'echo SYSTEMBAG_CREATE_BEGIN; '
            f'"{REMOTE}/create_systembag" --create /mnt7 '
            f'"{REMOTE}/MobileKeyBag.preserve-BAG1"; '
-           f'_n56_rc=$?; echo N56_CREATE_RC=$_n56_rc; exit $_n56_rc')
+           f'_rc=$?; echo SYSTEMBAG_CREATE_RC=$_rc; exit $_rc')
     _run_helper(ssh, helper, cmd)
     ssh.sh("echo refract-write-test > /mnt7/.refract-write-test && "
            "/bin/rm -f /mnt7/.refract-write-test")
@@ -191,7 +239,6 @@ def prepare_artifacts(ctx):
     bundle = Path(ctx.wk("bootstrap"))
     bundle.mkdir(parents=True, exist_ok=True)
     helper = bundle / "create_systembag"
-    shutil.copy2(build_helper(ctx), helper)
     ramdisk = Path(ctx.wk("ramdisk12.dmg"))
     mount = Path(ctx.wk("mounts/ramdisk12"))
     subprocess.run([ctx.tool("img4"), "-i", str(Path(REPO) / ctx.t["ramdisk_dir"] / "ramdisk.img4"),
@@ -201,8 +248,10 @@ def prepare_artifacts(ctx):
     framework = bundle / "MobileKeyBag.preserve-BAG1"
     try:
         native = (mount / FRAMEWORK.lstrip("/")).read_bytes()
-        framework.write_bytes(patch_framework(native))
+        data, profile = patch_framework(native)
+        framework.write_bytes(data)
         subprocess.run(["codesign", "-s", "-", "-f", str(framework)], check=True)
     finally:
         subprocess.run(["hdiutil", "detach", str(mount)], check=True, capture_output=True)
+    shutil.copy2(build_helper(ctx, profile), helper)
     return {"helper": str(helper), "framework": str(framework)}

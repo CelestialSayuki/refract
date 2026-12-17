@@ -41,7 +41,7 @@ def _macos_sdk():
     return sdk
 
 
-def build_macho(source, output, min_version="12.0", optimize="-O2", libraries=()):
+def build_macho(source, output, min_version="12.0", optimize="-O2", libraries=(), cflags=()):
     """Build ``source`` as an arm64 iOS Mach-O at ``output``.
 
     ``libraries`` is appended to the link command; Linux callers use it for
@@ -55,7 +55,7 @@ def build_macho(source, output, min_version="12.0", optimize="-O2", libraries=()
 
     if sys.platform == "darwin":
         cmd = [clang, "-arch", "arm64", "-isysroot", _macos_sdk(),
-               f"-miphoneos-version-min={min_version}", optimize,
+               f"-miphoneos-version-min={min_version}", optimize, *cflags,
                str(source), *libraries, "-o", str(output)]
     else:
         if not MINIMAL_SDK.is_dir():
@@ -73,7 +73,7 @@ def build_macho(source, output, min_version="12.0", optimize="-O2", libraries=()
         cmd = [clang, "-target", f"arm64-apple-ios{min_version}",
                "-fuse-ld=lld", "-nostdlib", "-nostdinc", "-fno-stack-protector",
                "-isystem", str(MINIMAL_SDK),
-               "-L", str(MINIMAL_LIB), "-lSystem", optimize,
+               "-L", str(MINIMAL_LIB), "-lSystem", optimize, *cflags,
                str(source), *libraries, "-o", str(output)]
 
     run(cmd)
