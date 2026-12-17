@@ -12,7 +12,7 @@ SYSTEM = {
     # 让内核按自带的 standardBringup（只有 usbmux 接口）自行配置，主机经 iproxy 连 sshd
     # kernelmanagerd=1：非 fileset 内核的 hw.use_kernelmanagerd 取这个 boot-arg；为 1 时 launchd 才加载 kernelmanagerd，
     # IOKit 的 KextManager 查询才走它（磁盘图标按 bundle id 找 IOStorageFamily.kext，见 t7001 kernelmanagerd.py）
-    "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1 max_task_pmem=0 -v "
+    "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1 max_task_pmem=0 "
                 "IOUSBDeviceController-configuration=standardBringup kernelmanagerd=1",
     # 启动 KC 的 APFS 用 macOS 层级（Scheme 合成整盘，见 kc/apfs_container_scheme.py），卷名 disk1sN
     "root_device": "disk1s",
