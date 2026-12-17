@@ -21,7 +21,7 @@ from pathlib import Path
 
 from core import decmpfs, log
 from patches.lib import arm64e
-from patches.system.macos12.impl.rootfs import akd_identity, apsd, biometrickit, coremedia, fips, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock
+from patches.system.macos12.impl.rootfs import akd_identity, apsd, biometrickit, coremedia, diskarbitration, fips, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock
 
 DYLD = "System/Library/dyld"
 DSC = "dyld_shared_cache_arm64e"
@@ -144,7 +144,8 @@ IOS_ENTITLEMENTS = {
 
 # 按路径的定点修补（改写前、原 arm64e 切片上做）
 FIXUPS = {**akd_identity.FIXUPS, **apsd.FIXUPS, **ios_storage.FIXUPS, **fips.FIXUPS, **securityd.FIXUPS, **mobileactivationd.FIXUPS,
-          **biometrickit.FIXUPS, **touchid_unlock.FIXUPS, **oobe_keyboard.FIXUPS, **touchid_enroll.FIXUPS}
+          **biometrickit.FIXUPS, **touchid_unlock.FIXUPS, **oobe_keyboard.FIXUPS, **touchid_enroll.FIXUPS,
+          **diskarbitration.FIXUPS}
 
 
 def _machos(src):

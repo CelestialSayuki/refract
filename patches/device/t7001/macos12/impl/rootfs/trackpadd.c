@@ -81,16 +81,21 @@ static int ncontacts;
 static IOHIDElementRef buttons[2];
 static uint32_t report_id;
 static double x_min, x_span, y_min, y_span;
-static uint8_t input[64];
 static uint64_t start;
 static CFArrayRef source_elements;                              // contacts 里的元素引用靠它保活
 static int active[16];                                          // 按 ID：上一帧是否在接触
 static int16_t last_x[16], last_y[16];                          // 按 ID：最后位置（STOP 帧沿用）
 
+// 元素值走队列、按 cookie 缓存。IOHIDDeviceGetValue 在 IOHIDLib 里对设备全部元素做 -[NSArray indexOfObject:]，
+// 每比较一个元素就 retain/release 一次；这台机器上原子指令是内核陷入模拟的（约 1µs/条），一帧十来次调用把主线程吃到 65%。
+static IOHIDQueueRef queue;
+static int32_t *cache;
+static uint32_t cache_n;
+
 static int value(IOHIDElementRef element) {
-    IOHIDValueRef v = NULL;
-    if (!element || IOHIDDeviceGetValue(source, element, &v) != kIOReturnSuccess || !v) return 0;
-    return (int)IOHIDValueGetIntegerValue(v);
+    if (!element) return 0;
+    uint32_t cookie = (uint32_t)IOHIDElementGetCookie(element);
+    return cookie < cache_n ? cache[cookie] : 0;
 }
 
 // 0x31 包第 1 字节低 3 位是标志：bit0 物理键、bit2 触摸活跃，高 5 位起是毫秒时间戳。
@@ -163,9 +168,36 @@ static void frame(void) {
     send(&r, 0);
 }
 
-static void on_report(void *ctx, IOReturn result, void *sender, IOHIDReportType type, uint32_t id,
-                      uint8_t *report, CFIndex length) {
-    if (result == kIOReturnSuccess && id == report_id && virtual_device) frame();
+// 队列里一份报告的全部元素值（EnqueueAll）：取空、写进缓存，再出一帧。
+static void queue_ready(void *ctx, IOReturn result, void *sender) {
+    int got = 0;
+    for (IOHIDValueRef v; (v = IOHIDQueueCopyNextValue(queue)); CFRelease(v)) {
+        uint32_t cookie = (uint32_t)IOHIDElementGetCookie(IOHIDValueGetElement(v));
+        if (cookie < cache_n) cache[cookie] = (int32_t)IOHIDValueGetIntegerValue(v), got++;
+    }
+    if (got && virtual_device) frame();
+}
+
+static void watch_elements(CFArrayRef elements, IOHIDDeviceRef device) {
+    uint32_t top = 0;
+    for (CFIndex i = 0, c = CFArrayGetCount(elements); i < c; i++) {
+        uint32_t cookie = (uint32_t)IOHIDElementGetCookie((IOHIDElementRef)CFArrayGetValueAtIndex(elements, i));
+        if (cookie > top) top = cookie;
+    }
+    cache_n = top + 1;
+    cache = calloc(cache_n, sizeof *cache);
+    queue = IOHIDQueueCreate(NULL, device, 256, kIOHIDQueueOptionsTypeEnqueueAll);
+    IOHIDElementRef used[2 + 5 * SLOTS] = {buttons[0], buttons[1]};
+    int n = 2;
+    for (int i = 0; i < ncontacts; i++) {
+        IOHIDElementRef *fields = (IOHIDElementRef *)&contacts[i];
+        for (int k = 0; k < 5; k++) used[n++] = fields[k];
+    }
+    for (int i = 0; i < n; i++)
+        if (used[i]) IOHIDQueueAddElement(queue, used[i]);
+    IOHIDQueueRegisterValueAvailableCallback(queue, queue_ready, NULL);
+    IOHIDQueueScheduleWithRunLoop(queue, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
+    IOHIDQueueStart(queue);
 }
 
 // iOS 15 的 AMD 读/写任一特性报告前先走"报告信息"：SET 0x01 {01, id}，再 GET 0x01 取 {01, id, 状态, 长度 u16}
@@ -388,7 +420,7 @@ static void attached(void *ctx, IOReturn result, void *sender, IOHIDDeviceRef de
     source = device;
     CFRetain(source);
     memset(active, 0, sizeof active);
-    IOHIDDeviceRegisterInputReportCallback(device, input, sizeof input, on_report, NULL);
+    watch_elements(elements, device);
     os_log(logger, "源触控板：%d 指 报告 %u X 跨度 %.0f Y 跨度 %.0f 尺寸 %ux%u", ncontacts, report_id, x_span,
            y_span, D9[1] | D9[2] << 8, D9[5] | D9[6] << 8);
     if (!virtual_device) create_virtual();
@@ -396,6 +428,14 @@ static void attached(void *ctx, IOReturn result, void *sender, IOHIDDeviceRef de
 
 static void removed(void *ctx, IOReturn result, void *sender, IOHIDDeviceRef device) {
     if (device != source) return;
+    if (queue) {
+        IOHIDQueueStop(queue);
+        IOHIDQueueUnscheduleFromRunLoop(queue, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
+        CFRelease(queue);
+        queue = NULL;
+    }
+    free(cache);
+    cache = NULL, cache_n = 0;
     CFRelease(source);
     CFRelease(source_elements);
     source = NULL, source_elements = NULL;

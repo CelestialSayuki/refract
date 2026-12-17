@@ -38,9 +38,11 @@ iOS 发请求的是 driverkitd，macOS 由 kernelmanagerd 做，搬 iPadOS 的 d
 iBEC 把 DT display-rotation 设成 360-DISPLAY_ROTATION（logo 同向），触摸插件启动时读这个值换算坐标。
 Wi-Fi 不用换程序：两边 wifiFirmwareLoader 同一份代码，文件由内核驱动给出；固件由收尾从原机系统卷拷。
 """
+import hashlib
 import io
 import json
 import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -338,12 +340,38 @@ def _display_preview(mac, root, icons):
     (root / DISPLAY_ICONS).write_bytes(plistlib.dumps(plist))
 
 
+TRACKPAD_SRC = Path(__file__).with_name("trackpadd.c")
+
+
+def _trackpadd(daemon):
+    """编译并签名触摸板守护进程，返回 cdhash。"""
+    daemon.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["clang", "-arch", "arm64", "-mmacosx-version-min=12.0", "-O2",
+                    "-framework", "CoreFoundation", "-framework", "IOKit",
+                    str(TRACKPAD_SRC), "-o", str(daemon)], check=True)
+    return ios_binary.sign(daemon, plistlib.dumps(TRACKPAD_ENTITLEMENTS))
+
+
+def _cdhash(path):
+    info = subprocess.run(["codesign", "-dvvv", str(path)], capture_output=True, text=True).stderr
+    found = re.search(r"CDHash=([0-9a-f]{40})", info)
+    return found.group(1) if found else None
+
+
 def build(ctx):
-    """返回 (改写层根目录, cdhash 列表)；已生成则复用。"""
+    """返回 (改写层根目录, cdhash 列表)；已生成则复用（触摸板守护进程源码变了只重编它）。"""
     work = work_dir(ctx)
     report = work / "ipados.json"
     if report.exists():
-        return work / "root", json.loads(report.read_text())["cdhashes"]
+        info = json.loads(report.read_text())
+        digest = hashlib.sha256(TRACKPAD_SRC.read_bytes()).hexdigest()
+        if info.get("trackpadd") != digest:
+            daemon = work / "root" / TRACKPAD_DAEMON
+            old = _cdhash(daemon) if daemon.exists() else None
+            info = {"cdhashes": [h for h in info["cdhashes"] if h != old] + [_trackpadd(daemon)], "trackpadd": digest}
+            report.write_text(json.dumps(info, indent=1) + "\n")
+            log.log("ipados 层：触摸板守护进程源码有变，已重编")
+        return work / "root", info["cdhashes"]
     from patches.lib.dsc_derive.toolchain import setup
     setup()
     from patches.lib.dsc_derive import derive
@@ -474,12 +502,7 @@ def build(ctx):
                         str(Path(__file__).with_name("touch_plugin.c")),
                         "-o", str(plugin / "MacOS/MultitouchHID")], check=True)
         hashes.append(ios_binary.sign(root / MT_PLUGIN))
-        daemon = root / TRACKPAD_DAEMON
-        daemon.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["clang", "-arch", "arm64", "-mmacosx-version-min=12.0", "-O2",
-                        "-framework", "CoreFoundation", "-framework", "IOKit",
-                        str(Path(__file__).with_name("trackpadd.c")), "-o", str(daemon)], check=True)
-        hashes.append(ios_binary.sign(daemon, plistlib.dumps(TRACKPAD_ENTITLEMENTS)))
+        hashes.append(_trackpadd(root / TRACKPAD_DAEMON))
         (root / HIDLIB_LINK[0]).parent.mkdir(parents=True, exist_ok=True)
         (root / HIDLIB_LINK[0]).symlink_to(HIDLIB_LINK[1])
         (root / TRACKPAD_PLIST).parent.mkdir(parents=True, exist_ok=True)
@@ -522,7 +545,8 @@ def build(ctx):
             binary.chmod(0o755)
             hashes.append(ios_binary.sign(binary))
         hashes.append(ios_binary.sign(root / HEVC_BUNDLE))          # 封住 Info.plist 与桩库
-    report.write_text(json.dumps({"cdhashes": hashes}, indent=1) + "\n")
+    report.write_text(json.dumps({"cdhashes": hashes, "trackpadd": hashlib.sha256(TRACKPAD_SRC.read_bytes()).hexdigest()},
+                                 indent=1) + "\n")
     return root, hashes
 
 

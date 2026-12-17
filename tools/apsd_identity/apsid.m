@@ -19,6 +19,10 @@ static void build_identity(void) {
     NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"refract-apsid-%d.keychain", getpid()]];
     SecKeychainRef kc = NULL;
     if (SecKeychainCreate(path.fileSystemRepresentation, 4, "refr", false, NULL, &kc)) return;
+    // 新建钥匙串默认空闲约 5 分钟、睡眠时自动上锁；文件随后被 unlink，上锁后无法重新解锁，
+    // apsd 取私钥报 CSSMERR_CSP_NO_USER_INTERACTION，身份被当成坏的、反复删除重连。关掉自动上锁。
+    SecKeychainSettings settings = {SEC_KEYCHAIN_SETTINGS_VERS1, false, false, UINT32_MAX};
+    SecKeychainSetSettings(kc, &settings);
     SecExternalFormat kf = kSecFormatOpenSSL, cf = kSecFormatX509Cert;
     SecExternalItemType kt = kSecItemTypePrivateKey, ct = kSecItemTypeCertificate;
     CFArrayRef ki = NULL, ci = NULL;
