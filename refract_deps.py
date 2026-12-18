@@ -26,6 +26,7 @@ PROBE = (
     "import capstone; "
     "md = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_LITTLE_ENDIAN); "
     "assert next(md.disasm(bytes.fromhex('1f2003d5'), 0)).mnemonic == 'nop'; "
+    "from PIL import Image; Image.new('RGB', (1, 1)); "
     "print(capstone.__file__)"
 )
 

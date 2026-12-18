@@ -3,3 +3,5 @@ progressbar2==4.6.0
 typing_extensions==4.16.0
 numpy==2.2.6; python_version < "3.11"
 numpy==2.4.4; python_version >= "3.11"
+pillow==12.3.0; python_version < "3.11"
+pillow==13.0.0; python_version >= "3.11"
