@@ -120,9 +120,14 @@ def ensure(ctx, irecovery):
     """iBEC 已就绪（Recovery 模式）时调用。返回 True 表示这次开了新一代（旧状态已作废）。"""
     if ctx.dry_run:
         return False
-    ecid = parse_irecovery((run([irecovery, "-q"], check=False, timeout=10).stdout or b"").decode(errors="replace"))
+    try:
+        out = run([irecovery, "-q"], check=False, timeout=10).stdout or b""
+    except subprocess.TimeoutExpired:                    # 设备不在了，irecovery 一直等
+        out = b""
+    ecid = parse_irecovery(out.decode(errors="replace"))
     if not ecid:
-        log.die("iBEC 里读不到 ECID")
+        # iBEC 没应答：多半是它起不来被看门狗复位了（设备回 DFU 或直接重启进系统），交给发链的一方重发/报错
+        raise IBootLost("iBEC 里读不到 ECID（设备已离开 Recovery，可能被看门狗复位）")
     base = target.state_dir()
     record = _record(base)
     client = _Client(irecovery)
