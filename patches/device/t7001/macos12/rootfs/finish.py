@@ -14,11 +14,13 @@ syscfg 填，[4:7] 是机身色（BGR），ramdisk 里读出来把软链改指 <
 import os
 import re
 
+from core.apfs import Apfs
 from core.patch import Patch
 
 ISC_CURRENT = "/mnt6/System/Volumes/iSCPreboot/SFR/current"
 FACTORY = "/System/Volumes/Hardware/FactoryData/System/Library/Caches"
 HW_MNT = "/mnt9"
+HARDWARE_ROLE = 0x140
 
 
 class Finish(Patch):
@@ -40,7 +42,10 @@ class Finish(Patch):
         # 出厂数据（Touch ID 传感器校准 FSCl-<序列号> 等）：15 存在原机 Hardware 卷，s1 那条只是指过去的路径。
         # macOS 的 libamsupport 找 /System/Volumes/Hardware/FactoryData/...，J81 不挂原机 Hardware 卷，拷进 System 卷
         session.sh(f"mkdir -p {HW_MNT} /mnt6{FACTORY}")
-        session.mount(ctx.t["slices"]["hardware"], HW_MNT, ro=True)
+        hardware = Apfs(ctx).slice_by_role(HARDWARE_ROLE)      # 原机 Hardware/Update 在 s3、s5 的次序每次刷机不固定，按 role 找
+        if hardware is None:
+            raise RuntimeError("容器里找不到 role=Hardware 的卷")
+        session.mount(hardware, HW_MNT, ro=True)
         session.sh(f"cp -Rp {HW_MNT}/FactoryData/System/Library/Caches/com.apple.factorydata /mnt6{FACTORY}/")
         session.umount(HW_MNT)
 
@@ -59,6 +64,6 @@ class Finish(Patch):
             session.sh(f"cd /mnt6/{os.path.dirname(DISPLAY_PREVIEW)} && test -f {name}-{color}.tiff && "
                        f"rm -f {name}.tiff && ln -s {name}-{color}.tiff {name}.tiff", check=False)
 
-        firstboot.prepare(ctx)
+        firstboot.prepare(ctx, hardware)
         firstboot.init_data(ctx)
         session.sync()

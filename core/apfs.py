@@ -126,6 +126,11 @@ class Apfs:
                 best = b
         return best
 
+    def slice_by_role(self, role):
+        """role 对应的卷编号（sN）；容器里没有返回 None。原机的 Hardware/Update 谁在 s3 谁在 s5 每次刷机不固定，按 role 认。"""
+        return next((idx for idx, _, sb in self.volumes()
+                     if struct.unpack_from("<H", sb, ROLE_OFF)[0] == role), None)
+
     def volumes(self, nx=None):
         """[(sN, paddr, superblock)]，按 fs 槽位顺序。nx 为已读到的最新容器超级块（省一次扫描）。"""
         nx = nx or self._latest_nxsb()

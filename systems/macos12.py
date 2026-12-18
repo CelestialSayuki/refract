@@ -12,8 +12,11 @@ SYSTEM = {
     # 让内核按自带的 standardBringup（只有 usbmux 接口）自行配置，主机经 iproxy 连 sshd
     # kernelmanagerd=1：非 fileset 内核的 hw.use_kernelmanagerd 取这个 boot-arg；为 1 时 launchd 才加载 kernelmanagerd，
     # IOKit 的 KextManager 查询才走它（磁盘图标按 bundle id 找 IOStorageFamily.kext，见 t7001 kernelmanagerd.py）
+    # ipc_control_port_options=0：默认 0x9a 会让第三方程序（Firefox 等）因 mach 端口 pinned/immovable 被 EXC_GUARD 杀掉
+    # vm_compressor=4：带 swap 的压缩器（默认 iOS 的无 swap 模式，内存涨起来整机冻死），交换文件前缀见 firstboot.py
     "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1 max_task_pmem=0 "
-                "IOUSBDeviceController-configuration=standardBringup kernelmanagerd=1",
+                "IOUSBDeviceController-configuration=standardBringup kernelmanagerd=1 "
+                "ipc_control_port_options=0 vm_compressor=4",
     # 启动 KC 的 APFS 用 macOS 层级（Scheme 合成整盘，见 kc/apfs_container_scheme.py），卷名 disk1sN
     "root_device": "disk1s",
     "volumes": {

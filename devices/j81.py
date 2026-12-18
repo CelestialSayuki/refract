@@ -1,7 +1,8 @@
 """iPad Air 2 Wi-Fi（AP，iPad5,3，A8X/T7001）：机型自身，与装哪个系统无关。
 
 native  原机最后一个官方系统 iPadOS 15.8.8。s1/s2 上的就是它；iBSS/iBEC、SEP 固件与 donor 快照都从这里取。
-slices  原机分区：系统、数据，以及 iOS 15 的 Hardware/Preboot/Update（Wi-Fi 机型没有基带；顺序以 15.8.8 刷机后识别为准）。
+slices  原机分区：系统、数据，以及 iOS 15 的 Hardware/Preboot/Update（Wi-Fi 机型没有基带）。Hardware 与 Update 在 s3、s5 的次序每次刷机不固定
+        （用户多次刷机验证），这里的 3/5 只用来划保留分区；要用 Hardware 卷时按 role=0x140 找（Apfs.slice_by_role）。
 """
 
 DEVICE = {

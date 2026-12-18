@@ -480,10 +480,96 @@ static int emulate(uint8_t *c, uint32_t w)
     return 0;
 }
 
+/* CRC32{B,H,W,X} / CRC32C{B,H,W,X}（FEAT_CRC32，A8/A8X 没有）：第三方 macOS 程序（Firefox 等）按 apple-m1
+ * 编译会直接用。按位反射计算，不取反（与指令语义一致）；X 形式要求 sf=1，其余 sf=0，否则不认。
+ * 已在 Apple 芯片上与硬件指令逐一对比。 */
+static int crc32(uint8_t *c, uint32_t insn)
+{
+    unsigned d = insn & 31, n = insn >> 5 & 31, m = insn >> 16 & 31;
+    unsigned sz = insn >> 10 & 3, cc = insn >> 12 & 1, sf = insn >> 31;
+    if ((sz == 3) != sf)
+        return 0;
+    uint32_t poly = cc ? 0x82f63b78u : 0xedb88320u;
+    uint32_t crc = (uint32_t)rd_x(c, n);
+    uint64_t data = rd_x(c, m);
+    unsigned bits = 8u << sz;
+    for (unsigned i = 0; i < bits; i++) {
+        uint32_t b = (crc ^ (uint32_t)(data >> i)) & 1;
+        crc = (crc >> 1) ^ (poly & (0u - b));
+    }
+    wr_x(c, d, crc, 0);
+    return 1;
+}
+
+/* FEAT_SHA3（EOR3、BCAX、RAX1、XAR，A8/A8X 没有）：NSS 的 Keccak 按 apple-m1 编译会直接用（Firefox 网络线程）。
+ * 只动 128 位向量寄存器，已在 Apple 芯片上与硬件指令逐一对比。 */
+static inline uint64_t rol64(uint64_t x, unsigned r) { r &= 63; return r ? x << r | x >> (64 - r) : x; }
+
+static int sha3(uint8_t *c, uint32_t insn)
+{
+    unsigned d = insn & 31, n = insn >> 5 & 31, m = insn >> 16 & 31, a = insn >> 10 & 31;
+    uint64_t r[2];
+    if ((insn & 0xffe08000u) == 0xce000000u) {          /* EOR3 */
+        for (int i = 0; i < 2; i++) r[i] = Q(c, n)[i] ^ Q(c, m)[i] ^ Q(c, a)[i];
+    } else if ((insn & 0xffe08000u) == 0xce200000u) {   /* BCAX */
+        for (int i = 0; i < 2; i++) r[i] = Q(c, n)[i] ^ (Q(c, m)[i] & ~Q(c, a)[i]);
+    } else if ((insn & 0xffe0fc00u) == 0xce608c00u) {   /* RAX1 */
+        for (int i = 0; i < 2; i++) r[i] = Q(c, n)[i] ^ rol64(Q(c, m)[i], 1);
+    } else if ((insn & 0xffe00000u) == 0xce800000u) {   /* XAR #imm6 = ROR */
+        unsigned imm = insn >> 10 & 63;
+        for (int i = 0; i < 2; i++) r[i] = rol64(Q(c, n)[i] ^ Q(c, m)[i], 64 - imm);
+    } else {
+        return 0;
+    }
+    Q(c, d)[0] = r[0];
+    Q(c, d)[1] = r[1];
+    return 1;
+}
+
+/* FEAT_DotProd（SDOT/UDOT，向量与按元素形式，A8/A8X 没有）：Firefox 的编解码库（dav1d/libvpx）与 onnxruntime 有。
+ * 每个 32 位通道累加 4 个字节乘积；Q=0 时只算低 64 位并清高 64 位。已在 Apple 芯片上与硬件指令逐一对比。 */
+static int dotprod(uint8_t *c, uint32_t insn)
+{
+    unsigned d = insn & 31, n = insn >> 5 & 31, q = insn >> 30 & 1, u = insn >> 29 & 1, m, idx = 0;
+    int byelem = (insn & 0x9fc0f400u) == 0x0f80e000u;
+    if (byelem) {
+        m = insn >> 16 & 31;                            /* M:Rm */
+        idx = (insn >> 11 & 1) << 1 | (insn >> 21 & 1); /* H:L */
+    } else if ((insn & 0x9fe0fc00u) == 0x0e809400u) {
+        m = insn >> 16 & 31;
+    } else {
+        return 0;
+    }
+    uint8_t vn[16], vm[16];
+    uint32_t vd[4];
+    __builtin_memcpy(vn, Q(c, n), 16);
+    __builtin_memcpy(vm, Q(c, m), 16);
+    __builtin_memcpy(vd, Q(c, d), 16);
+    unsigned lanes = q ? 4 : 2;
+    for (unsigned e = 0; e < lanes; e++) {
+        int32_t acc = (int32_t)vd[e];
+        for (unsigned k = 0; k < 4; k++) {
+            uint8_t a = vn[4 * e + k], b = vm[4 * (byelem ? idx : e) + k];
+            acc += u ? (int32_t)a * (int32_t)b : (int32_t)(int8_t)a * (int32_t)(int8_t)b;
+        }
+        vd[e] = (uint32_t)acc;
+    }
+    if (!q)
+        vd[2] = vd[3] = 0;
+    __builtin_memcpy(Q(c, d), vd, 16);
+    return 1;
+}
+
 int refract_fp16(uint8_t *ctx, uint32_t insn)
 {
     if (*(uint32_t *)ctx != FLAVOR64)
         return 0;
+    if (((insn & 0x9fe0fc00u) == 0x0e809400u || (insn & 0x9fc0f400u) == 0x0f80e000u) && dotprod(ctx, insn))
+        return 1;
+    if ((insn & 0x7fe0e000u) == 0x1ac04000u)
+        return crc32(ctx, insn);
+    if ((insn & 0xff000000u) == 0xce000000u && sha3(ctx, insn))
+        return 1;
     uint64_t fpcr = FPCR(ctx) & 0x07c00000;            /* AHP DN FZ RMode */
     __asm__ volatile("msr fpcr, %0\n msr fpsr, xzr" :: "r"(fpcr));
     int done = emulate(ctx, insn);

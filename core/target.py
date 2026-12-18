@@ -14,6 +14,7 @@ native() 是只含原机系统的清单，给原机启动、LLB 这类不涉及�
 import importlib
 import os
 import shutil
+import sys
 from copy import deepcopy
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -142,7 +143,17 @@ def current():
         name = None
     if name in known:
         return name
-    raise KeyError(f"有多台设备（{', '.join(known)}），用 --device 指定")
+    raise KeyError(f"有多台设备（{', '.join(known)}），不知道要操作哪一台。\n"
+                   "  · 让设备进入 DFU 模式再运行，会按型号自动识别；\n"
+                   f"  · 或用 --device 指定，例如 --device {known[0]}")
+
+
+def require():
+    """入口处确认能定下设备；定不下就打印原因退出，不抛堆栈。"""
+    try:
+        return current()
+    except KeyError as exc:
+        sys.exit(f"[ERROR] {exc.args[0]}")
 
 
 def versions(device_name=None):

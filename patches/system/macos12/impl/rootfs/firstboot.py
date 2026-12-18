@@ -32,25 +32,44 @@ CONSOLE = ('<?xml version="1.0" encoding="UTF-8"?>\n'
            '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>'
            '</dict></plist>\n')
 
-# Hardware 卷（卷组里 role=Hardware 的 disk1s3，存 FactoryData）：真机由系统在开机时挂到 /System/Volumes/Hardware，
+# Hardware 卷（卷组里 role=Hardware，存 FactoryData；编号不固定）：真机由系统在开机时挂到 /System/Volumes/Hardware，
 # 这里没人挂，该路径落在只读的根卷上。mobileactivationd 的 main 要在 /System/Volumes/Hardware/MobileActivation
 # 下建目录和 data_ark.plist，遇到 EROFS 就 os_crash（"Failed to create required directories."），崩溃循环，
 # akd 的 BAA 请求（signWithBAAHeaders）没人应，Apple ID 登录要等满 60 秒超时才出密码框。
 HARDWARE_PLIST = "/mnt6/Library/LaunchDaemons/com.refract.hardware-volume.plist"
 # diskarbitrationd 会在开机后把这个卷卸掉（串口 "unmounting volume Hardware, requested by: umount, parent:
 # diskarbitrationd"），所以挂一次不够：常驻循环，掉了就重挂
-HARDWARE_SCRIPT = ("while :; do /sbin/mount | /usr/bin/grep -q ' on /System/Volumes/Hardware ' || "
-                   "/sbin/mount_apfs -o noexec,nobrowse,noatime /dev/disk1s3 /System/Volumes/Hardware 2>/dev/null; "
-                   "/bin/sleep 3; done")
-HARDWARE_VOLUME = ('<?xml version="1.0" encoding="UTF-8"?>\n'
-                   '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-                   '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-                   '<plist version="1.0"><dict>'
-                   '<key>Label</key><string>com.refract.hardware-volume</string>'
-                   '<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string>'
-                   f'<string>{HARDWARE_SCRIPT.replace("&", "&amp;")}</string></array>'
-                   '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>'
-                   '</dict></plist>\n')
+def hardware_volume(index):
+    """index：容器里 role=Hardware 的卷编号（不固定，由 finish 按 role 找出）。"""
+    script = ("while :; do /sbin/mount | /usr/bin/grep -q ' on /System/Volumes/Hardware ' || "
+              f"/sbin/mount_apfs -o noexec,nobrowse,noatime /dev/disk1s{index} /System/Volumes/Hardware 2>/dev/null; "
+              "/bin/sleep 3; done")
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0"><dict>'
+            '<key>Label</key><string>com.refract.hardware-volume</string>'
+            '<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string>'
+            f'<string>{script.replace("&", "&amp;")}</string></array>'
+            '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>'
+            '</dict></plist>\n')
+
+
+# 交换文件：vm_compressor=4（boot-args）打开带 swap 的压缩器，但 vm.swapfileprefix 默认是 iOS 的 /private/var/vm/swapfile，
+# 这里不存在；改到 VM 卷（卷组里 role=VM，已按 swap 卷标记）。VM 卷没挂上就不改。
+SWAP_PLIST = "/mnt6/Library/LaunchDaemons/com.refract.swapfile-prefix.plist"
+SWAP_SCRIPT = ("i=0; while [ $i -lt 60 ] && ! /sbin/mount | /usr/bin/grep -q ' on /System/Volumes/VM '; do "
+               "/bin/sleep 1; i=$((i+1)); done; /sbin/mount | /usr/bin/grep -q ' on /System/Volumes/VM ' && "
+               "/usr/sbin/sysctl -w vm.swapfileprefix=/System/Volumes/VM/swapfile")
+SWAP_PREFIX = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+               '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+               '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+               '<plist version="1.0"><dict>'
+               '<key>Label</key><string>com.refract.swapfile-prefix</string>'
+               '<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string>'
+               f'<string>{SWAP_SCRIPT.replace("&", "&amp;")}</string></array>'
+               '<key>RunAtLoad</key><true/>'
+               '</dict></plist>\n')
 
 # SSH：refract-sshd（userland.SSHD，带 rootless 权限）常驻监听 2222，经 usbmux 用 iproxy 连。
 # 启动前先配 lo0：内核 usbmux 用 sock_connect 连本机端口，不依赖 configd 配好回环。
@@ -92,7 +111,7 @@ def ssh_host_key():
     return key
 
 
-def prepare(ctx):
+def prepare(ctx, hardware):
     ctx.installation.mount_system()
     session = ctx.ssh
     # macOS 的 /private、/Library、/Users 等经 firmlink 指向 Data 卷：先把模板铺到系统卷根（不覆盖已有文件），
@@ -106,7 +125,9 @@ def prepare(ctx):
     session.sh(f"mkdir -p /mnt6/Library/LaunchDaemons && cat > {CONSOLE_PLIST} && /usr/sbin/chown 0:0 {CONSOLE_PLIST} && chmod 644 {CONSOLE_PLIST}",
                data=CONSOLE.encode())
     session.sh(f"cat > {HARDWARE_PLIST} && /usr/sbin/chown 0:0 {HARDWARE_PLIST} && chmod 644 {HARDWARE_PLIST}",
-               data=HARDWARE_VOLUME.encode())
+               data=hardware_volume(hardware).encode())
+    session.sh(f"cat > {SWAP_PLIST} && /usr/sbin/chown 0:0 {SWAP_PLIST} && chmod 644 {SWAP_PLIST}",
+               data=SWAP_PREFIX.encode())
     session.deploy_path(ssh_key() + ".pub", "/mnt6/private/var/root/.ssh/authorized_keys")
     etc = "/mnt6" + SSH_ETC
     session.sh(f"mkdir -p {etc} && cat > {etc}/ssh_host_ed25519_key && chmod 600 {etc}/ssh_host_ed25519_key",

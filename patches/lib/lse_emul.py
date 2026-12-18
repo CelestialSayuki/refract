@@ -92,7 +92,7 @@ def build(kernel, data, allocate, work, ext=False, fp16=False):
     if fp16:
         defines["FP16_EMU"] = None
         objs = kcc.compile_sources([source], work, defines)
-        objs += kcc.compile_sources([source.with_name("fp16_emul.c")], work, cflags=("-fno-math-errno", "-ffixed-x18"), fp=True)
+        objs += kcc.compile_sources([source.with_name("fp16_emul.c")], work, cflags=("-fno-math-errno", "-ffixed-x18", "-Os"), fp=True)
         code, _, _ = kcc.link(objs, 0, 0, {})
         base = allocate(kernel, len(code))
         code, data_size, labels = kcc.link(objs, base, 0, {})          # adrp 按最终地址重链

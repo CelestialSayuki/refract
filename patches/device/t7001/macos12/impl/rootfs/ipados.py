@@ -78,6 +78,8 @@ IOS_TOOLCHAIN = (  # 跨版本缓存：非导出地址（libc++abi 的 typeinfo 
 PLACE = {p: f"{TOOLCHAIN_DIR}/{p.rsplit('/', 1)[1]}" for p in IOS_TOOLCHAIN}
 PLACE["/System/Library/VideoCodecs/VCPHEVC.videocodec"] = (
     "/System/Library/Video/Plug-Ins/VCPHEVCDecoder.bundle/Contents/MacOS/VCPHEVCDecoder")
+PLACE["/System/Library/VideoDecoders/H264H6.videodecoder"] = (
+    "/System/Library/Video/Plug-Ins/VXD393H264Decoder.bundle/Contents/MacOS/VXD393H264Decoder")
 MTLCOMPILER_31001 = (b"/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler\0",
                      TOOLCHAIN_DIR.encode() + b"/MTLCompiler\0")
 # MTLCompiler 只收 iOS 三元组的 AIR（Triple.getOS()==IOS 否则 "Target OS is incompatible."）；macOS 的
@@ -91,6 +93,7 @@ LIBRARIES = (
     "/System/Library/PrivateFrameworks/AGXCompilerCore-S2A8.framework/AGXCompilerCore-S2A8",
     "/System/Library/PrivateFrameworks/AGXCompilerConnection-S2A8.framework/AGXCompilerConnection-S2A8",
     "/System/Library/VideoCodecs/VCPHEVC.videocodec",
+    "/System/Library/VideoDecoders/H264H6.videodecoder",
     "/System/Library/Extensions/AppleHDQGasGaugeControl.kext/PlugIns/AppleHDQGasGaugeHID.plugin/AppleHDQGasGaugeHID",
     "/System/Library/UserEventPlugins/AppleHDQGasGauge.plugin/AppleHDQGasGauge",
     camera.H6ISP,
@@ -133,6 +136,40 @@ HEVC_INFO = dict(
         CMClassImplementationName="VCP HEVC Decoder", CMClassImplementationVersion=1,
         CMExecutableArchitectures=["arm64"], CMFactoryFunction="HEVCVideoDecoder_CreateInstance",
         CMManufacturer="Apple", CMMatchingInfo=dict(VTCodecType="hvc1", VTIsHardwareAccelerated=False))],
+)
+# H.264 硬件解码器：A8X 的解码硬件是 PowerVR VXD393，内核里的 AppleVXD393（含用户客户端）已随内核缓存在跑，
+# 用户态是 iPadOS 缓存里的 H264H6.videodecoder（IMG 的 VXD 驱动库，经 AppleVXD393UserClient 收发码流/像素缓冲）。
+# macOS 12 arm64 的 AppleVideoDecoder 找的是 AVD（IOAVDH264DecodeCapabilities），这里没有，只剩软解 AppleH264SW（评级 200）。
+# iOS 由 VideoToolbox 调导出的 H264H6Register（检查平台后 VTRegisterVideoDecoder 注册六个类型，工厂是本地符号
+# AppleVXD393WrapperH264DecoderCreateInstance）；macOS 按 Info.plist 找工厂函数，所以把这个本地符号补进导出表。
+# 依赖只缺 CMCapture（只用到两个相机元数据键，同 HEVC 的桩库）；VideoToolbox/CoreMedia/CoreVideo/IOKit/IOSurface 的符号 macOS 12 都有。
+H264_DECODER = "/System/Library/VideoDecoders/H264H6.videodecoder"
+H264_BUNDLE = "System/Library/Video/Plug-Ins/VXD393H264Decoder.bundle"
+H264_FACTORY = "AppleVXD393WrapperH264DecoderCreateInstance"
+H264_EXPORTS = ("_H264H6Register", "_" + H264_FACTORY)
+# VTDecoderXPCService 的沙盒（按 Info.plist 的 _SandboxProfile 读 Resources/VTDecoderSandboxProfile.sb）只放行 AVD、ProRes、
+# JPEG 等 Mac 的用户客户端；不放行 AppleVXD393UserClient 时 IOServiceOpen 返回 kIOReturnNotPermitted（0xe00002be），
+# 解码器建不起来，VideoToolbox 回退到软解。内核侧没有额外的 entitlement 限制（实测放行沙盒后即可打开）。
+H264_SANDBOXES = tuple(
+    f"System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/{n}.xpc/Contents/Resources/VTDecoderSandboxProfile.sb"
+    for n in ("VTDecoderXPCService", "VTDecoderXPCServiceZonto"))
+H264_SANDBOX_RULE = (';; refract: A8X 的 H.264 硬解码（VXD393）\n(allow iokit-open-service\n\t\t(iokit-registry-entry-class "AppleVXD393"))\n'
+                     '(allow iokit-open\n\t\t(iokit-user-client-class "AppleVXD393UserClient"))\n')
+H264_SHIMS = {
+    "/System/Library/PrivateFrameworks/CMCapture.framework/CMCapture":
+        (f"/{H264_BUNDLE}/Contents/Frameworks/refract-cmcapture.dylib", "CMCAPTURE"),
+}
+H264_INFO = dict(
+    CFBundleExecutable="VXD393H264Decoder", CFBundleIdentifier="com.refract.VXD393H264Decoder",
+    CFBundleInfoDictionaryVersion="6.0", CFBundleName="VXD393H264Decoder", CFBundlePackageType="BNDL",
+    CFBundleShortVersionString="1.0", CFBundleVersion="1", CFBundleSupportedPlatforms=["MacOSX"],
+    CMClassImplementations=[dict(
+        CMClassID="com.apple.videotoolbox.videodecoder",
+        CMClassImplementationID="com.apple.videotoolbox.videodecoder.vxd393.avc",
+        CMClassImplementationName="VXD393 AVC Decoder", CMClassImplementationVersion=1,
+        CMExecutableArchitectures=["arm64"], CMFactoryFunction=H264_FACTORY, CMManufacturer="Apple",
+        CMMatchingInfo=dict(VTCodecType=["avc1", "drmi", "eavc", "zavc", "cavc", "qavc"],
+                            VTIsHardwareAccelerated=True, VTRating=400))],      # 软解 AppleH264SW 是 200
 )
 # 磁盘上的独立可执行文件（编译器 XPC 服务、BlueTool）
 EXECUTABLES = (
@@ -358,6 +395,63 @@ def _cdhash(path):
     return found.group(1) if found else None
 
 
+def _h264_sandboxes(root, mac):
+    for rel in H264_SANDBOXES:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text((mac / rel).read_text().rstrip("\n") + "\n\n" + H264_SANDBOX_RULE)
+
+
+def _h264_bundle_files(root):
+    """H.264 解码 bundle 里解码库以外的部分：CMCapture 桩库与 Info.plist。返回桩库的 cdhash。"""
+    hashes = []
+    (root / H264_BUNDLE / "Contents/Frameworks").mkdir(parents=True, exist_ok=True)
+    for path, macro in H264_SHIMS.values():
+        stub = root / path.lstrip("/")
+        subprocess.run(["clang", "-arch", "arm64", "-mmacosx-version-min=12.0", "-O2", "-dynamiclib",
+                        f"-D{macro}", "-install_name", path, "-framework", "CoreFoundation",
+                        str(Path(__file__).with_name("vcp_compat.c")), "-o", str(stub)], check=True)
+        hashes.append(ios_binary.sign(stub))
+    (root / H264_BUNDLE / "Contents/Info.plist").write_bytes(plistlib.dumps(H264_INFO))
+    return hashes
+
+
+def _add_h264(ctx, work, info):
+    """在已生成的层里补 H.264 硬解码 bundle（只派生 H264H6.videodecoder 一个库），cdhash 追加到 ipados.json。"""
+    from patches.lib.dsc_derive.toolchain import setup
+    setup()
+    from patches.lib.dsc_derive import derive
+    from patches.lib.dsc_derive.cache import CacheIndex
+
+    root = work / "root"
+    ipad, mac = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(ctx.mount_userland())
+    tool = derive.extractor(work)
+    log.log("ipados 层：补 H.264 硬件解码器（VXD393）…")
+    _h264_sandboxes(root, mac)
+    with CacheIndex(ipad / IOS_CACHE) as source, CacheIndex(mac / MAC_CACHE) as target:
+        own, real = set(LIBRARIES), set(target.images)
+        library = H264_DECODER
+        mapping = {dep: PLACE.get(dep) or _mac_path(dep, real, own)
+                   for dep in (l["path"] for l in source.images[library].loads)
+                   if dep not in H264_SHIMS or _has_mac(dep, real)}
+        for dep, path in mapping.items():
+            if dep not in real and dep not in own:
+                target.images[dep] = target.images[path]
+        extracted = derive.extract(ipad / IOS_CACHE, tool, library, work / "extracted")
+        derive.build_one(library, extracted, work / "libraries", work, source, target, derive.Resolver(source),
+                         nearest_export=True)
+    binary = root / PLACE[library].lstrip("/")
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(work / "libraries" / library.lstrip("/"), binary)
+    ios_binary.retarget(binary, {**mapping, library: PLACE[library], **{d: p for d, (p, _) in H264_SHIMS.items()}})
+    ios_binary.add_exports(binary, H264_EXPORTS)
+    binary.chmod(0o755)
+    hashes = [ios_binary.sign(binary), *_h264_bundle_files(root)]
+    hashes.append(ios_binary.sign(root / H264_BUNDLE))
+    info = {**info, "cdhashes": [*info["cdhashes"], *hashes], "h264": True}
+    (work / "ipados.json").write_text(json.dumps(info, indent=1) + "\n")
+    return info
+
+
 def build(ctx):
     """返回 (改写层根目录, cdhash 列表)；已生成则复用（触摸板守护进程源码变了只重编它）。"""
     work = work_dir(ctx)
@@ -371,6 +465,8 @@ def build(ctx):
             info = {"cdhashes": [h for h in info["cdhashes"] if h != old] + [_trackpadd(daemon)], "trackpadd": digest}
             report.write_text(json.dumps(info, indent=1) + "\n")
             log.log("ipados 层：触摸板守护进程源码有变，已重编")
+        if not info.get("h264"):                 # 早先生成的层没有 H.264 硬解码 bundle：只补这一个
+            info = _add_h264(ctx, work, info)
         return work / "root", info["cdhashes"]
     from patches.lib.dsc_derive.toolchain import setup
     setup()
@@ -400,6 +496,7 @@ def build(ctx):
     shutil.copyfile(ipad / MT_MERGE_DAEMON, root / MT_MERGE_DAEMON)
     (root / WS_SANDBOX).parent.mkdir(parents=True)
     (root / WS_SANDBOX).write_text((mac / WS_SANDBOX).read_text() + WS_SANDBOX_RULE)
+    _h264_sandboxes(root, mac)
     for strings in sorted((mac / SP_DISPLAYS).glob("*.lproj/Localizable.strings")):
         table = json.loads(subprocess.run(["plutil", "-convert", "json", "-o", "-", str(strings)],
                                           check=True, capture_output=True).stdout)
@@ -461,7 +558,7 @@ def build(ctx):
         own, real = set(LIBRARIES), set(target.images)
         mapping = {dep: PLACE.get(dep) or _mac_path(dep, real, own)
                    for library in LIBRARIES for dep in (l["path"] for l in source.images[library].loads)
-                   if dep not in HEVC_SHIMS or _has_mac(dep, real)}   # CMCapture 只走桩库
+                   if dep not in {**HEVC_SHIMS, **H264_SHIMS} or _has_mac(dep, real)}   # CMCapture 只走桩库
         for dep, path in mapping.items():
             if dep not in real and dep not in own:
                 target.images[dep] = target.images[path]                 # rebuild 按源路径查目标导出
@@ -517,6 +614,7 @@ def build(ctx):
                             str(Path(__file__).with_name("vcp_compat.c")), "-o", str(stub)], check=True)
             hashes.append(ios_binary.sign(stub))
         (root / HEVC_BUNDLE / "Contents/Info.plist").write_bytes(plistlib.dumps(HEVC_INFO))
+        hashes += _h264_bundle_files(root)
         shim = root / GG_SHIM.lstrip("/")
         shim.parent.mkdir(parents=True)
         subprocess.run(["clang", "-arch", "arm64", "-mmacosx-version-min=12.0", "-O2", "-dynamiclib",
@@ -528,7 +626,7 @@ def build(ctx):
             extracted = derive.extract(ipad / IOS_CACHE, tool, library, work / "extracted")
             derive.build_one(library, extracted, work / "libraries", work, source, target,
                              derive.Resolver(source),
-                             nearest_export=library in IOS_TOOLCHAIN or library in (HEVC_DECODER, camera.H6ISP),
+                             nearest_export=library in IOS_TOOLCHAIN or library in (HEVC_DECODER, H264_DECODER, camera.H6ISP),
                              skip_sections=camera.H6ISP_SKIP if library == camera.H6ISP else ())
             binary = root / PLACE.get(library, library).lstrip("/")
             binary.parent.mkdir(parents=True, exist_ok=True)
@@ -539,14 +637,18 @@ def build(ctx):
                 ios_binary.replace_cstring(binary, *MTLCOMPILER_LIBDIR)
                 _patch_words(binary, MTLCOMPILER_WORDS)
             shims = {dep: path for dep, (path, _) in HEVC_SHIMS.items()} if library == HEVC_DECODER else \
+                {dep: path for dep, (path, _) in H264_SHIMS.items()} if library == H264_DECODER else \
                 {"/usr/lib/libSystem.B.dylib": GG_SHIM} if library in GG_LIBRARIES else {}
             ios_binary.retarget(binary, {**mapping, library: PLACE.get(library, library), **shims},
                       (AGX_SHIM,) if library == AGX_DRIVER else ())
+            if library == H264_DECODER:
+                ios_binary.add_exports(binary, H264_EXPORTS)       # 在去签名之后、重签之前
             binary.chmod(0o755)
             hashes.append(ios_binary.sign(binary))
         hashes.append(ios_binary.sign(root / HEVC_BUNDLE))          # 封住 Info.plist 与桩库
-    report.write_text(json.dumps({"cdhashes": hashes, "trackpadd": hashlib.sha256(TRACKPAD_SRC.read_bytes()).hexdigest()},
-                                 indent=1) + "\n")
+        hashes.append(ios_binary.sign(root / H264_BUNDLE))
+    report.write_text(json.dumps({"cdhashes": hashes, "trackpadd": hashlib.sha256(TRACKPAD_SRC.read_bytes()).hexdigest(),
+                                  "h264": True}, indent=1) + "\n")
     return root, hashes
 
 

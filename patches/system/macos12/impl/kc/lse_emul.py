@@ -7,7 +7,7 @@ cave 优先放 __TEXT_EXEC 末尾的零填充区，放不下就放 prelink 代�
 from pathlib import Path
 
 from patches.lib import lse_emul
-from patches.lib.cave import allocate_hook, allocate_prelink
+from patches.lib.cave import allocate_hook, allocate_prelink, allocate_section_padding
 from patches.lib.kernel import Kernel
 
 
@@ -21,7 +21,11 @@ def build(input_path, output_dir):
         try:
             return allocate_hook(k, size)
         except ValueError:
+            pass
+        try:
             return allocate_prelink(k, size, near=hook, reach=1 << 27)
+        except ValueError:                  # 再加上 CRC32/SHA3/DotProd 模拟后 prelink 空隙也不够：__hib_text 与 __text 之间的填充
+            return allocate_section_padding(k, size)
 
     report = lse_emul.build(kernel, data, allocate, work, ext=True, fp16=True)
     out = work / "kc.lse.raw"

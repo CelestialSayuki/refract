@@ -36,6 +36,7 @@ if not EXPLICIT_DEVICE:                      # 没指定就看连的是哪台（
     _connected = targetmod.connected()
     if _connected:
         targetmod.use(_connected)
+targetmod.require()                          # 多台设备又没连 DFU、没指定 --device 时在这里报清楚，不抛堆栈
 SEEN_DEVICE = [None]                         # 最近一次认出型号的设备：正常开机/ramdisk 里 irecovery 认不出，靠它沿用
 
 

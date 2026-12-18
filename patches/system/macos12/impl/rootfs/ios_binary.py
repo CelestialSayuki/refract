@@ -143,3 +143,117 @@ def insert_weak_dylib(data, path, name):
     data[p:p + cmdsize] = struct.pack("<IIIIII", LC_LOAD_WEAK_DYLIB, cmdsize, 24, 0, 0, 0) + \
         raw + b"\0" * (cmdsize - 24 - len(raw))
     struct.pack_into("<II", data, 16, ncmds + 1, sizeofcmds + cmdsize)
+
+
+def _uleb(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7f
+        value >>= 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def _export_trie(entries):
+    """entries：{符号名: 相对 __TEXT 起点的偏移} → dyld 导出 trie（前缀合并，偏移不动点迭代）。"""
+    def build(prefix_names):
+        # 节点：(终结项偏移或 None, [(边, 子节点)])
+        names = sorted(prefix_names)
+        node = {"value": None, "children": []}
+        groups = {}
+        for name in names:
+            if name == "":
+                node["value"] = prefix_names[""]
+            else:
+                groups.setdefault(name[0], {})[name] = prefix_names[name]
+        for key in sorted(groups):
+            group = groups[key]
+            common = min(group)
+            for other in group:
+                while not other.startswith(common):
+                    common = common[:-1]
+            node["children"].append((common, build({n[len(common):]: v for n, v in group.items()})))
+        return node
+
+    root = build(dict(entries))
+    nodes = []
+
+    def flatten(node):
+        nodes.append(node)
+        for _, child in node["children"]:
+            flatten(child)
+    flatten(root)
+    for node in nodes:
+        node["offset"] = 0
+    while True:
+        offset = 0
+        changed = False
+        blobs = []
+        for node in nodes:
+            if node["offset"] != offset:
+                node["offset"], changed = offset, True
+            terminal = b"" if node["value"] is None else _uleb(0) + _uleb(node["value"])
+            blob = _uleb(len(terminal)) + terminal + bytes([len(node["children"])])
+            for edge, child in node["children"]:
+                blob += edge.encode() + b"\0" + _uleb(child["offset"])
+            blobs.append(blob)
+            offset += len(blob)
+        if not changed:
+            return b"".join(blobs)
+
+
+def add_exports(binary, names):
+    """给没有去签名之后的薄 Mach-O 重写导出表：names 里的符号（含本地符号）全部导出。
+    新 trie 放在 __LINKEDIT 末尾（原位置放不下），更新 LC_DYLD_EXPORTS_TRIE / LC_DYLD_INFO 与 __LINKEDIT 大小。
+    必须在 retarget（去签名）之后、sign 之前调用。"""
+    data = bytearray(binary.read_bytes())
+    ncmds, = struct.unpack_from("<I", data, 16)
+    off, text_vm, linkedit, trie, symtab = 32, None, None, None, None
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from("<II", data, off)
+        if cmd == LC_SEGMENT_64:
+            name = data[off + 8:off + 24].split(b"\0")[0]
+            if name == b"__TEXT":
+                text_vm, = struct.unpack_from("<Q", data, off + 24)
+            elif name == b"__LINKEDIT":
+                linkedit = off
+        elif cmd == 0x80000033:
+            trie = (off + 8, 0)                       # dataoff / datasize 的位置
+        elif cmd in (0x22, 0x80000022):
+            trie = (off + 40, 1)                      # export_off / export_size
+        elif cmd == 0x2:
+            symtab = off
+        elif cmd == 0x1d:
+            raise ValueError(f"{binary.name} 仍带签名，先去签名")
+        off += size
+    if None in (text_vm, linkedit, trie, symtab):
+        raise ValueError(f"{binary.name} 缺 __TEXT / __LINKEDIT / 导出表 / 符号表")
+    symoff, nsyms, stroff, strsize = struct.unpack_from("<IIII", data, symtab + 8)
+    wanted = {name: None for name in names}
+    for i in range(nsyms):
+        strx, kind, sect, desc, value = struct.unpack_from("<IBBHQ", data, symoff + 16 * i)
+        if sect == 0 or kind & 0xe0:
+            continue
+        end = data.index(b"\0", stroff + strx)
+        name = data[stroff + strx:end].decode()
+        if name in wanted:
+            wanted[name] = value - text_vm
+    missing = [n for n, v in wanted.items() if v is None]
+    if missing:
+        raise ValueError(f"{binary.name} 符号表里没有 {missing}")
+    blob = _export_trie(wanted)
+    old_at, kind = trie
+    old_off, old_size = struct.unpack_from("<II", data, old_at)
+    seg_off, seg_size = struct.unpack_from("<QQ", data, linkedit + 40)
+    if seg_off + seg_size != len(data):
+        raise ValueError(f"{binary.name} __LINKEDIT 不在文件末尾，不能追加导出表")
+    data += b"\0" * (-len(data) % 8)
+    new_off = len(data)
+    data += blob + b"\0" * (-len(blob) % 8)
+    data[old_off:old_off + old_size] = b"\0" * old_size
+    struct.pack_into("<II", data, old_at, new_off, len(blob))
+    struct.pack_into("<Q", data, linkedit + 48, len(data) - seg_off)                      # filesize
+    vm_size, = struct.unpack_from("<Q", data, linkedit + 32)
+    struct.pack_into("<Q", data, linkedit + 32, max(vm_size, (len(data) - seg_off + 0x3fff) & ~0x3fff))
+    binary.write_bytes(data)
