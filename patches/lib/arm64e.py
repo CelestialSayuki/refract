@@ -1,10 +1,10 @@
 """arm64e 用户态改写到 ARMv8.0（A7–A10 一类无 PAC 核心）。
 
 PAC 一律当成恒等：签名、认证、剥离都不改指针，改完后签名与验证两边一致；
-带认证的跳转/返回/加载改成普通版本，均为等长一对一替换。fjcvtzs Wd, Dn → fcvtzs Wd, Dn：
-|x| < 2^31 时结果相同（向零截断，NaN 得 0）；超出范围 fjcvtzs 按 JS ToInt32 取模，fcvtzs 饱和；
-它设的 Z 标志无人读（clang 的 __builtin_arm_jcvt 不建模标志；21G115 缓存 653 处后续都没有读标志的指令）。
-改不了的（LSE、FP16、写回或大负偏移的 ldraa 等）原样留着，计数交给内核陷入模拟或后续跳板。
+带认证的跳转/返回/加载改成普通版本，均为等长一对一替换。
+fjcvtzs 不改写：换成 fcvtzs 在 |x| >= 2^31 时会饱和而不是按 JS ToInt32 取模，JavaScriptCore 的 C++ 路径
+（LLInt/Baseline 的 toInt32）就会算错；内核已能按硬件语义陷入模拟（patches/lib/fp16_emul.c）。
+改不了的（LSE、FP16、fjcvtzs、写回或大负偏移的 ldraa 等）原样留着，计数交给内核陷入模拟或后续跳板。
 
 只改 S_ATTR_PURE/SOME_INSTRUCTIONS 段；签名按 4K 页重算，cdhash 交给 TrustCache。
 """
@@ -35,6 +35,7 @@ LEFT = (
     ("fp16", 0xFFE00000, 0x1EE00000),
     ("fmadd16", 0xFFC00000, 0x1FC00000),
     ("sha3", 0xFF000000, 0xCE000000),
+    ("fjcvtzs", 0xFFFFFC00, 0x1E7E0000),
 )
 
 
@@ -70,7 +71,6 @@ def rewrite(words):
     if rest:
         stats["left.ldraa"] = rest
 
-    put("fjcvtzs", (w & 0xFFFFFC00) == 0x1E7E0000, np.uint32(0x1E780000) | (w & 0x3FF))
     # ldapr → ldar（更强的序，语义仍正确）
     put("ldapr", (w & 0x3FFFFC00) == 0x38BFC000, np.uint32(0x08DFFC00) | (w & 0xC00003FF))
 
