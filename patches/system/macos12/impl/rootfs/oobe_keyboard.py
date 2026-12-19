@@ -1,7 +1,7 @@
-"""屏幕键盘：J81 没有实体键盘，Language Chooser、设置助理、登录窗口要打字时用。
+"""屏幕键盘：J81 没有实体键盘，Language Chooser、设置助理、登录窗口及正常桌面都常驻显示。
 
 tools/oobe_keyboard/refract-osk.m 一个程序三种用法：LoginWindow 会话的 agent（--login）一直显示，登录窗口
-输密码用；Aqua 会话的 agent 只在设置助理期间显示，见到 .AppleSetupDone 退出；面板底部置顶、不抢焦点，点键用
+输密码用；Aqua 会话的 agent 在设置助理与正常桌面都常驻显示；面板底部置顶、不抢焦点，点键用
 CGEventPost 发给前台。LaunchDaemon 以 root 跑 --grant，每次开机在系统 TCC 库给它授权 PostEvent（没有授权
 事件被 WindowServer 丢掉；ramdisk 上 TCC 库还没建，只能开机后由 tccd 建好再写），设置完成前守着控制台用户：
 设置助理以 _mbsetupuser 登录后 launchd 不按 RunAtLoad 拉起 agent，由它 kickstart。程序在系统卷 /usr/libexec，
@@ -34,7 +34,7 @@ LOGIN_AGENT = ("Library/LaunchAgents/com.refract.osk-login.plist",
                PLIST.format(label="com.refract.osk-login", args="<string>--login</string>",
                             extra=AGENT_EXTRA.format("LoginWindow")))
 AGENT = ("Library/LaunchAgents/com.refract.osk.plist",
-         PLIST.format(label="com.refract.osk", args="", extra=AGENT_EXTRA.format("Aqua")))
+         PLIST.format(label="com.refract.osk", args="<string>--login</string>", extra=AGENT_EXTRA.format("Aqua")))
 DAEMON = ("Library/LaunchDaemons/com.refract.osk-grant.plist",
           PLIST.format(label="com.refract.osk-grant", args="<string>--grant</string>", extra=""))
 
@@ -92,4 +92,6 @@ def cdhashes(ctx):
 
 def install(ctx):
     layer, _ = build(ctx)
+    # 留下设备端旧程序，ramdisk 写系统卷时可随时回滚。
+    ctx.ssh.sh(f'test -e /mnt6/{BINARY}.refract-backup || /bin/cp -p /mnt6/{BINARY} /mnt6/{BINARY}.refract-backup')
     ctx.ssh.deploy_path(str(layer), "/mnt6", uid=0, gid=0)

@@ -138,7 +138,7 @@ def prepare(ctx, hardware):
     session.sh(f"/usr/sbin/chown -R 0:0 {etc} {plist}")
     session.sh("/usr/sbin/chown -R 0:0 /mnt6/private/var/root/.ssh && chmod 700 /mnt6/private/var/root/.ssh && "
                "chmod 600 /mnt6/private/var/root/.ssh/authorized_keys")
-    oobe_keyboard.install(ctx)                   # 没有实体键盘：设置助理期间的屏幕键盘
+    oobe_keyboard.install(ctx)                   # 没有实体键盘：屏幕键盘（设置助理、登录窗口和正常桌面）
     touchid_enroll.install(ctx)                  # Touch ID 录入用的 bktok + 注入 dylib
     akd_identity.install(ctx)                    # akd 对 Apple ID 服务器报 J81AP 的 dylib + 配置
 
