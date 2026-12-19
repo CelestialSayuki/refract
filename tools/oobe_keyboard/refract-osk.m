@@ -1,7 +1,6 @@
 // 屏幕键盘：J81 没有实体键盘，Language Chooser、设置助理、登录窗口要输入时用。
 //   refract-osk --login  LaunchAgent（LoginWindow 会话）：登录窗口（含 Language Chooser）一直显示，输密码用
-//   refract-osk          LaunchAgent（Aqua 会话）：设置助理期间一直显示；设置完成后常驻，只在手动锁屏时显示
-//                        （收到 com.apple.screenIsLocked 通知时显示，screenIsUnlocked 后隐藏）
+//   refract-osk          LaunchAgent（Aqua 会话）：设置助理和登录后的桌面上一直显示；锁屏时抬到锁屏界面上方
 //   refract-osk --grant  LaunchDaemon（root）：每次开机在系统 TCC 库给本程序授权 PostEvent/Accessibility（按本程序的
 //                        签名要求）；设置完成前守着控制台用户，设置助理换到 _mbsetupuser 会话时 kickstart 那边的 agent
 // 面板底部置顶、不抢焦点，点键用 CGEventPost 发给前台。
@@ -116,6 +115,8 @@ static const int COUNTS[] = {N(R0), N(R1), N(R2), N(R3), N(R4)};
 @end
 @implementation Board {
     BOOL shift, caps, ctrl, opt, cmd, collapsed;
+    BOOL collapsedPointerDown, collapsedDidDrag;
+    CGFloat collapsedDragX, collapsedDragY;
     const Key *down;
     NSRect expanded, laidOut;
 }
@@ -213,7 +214,12 @@ static const int COUNTS[] = {N(R0), N(R1), N(R2), N(R3), N(R4)};
 }
 - (void)mouseDown:(NSEvent *)e {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    if (collapsed) { [self setCollapsed:NO]; return; }
+    if (collapsed) {
+        collapsedPointerDown = YES;
+        collapsedDidDrag = NO;
+        collapsedDragX = collapsedDragY = 0;
+        return;
+    }
     if (p.y < BAR) {
         if (NSPointInRect(p, [self hideRect])) {
             expanded = self.window.frame;
@@ -236,7 +242,24 @@ static const int COUNTS[] = {N(R0), N(R1), N(R2), N(R3), N(R4)};
     }
     [self setNeedsDisplay:YES];
 }
+- (void)mouseDragged:(NSEvent *)e {
+    if (!collapsed || !collapsedPointerDown) return;
+    collapsedDragX += e.deltaX;
+    collapsedDragY += e.deltaY;
+    if (!collapsedDidDrag && hypot(collapsedDragX, collapsedDragY) < 5) return;
+    collapsedDidDrag = YES;
+    NSPoint origin = self.window.frame.origin;
+    origin.x += e.deltaX;
+    origin.y += e.deltaY;
+    [self.window setFrameOrigin:origin];
+}
 - (void)mouseUp:(NSEvent *)e {
+    if (collapsedPointerDown) {
+        BOOL shouldExpand = !collapsedDidDrag;
+        collapsedPointerDown = collapsedDidDrag = NO;
+        if (shouldExpand) [self setCollapsed:NO];
+        return;
+    }
     if (!down) return;
     [self post:down down:NO];
     down = NULL;
@@ -247,9 +270,6 @@ static const int COUNTS[] = {N(R0), N(R1), N(R2), N(R3), N(R4)};
 
 // 手动锁屏：loginwindow 锁屏/解锁时发分布式通知 com.apple.screenIsLocked / screenIsUnlocked（日志里的
 // "Sending com.apple.screenIsLocked"）。会话字典里没有 CGSSessionScreenIsLocked 这个键（21G115 实测）
-static BOOL gScreenLocked;
-static BOOL screenLocked(void) { return gScreenLocked; }
-
 // 手动锁屏时 loginwindow 把锁屏窗口放在自己的无管理空间（绝对层级 kSLSSpaceAbsoluteLevelScreenLock=300），
 // WindowServer 此时只显示锁屏空间及更高层空间里的窗口，光把窗口层级调高没用（实测：加窗口标签、改窗口层级都不显示）。
 // 键盘窗口要放进自己建的 300 级无管理空间并显示（LoginUIKit 的 LUIUnmanagedSpaceManager 也是这么做；上机实测可见）。
@@ -301,7 +321,7 @@ int main(int argc, char **argv) {
         Board *board = [[Board alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
         panel.contentView = board;
         [board fit];
-        if (login || access(SETUP_DONE, F_OK) || screenLocked()) [panel orderFrontRegardless];
+        [panel orderFrontRegardless];
         // 开机时 agent 常比 WindowServer 配好屏幕早起来（没有屏幕、面板尺寸为 0），换分辨率后点数也会变：
         // 屏幕参数变了就重新铺满底部
         [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification
@@ -310,25 +330,19 @@ int main(int argc, char **argv) {
         }];
         NSDistributedNotificationCenter *dnc = NSDistributedNotificationCenter.defaultCenter;
         [dnc addObserverForName:@"com.apple.screenIsLocked" object:nil queue:nil usingBlock:^(NSNotification *n) {
-            gScreenLocked = YES;
             [board fit];
             [panel orderFrontRegardless];
             raiseOverLockScreen(panel);
         }];
         [dnc addObserverForName:@"com.apple.screenIsUnlocked" object:nil queue:nil usingBlock:^(NSNotification *n) {
-            gScreenLocked = NO;
             notify_post("com.refract.unlocked");           // 告诉 kbtoken 看门狗：用户解锁了，Touch ID 锁定可以复位
         }];
         if (!login) notify_post("com.refract.unlocked");   // Aqua 会话刚起来 = 刚登录
         [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
             if (!onConsole()) exit(1);
-            // 登录窗口、设置助理期间一直显示；设置完成后的 Aqua 会话只在手动锁屏时显示
-            if (login || access(SETUP_DONE, F_OK) || screenLocked()) {
-                [board fit];
-                [panel orderFrontRegardless];           // 设置助理换窗口后保持在最上
-            } else {
-                [panel orderOut:nil];
-            }
+            // 登录窗口、设置助理和正常 Aqua 桌面都常驻显示；锁屏时由通知将面板抬到锁屏空间
+            [board fit];
+            [panel orderFrontRegardless];               // 切换应用后仍保持可见
         }];
         [NSApp run];
     }
