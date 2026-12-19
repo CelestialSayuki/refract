@@ -15,6 +15,7 @@ from .context import Context, REPO
 from .ramdisk import Ramdisk
 from .apfs import Apfs
 from .tools import Tools, run, wait_mode
+from . import kcversion
 from .trustcache import TrustCache
 from .installation import IndependentInstallation, bind_volumes, restore_layout
 from .volume_inventory import inventory, print_inventory
@@ -543,7 +544,7 @@ class Flow:
         self._pack_kc(raw, out)
         self.ctx.hook("kernel_built", raw)
         w = self.ctx.wk
-        self._prune(arts + [w("kc.full.lzss"), w("kc.roundtrip.raw"), w("mkcomplzss")])
+        self._prune(arts + [w("kc.full.lzss"), w("kc.roundtrip.raw"), w("kc.stamped.raw"), w("mkcomplzss")])
 
     # 构建成功后留下的：启动包、kc.lzss（patch-rootfs 复用）、16 移植的类表缓存、16 KC 步骤要核对的 DT
     PRUNE_KEEP = {"kc.lzss", "transplant-cache", "DeviceTree.jsonc"}
@@ -589,6 +590,9 @@ class Flow:
         append_wt = self.ctx.local("patches/lib/kcpack/append_watchtower.py")
         lzss = self.ctx.wk("kc.lzss")
         full = self.ctx.wk("kc.full.lzss")
+        stamped = self.ctx.wk("kc.stamped.raw")
+        log.log("  内核版本串：" + kcversion.stamp(raw, stamped, self.ctx.t["device"].get("kernel_chip")))
+        raw = stamped
         run([mklzss, raw, lzss])
         run([sys.executable, append_wt, ref, lzss, full])
         self.t.img4_sign_replace(ref, out, "rkrn", full)
