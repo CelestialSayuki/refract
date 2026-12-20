@@ -78,6 +78,10 @@ IOS_TOOLCHAIN = (  # 跨版本缓存：非导出地址（libc++abi 的 typeinfo 
     "/System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib",
 )
 GLVM_RELAY = "/System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib"
+# Metal 源码编译要的头文件、预编译模块与运行库（lib/darwin/libmetal_rt_ios.a：vector fract 等 ___metal_* 函数在里面）。
+# MTLCompiler 在 TOOLCHAIN_DIR/lib/clang/<版本>/ 下找；必须用 iPadOS 自己这份（与其前端版本 31001.518 一致），
+# 用 macOS 的（31001.525）缺 iOS 运行库，fract(float2/3/4) 等链接失败（MoltenVK/PPSSPP 的着色器）。
+METAL_CLANG = "System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries/lib/clang"
 PLACE = {p: f"{TOOLCHAIN_DIR}/{p.rsplit('/', 1)[1]}" for p in IOS_TOOLCHAIN}
 PLACE["/System/Library/VideoCodecs/VCPHEVC.videocodec"] = (
     "/System/Library/Video/Plug-Ins/VCPHEVCDecoder.bundle/Contents/MacOS/VCPHEVCDecoder")
@@ -513,6 +517,22 @@ def _add_gl(ctx, work, info):
     return info
 
 
+def _metal_headers(ipad, root):
+    """拷 iPadOS 的 Metal 头文件与运行库到 TOOLCHAIN_DIR/lib/clang（普通文件，不进信任缓存）。"""
+    dst = root / TOOLCHAIN_DIR.lstrip("/") / "lib/clang"
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(ipad / METAL_CLANG, dst, symlinks=True)
+
+
+def _add_metal_headers(ctx, work, info):
+    """早先生成的层补 Metal 头文件与运行库。"""
+    log.log("ipados 层：补 iPadOS 的 Metal 头文件与运行库…")
+    _metal_headers(Path(ctx.mount_rootfs(ctx.t["gpu_source"])), work / "root")
+    info = {**info, "metal_rt": True}
+    (work / "ipados.json").write_text(json.dumps(info, indent=1) + "\n")
+    return info
+
+
 def build(ctx):
     """返回 (改写层根目录, cdhash 列表)；已生成则复用（触摸板守护进程源码变了只重编它）。"""
     work = work_dir(ctx)
@@ -530,6 +550,8 @@ def build(ctx):
             info = _add_h264(ctx, work, info)
         if not info.get("gl"):                   # 早先生成的层没有 OpenGL 走 GPU 的部件
             info = _add_gl(ctx, work, info)
+        if not info.get("metal_rt"):             # 早先生成的层没有 iPadOS 的 Metal 头文件与运行库
+            info = _add_metal_headers(ctx, work, info)
         return work / "root", info["cdhashes"]
     from patches.lib.dsc_derive.toolchain import setup
     setup()
@@ -709,10 +731,11 @@ def build(ctx):
                 ios_binary.add_exports(binary, H264_EXPORTS)       # 在去签名之后、重签之前
             binary.chmod(0o755)
             hashes.append(ios_binary.sign(binary))
+        _metal_headers(ipad, root)
         hashes.append(ios_binary.sign(root / HEVC_BUNDLE))          # 封住 Info.plist 与桩库
         hashes.append(ios_binary.sign(root / H264_BUNDLE))
     report.write_text(json.dumps({"cdhashes": hashes, "trackpadd": hashlib.sha256(TRACKPAD_SRC.read_bytes()).hexdigest(),
-                                  "h264": True, "gl": True}, indent=1) + "\n")
+                                  "h264": True, "gl": True, "metal_rt": True}, indent=1) + "\n")
     return root, hashes
 
 
