@@ -542,12 +542,17 @@ class _SamePath(dict):
         return key
 
 
-def _gl_window(ctx, root):
-    """改写层的 GL 渲染器追加窗口垫片依赖，编译垫片，重签渲染器包；返回 cdhash。"""
+def _gl_window(ctx, root, mac):
+    """GL 渲染器包：整包取 macOS 系统盘（Info.plist、Resources 里的 metallib；改写层只有 Mach-O），主程序换成改写层的，
+    追加窗口垫片依赖，编译垫片，重签渲染器包；返回 cdhash。"""
     dst = root / GL_RENDERER
     shutil.rmtree(dst, ignore_errors=True)
-    shutil.copytree(userland.out_dir(ctx) / GL_RENDERER, dst, symlinks=True, ignore=shutil.ignore_patterns("_CodeSignature"))
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["cp", "-RX", str(mac / GL_RENDERER), str(dst)], check=True)       # -X：不带系统盘的扩展属性（com.apple.rootless 等，copytree / cp -R 复制失败）
+    shutil.rmtree(dst / "Contents/_CodeSignature", ignore_errors=True)
     binary = dst / "Contents/MacOS/AppleMetalOpenGLRenderer"
+    binary.unlink()
+    shutil.copyfile(userland.out_dir(ctx) / GL_RENDERER / "Contents/MacOS/AppleMetalOpenGLRenderer", binary)
     subprocess.run(["codesign", "--remove-signature", str(binary)], check=True, capture_output=True)
     data = bytearray(binary.read_bytes())
     binary.unlink()
@@ -563,7 +568,7 @@ def _gl_window(ctx, root):
 def _add_gl_window(ctx, work, info):
     """早先生成的层补 OpenGL 窗口垫片。"""
     log.log("ipados 层：补 OpenGL 窗口在 GPU 上显示（渲染器垫片）…")
-    hashes = _gl_window(ctx, work / "root")
+    hashes = _gl_window(ctx, work / "root", Path(ctx.mount_userland()))
     info = {**info, "cdhashes": [*info["cdhashes"], *hashes], "gl_window": True}
     (work / "ipados.json").write_text(json.dumps(info, indent=1) + "\n")
     return info
@@ -770,7 +775,7 @@ def build(ctx):
             binary.chmod(0o755)
             hashes.append(ios_binary.sign(binary))
         _metal_headers(ipad, root)
-        hashes += _gl_window(ctx, root)
+        hashes += _gl_window(ctx, root, mac)
         hashes.append(ios_binary.sign(root / HEVC_BUNDLE))          # 封住 Info.plist 与桩库
         hashes.append(ios_binary.sign(root / H264_BUNDLE))
     report.write_text(json.dumps({"cdhashes": hashes, "trackpadd": hashlib.sha256(TRACKPAD_SRC.read_bytes()).hexdigest(),
