@@ -74,7 +74,10 @@ IOS_TOOLCHAIN = (  # 跨版本缓存：非导出地址（libc++abi 的 typeinfo 
     "/System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler",
     *(_GPUC + n for n in ("libGPUCompiler.dylib", "libGPUCompilerImpl.dylib", "libGPUCompilerImplLazy.dylib",
                           "libComposeFilters.dylib", "libGPUCompilerUtils.dylib", "libmetal_timestamp.dylib")),
+    # GL 着色器插件（GL 程序 → AIR）：MTLCompiler 按 iOS 路径加载，那个路径上放的是中继 glvm_relay.c（见 GLVM_RELAY）
+    "/System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib",
 )
+GLVM_RELAY = "/System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib"
 PLACE = {p: f"{TOOLCHAIN_DIR}/{p.rsplit('/', 1)[1]}" for p in IOS_TOOLCHAIN}
 PLACE["/System/Library/VideoCodecs/VCPHEVC.videocodec"] = (
     "/System/Library/Video/Plug-Ins/VCPHEVCDecoder.bundle/Contents/MacOS/VCPHEVCDecoder")
@@ -84,7 +87,10 @@ MTLCOMPILER_31001 = (b"/System/Library/PrivateFrameworks/MTLCompiler.framework/V
                      TOOLCHAIN_DIR.encode() + b"/MTLCompiler\0")
 # MTLCompiler 只收 iOS 三元组的 AIR（Triple.getOS()==IOS 否则 "Target OS is incompatible."）；macOS 的
 # SkyLight/CoreImage 着色器是 air64-apple-macosx，A8X 后端照样能编，放行
-MTLCOMPILER_WORDS = {0x46e8: (struct.pack("<I", 0x54000721), struct.pack("<I", 0xD503201F))}   # b.ne → nop
+MTLCOMPILER_WORDS = {0x46e8: (struct.pack("<I", 0x54000721), struct.pack("<I", 0xD503201F)),   # b.ne → nop
+                     # runVertexPasses 调 addVertexFetchingToModule 时固定传 true（把片元输入表从旧格式转成新格式）；
+                     # Monterey 的 Metal 发来的已是新格式，再转一次类型变 0，getLLVMVectorType abort（OpenGL 的 GLSL 管线）
+                     0xa9dc: (struct.pack("<I", 0x52800026), struct.pack("<I", 0x52800006))}  # mov w6, #1 → #0
 COMPILER_SERVICE = "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc"
 MTLCOMPILER_LIBDIR = (_GPUC.encode() + b"\0", TOOLCHAIN_DIR.encode() + b"/\0")      # 按目录拼库名的串带结尾斜杠
 LIBRARIES = (
@@ -452,6 +458,61 @@ def _add_h264(ctx, work, info):
     return info
 
 
+def _glvm_relay(root):
+    """GL 插件中继（glvm_relay.c）编到 MTLCompiler 找的 iOS 路径上，返回 cdhash。"""
+    relay = root / GLVM_RELAY.lstrip("/")
+    relay.parent.mkdir(parents=True, exist_ok=True)
+    relay.unlink(missing_ok=True)
+    subprocess.run(["clang", "-arch", "arm64", "-mmacosx-version-min=12.0", "-O2", "-dynamiclib", "-install_name", GLVM_RELAY,
+                    str(Path(__file__).with_name("glvm_relay.c")), "-o", str(relay)], check=True)
+    return ios_binary.sign(relay)
+
+
+def _add_gl(ctx, work, info):
+    """早先生成的层补 OpenGL 走 GPU 的部件：iPadOS 的 GL 插件、中继、MTLCompiler 一处、重编驱动垫片（agx_shim.c）并重签驱动包。"""
+    from patches.lib.dsc_derive.toolchain import setup
+    setup()
+    from patches.lib.dsc_derive import derive
+    from patches.lib.dsc_derive.cache import CacheIndex
+
+    root = work / "root"
+    ipad, mac = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(ctx.mount_userland())
+    tool = derive.extractor(work)
+    log.log("ipados 层：补 OpenGL 走 GPU（GL 插件、中继、MTLCompiler、驱动垫片）…")
+    library = "/System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib"
+    with CacheIndex(ipad / IOS_CACHE) as source, CacheIndex(mac / MAC_CACHE) as target:
+        own, real = set(LIBRARIES), set(target.images)
+        mapping = {dep: PLACE.get(dep) or _mac_path(dep, real, own) for dep in (l["path"] for l in source.images[library].loads)}
+        for dep, path in mapping.items():
+            if dep not in real and dep not in own:
+                target.images[dep] = target.images[path]
+        extracted = derive.extract(ipad / IOS_CACHE, tool, library, work / "extracted")
+        derive.build_one(library, extracted, work / "libraries", work, source, target, derive.Resolver(source), nearest_export=True)
+    binary = root / PLACE[library].lstrip("/")
+    binary.unlink(missing_ok=True)
+    shutil.copy2(work / "libraries" / library.lstrip("/"), binary)
+    ios_binary.retarget(binary, {**mapping, library: PLACE[library]})
+    binary.chmod(0o755)
+    hashes = [ios_binary.sign(binary), _glvm_relay(root)]
+    compiler = root / PLACE["/System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler"].lstrip("/")
+    data = compiler.read_bytes()
+    compiler.unlink()
+    compiler.write_bytes(data)
+    _patch_words(compiler, MTLCOMPILER_WORDS)          # 已打过的跳过
+    compiler.chmod(0o755)
+    hashes.append(ios_binary.sign(compiler))
+    shim = root / AGX_SHIM.lstrip("/")
+    shim.unlink(missing_ok=True)
+    subprocess.run(["clang", "-arch", "arm64", "-mmacosx-version-min=12.0", "-O2", "-dynamiclib",
+                    "-install_name", AGX_SHIM, "-lobjc", str(Path(__file__).with_name("agx_shim.c")),
+                    "-o", str(shim)], check=True)
+    hashes.append(ios_binary.sign(shim))
+    hashes.append(ios_binary.sign(shim.parent))        # 驱动包签名封住垫片
+    info = {**info, "cdhashes": [*info["cdhashes"], *hashes], "gl": True}
+    (work / "ipados.json").write_text(json.dumps(info, indent=1) + "\n")
+    return info
+
+
 def build(ctx):
     """返回 (改写层根目录, cdhash 列表)；已生成则复用（触摸板守护进程源码变了只重编它）。"""
     work = work_dir(ctx)
@@ -467,6 +528,8 @@ def build(ctx):
             log.log("ipados 层：触摸板守护进程源码有变，已重编")
         if not info.get("h264"):                 # 早先生成的层没有 H.264 硬解码 bundle：只补这一个
             info = _add_h264(ctx, work, info)
+        if not info.get("gl"):                   # 早先生成的层没有 OpenGL 走 GPU 的部件
+            info = _add_gl(ctx, work, info)
         return work / "root", info["cdhashes"]
     from patches.lib.dsc_derive.toolchain import setup
     setup()
@@ -615,6 +678,7 @@ def build(ctx):
             hashes.append(ios_binary.sign(stub))
         (root / HEVC_BUNDLE / "Contents/Info.plist").write_bytes(plistlib.dumps(HEVC_INFO))
         hashes += _h264_bundle_files(root)
+        hashes.append(_glvm_relay(root))
         shim = root / GG_SHIM.lstrip("/")
         shim.parent.mkdir(parents=True)
         subprocess.run(["clang", "-arch", "arm64", "-mmacosx-version-min=12.0", "-O2", "-dynamiclib",
@@ -648,7 +712,7 @@ def build(ctx):
         hashes.append(ios_binary.sign(root / HEVC_BUNDLE))          # 封住 Info.plist 与桩库
         hashes.append(ios_binary.sign(root / H264_BUNDLE))
     report.write_text(json.dumps({"cdhashes": hashes, "trackpadd": hashlib.sha256(TRACKPAD_SRC.read_bytes()).hexdigest(),
-                                  "h264": True}, indent=1) + "\n")
+                                  "h264": True, "gl": True}, indent=1) + "\n")
     return root, hashes
 
 
