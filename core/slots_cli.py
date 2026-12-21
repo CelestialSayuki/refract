@@ -15,6 +15,8 @@
   adopt <版本> <sN> <sM>      认领设备上已装好、没有记录的系统（检查 System 版本，给 Data 写系统标记）
   format <sN>                清空分区内容（受权限与 donor 门禁约束）
   snapshot / verify          生成 / 检查 donor 快照
+  sep                        只加载 SEP（需要 ramdisk）：原机卷只读挂载，固件要暂存时只用 ramdisk 内存盘，不写任何卷；
+                             给外部只读检查用（例如挂加密的原机 Data 之前）
   rebind-device              把记录改绑到当前连接设备的 ECID
 """
 import argparse
@@ -256,6 +258,23 @@ def cmd_rebind_device(args):
 
 # ---------------------------------------------------------------- 设备操作
 
+def cmd_sep(args):
+    """在 ramdisk 里加载 SEP，别的什么都不做。不绑定系统：s1 和 Preboot 只读挂载，
+    固件需要暂存时只用 ramdisk 内存盘，不读写挂载任何卷（见 Ramdisk.ensure_sep）。
+    s1 若是这次才挂到 /mnt1 的，结束时卸掉，不留给后面的步骤。SEP 不应答时以非零退出。"""
+    ctx, flow = _device_flow("device")
+    try:
+        before = flow.rd.sh("/sbin/mount", check=False)
+        flow.rd.require_sep()
+        if b" on /mnt1 " not in before:
+            flow.rd.umount("/mnt1")
+        print("SEP 已应答：" + flow.rd.sh("/usr/libexec/seputil --ping 2>&1", check=False)
+              .decode(errors="replace").strip())
+    finally:
+        flow.close()
+    return 0
+
+
 def cmd_snapshot(args):
     from . import slots_device
     ctx, flow = _device_flow("snapshot")
@@ -496,6 +515,7 @@ def build_parser():
     f.add_argument("slice")
     f.set_defaults(fn=cmd_format)
     sub.add_parser("snapshot").set_defaults(fn=cmd_snapshot)
+    sub.add_parser("sep", help="只加载 SEP（只读，不写任何卷；需要 ramdisk）").set_defaults(fn=cmd_sep)
     sub.add_parser("verify").set_defaults(fn=cmd_verify)
     sub.add_parser("rebind-device").set_defaults(fn=cmd_rebind_device)
     return p
