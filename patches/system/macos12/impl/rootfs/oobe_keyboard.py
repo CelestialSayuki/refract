@@ -92,6 +92,7 @@ def cdhashes(ctx):
 
 def install(ctx):
     layer, _ = build(ctx)
-    # 留下设备端旧程序，ramdisk 写系统卷时可随时回滚。
-    ctx.ssh.sh(f'test -e /mnt6/{BINARY}.refract-backup || /bin/cp -p /mnt6/{BINARY} /mnt6/{BINARY}.refract-backup')
+    # 留下设备端旧程序，ramdisk 写系统卷时可随时回滚。全新安装时旧程序还不存在，跳过备份，不能让整条命令失败。
+    src, bak = f"/mnt6/{BINARY}", f"/mnt6/{BINARY}.refract-backup"
+    ctx.ssh.sh(f'if [ -e {src} ] && [ ! -e {bak} ]; then /bin/cp -p {src} {bak}; fi')
     ctx.ssh.deploy_path(str(layer), "/mnt6", uid=0, gid=0)
