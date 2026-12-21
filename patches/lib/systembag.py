@@ -80,14 +80,14 @@ def build_helper(ctx, profile="16H88"):
     if spec.get("runtime_keys"):
         defines.append("-DKEYBAG_KEYS_RUNTIME")
     if profile.startswith("macos"):
-        # 跑在 macOS 用户态上：macOS 平台、arm64（A8X 无 PAC）
+        # 跑在 macOS 用户态上：macOS 平台、arm64（A8X 无 PAC）；按 A8 生成代码（A8X 没有 LSE、fp16 运算）
         if sys.platform != "darwin":
             log.die("macOS 的 systembag 加载工具需要在 macOS 上编译")
         libs = []
         if spec.get("self_decrypt"):
             defines.append("-DSELF_DECRYPT_PAYLOAD")
             libs = ["-framework", "CoreFoundation", "-framework", "IOKit"]
-        run(["clang", "-arch", "arm64", "-mmacosx-version-min=12.0", "-O2", *defines, str(source),
+        run(["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2", *defines, str(source),
              *libs, "-o", output])
         run(["codesign", "-s", "-", "-f", "--entitlements", str(source.with_suffix(".entitlements")), output])
         return output
