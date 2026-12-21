@@ -48,6 +48,32 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 - apsd 的 arm64e 切片带一条弱依赖 `refract-apsid.dylib`（`tools/apsd_identity/apsid.m`）：目录里有身份文件时，把 apsd 管理器和信使取身份的几处换成这份身份，不再向 Albert 申请（macOS 的 apsd 自己拼的请求会被判"未知设备"）；没有文件时 apsd 照旧。
 - 重启后没有自动登录时守护进程不会运行，登录后才可用。
 
+## Home 键与电源键
+
+按键链路：内核里的 AppleM68Buttons 驱动设备树 `/buttons`，把电源键（`hold`）报成 HID 消费类页 0x0C/0x30（Power），Home 键（`menu`）报成 0x0C/0x40（Menu），音量键报成 0x0C/0xE9、0xEA。macOS 的 HID 事件系统（WindowServer）能收到这些事件，但 macOS 不处理 Menu，按 Power 也不会睡眠。`rootfs.hardware_buttons` 装了 LaunchAgent `com.refract.homed`（`/usr/libexec/refract-homed`），LoginWindow 会话和 Aqua 会话里各跑一个。它只监听这两个键，不拦截事件，所以按键唤醒和 Touch ID 解锁照常工作。两个会话里只有占着控制台的那个会动作。没有按键时它不占 CPU：不轮询，也不开定时器。
+
+- **Home 键**：只在桌面上起作用，条件是已登录、没锁屏、没开屏保、设置助理已完成、屏幕亮着。单击显示桌面，再按一次恢复窗口；松开后要等 0.3 秒确认不是双击才动作。双击打开调度中心。按住 0.6 秒打开启动台，到时间就动作，不用松手。在登录窗口、锁屏界面、设置助理里，或者屏幕熄灭时，按 Home 只会唤醒屏幕，和以前一样。
+- **电源键**：短按（松手时不到 1 秒）先锁屏再睡眠。在登录窗口、锁屏界面和设置助理里短按会直接睡眠。按住 2 秒弹出"重新启动/睡眠/关机"对话框，从不直接关机。按住 1–2 秒之间松手不做任何事。屏幕熄灭或系统睡眠时按电源键只唤醒；唤醒后 1.5 秒内的按键也不算。macOS 自己对这一下有反应时（已经开始睡眠），代理不再重复。Home 和电源键一起按时，两个键各自的动作都不做（桌面上改为截屏，见下一条）。
+- **截屏**：在桌面上同时按 Home 键和电源键，和 iPad 一样截屏。实现方式是发 ⌘⇧3，截图存到桌面，有快门声和缩略图；两个键各自的单击动作不会执行。偏好 `com.refract.homebutton ComboScreenshot`（默认 YES）。
+- **关机或重新启动后**，必须从 Mac 重新连线引导一次才能回到 macOS（iPad 单独开机进的是 iPadOS）。睡眠依赖 NVRAM 一条的修复（`hk_nvram_perm` 防止 common 分区被写满，否则睡眠时 `capturing sleep ART` panic）。
+- 授权：二进制在信任缓存里，签名带 `com.apple.private.hid.client.event-monitor`，以及 `com.apple.private.tcc.allow` = 输入监控（ListenEvent）、PostEvent（后备快捷键用）、AppleEvents（给 loginwindow 发关机对话框和睡眠），不会弹窗。
+- 偏好每次按下时读取，改完立即生效。写入方式：`defaults write <域> <键> <值>`；全局设置用 `sudo defaults write /Library/Preferences/<域> …`。时长要用 `-float` 写入，无效值按默认值处理并记日志：
+
+  | 域 | 键（默认值） |
+  | --- | --- |
+  | `com.refract.homebutton` | `Enabled`（YES）、`SingleAction`（`showdesktop`）、`DoubleAction`（`missioncontrol`）、`LongAction`（`launchpad`）、`DoubleWindow`（0.3，0.15–1.0）、`LongPress`（0.6，0.3–3.0）、`Debug`（NO，设为 YES 时每次按键记一条日志）。动作可选 `showdesktop`、`missioncontrol`、`appwindows`、`launchpad`、`none`；`DoubleAction` 设为 `none` 时单击松手立即动作 |
+  | `com.refract.powerbutton` | `Enabled`（YES）、`ShortAction`（`sleep`，可选 `sleep`、`lock`、`none`）、`LongAction`（`dialog`，可选 `dialog`、`none`）、`LongPress`（2.0，1.0–10.0）、`ShortMax`（1.0，0.2–`LongPress`） |
+
+- 端口配置里写 `"hardware_buttons": False` 可以不装（重装 rootfs 时删掉旧代理）。
+- 上机核对：
+
+```sh
+/usr/libexec/refract-homed --list            # 带 * 的一行是 AppleM68Buttons，应能在 HID 事件系统里找到
+defaults write com.refract.homebutton Debug -bool YES
+log stream --predicate 'subsystem == "com.refract.homed"'   # 按 Home 应记"页 0xc 用途 0x40"，电源键记"用途 0x30"
+launchctl print gui/$UID/com.refract.homed | grep -E 'state|pid'
+```
+
 ## 构建
 
 ```text
