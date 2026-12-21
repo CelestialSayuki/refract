@@ -260,6 +260,13 @@ def make_flow(args):
         ctx.keep_data = bool(getattr(args, "keep_data", False))
         ctx.llb_mode = getattr(args, "llb", None)
         ctx.t["features"] = list(config["features"])
+        overrides = target.apply_settings(ctx.t, config.get("settings"))
+        if overrides:
+            log.log("系统记录里的开关覆盖（slots set --setting）："
+                    + "，".join(f"{k}={v}" for k, v in sorted(overrides.items())))
+        if record.get("settings_pending_rootfs") and args.stage in ("build", "boot"):
+            log.warn(f"{sid} 的开关改过，但还没重跑 patch-rootfs：设备上的文件还是旧开关的，启动包却按新开关构建"
+                     f"（TrustCache 可能不收设备上还在的程序）。先 patch-rootfs --system {sid}，再 build / boot")
         args.jailbreak_mode = config.get("jailbreak_mode")
         args.data_protection = config["data_protection"]
         args.bootargs = config.get("bootargs") or None
@@ -358,7 +365,7 @@ def record_stage(ctx, stage):
     from core.slots_cli import state_path, boot_sha
     sid = ctx.slot["id"]
     if stage in ("patch-rootfs", "install", "all"):
-        slots.mutate(state_path(), lambda st: slots.record_installed(st, sid))
+        slots.mutate(state_path(), lambda st: slots.clear_settings_pending(slots.record_installed(st, sid), sid))
         log.log(f"{sid} 已记为已装")
     boot_json = ctx.wk("boot.json")
     if stage in ("build", "boot", "all") and os.path.isfile(boot_json):
