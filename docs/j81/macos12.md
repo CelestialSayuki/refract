@@ -16,7 +16,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 
 | 功能 | 说明 |
 | --- | --- |
-| 显示与触摸 | 横屏由 SkyLight 内部合成，触摸翻译成指针、滚动、右键 |
+| 显示与触摸 | 横屏由 SkyLight 内部合成，自动旋转只在两个横屏方向间切换并经黑场过渡（见下文“转屏与触摸”）；触摸翻译成指针、单指移动即左键拖拽（拖窗口、拉选择框、选字）、双指滚动（甩动有惯性）、长按右键、双指轻点右键、捏合缩放（原生放大手势）；落在屏幕键盘或其浮动按钮上的触摸按下即按下（可按住连发），不做长按右键 |
 | Wi-Fi、蓝牙 | 蓝牙键盘配对可用 |
 | 音频、摄像头 | 麦克风录音要 GUI 用户身份并授权（TCC） |
 | Touch ID | 录入、验密、解锁 |
@@ -47,6 +47,20 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 - 登录后 `refract-ios-activate`（LaunchAgent）检查状态：未激活就按上述流程激活，随后把激活身份（Apple iPhone Device CA 签发的设备证书和私钥，钥匙串组 `lockdown-identities`）导出到 `/private/var/db/refract-ios-identity/`；失败（如没网）每分钟重试。目录变化会触发 `com.refract.ios.apsd-identity` 重启 apsd。
 - apsd 的 arm64e 切片带一条弱依赖 `refract-apsid.dylib`（`tools/apsd_identity/apsid.m`）：目录里有身份文件时，把 apsd 管理器和信使取身份的几处换成这份身份，不再向 Albert 申请（macOS 的 apsd 自己拼的请求会被判"未知设备"）；没有文件时 apsd 照旧。
 - 重启后没有自动登录时守护进程不会运行，登录后才可用。
+
+## 转屏与触摸
+
+自动旋转默认只在两个横屏方向之间切换，竖着拿时保持当前横屏方向；转屏时整屏先淡入黑色（180 ms），在黑屏下由 SkyLight 重配置显示器，等新角度发布（重配置结束后 0.25 s，屏幕键盘与各应用已重新布局）再淡出（250 ms），视频等内容在黑色下照常播放。开始变黑时就发布"转屏中"，变暗期间的点按会被丢弃；整个黑屏阶段最长 2.4 s，到期无论 SkyLight 是否完成都会恢复画面。锁屏界面上遮罩放进锁屏层级的空间，放不进去时直接切换。"减少动态效果"打开时淡入淡出缩短到 80/120 ms；系统 1 分钟平均负载超过 CPU 核数的 2 倍时缩短到 100/140 ms。淡入淡出由 Core Animation 驱动（动黑色图层的不透明度），不依赖 `refract-rotate` 主线程逐帧推进；遮罩窗口不声明为不透明，不会让下面的窗口变成"被遮挡"。
+
+偏好在 `com.refract.rotate` 域（用户域优先；全局用 `sudo defaults write /Library/Preferences/com.refract.rotate …`）：`AllowPortrait`（默认 NO，设为 YES 后四个方向都转）、`FadeEnabled`（默认 YES）、`FadeOutMs`（默认 180，0–400）、`FadeInMs`（默认 250，0–1000）。数值要用 `-int` 写入，无效值按默认值处理。改完执行 `notifyutil -p com.refract.rotate.config` 立即生效；`FadeEnabled` 从 NO 改为 YES 需要重启代理（`launchctl kickstart -k gui/$UID/com.refract.rotate`）。
+
+触摸（WindowServer 里的 `touch_plugin.c`）：单指落下时指针移到手指处，单指当鼠标用：移动即左键拖拽，从按下的位置开始（拖窗口、在桌面上拉选择框、选字、拖文件）；没有移动就松手是左键单击，按住不动超过 `LongPress`（0.7 s）再松手是右键（`LongPressRightClick` 可关）。滚动用双指：双指平移是带阶段的精确滚动，内容跟着手指走，甩动有惯性；双指轻点是右键；捏合发 macOS 原生的放大（magnify）手势，和触控板捏合一样（`PinchEnabled`、`PinchThreshold`、`PinchAxis`）。滚动增益是 `ScrollSpeed`（默认 0.1，范围 0.01–8，像鼠标的 DPI：手指移动 1 pt 发出的滚动量）。理论上 1 就是内容贴着手指走，但 21G115 上机实测 1 时手指划一点内容就走很远，0.25 仍偏快，应用那一层还有放大，原因没查清，所以默认取 0.1。惯性只在抬手时手指速度超过 `MomentumMinVelocity`（默认 300 pt/s，按手指速度算，不随 `ScrollSpeed` 变）时才有。macOS 还会把滚动当滚轮再加速一次，划得稍快内容就飞出去；关掉滚轮式滚动加速后跟手得多：`defaults write -g com.apple.scrollwheel.scaling -float -1`，下次登录生效。方向默认是内容跟着手指走，并按"自然滚动"偏好补偿，上机方向反了时把 `ScrollInvert` 设为 YES。`OneFingerScroll` 设为 YES 时改成另一套单指手势：在 `HoldToDragDelay`（0.4 s）之内移动超过 `TapSlop`（10 pt）是滚动，先按住不动满 0.4 s 再移动才是左键拖拽，从屏幕边缘握持带（`EdgeBand`）落下的单指移动不滚动；上机时"按住再拖"不够可靠，拉选择框、拖窗口常被滚动吃掉，所以默认关。`HoldToDrag` 大于 0 时不动按住即按左键。计时一律用 HID 事件自带的时间戳，系统卡顿不会把点按变成拖动。参数与校准在 `/Library/Preferences/com.refract.touch.plist`（须 root 所有、不可被他人写），改完 `notifyutil -p com.refract.touch.config`；`Debug` 设为 YES 时每个触点记一行日志，便于调参。
+
+触摸方向以 WindowServer 自己的 Core Animation 显示方向为准（`CAWindowServerDisplay` 的 `orientation`），插件在自己的后台队列里读，读到的值同时发布给 `refract-rotate`（`com.refract.display-rotation.actual`）。这些 CA 方法没有文档说明可以跨线程调用，插件做了这些防护：显示器列表（`displays`）只在"安静期"枚举，也就是 `refract-rotate` 没有置"转屏中"、插件启动和代理上一次发布都已过去 1 s 以上，枚举时先复制一份再遍历；枚举到的显示对象 retain 住缓存起来，转屏中和刚发布过时只读这个对象的方向，不碰列表。读取没有改到 WindowServer 主队列上做，因为没有核实过它的主线程总会处理主队列。代理发布同一角度、又没有置"转屏中"时（代理重启、兜底核对、唤醒后角度没变），插件不再当作转屏，进行中的拖动、滚动不会被打断。
+
+如果怀疑 WindowServer 崩溃与读方向有关，在 plist 里把 `UseWindowServerOrientation` 设为 NO（默认 YES），再执行 `notifyutil -p com.refract.touch.config`。之后插件不再调用任何 CA 方法，触摸改用 `refract-rotate` 发布的角度（代理自己退回 `CGDisplayRotation`），不用重新构建。缺点是新会话按用户显示偏好重配置时，`CGDisplayRotation` 偶尔会读错（见 `rotate.c` 开头的说明）。核对：`log show --last 5m --predicate 'subsystem == "com.refract.touch"' | grep -E 'WindowServer 屏幕方向|UseWindowServerOrientation'`。
+
+插件用到的 `IOHIDEvent*` 函数都是私有导出，全部在载入时用 dlsym 解析，不做强导入。核心函数缺了任何一个，插件就不做代理，直接交出原生插件；可选的（阶段、事件标志）缺了只关掉对应功能，并记一行日志。
 
 ## 构建
 
