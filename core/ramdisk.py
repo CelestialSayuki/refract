@@ -413,9 +413,10 @@ class Ramdisk:
     def ready(self):
         """ramdisk 是否已在运行且 SSH 可登录。不引导、不等待；成功时登记为当前会话。
 
-        只验 SSH 能登录不够：装好的系统（如 iOS16 第二系统）自带 OpenSSH + 同样的 alpine
-        密码，会被误认成恢复 ramdisk，后续挂 /mnt1 立刻失败。ramdisk 的根是内存盘
-        （/dev/md... on /），真实系统的根是 APFS，用这条区分。"""
+        只验 SSH 能登录不够：要排除连到的是装好的系统而不是恢复 ramdisk（旧版装的越狱系统曾在 22 端口
+        跑 OpenSSH、root 口令也是 alpine，会被误认成 ramdisk，后续挂 /mnt1 立刻失败）。现在装好的系统
+        只在设备 127.0.0.1:44 上开只认密钥的 SSH，但旧安装仍可能在，所以照旧核对根文件系统：
+        ramdisk 的根是内存盘（/dev/md... on /），真实系统的根是 APFS。"""
         self.start_proxy()
         if not self._alive():
             return False
