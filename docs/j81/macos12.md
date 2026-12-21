@@ -67,6 +67,8 @@ ipsw/UniversalMac_12.6_21G115_Restore.ipsw           # macOS 用户态
 
 启动参数有设备记录里的自定义值时，默认值（`systems/macos12.py`）不生效，改默认后用 `slots set --bootargs` 同步。`kernelmanagerd=1` 必须在里面。
 
+SSH ramdisk（安装、删除系统时用）：生成镜像时 dropbear 换成包装脚本（`-E`，日志写 stderr 再丢进 `/dev/null`），`-v` 控制台不再每秒刷 `failed lookup … requestor = dropbear`；只有确认 dropbear 支持 `-E` 才换。代价是 dropbear 自己的报错也看不到：SSH 连不上要排查时，把 `state/j81/sshramdisk` 改名挪开，设 `REFRACT_RAMDISK_QUIET=0` 再引导一次 ramdisk（按原样重新生成，日志照旧走 syslog/控制台）。
+
 ## 补丁要点
 
 内核（`patches/device/t7001/macos12/kc`）：
