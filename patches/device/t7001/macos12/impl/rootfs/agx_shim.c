@@ -187,6 +187,7 @@ static const char *const UNSUPPORTED[] = {
     "supportsGFXIndirectCommandBuffers", "supportsCMPIndirectCommandBuffers",
     "supportsLayeredRendering", "supportsViewportAndScissorArray",
     "isBCTextureCompressionSupported", "supports3DBCTextures",
+    "supportsPlacementHeaps", "isPlacementHeapSupported",  /* Metal 校验照样拒绝 MTLHeapTypePlacement（"not supported"），MoltenVK 却按家族去建 */
     "supportsMemorylessRenderTargets",                    /* 有帧缓冲读取后不需要；A8X 驱动按普通纹理取 memoryless 地址（0）会缺页卡死 */
 };
 static const struct { const char *sel; IMP imp; } LIMITS[] = {
