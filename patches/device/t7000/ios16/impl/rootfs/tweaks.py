@@ -41,5 +41,8 @@ def deploy(ctx, rd, system, data, mode):
     prefix = f"{mnt}/{base}" if base else mnt
     for _src, dst_rel, _id in common.ELLEKIT:
         put(rd, WORK / "ellekit" / dst_rel, f"{prefix}/{dst_rel}", 0o755)
-    rd.sh(f'mkdir -p "{prefix}/usr/lib/TweakInject" && /usr/sbin/chown 0:0 "{prefix}/usr/lib/TweakInject"')
+    # systemhook 只从 root 所有、组/其他不可写的 TweakInject 加载 tweak；ramdisk 的 umask 是 0，
+    # mkdir -p 建出来是 0777，所以 chown 之外还要 chmod 755
+    rd.sh(f'mkdir -p "{prefix}/usr/lib/TweakInject" && /usr/sbin/chown 0:0 "{prefix}/usr/lib/TweakInject"'
+          f' && chmod 755 "{prefix}/usr/lib/TweakInject"')
     return report
