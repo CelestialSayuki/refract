@@ -283,7 +283,8 @@ def cmd_format(args):
     slots.check_format(state, slice_no, donor_ready(state))
     ctx, flow = _device_flow("format")
     try:
-        left = slots_device.wipe_slice(ctx, flow.rd, slice_no, encrypted=_encrypted(state, slice_no))
+        left = slots_device.wipe_slice(ctx, flow.rd, slice_no, encrypted=_encrypted(state, slice_no),
+                                       on_deleted=lambda: _update(lambda s: slots.mark_formatted(s, slice_no)))
     finally:
         flow.close()
     _update(lambda s: slots.mark_formatted(s, slice_no))
@@ -324,19 +325,29 @@ def cmd_delete(args):
     from .apfs import Apfs
     state = _state()
     record = slots.get_system(state, args.id)
-    identified = {int(k) for k in state.get("identified", {})}
-    on_device = record["installed"] or any(n in identified for n in (record["system"], record["data"]))
-    if on_device:
+    # 原机 s1/s2 只有记录内容已不是原机内容时才动（没装过的系统不会清空原机 Data）
+    candidates = slots.slices_on_device(state, args.id)
+    if candidates:
         ctx, flow = _device_flow("device")
         try:
             present = {v[0]: v for v in Apfs(ctx).volumes()}
-            for index, kind in ((record["data"], "data"), (record["system"], "system")):
-                if index not in present:
+            plan = [(index, kind) for index, kind in ((record["data"], "data"), (record["system"], "system"))
+                    if index in present and index in candidates]
+            # 先把所有分区的检查做完，任何一个不通过都不清空/删除任何分区
+            current = _state()
+            ready = donor_ready(current)
+            for index, kind in plan:
+                if index in slots.ORIGINAL_SLICES:
+                    slots.check_format(current, index, ready)
                     continue
+                name = volume_name(present[index])
+                if name != record["names"][kind]:
+                    raise slots.SlotError(f"s{index} 上的卷是 {name}，不是 {record['names'][kind]}；拒绝删除")
+            for index, kind in plan:
                 if index in slots.ORIGINAL_SLICES:
                     # 原机分区不删除，清空并改回原机卷名（覆盖 s1s2 安装时卷名是系统名）
-                    slots.check_format(_state(), index, donor_ready(_state()))
-                    slots_device.wipe_slice(ctx, flow.rd, index)
+                    slots_device.wipe_slice(ctx, flow.rd, index,
+                                            on_deleted=lambda n=index: _update(lambda s: slots.mark_formatted(s, n)))
                     native = slots.NATIVE_NAMES_BY_SLICE[index]
                     if volume_name(next(v for v in Apfs(ctx).volumes() if v[0] == index)) != native:
                         Apfs(ctx).update_superblocks({index: {"name": native}}, write=True)
@@ -344,8 +355,6 @@ def cmd_delete(args):
                     print(f"s{index} 已清空（原机分区不删除）")
                     continue
                 name = volume_name(present[index])
-                if name != record["names"][kind]:
-                    raise slots.SlotError(f"s{index} 上的卷是 {name}，不是 {record['names'][kind]}；拒绝删除")
                 slots_device.delete_slice(ctx, flow.rd, index)
                 _update(lambda s, n=index: slots.mark_formatted(s, n))
                 print(f"s{index}（{name}）已删除")

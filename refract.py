@@ -345,6 +345,11 @@ def main(argv=None):
     }
     try:
         dispatch[args.stage]()
+    except BaseException:
+        # 代次切换后的记录属于另一代，不能往里记
+        if ctx.slot and not args.dry_run and args.stage == "all" and not getattr(ctx, "generation_switched", False):
+            _record_partial_all(ctx, getattr(flow, "done_stages", ()))
+        raise
     finally:
         flow.close()
     if ctx.slot and not args.dry_run:
@@ -352,14 +357,29 @@ def main(argv=None):
     return 0
 
 
+def _record_partial_all(ctx, done):
+    """all 中途失败（多为最后的启动）：已经完成的安装、构建照样记账，不因启动失败把系统记成未装。"""
+    try:
+        for stage in ("install", "build"):
+            if stage in done:
+                record_stage(ctx, stage)
+    except Exception as exc:
+        log.warn(f"记录已完成的阶段失败：{exc}")
+
+
 def record_stage(ctx, stage):
     """阶段完成后记账：补丁写完即已装；启动包按 boot.json 记下输入哈希。"""
     from core import slots
     from core.slots_cli import state_path, boot_sha
+    from core.flow import rootfs_complete
     sid = ctx.slot["id"]
     if stage in ("patch-rootfs", "install", "all"):
-        slots.mutate(state_path(), lambda st: slots.record_installed(st, sid))
-        log.log(f"{sid} 已记为已装")
+        # rootfs 必须完整写完过（完成标记）才记已装；已记为已装的（早于标记功能装的）只补跑补丁时保持
+        if rootfs_complete(ctx) or slots.load_state(state_path())["systems"][sid]["installed"]:
+            slots.mutate(state_path(), lambda st: slots.record_installed(st, sid))
+            log.log(f"{sid} 已记为已装")
+        else:
+            log.warn(f"{sid} 的 rootfs 没有完整写完（缺完成标记）：不记为已装，先重跑 rootfs 或 install")
     boot_json = ctx.wk("boot.json")
     if stage in ("build", "boot", "all") and os.path.isfile(boot_json):
         with open(boot_json, encoding="utf-8") as stream:
