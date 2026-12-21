@@ -72,14 +72,32 @@ static id sub_data(id self, SEL cmd, uint64_t length, uint64_t options, uint64_t
 #define MAX_DRAW_CLASSES 4
 static struct { Class cls; IMP draw, indexed; } draw_orig[MAX_DRAW_CLASSES];
 
-static IMP orig_for(id self, int indexed)
+/* base 不为 0 时交给原实现。原实现若再调 [super …]，又会进到这里（父类也换了）：按线程记下正在执行哪个类的原实现，
+ * 对同一个对象的再次进入从它的父类往上找，相当于 super 派发，不会在父子类之间来回递归。 */
+static __thread struct { id self; Class cls; } draw_running[2];
+
+static IMP orig_after(id self, int indexed, Class *found)
 {
-    for (Class k = object_getClass(self); k; k = class_getSuperclass(k))
+    Class start = draw_running[indexed].self == self && draw_running[indexed].cls
+        ? class_getSuperclass(draw_running[indexed].cls) : object_getClass(self);
+    for (Class k = start; k; k = class_getSuperclass(k))
         for (unsigned i = 0; i < MAX_DRAW_CLASSES; i++)
-            if (draw_orig[i].cls == k && (indexed ? draw_orig[i].indexed : draw_orig[i].draw))
+            if (draw_orig[i].cls == k && (indexed ? draw_orig[i].indexed : draw_orig[i].draw)) {
+                *found = k;
                 return indexed ? draw_orig[i].indexed : draw_orig[i].draw;
+            }
+    *found = 0;
     return 0;
 }
+
+#define CALL_ORIG(indexed, type, ...) do { \
+        Class k_; IMP f_ = orig_after(self, indexed, &k_); \
+        if (!f_) break; \
+        __typeof__(draw_running[0]) saved_ = draw_running[indexed]; \
+        draw_running[indexed].self = self; draw_running[indexed].cls = k_; \
+        ((type)f_)(__VA_ARGS__); \
+        draw_running[indexed] = saved_; \
+    } while (0)
 
 static void draw_base(id self, SEL cmd, uint64_t type, uint64_t start, uint64_t count, uint64_t instances, uint64_t base)
 {
@@ -87,7 +105,7 @@ static void draw_base(id self, SEL cmd, uint64_t type, uint64_t start, uint64_t 
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t))objc_msgSend)
             (self, sel_registerName("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
     else
-        ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))orig_for(self, 0))(self, cmd, type, start, count, instances, base);
+        CALL_ORIG(0, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t), self, cmd, type, start, count, instances, base);
 }
 
 static void draw_indexed_base(id self, SEL cmd, uint64_t type, uint64_t count, uint64_t index_type, id buffer, uint64_t offset,
@@ -98,12 +116,14 @@ static void draw_indexed_base(id self, SEL cmd, uint64_t type, uint64_t count, u
             (self, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
              type, count, index_type, buffer, offset, instances);
     else
-        ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t, int64_t, uint64_t))orig_for(self, 1))
-            (self, cmd, type, count, index_type, buffer, offset, instances, base_vertex, base_instance);
+        CALL_ORIG(1, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t, int64_t, uint64_t),
+                  self, cmd, type, count, index_type, buffer, offset, instances, base_vertex, base_instance);
 }
 
 typedef struct { uint64_t width, height, depth; } mtl_size;
 
+/* 线程组取"网格大小不超过请求值的最大因数"：线程总数精确。质数网格会退化成每组 1 个线程（慢，但正确）：
+ * 用 dispatchThreads 的核函数本来就要处理边缘的不满线程组，应按 [[threads_per_threadgroup]] 而不是写死的组大小做组内归约。 */
 static uint64_t divisor_at_most(uint64_t n, uint64_t limit)
 {
     if (n == 0 || limit == 0)
