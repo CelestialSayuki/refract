@@ -19,7 +19,9 @@ PORTS = {
         "gpu_source": "j81",
         "macos_extras": ["patches.device.t7001.macos12.impl.rootfs.ipados",
                          "patches.device.t7001.macos12.impl.rootfs.oscar",
-                         "patches.device.t7001.macos12.impl.rootfs.ios_activation"],
+                         "patches.device.t7001.macos12.impl.rootfs.ios_activation",
+                         # 温控：iPadOS 的 thermalmonitord（开关 ios_thermalmonitord，j81 已开启；关时或依赖不全时不产出，用 macOS 原版）
+                         "patches.device.t7001.macos12.impl.rootfs.thermal"],
         "dsc_patches": ["patches.device.t7001.macos12.impl.rootfs.metal_compiler",
                         "patches.device.t7001.macos12.impl.rootfs.native_rotation",
                         "patches.device.t7001.macos12.impl.rootfs.nanozone",
@@ -31,6 +33,8 @@ PORTS = {
         "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],
         # 15.8.8 T7000 内核不建 commpage 文本页（pmap_create_sharedpages 文本出参恒 0），PFZ 无处可放
         "exclude": ["kc.macos_pfz"],
+        # 温控：用 iPadOS 15.8.8 自带 J81 模型的 thermalmonitord（未上机验证；目前缺 Celestial 等三个框架，实际不装；关：改 False 重装 rootfs）
+        "ios_thermalmonitord": True,
         "features": ["macos"],
     },
 }
