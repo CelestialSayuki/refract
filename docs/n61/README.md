@@ -22,7 +22,7 @@ iPhone 6，A8 `t7000`，原机系统 iOS 12.5.8，build 16H88。
 | iOS 14.8 | 18H17 | 已接入补丁链，未构建、未上机 | 见下 |
 | iOS 13.7 | 17H35 | 已接入补丁链，未构建、未上机 | 见下 |
 
-13、14、15 没有 N61 / N71 的 IPSW，也没有 iPhone 6 可上机，KC、DT、rootfs 只做过静态与补丁清单检查。
+13、14、15 没有 N61 / N71 的 IPSW，也没有 iPhone 6 可上机，KC、DT、rootfs 只做过静态与补丁清单检查。这三个目标在 `ports/n61.py` 里标了 `"experimental": True`：除了 `list` 和 `--dry-run`，各阶段都要加 `--allow-experimental` 才会执行（GUI 用 `python3 gui.py --allow-experimental` 启动），构建时还会在 stderr 打印实验性警告（`patches/device/n61/experimental.py`）。
 
 ## 代码结构
 

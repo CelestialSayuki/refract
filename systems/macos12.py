@@ -17,6 +17,12 @@ SYSTEM = {
     "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1 max_task_pmem=0 "
                 "IOUSBDeviceController-configuration=standardBringup kernelmanagerd=1 "
                 "ipc_control_port_options=0 vm_compressor=4",
+    # 系统记录里存了自定义 boot-args 时（slots set --bootargs / GUI），自定义值整体替换上面的默认值；
+    # 下面这些缺了系统就起不来或关键功能失效，合并时自动补上（键已出现、值不同则保留用户的值并警告）。
+    # 合并由 core.target.merge_bootargs 做，见 refract.py make_flow。
+    "bootargs_required": ["amfi_get_out_of_my_way=1", "cs_enforcement_disable=1",
+                          "IOUSBDeviceController-configuration=standardBringup", "kernelmanagerd=1",
+                          "ipc_control_port_options=0", "vm_compressor=4"],
     # 启动 KC 的 APFS 用 macOS 层级（Scheme 合成整盘，见 kc/apfs_container_scheme.py），卷名 disk1sN
     "root_device": "disk1s",
     "volumes": {

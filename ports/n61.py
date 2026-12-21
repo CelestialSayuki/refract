@@ -11,6 +11,7 @@ device/t7000 是 A8 通用组（N56 与 N61 共用），device/n61 放 N61 自�
 PORTS = {
     # J96 13.7 内核 + N66 配套；UI 资源取 N71（4.7"，与 iPhone 6 同为 @2x）。实验性：无 N61/N71 IPSW，未构建、未上机
     "ios13": {
+        "experimental": True,           # 未构建、未上机；见 patches/device/n61/experimental.py
         "patch_groups": ["shared", "device/t7000", "device/t7000/ios13", "device/n61"],
         "userland": "j96",
         "ramdisk_port": 2222,
@@ -52,6 +53,7 @@ PORTS = {
 
     # J96 14.8 内核、N66 驱动；UI 资源取 N71。实验性：未构建、未上机
     "ios14": {
+        "experimental": True,           # 未构建、未上机；见 patches/device/n61/experimental.py
         "patch_groups": ["shared", "device/t7000", "device/t7000/ios14", "device/n61"],
         "userland": "j96",
         "workdir": "build/n61-ios14-18H17/current",
@@ -77,6 +79,7 @@ PORTS = {
 
     # J96 15.8.8 用户态 + N66 配套；与 N56 的 15 同一套补丁，机型差异由补丁按设备清单自取
     "ios15": {
+        "experimental": True,           # 未构建、未上机；见 patches/device/n61/experimental.py
         "patch_groups": ["shared", "system/ios15", "device/t7000", "device/t7000/ios15", "device/n61"],
         "userland": "j96",
         "hooks": "patches.device.t7000.ios15.hooks",
