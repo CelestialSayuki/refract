@@ -48,6 +48,14 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 - apsd 的 arm64e 切片带一条弱依赖 `refract-apsid.dylib`（`tools/apsd_identity/apsid.m`）：目录里有身份文件时，把 apsd 管理器和信使取身份的几处换成这份身份，不再向 Albert 申请（macOS 的 apsd 自己拼的请求会被判"未知设备"）；没有文件时 apsd 照旧。
 - 重启后没有自动登录时守护进程不会运行，登录后才可用。
 
+## 亮度、环境光、夜览
+
+- 手动亮度：滑块经 CoreBrightness → SkyLight → IOMobileFramebuffer 写背光（`dt.backlight_force_control`）。设备树 `/backlight` 的 Lmin/Lmid/Lmax 为 4/140/400 nits。
+- 亮度下限（`rootfs.autobrightness`，默认开，端口配置 `brightness_floor`）：Mac 上滑块拉到 0 背光会关掉，iPad 没有亮度键，黑屏后找不回滑块。LaunchAgent `com.refract.autobrightness`（`refract-autobrightnessd`）监听亮度变化通知，低于下限（约 4 nits，与面板 DT 的最低亮度一致：有线性亮度接口时按 `FloorNits / LmaxProduct`；没有时滑块 0.05）就拉回。代理自己刚设过亮度时也照样检查（两次拉回至少隔 0.2 秒，忽略窗口结束时再补查一次）；系统睡眠、显示器睡眠时不拉，唤醒后等 2 秒（系统恢复亮度）再补查；用户 10 秒没有任何输入时判定为系统在睡眠前变暗，不拉，等用户重新操作、再过 1 秒仍低于下限才拉回。可调：`sudo defaults write /Library/Preferences/com.refract.autobrightness FloorNits -float 4`（或 `FloorSlider`），然后 `launchctl kickstart -k gui/501/com.refract.autobrightness`。
+- 自动亮度：上机日志里 WindowServer 的 `commitBrightness` 带 `ambient`/`filtered ambient` 读数，system_profiler 显示"Automatically Adjust Brightness: Yes"，CoreBrightness 自己的自动亮度可能已经在工作，**未确认**（要看环境光变化时 ambient 是否跟着变）。核对：`log stream --predicate 'process == "WindowServer" AND eventMessage CONTAINS "commitBrightness"'`，遮住/照亮屏幕上方的传感器。
+- 后备的自动亮度（默认关，端口配置 `"auto_brightness": True` 或 `defaults write … Auto -bool YES`）：同一个代理按环境光（HID 0xff00/4，1 秒一笔，事件驱动）调滑块；对数照度上指数平滑（变亮、变暗都是 10 秒）、±15% 迟滞，曲线 `0.15 + 0.25·log10(lux+1)` 加用户偏移（拖滑块时自动记下：只记 2 秒内有过输入、且不是代理自己设的、不是唤醒或变暗后系统恢复的变化），夹在 [下限, 1]。新目标不直接跳过去，而是约 30 Hz 渐变：缓入缓出，时长按距离 1.5～3 秒；渐变途中来了新目标就从当前值、带着当前速度改道，不回旧起点；渐变的每一步都算代理自己设的，不会被学成偏移；渐变途中拖滑块（读数离开代理最近写下的值）立刻停下，以用户的值为准并记下偏移；要拉回下限、熄屏、睡眠、CoreBrightness 自动亮度打开时也停。系统或显示器睡眠时不收环境光事件，唤醒后重新取样，等 2 秒（系统恢复亮度）后用 0.8 秒的快速渐变做第一次调整。CoreBrightness 的自动亮度开着时它让路；没有环境光传感器时只做下限。日志：`log show --predicate 'subsystem == "com.refract.autobrightness"'`。
+- 夜览（Night Shift）：未验证。CoreBrightness 的 `CBBlueLightClient` 要求显示器支持，系统偏好设置"显示器"里有没有"夜览"标签页就是结论。
+
 ## 构建
 
 ```text

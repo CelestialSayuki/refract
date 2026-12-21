@@ -19,7 +19,9 @@ PORTS = {
         "gpu_source": "j81",
         "macos_extras": ["patches.device.t7001.macos12.impl.rootfs.ipados",
                          "patches.device.t7001.macos12.impl.rootfs.oscar",
-                         "patches.device.t7001.macos12.impl.rootfs.ios_activation"],
+                         "patches.device.t7001.macos12.impl.rootfs.ios_activation",
+                         # 亮度下限 / 自动亮度代理（开关 brightness_floor 默认开、auto_brightness 默认关）
+                         "patches.device.t7001.macos12.impl.rootfs.autobrightness"],
         "dsc_patches": ["patches.device.t7001.macos12.impl.rootfs.metal_compiler",
                         "patches.device.t7001.macos12.impl.rootfs.native_rotation",
                         "patches.device.t7001.macos12.impl.rootfs.nanozone",
