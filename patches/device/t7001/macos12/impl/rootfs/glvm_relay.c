@@ -4,7 +4,8 @@
  *
  * 1. 补 oglCodeGenServiceGenerateIRWithPluginData / …AndPluginReturnData：macOS 的 OpenGL（AppleMetalOpenGLRenderer）是桌面 GL，
  *    MTLCompiler 对桌面 GL 不检查就调这两个（iOS 插件只服务 GLES，没有）。pluginData 是固定功能状态（约 128 字节，几乎全 0），
- *    这里不用，直接走 GenerateIR。
+ *    iOS 插件没有接收它的入口，这里只能丢掉，直接走 GenerateIR。已知限制：依赖这份状态的固定管线功能（alpha test、
+ *    用户裁剪面、point sprite、flat shading 等）可能画得不对；GLSL 程序与已测的场景不受影响。
  * 2. 入口函数：iOS 插件命名为 "#main"（GLES），macOS 的 OpenGL 按 "__main" 找。
  * 3. 参数名：AppleMetalOpenGLRenderer 按反射里的名字决定绑定什么——下标 0 的 uniform 缓冲叫 vs_/fs_uniform_buffer，纹理
  *    vs_/fs_tex_N，采样器 vs_/fs_smp_N（与 Apple Silicon 上实测的反射一致）。iOS 插件不给名字，渲染器就不送 uniform，
@@ -13,6 +14,7 @@
  * 解析失败就原样返回插件的模块。
  */
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,21 +33,27 @@ static void *(*memory_buffer)(const char *, size_t, const char *);
 static int (*parse_ir)(void *, void *, void **, char **);
 static void (*dispose_module)(void *);
 
+static void load_once(void)
+{
+    void *handle = dlopen(PLUGIN, RTLD_NOW | RTLD_LOCAL);
+    if (!handle)
+        return;
+    plugin_init = dlsym(handle, "oglCodeGenServiceInitialize");
+    plugin_term = dlsym(handle, "oglCodeGenServiceTerminate");
+    plugin_generate = (generate_fn)dlsym(handle, "oglCodeGenServiceGenerateIR");
+    /* 用插件自己依赖的那份 libLLVM（按句柄查，只在插件及其依赖里找；进程里可能还有别的 libLLVM） */
+    print_module = dlsym(handle, "LLVMPrintModuleToString");
+    dispose_message = dlsym(handle, "LLVMDisposeMessage");
+    memory_buffer = dlsym(handle, "LLVMCreateMemoryBufferWithMemoryRangeCopy");
+    parse_ir = dlsym(handle, "LLVMParseIRInContext");
+    dispose_module = dlsym(handle, "LLVMDisposeModule");
+    plugin = handle;                         /* 最后设：其他线程看到 plugin 时函数指针都已就绪 */
+}
+
 static void load(void)
 {
-    if (plugin)
-        return;
-    plugin = dlopen(PLUGIN, RTLD_NOW | RTLD_LOCAL);
-    if (!plugin)
-        return;
-    plugin_init = dlsym(plugin, "oglCodeGenServiceInitialize");
-    plugin_term = dlsym(plugin, "oglCodeGenServiceTerminate");
-    plugin_generate = (generate_fn)dlsym(plugin, "oglCodeGenServiceGenerateIR");
-    print_module = dlsym(RTLD_DEFAULT, "LLVMPrintModuleToString");
-    dispose_message = dlsym(RTLD_DEFAULT, "LLVMDisposeMessage");
-    memory_buffer = dlsym(RTLD_DEFAULT, "LLVMCreateMemoryBufferWithMemoryRangeCopy");
-    parse_ir = dlsym(RTLD_DEFAULT, "LLVMParseIRInContext");
-    dispose_module = dlsym(RTLD_DEFAULT, "LLVMDisposeModule");
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, load_once);          /* 多个线程同时编译着色器时只加载一次 */
 }
 
 static void put(char **out, const char *s, size_t n)
