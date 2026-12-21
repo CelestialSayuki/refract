@@ -34,14 +34,27 @@ HOST_KEY = "/var/lib/refract/dropbear_rsa_host_key"
 
 
 def _artifacts():
+    """固定 sha256 的下载：先落到同目录临时文件，校验通过才原子改名，失败不留半截文件。"""
     import hashlib
+    import os
     spec = json.loads(SOURCES.read_text())["artifacts"]
+    DOWNLOADS.mkdir(parents=True, exist_ok=True)
     for name, row in spec.items():
+        if Path(row["filename"]).name != row["filename"]:
+            raise ValueError(f"{name}: 文件名不能带路径 {row['filename']!r}")
         path = DOWNLOADS / row["filename"]
-        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
-            subprocess.run(["curl", "-fsSL", "-o", str(path), row["url"]], check=True)
-            if hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
+        if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == row["sha256"]:
+            continue
+        fd, tmp = tempfile.mkstemp(dir=DOWNLOADS, prefix=f".{row['filename']}.", suffix=".part")
+        os.close(fd)
+        try:
+            subprocess.run(["curl", "-fsSL", "--proto", "=https", "-o", tmp, row["url"]], check=True)
+            if hashlib.sha256(Path(tmp).read_bytes()).hexdigest() != row["sha256"]:
                 raise ValueError(f"{name} sha256 不符")
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
     return spec
 
 
@@ -72,26 +85,57 @@ def _rsa_key():
     return private, Path(str(private) + ".pub")
 
 
+def _member_path(raw):
+    """tar 成员名 / 硬链接目标规整成相对路径；绝对路径、..、空名一律拒绝（防止解到挂载点外）。"""
+    name = raw[2:] if raw.startswith("./") else raw
+    name = name.rstrip("/")
+    parts = name.split("/")
+    if name.startswith("/") or ".." in parts or "\0" in name:
+        raise ValueError(f"bootstrap tar 成员路径不安全：{raw!r}")
+    name = "/".join(part for part in parts if part not in ("", "."))
+    if name.split("/")[0] in ("var", "etc"):          # 防御：裸 var/etc 视同 private/*
+        name = "private/" + name
+    return name
+
+
+def _route(name):
+    """运行时落点：private/var/* → Data 根，其余 → System 根。返回 (kind, 卷内相对路径)。"""
+    if name == "private/var" or name.startswith("private/var/"):
+        return "data", name[len("private/var/"):]
+    return "system", name
+
+
 def _split_bootstrap():
-    """CF1800 成员按运行时落点拆成 System16 / Data16 两个 tar（private/var/* → Data 根）。"""
+    """CF1800 成员按运行时落点拆成 System16 / Data16 两个 tar（private/var/* → Data 根）。
+
+    成员名先规整（拒绝绝对路径和 ..）；硬链接目标按同样规则改写，且必须落在同一个卷里、指向
+    已出现过的成员；任何成员都不能穿过前面出现的符号链接父目录（否则 tar 会顺着链接写到挂载点外）。"""
     tars = {k: io.BytesIO() for k in ("system", "data")}
     writers = {k: tarfile.open(fileobj=v, mode="w", format=tarfile.PAX_FORMAT) for k, v in tars.items()}
+    seen = {"system": {}, "data": {}}                 # 卷内路径 → 成员类型
     raw = subprocess.run(["zstd", "-dc", str(DOWNLOADS / "bootstrap-1800.tar.zst")],
                          check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as src:
         for m in src:
-            name = m.name[2:] if m.name.startswith("./") else m.name
-            if name in ("", "."):
+            if not (m.isfile() or m.isdir() or m.issym() or m.islnk()):
+                raise ValueError(f"bootstrap tar 含不支持的成员类型：{m.name!r}")
+            name = _member_path(m.name)
+            if not name:
                 continue
-            if name.split("/")[0] in ("var", "etc"):          # 防御：裸 var/etc 视同 private/*
-                name = "private/" + name
-            if name == "private/var" or name.startswith("private/var/"):
-                kind, name = "data", name[len("private/var/"):]
-                if not name:
-                    continue
-            else:
-                kind = "system"
+            kind, name = _route(name)
+            if not name:
+                continue
+            parts = name.split("/")
+            for i in range(1, len(parts)):
+                if seen[kind].get("/".join(parts[:i])) == "sym":
+                    raise ValueError(f"bootstrap tar 成员穿过符号链接父目录：{m.name!r}")
+            if m.islnk():
+                link_kind, link = _route(_member_path(m.linkname))
+                if link_kind != kind or not link or seen[kind].get(link) not in ("file",):
+                    raise ValueError(f"bootstrap tar 硬链接目标无效或跨卷：{m.name!r} -> {m.linkname!r}")
+                m.linkname = link
             m.name = name
+            seen[kind][name] = "sym" if m.issym() else "dir" if m.isdir() else "file"
             writers[kind].addfile(m, src.extractfile(m) if m.isfile() else None)
     for w in writers.values():
         w.close()
