@@ -2,7 +2,7 @@
 csrctl（csr.c）、
 identitysvc（identitysvc.c）、
 macOS 有而 iOS 没编的 sysctl 节点（sysctl_compat.c）、sendfile（sendfile.c）、
-SysV IPC 信号量/消息队列/共享内存（sysv_*.c）、GPU 加速器 macOS→iOS 协议翻译（iogpu_compat.c）、IOMFB swap 记录 0x320→0x318（hooks.S hk_clcd_swap）、
+SysV IPC 信号量/消息队列/共享内存（sysv_*.c）、GPU 加速器 macOS→iOS 协议翻译（iogpu_compat.c；脏区环槽位在 shared client 释放、进程退出/exec 时回收）、IOMFB swap 记录 0x320→0x318（hooks.S hk_clcd_swap）、
 ADBE0 当前数字输出模式：getBlock 块 0x3f 读、setDigitalOutMode 设（hooks.S hk_adbe_getblock/setmode）。
 
 代码放 __PLK_TEXT_EXEC 空闲区，可变状态放 __DATA 段尾（__bss 之后到段末的空闲页内空间）。
@@ -68,6 +68,9 @@ def build(input_path, output_dir, sites):
     for name, (va, old, _) in sites.WORDS.items():
         if _word(kernel, va) != old:
             raise ValueError(f"{name} @ {va:#x} 原指令不符")
+    for name, (va, old) in getattr(sites, "QWORDS", {}).items():   # 只核对的数据（如 vtable 槽），不改
+        if struct.unpack_from("<Q", kernel.data, kernel.offset(va, 8))[0] != old:
+            raise ValueError(f"{name} @ {va:#x} 原值不符")
     sp = sites.SPAWN
     for key in ("next", "done"):
         if _word(kernel, sp[key]) != sp[f"{key}_word"]:
