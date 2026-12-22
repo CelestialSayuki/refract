@@ -34,6 +34,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 | 功能 | 现状 |
 | --- | --- |
 | FileVault | 不可用。A8X 的 sepOS 不提供 macOS 的卷密钥绑定与启动前解锁；`kc.securetoken` 只是软件 SecureToken（解锁记录存 Data 卷），不是真 FileVault。 |
+| 查找我的 Mac | 开不了。它的令牌 `fmm-mobileme-token-FMM` 要存进 NVRAM，common 分区太小，`hk_nvram_perm` 拦了所有 `fmm-*`（见"Wi-Fi 与蓝牙"的 NVRAM 一条）。 |
 
 ## iPad 激活栈
 
@@ -53,6 +54,39 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 - **apple80211 ioctl 权限**（`kc.wlan_ioctl_open`）：按 macOS 的分工，读（`SIOCGA80211`）任何进程都能发，CoreWLAN、菜单栏、设置助理照常列网卡和读状态；写（`SIOCSA80211`：开关电源、关联/断开、信道、国家码、功率、建 AWDL/P2P 接口）要 root 或 iOS 的 `com.apple.wlan.authentication`。macOS 12 的关联、扫描都由 root 的 airportd 代发，普通应用经 XPC 找它。上机核对：普通用户跑 `/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport -I` 能出信息；普通用户跑 `airport -z`（断开）失败、`sudo airport -z` 成功；菜单栏能扫到并连上网络。
 - **MAC 地址不随机**：macOS 12 没有"私有 Wi-Fi 地址"；iOS 驱动的扫描地址随机化由 iOS 的 wifid 下发，这里没有 wifid，探测和关联都用网卡的真实 MAC（未上机抓包确认）。
 - **国家码**：iOS 由 wifid 按定位/基带设驱动的国家码，这里没有 wifid，驱动停在自己的默认区域，部分信道可能只能被动扫描或不可用。目前没有改动。
+- **NVRAM**：common 分区只有 2032 字节，睡眠时 SEP 的 ART（`com.apple.System.sep.art`）也存在里面；被 Mac 变量写满后，睡眠时 AppleSEPManager panic（`capturing sleep ART`）。内核钩子 `hk_nvram_perm`（`hooks.S` 的 `.Lnvram_mac_vars`）只拦用户态对下面这些变量的**写**（按 KernelOnly 处理），内核自己不受限；**读和删**放行给 root（以及带 `com.apple.private.iokit.nvram-read-access` / `nvram-write-access` 的进程）：普通用户的 `nvram -p` 看不到它们，`sudo nvram -p` 看得到，`sudo nvram -d <名>` 能删。`*` 结尾的按前缀匹配。
+
+  | 变量 | 谁写 | 说明 |
+  | --- | --- | --- |
+  | `Bluetooth*`、`bluetooth*` | bluetoothd | `BluetoothInfo`（配对设备，几百字节）、`BluetoothUHEDevices`、`bluetoothInternalControllerInfo` 等；配对记录照常存在 `/Library/Preferences/com.apple.Bluetooth.plist` |
+  | `preferred-networks`、`preferred-count` | airportd | 已知 Wi-Fi 给 Mac 固件联网恢复用的副本；系统里的已知网络照常保存 |
+  | `fmm-*` | FindMyMacd | `fmm-mobileme-token(-FMM)` 令牌（几百字节以上）、`fmm-computer-name`、远程锁定/抹盘用的 `fmm-*` |
+  | `efi-*` | bless、diskmanagementd、固件更新程序 | Mac EFI 的启动设备、恢复、固件更新变量（如 `efi-boot-device(-data)`，XML 设备路径，几百字节） |
+  | `LocationServicesEnabled` | locationd | |
+  | `prev-lang:kbd`、`prev-lang-diags:kbd`、`lca_has_keyboard` | 语言与地区、Language Chooser | 给 Mac 固件登录界面用（`lca_has_keyboard` 被拦后的处理见 `oobe_keyboard.py`） |
+  | `IASInstallPhaseList`、`IASCurrentInstallPhase` | macOS 安装器 | |
+  | `SystemAudioVolume`、`SystemAudioVolumeDB` | 音频系统 | Mac 固件的开机音量 |
+
+  - **“查找我的 Mac”开不了**：它的令牌要写进 NVRAM，被拦后开启应当失败（未上机验证具体表现）。这是有意的取舍：令牌一项就能占掉 common 分区的一大块。
+  - 名单只放 j81 的 iBoot 不读（iBEC 字符串里没有）、内核权限表也没有专门条目的 Mac 变量。iBoot 读的 `auto-boot`、`boot-args`、`backlight-level`、`battery-health`、`ota-*`、`com.apple.System.boot-nonce` 等不拦。`IONVRAM-SYNCNOW-PROPERTY` / `IONVRAM-FORCESYNCNOW-PROPERTY` 不是存储的变量，只是让内核立即写回，拦了不省空间，也不拦。`boot-image`、`StartupMute`、`SystemAudioVolumeExtension`、`SystemAudioVolumeSaved` 在内核的系统变量表里，体积很小，暂不拦；Apple 芯片 Mac 的 bless 写的 `boot-volume` 也很小，暂不拦。
+  - **删掉早先留下的变量**：装这版内核之前（钩子还没有或还拦着删除时）写进去的 Mac 变量会一直占着空间，现在可以删：
+
+    ```sh
+    sudo nvram -p | cut -f1 | grep -E '(^|:)(Bluetooth|bluetooth|preferred-|fmm-|efi-|LocationServicesEnabled|prev-lang|lca_has_keyboard|IAS|SystemAudioVolume)'
+    sudo nvram -d BluetoothInfo                                # 逐个删，名字照上面列出来的抄
+    ```
+
+    写依旧被拦，删掉后不会再长回来。`sudo nvram -c`（清空全部）也会清掉它们，但会连 `boot-args`、`auto-boot` 等一起清，不建议。列表里名字带 `40A0DDD2-77F8-4392-B4A3-1E7304206516:` 前缀的是系统 GUID 下的变量，删时要带上前缀；系统 GUID 下内核另有名单/entitlement 限制，root 也可能删不掉（与这个钩子无关）。
+    操作码核对（21G115 宿主内核）：`verifyPermission` 第一个参数 1 读、2 写、3 删、4 Obliterate、5 Reset，钩子只把 2（和未知的 0）判成 KernelOnly。
+  - 名单外的 Mac 变量仍能写进来。核对占用：
+
+    ```sh
+    sudo nvram -p                                              # 全部变量（名单里的变量普通用户看不到，要 sudo）
+    sudo nvram -x -p | wc -c                                        # XML 总长，粗看总量（含标签和 base64，比实际占用大）
+    sudo nvram -p | awk -F'\t' '{print length($2), $1}' | sort -rn | head   # 按长度找大变量（%xx 转义后的长度，二进制约放大 3 倍）
+    ```
+
+    出现几百字节以上的陌生变量时，确认 j81 的 iBoot 不读它，再把名字加进 `.Lnvram_mac_vars`。
 
 ## 构建
 
