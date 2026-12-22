@@ -27,7 +27,9 @@ PORTS = {
                          # 亮度下限 / 自动亮度代理（开关 brightness_floor 默认开、auto_brightness 默认关）
                          "patches.device.t7001.macos12.impl.rootfs.autobrightness",
                          # Home 键与电源键代理（开关 hardware_buttons 默认开）
-                         "patches.device.t7001.macos12.impl.rootfs.homed"],
+                         "patches.device.t7001.macos12.impl.rootfs.homed",
+                         # 窗口按钮触摸放大：前台窗口关闭/最小化/缩放按钮位置发给触摸插件（开关 window_button_targets，默认开）
+                         "patches.device.t7001.macos12.impl.rootfs.winbuttons"],
         "dsc_patches": ["patches.device.t7001.macos12.impl.rootfs.metal_compiler",
                         "patches.device.t7001.macos12.impl.rootfs.native_rotation",
                         "patches.device.t7001.macos12.impl.rootfs.nanozone",
