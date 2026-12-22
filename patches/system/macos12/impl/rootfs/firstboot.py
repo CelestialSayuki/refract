@@ -115,18 +115,20 @@ SWAP_PREFIX = plistlib.dumps({
 
 # SSH：refract-sshd（userland.SSHD，带 rootless 权限）常驻监听 2222，经 usbmux 用 iproxy 连。
 # 启动前先配 lo0：内核 usbmux 用 sock_connect 连本机端口，不依赖 configd 配好回环。
-# 只听回环（usbmux 只走回环；Wi-Fi 上不暴露 root 的 sshd），只认密钥（authorized_keys 是
-# state/<设备>/macos-ssh/id_ed25519.pub），StrictModes=yes：/var/root 与 .ssh 的属主/权限在 prepare 里设好。
+# 只认密钥（authorized_keys 是 state/<设备>/macos-ssh/id_ed25519.pub）；开关 ssh_usb_only 打开时系统卷上有
+# SSH_USB_FLAG（rootfs.macos_ssh_access 写），只听回环（usbmux 只走回环，Wi-Fi 上不暴露 root 的 sshd）。
+# 标记放系统卷：本脚本在 Data 上，切换开关不必重写 Data。StrictModes=yes：/var/root 与 .ssh 的属主/权限在 prepare 里设好。
 # ::1 那条在 inet6 配不上时只是绑定失败、sshd 照常听 127.0.0.1。
 SSH_ETC = "/usr/local/etc/refract"
+SSH_USB_FLAG = "usr/libexec/refract-ssh-usb-only"
 SSHD_SH = ("#!/bin/sh\n"
            "/sbin/ifconfig lo0 127.0.0.1 netmask 255.0.0.0 up\n"
            "/sbin/ifconfig lo0 inet6 ::1 prefixlen 128 2>/dev/null\n"
+           f"[ -e /{SSH_USB_FLAG} ] && set -- -o ListenAddress=127.0.0.1 -o ListenAddress=::1\n"
            f"exec /usr/local/libexec/refract-sshd -D -e -p 2222 -h {SSH_ETC}/ssh_host_ed25519_key "
-           "-o ListenAddress=127.0.0.1 -o ListenAddress=::1 "
            "-o UsePAM=no -o PermitRootLogin=prohibit-password -o AuthorizedKeysFile=.ssh/authorized_keys "
            "-o PasswordAuthentication=no -o KbdInteractiveAuthentication=no "
-           "-o StrictModes=yes\n")
+           "-o StrictModes=yes \"$@\"\n")
 SSHD_PLIST = ('<?xml version="1.0" encoding="UTF-8"?>\n'
               '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
               '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'

@@ -1,6 +1,6 @@
 """Prepare the checkra1n userland overlay for SystemB.
 
-USB SSH: dropbear on 127.0.0.1:44 with `-s` (public key only). The client key pair is
+USB SSH: dropbear on 127.0.0.1:44; the setting ssh_usb_only adds `-s` (public key only). The client key pair is
 generated once on the host in state/<device>/checkra1n-ssh/ (private key never leaves the
 host); the public key ships as /binpack/etc/refract-authorized_keys and is copied to
 /var/root/.ssh/authorized_keys at boot. Host: `iproxy 2244 44`, then
@@ -14,6 +14,7 @@ import shutil
 from core.context import REPO
 from core.iosbuild import build_macho
 from core.tools import run
+from patches.device.t7000.ios14.impl.rootfs.checkra1n import init_script, install_ssh_key
 
 LABEL = "com.refract.checkra1n"
 DAEMON = f"/System/Library/LaunchDaemons/{LABEL}.plist"
@@ -49,7 +50,7 @@ fi
 if [ ! -s /private/var/dropbear_rsa_host_key ]; then
     /binpack/usr/bin/dropbearkey -t rsa -f /private/var/dropbear_rsa_host_key || exit 1
 fi
-# root key-only login (dropbear -s); public key from /binpack/etc/refract-authorized_keys on System
+# root public key (ssh_usb_only adds dropbear -s: key only); from /binpack/etc/refract-authorized_keys on System
 mkdir -p /private/var/root/.ssh
 if [ -s /binpack/etc/refract-authorized_keys ]; then
     cat /binpack/etc/refract-authorized_keys > /private/var/root/.ssh/authorized_keys
@@ -58,7 +59,7 @@ chown 0:0 /private/var/root /private/var/root/.ssh
 chmod 700 /private/var/root/.ssh
 [ -e /private/var/root/.ssh/authorized_keys ] && chown 0:0 /private/var/root/.ssh/authorized_keys && \
     chmod 600 /private/var/root/.ssh/authorized_keys
-exec /binpack/usr/sbin/dropbear -F -E -s -p 127.0.0.1:44 -S /binpack/bin/bash -r /private/var/dropbear_rsa_host_key
+exec /binpack/usr/sbin/dropbear -F -E @SSH_FLAGS@-p 127.0.0.1:44 -S /binpack/bin/bash -r /private/var/dropbear_rsa_host_key
 """
 
 
@@ -75,9 +76,8 @@ def prepare(ctx):
     if (assets / "loader.app").is_dir():
         shutil.copytree(assets / "loader.app", root / "Applications/loader.app", symlinks=True)
     script = root / "binpack/refract-init.sh"
-    script.write_text(INIT)
+    script.write_text(init_script(ctx, INIT))
     script.chmod(0o755)
-    from patches.device.t7000.ios14.impl.rootfs.checkra1n import install_ssh_key
     install_ssh_key(root, assets)
     (root / "binpack/usr/bin").mkdir(parents=True, exist_ok=True)
     if os.environ.get("REFRACT_JB_INFO") == "1":

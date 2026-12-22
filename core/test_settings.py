@@ -164,7 +164,7 @@ class DeclaredSettingsTests(unittest.TestCase):
                     "trim_spotlight_content", "trim_siri_suggestions", "trim_analytics_submission",
                     "visual_defaults", "reduce_transparency"}
         self.assertTrue(expected <= set(table), expected - set(table))
-        self.assertIs(table["trim_find_my"][0], True)          # ports/j81.py 写了 True
+        self.assertIs(table["trim_find_my"][0], False)         # 精简项默认全关
         self.assertIs(table["visual_defaults"][0], False)
         # 温控、亮度、按键、窗口按钮、后台 GPU 分析等开关由各自的补丁声明，合入后也会出现在这张表里
         if "hardware_buttons" in table:

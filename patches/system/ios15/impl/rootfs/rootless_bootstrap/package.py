@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from core.patch import select
 
 from patches.lib.palera1n_upstream import artifacts as a
+from patches.lib import ssh_access
 from .assets import package_assets
 from . import binding as b
 from patches.lib.palera1n_upstream import macho
@@ -389,6 +390,7 @@ def deploy(ctx, package):
     a.write_json(generated / 'binding.json', identity)
     (generated / 'expected-root').write_text(identity['runtime_root'] + '\n')
     (generated / 'package.identity').write_text(package['fingerprint'] + '\n')
+    (generated / 'ssh-mode').write_text('usb\n' if ssh_access.usb_only(ctx) else 'wifi\n')     # setup-ssh.sh、firstboot.sh 开机读
     session.sh('test ! -L /mnt6/.refract-bootstrap && umask 022 && mkdir -p /mnt6' + BASE +
                ' && /usr/sbin/chown 0:0 /mnt6/.refract-bootstrap && chmod 755 /mnt6/.refract-bootstrap')  # ramdisk umask 0
     session.deploy_path(str(overlay), '/mnt6' + BASE, uid=0, gid=0)

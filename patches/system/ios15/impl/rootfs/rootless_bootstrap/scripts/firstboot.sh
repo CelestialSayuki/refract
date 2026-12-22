@@ -50,8 +50,11 @@ case " $(sysctl -n kern.bootargs 2>/dev/null) " in
     done
     /var/jb/usr/libexec/refract-binpack/bin/launchctl bootstrap system /var/jb/Library/LaunchDaemons || true
     # 上面整目录加载会把上游 com.openssh.sshd（22 端口、所有网卡、可密码登录）也拉起来；
-    # SSH 只走 refract 自己的 127.0.0.1:44 仅密钥任务（setup-ssh.sh），这里再卸掉一次
-    /var/jb/usr/libexec/refract-binpack/bin/launchctl bootout system/com.openssh.sshd 2>/dev/null || true ;;
+    # 开关 ssh_usb_only 打开时 SSH 只走 127.0.0.1:44（setup-ssh.sh），这里再卸掉一次
+    IFS= read -r SSH_MODE < "$BASE/ssh-mode" || SSH_MODE=wifi
+    if [ "$SSH_MODE" = usb ]; then
+        /var/jb/usr/libexec/refract-binpack/bin/launchctl bootout system/com.openssh.sshd 2>/dev/null || true
+    fi ;;
 esac
 
 echo 'refract rootless: firstboot done'

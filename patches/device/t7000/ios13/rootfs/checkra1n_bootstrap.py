@@ -1,4 +1,5 @@
 from core.patch import Patch
+from patches.lib import ssh_access
 from patches.device.t7000.ios13.impl.rootfs.checkra1n import prepare
 
 
@@ -9,6 +10,7 @@ class Checkra1nBootstrap(Patch):
     scope = "version"
     feature = "checkra1n"
     requires = ("rootfs.base_stream",)
+    settings = ssh_access.SETTINGS
     note = "checkra1n Loader 服务、用户态工具与 USB SSH"
 
     def apply(self, ctx, art=None):

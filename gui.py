@@ -103,6 +103,28 @@ def target_features(name):
     return sorted(t.get("features", [])), allf
 
 
+def target_settings(name):
+    """目标里补丁声明的系统设置：{键: 端口默认值}（slots settings 列的就是这些）。"""
+    try:
+        t = load_target(name)
+    except SystemExit:
+        return {}
+    with DISCOVER_LOCK:
+        return {key: value for key, (value, _) in sorted(patchmod.declared_settings(t).items())}
+
+
+def check_settings(version, changes):
+    """网页发来的设置改动：键必须是补丁声明过的，类型要和默认值一致；None 表示回到默认值。"""
+    from core import slots
+    table = target_settings(slots.VERSION_TARGETS[version])
+    for key, value in changes.items():
+        if key not in table:
+            raise ValueError(f"不认识的设置 {key}")
+        if value is not None and type(value) is not type(table[key]):
+            raise ValueError(f"{key} 的值类型不对：{value!r}")
+    return changes
+
+
 class Runner:
     """串行跑阶段，日志进内存缓冲，页面按 offset 拉取。
     串口一直在往里写，缓冲只留最近 KEEP~2*KEEP 行；offset 是绝对行号（base + 下标）。"""
@@ -853,6 +875,12 @@ input:focus-visible+.sw{outline:2px solid var(--amber);outline-offset:2px}
    <p class="hint" data-i18n="jbHint"></p>
    <p class="hint" id="jailbreakwarning" data-i18n="jbPending" hidden></p>
   </section>
+  <section class="dws" id="setsection" aria-labelledby="h-set" hidden>
+   <div class="ph"><h2 id="h-set" data-i18n="setTitle"></h2></div>
+   <div id="settings"></div>
+   <p class="hint" data-i18n="setHint"></p>
+   <p class="hint" id="setpending" data-i18n="setPending" hidden></p>
+  </section>
   <section class="dws" aria-labelledby="h-risk">
    <div class="ph"><h2 id="h-risk" data-i18n="risk"></h2></div>
    <label class="optrow"><span><b>allow-manual</b><em data-i18n="manualDesc"></em></span><input type="checkbox" role="switch" id="manual" autocomplete="off"><span class="sw"></span></label>
@@ -916,7 +944,7 @@ const I18N={
   combos:"一键组合",console:"控制台",copy:"复制",copied:"已复制",copyFail:"复制失败",clear:"清屏",clearTitle:"只清空显示，不影响后端缓冲",jump:"回到底部",logEmpty:"暂无输出",logTs:"串口时间戳",
   openOpts:"打开选项",options:"选项",close:"关闭",restore:"恢复默认",selectAll:"全选",featNone:"未选功能，只构建基础层。",featHint:"构建和安装时生效，依赖自动补齐。",
   jbMode:"palera1n 布局",jbRootless:"rootless（推荐）",jbRootful:"rootful",jbHint:"iOS 15 起可用，切换后要重建启动包和 bootstrap。",jbPending:"这个目标还没有 rootful 后端，只能演练。",
-  risk:"放宽检查",manualDesc:"执行标记为 manual 的 patch",recreateDataB:"自动重建 DataB",recreateDataBDesc:"清理失败时只重建 s5/DataB（会清空该卷）",noid:"不校验设备身份",noidDesc:"boot 时跳过身份检查",input:"输入与覆盖",dp:"Data 加密",dpDefaultEnc:"清单默认",ipswPh:"已导入 DMG 时可留空",bootargs:"boot-args",bootargsPh:"留空用清单默认",bootargsHint:"默认：{d}。rd= 自动添加；-v 滚屏日志，serial=3 串口输出。",
+  setTitle:"系统设置",setHint:"每个系统单独记住。已装的系统改了以后，要重跑 patch-rootfs 再 build 才在设备上生效，不用重装。",setPending:"有改动还没写到设备：重跑 patch-rootfs，再 build。",risk:"放宽检查",manualDesc:"执行标记为 manual 的 patch",recreateDataB:"自动重建 DataB",recreateDataBDesc:"清理失败时只重建 s5/DataB（会清空该卷）",noid:"不校验设备身份",noidDesc:"boot 时跳过身份检查",input:"输入与覆盖",dp:"Data 加密",dpDefaultEnc:"清单默认",ipswPh:"已导入 DMG 时可留空",bootargs:"boot-args",bootargsPh:"留空用清单默认",bootargsHint:"默认：{d}。rd= 自动添加；-v 滚屏日志，serial=3 串口输出。",
   cancel:"取消",confirm:"确认执行",modified:"改",
   "tag.sudo":"写盘 · sudo","tag.edit":"写设备","tag.must":"刷机后必做","tag.opt":"可选",
   "result.run":"运行中","result.ok":"成功","result.dry":"演练通过（未实际执行）","result.fail":"失败","result.stop":"已停止","result.none":"本次未运行",
@@ -950,7 +978,7 @@ const I18N={
   combos:"Combos",console:"Console",copy:"Copy",copied:"Copied",copyFail:"Copy failed",clear:"Clear",clearTitle:"Clears the display only, not the server buffer",jump:"Back to bottom",logEmpty:"No output yet",logTs:"Serial timestamps",
   openOpts:"Open options",options:"Options",close:"Close",restore:"Restore defaults",selectAll:"Select all",featNone:"No features selected; base layer only.",featHint:"Used when building and installing; dependencies are added automatically.",
   jbMode:"palera1n layout",jbRootless:"rootless (recommended)",jbRootful:"rootful",jbHint:"iOS 15 and later. Switching requires rebuilding the boot files and bootstrap.",jbPending:"No rootful backend for this target yet; dry run only.",
-  risk:"Relaxed checks",manualDesc:"Run patches marked as manual",recreateDataB:"Recreate DataB",recreateDataBDesc:"If cleanup fails, recreate only s5/DataB (erases it)",noid:"Skip device identity check",noidDesc:"Skips the identity check during boot",input:"Inputs and overrides",dp:"Data encryption",dpDefaultEnc:"Manifest default",ipswPh:"Optional if the DMG is already imported",bootargs:"boot-args",bootargsPh:"Leave empty for the manifest default",bootargsHint:"Default: {d}. rd= is added automatically; -v for verbose, serial=3 for serial output.",
+  setTitle:"System settings",setHint:"Remembered per system. On an installed system, rerun patch-rootfs and then build to apply changes; no reinstall needed.",setPending:"Changes not on the device yet: rerun patch-rootfs, then build.",risk:"Relaxed checks",manualDesc:"Run patches marked as manual",recreateDataB:"Recreate DataB",recreateDataBDesc:"If cleanup fails, recreate only s5/DataB (erases it)",noid:"Skip device identity check",noidDesc:"Skips the identity check during boot",input:"Inputs and overrides",dp:"Data encryption",dpDefaultEnc:"Manifest default",ipswPh:"Optional if the DMG is already imported",bootargs:"boot-args",bootargsPh:"Leave empty for the manifest default",bootargsHint:"Default: {d}. rd= is added automatically; -v for verbose, serial=3 for serial output.",
   cancel:"Cancel",confirm:"Run",modified:"edited",
   "tag.sudo":"Writes · sudo","tag.edit":"Writes device","tag.must":"Required after restore","tag.opt":"Optional",
   "result.run":"Running","result.ok":"Succeeded","result.dry":"Dry run passed (nothing executed)","result.fail":"Failed","result.stop":"Stopped","result.none":"Not run this session",
@@ -984,7 +1012,7 @@ const I18N={
   combos:"一鍵組合",console:"主控台",copy:"複製",copied:"已複製",copyFail:"複製失敗",clear:"清除",clearTitle:"只清除顯示，不影響後端緩衝",jump:"回到底部",logEmpty:"暫無輸出",logTs:"序列埠時間戳",
   openOpts:"開啟選項",options:"選項",close:"關閉",restore:"恢復預設",selectAll:"全選",featNone:"未選功能，只建置基礎層。",featHint:"建置和安裝時生效，相依項目自動補齊。",
   jbMode:"palera1n 佈局",jbRootless:"rootless（建議）",jbRootful:"rootful",jbHint:"iOS 15 起可用，切換後要重建啟動包和 bootstrap。",jbPending:"這個目標還沒有 rootful 後端，只能演練。",
-  risk:"放寬檢查",manualDesc:"執行標記為 manual 的 patch",recreateDataB:"自動重建 DataB",recreateDataBDesc:"清理失敗時只重建 s5/DataB（會清空該卷）",noid:"不驗證裝置身分",noidDesc:"boot 時略過身分檢查",input:"輸入與覆蓋",dp:"Data 加密",dpDefaultEnc:"清單預設",ipswPh:"已匯入 DMG 時可留空",bootargs:"boot-args",bootargsPh:"留空使用清單預設",bootargsHint:"預設：{d}。rd= 自動加上；-v 捲動日誌，serial=3 序列埠輸出。",
+  setTitle:"系統設定",setHint:"每個系統分別記住。已安裝的系統修改後，要重跑 patch-rootfs 再 build 才會在裝置上生效，不用重裝。",setPending:"有變更還沒寫到裝置：重跑 patch-rootfs，再 build。",risk:"放寬檢查",manualDesc:"執行標記為 manual 的 patch",recreateDataB:"自動重建 DataB",recreateDataBDesc:"清理失敗時只重建 s5/DataB（會清空該卷）",noid:"不驗證裝置身分",noidDesc:"boot 時略過身分檢查",input:"輸入與覆蓋",dp:"Data 加密",dpDefaultEnc:"清單預設",ipswPh:"已匯入 DMG 時可留空",bootargs:"boot-args",bootargsPh:"留空使用清單預設",bootargsHint:"預設：{d}。rd= 自動加上；-v 捲動日誌，serial=3 序列埠輸出。",
   cancel:"取消",confirm:"確認執行",modified:"改",
   "tag.sudo":"寫入磁碟 · sudo","tag.edit":"寫入裝置","tag.must":"刷機後必做","tag.opt":"選用",
   "result.run":"執行中","result.ok":"成功","result.dry":"演練通過（未實際執行）","result.fail":"失敗","result.stop":"已停止","result.none":"本次未執行",
@@ -1018,7 +1046,7 @@ const I18N={
   combos:"ワンクリック",console:"コンソール",copy:"コピー",copied:"コピーしました",copyFail:"コピー失敗",clear:"クリア",clearTitle:"表示のみクリアし、サーバーのバッファには影響しません",jump:"一番下へ",logEmpty:"まだ出力はありません",logTs:"シリアルのタイムスタンプ",
   openOpts:"オプションを開く",options:"オプション",close:"閉じる",restore:"デフォルトに戻す",selectAll:"すべて選択",featNone:"機能が未選択です。ベース層のみビルドします。",featHint:"ビルドとインストール時に適用され、依存関係は自動で追加されます。",
   jbMode:"palera1n レイアウト",jbRootless:"rootless（推奨）",jbRootful:"rootful",jbHint:"iOS 15 以降で使えます。切り替えたら起動ファイルと bootstrap を再ビルドします。",jbPending:"このターゲットには rootful バックエンドがまだないため、ドライランのみです。",
-  risk:"チェックの緩和",manualDesc:"manual と指定された patch を実行",recreateDataB:"DataB を自動再作成",recreateDataBDesc:"クリーンアップ失敗時に s5/DataB のみ再作成（内容は消去）",noid:"デバイス ID を検証しない",noidDesc:"boot 時に ID チェックをスキップ",input:"入力と上書き",dp:"Data 暗号化",dpDefaultEnc:"マニフェスト既定",ipswPh:"DMG をインポート済みなら空欄可",bootargs:"boot-args",bootargsPh:"空欄でマニフェスト既定を使用",bootargsHint:"既定：{d}。rd= は自動で付きます。-v で詳細ログ、serial=3 でシリアル出力。",
+  setTitle:"システム設定",setHint:"システムごとに保存されます。インストール済みのシステムでは、patch-rootfs と build を再実行すると反映されます。再インストールは不要です。",setPending:"未反映の変更があります：patch-rootfs と build を再実行してください。",risk:"チェックの緩和",manualDesc:"manual と指定された patch を実行",recreateDataB:"DataB を自動再作成",recreateDataBDesc:"クリーンアップ失敗時に s5/DataB のみ再作成（内容は消去）",noid:"デバイス ID を検証しない",noidDesc:"boot 時に ID チェックをスキップ",input:"入力と上書き",dp:"Data 暗号化",dpDefaultEnc:"マニフェスト既定",ipswPh:"DMG をインポート済みなら空欄可",bootargs:"boot-args",bootargsPh:"空欄でマニフェスト既定を使用",bootargsHint:"既定：{d}。rd= は自動で付きます。-v で詳細ログ、serial=3 でシリアル出力。",
   cancel:"キャンセル",confirm:"実行する",modified:"変更",
   "tag.sudo":"書き込み · sudo","tag.edit":"デバイス書き込み","tag.must":"復元後に必須","tag.opt":"任意",
   "result.run":"実行中","result.ok":"成功","result.dry":"ドライラン成功（実行なし）","result.fail":"失敗","result.stop":"停止しました","result.none":"今回は未実行",
@@ -1058,6 +1086,81 @@ function detectLang(){
  }
  return 'en';
 }
+// 系统设置的名称与说明；键同各补丁声明的 settings
+const SETTINGS_I18N={
+ "zh-CN":{
+  ssh_usb_only:["SSH 仅限 USB", "只能插 USB 用密钥登录。关闭时沿用原来的方式：iOS 15 / 16 可经 Wi-Fi 用 alpine 登录，macOS 可经 Wi-Fi 用密钥登录"],
+  trim_software_update:["禁止系统更新", "关闭自动更新并屏蔽更新服务器。本移植只支持 12.6，更新后可能无法启动，建议打开"],
+  trim_find_my:["停用查找我的 Mac", "停掉相关后台服务，查找功能不可用"],
+  trim_classroom_screentime:["停用课堂与屏幕使用时间", "停掉相关后台服务"],
+  trim_tips_gamecenter:["停用提示与 Game Center", "停掉相关后台服务，蓝牙手柄不受影响"],
+  trim_spotlight_content:["聚焦不索引个人文件", "搜不到用户文件夹里的内容，应用和系统设置照常能搜"],
+  trim_siri_suggestions:["停用 Siri 与建议", "停掉 Siri 和建议类后台服务，听写不受影响"],
+  trim_analytics_submission:["不提交诊断数据", "不向 Apple 发送分析数据，本机日志照常保存"],
+  visual_defaults:["新用户使用纯色墙纸", "首次登录时设置一次，之后可以自己改"],
+  reduce_transparency:["新用户减少透明度", "首次登录时打开，程序坞和菜单栏不再有毛玻璃效果"],
+  brightness_floor:["保留最低亮度", "亮度滑块拉到底时不会全黑"],
+  auto_brightness:["按环境光调节亮度", "macOS 自带的自动亮度不起作用时再打开"],
+  hardware_buttons:["Home 键与电源键", "Home 键显示桌面、调度中心、启动台；电源键锁屏睡眠、长按关机"],
+  window_button_targets:["放大窗口按钮触摸范围", "更容易点中关闭、最小化和缩放按钮"],
+  disable_background_gpu_analysis:["停用照片后台分析", "避免后台分析卡死 GPU；照片的人物、场景识别不可用"],
+  ios_thermalmonitord:["使用 iPadOS 温控", "目前缺少依赖，打开也不会安装"],
+ },
+ "en":{
+  ssh_usb_only:["SSH over USB only", "Key login over USB only. When off, the usual access applies: Wi-Fi with password alpine on iOS 15 / 16, Wi-Fi with a key on macOS"],
+  trim_software_update:["Block software updates", "Turns off automatic updates and blocks the update servers. Only 12.6 is supported and updating may leave the system unbootable, so turning this on is recommended"],
+  trim_find_my:["Disable Find My Mac", "Stops its background services; Find My Mac will not work"],
+  trim_classroom_screentime:["Disable Classroom and Screen Time", "Stops their background services"],
+  trim_tips_gamecenter:["Disable Tips and Game Center", "Stops their background services; Bluetooth controllers still work"],
+  trim_spotlight_content:["Keep personal files out of Spotlight", "User folders are not searchable; apps and settings still are"],
+  trim_siri_suggestions:["Disable Siri and suggestions", "Stops Siri and suggestion services; dictation still works"],
+  trim_analytics_submission:["Do not send analytics", "No analytics are sent to Apple; local logs are kept"],
+  visual_defaults:["Plain wallpaper for new users", "Set once at first login; can be changed later"],
+  reduce_transparency:["Reduce transparency for new users", "Turned on at first login; the Dock and menu bar lose their blur"],
+  brightness_floor:["Keep a minimum brightness", "The screen never goes fully dark at the bottom of the slider"],
+  auto_brightness:["Adjust brightness to ambient light", "Use only if the built-in macOS auto-brightness does not work"],
+  hardware_buttons:["Home and power buttons", "Home: desktop, Mission Control, Launchpad. Power: lock and sleep, hold to shut down"],
+  window_button_targets:["Larger touch targets for window buttons", "Makes close, minimize and zoom easier to tap"],
+  disable_background_gpu_analysis:["Disable background photo analysis", "Avoids GPU hangs; people and scene recognition in Photos will not work"],
+  ios_thermalmonitord:["Use iPadOS thermal control", "Currently has no effect: required frameworks are missing"],
+ },
+ "zh-TW":{
+  ssh_usb_only:["SSH 僅限 USB", "只能插 USB 用金鑰登入。關閉時沿用原來的方式：iOS 15 / 16 可經 Wi-Fi 用 alpine 登入，macOS 可經 Wi-Fi 用金鑰登入"],
+  trim_software_update:["禁止系統更新", "關閉自動更新並封鎖更新伺服器。本移植只支援 12.6，更新後可能無法開機，建議開啟"],
+  trim_find_my:["停用尋找我的 Mac", "停止相關背景服務，尋找功能無法使用"],
+  trim_classroom_screentime:["停用課堂與螢幕使用時間", "停止相關背景服務"],
+  trim_tips_gamecenter:["停用提示與 Game Center", "停止相關背景服務，藍牙手把不受影響"],
+  trim_spotlight_content:["Spotlight 不索引個人檔案", "搜尋不到使用者檔案夾裡的內容，App 與系統設定照常可搜尋"],
+  trim_siri_suggestions:["停用 Siri 與建議", "停止 Siri 與建議類背景服務，聽寫不受影響"],
+  trim_analytics_submission:["不提交診斷資料", "不向 Apple 傳送分析資料，本機記錄照常保存"],
+  visual_defaults:["新使用者使用純色背景圖片", "首次登入時設定一次，之後可以自行更改"],
+  reduce_transparency:["新使用者減少透明度", "首次登入時開啟，Dock 與選單列不再有毛玻璃效果"],
+  brightness_floor:["保留最低亮度", "亮度滑桿拉到底時不會全黑"],
+  auto_brightness:["依環境光調整亮度", "macOS 內建的自動亮度沒有作用時再開啟"],
+  hardware_buttons:["主畫面按鈕與電源按鈕", "主畫面按鈕：顯示桌面、指揮中心、啟動台；電源按鈕：鎖定並睡眠，長按關機"],
+  window_button_targets:["放大視窗按鈕觸控範圍", "更容易點中關閉、縮到最小與縮放按鈕"],
+  disable_background_gpu_analysis:["停用照片背景分析", "避免背景分析造成 GPU 當機；照片的人物、場景辨識無法使用"],
+  ios_thermalmonitord:["使用 iPadOS 溫控", "目前缺少相依元件，開啟也不會安裝"],
+ },
+ "ja":{
+  ssh_usb_only:["SSH を USB のみに制限", "USB 接続で鍵認証のみ。オフの場合は従来どおり（iOS 15 / 16 は Wi-Fi から alpine、macOS は Wi-Fi から鍵でログイン可能）"],
+  trim_software_update:["ソフトウェアアップデートを禁止", "自動アップデートをオフにし、アップデートサーバーを遮断します。対応は 12.6 のみで、更新すると起動できなくなる恐れがあるため、オンを推奨します"],
+  trim_find_my:["「Mac を探す」を無効化", "関連サービスを停止します。「Mac を探す」は使えなくなります"],
+  trim_classroom_screentime:["クラスルームとスクリーンタイムを無効化", "関連サービスを停止します"],
+  trim_tips_gamecenter:["ヒントと Game Center を無効化", "関連サービスを停止します。Bluetooth コントローラは引き続き使えます"],
+  trim_spotlight_content:["個人ファイルを Spotlight の対象外にする", "ユーザフォルダは検索できなくなります。アプリと設定は検索できます"],
+  trim_siri_suggestions:["Siri と提案を無効化", "Siri と提案のサービスを停止します。音声入力は使えます"],
+  trim_analytics_submission:["解析データを送信しない", "Apple に解析データを送信しません。ローカルのログは残ります"],
+  visual_defaults:["新規ユーザの壁紙を単色にする", "初回ログイン時に一度だけ設定します。後から変更できます"],
+  reduce_transparency:["新規ユーザの透明度を下げる", "初回ログイン時にオンになり、Dock とメニューバーのぼかしがなくなります"],
+  brightness_floor:["最低輝度を確保", "スライダを一番下にしても真っ暗になりません"],
+  auto_brightness:["環境光に合わせて輝度を調整", "macOS 標準の自動調整が働かない場合にのみ使います"],
+  hardware_buttons:["ホームボタンと電源ボタン", "ホーム：デスクトップ、Mission Control、Launchpad。電源：ロックとスリープ、長押しでシステム終了"],
+  window_button_targets:["ウインドウボタンのタッチ範囲を拡大", "閉じる、しまう、拡大のボタンを押しやすくします"],
+  disable_background_gpu_analysis:["写真のバックグラウンド解析を無効化", "GPU の停止を防ぎます。写真の人物・シーン認識は使えません"],
+  ios_thermalmonitord:["iPadOS の温度制御を使う", "必要なフレームワークがないため、現在は効果がありません"],
+ },
+};
 let lang=detectLang();
 function t(key,vars){
  const s=I18N[lang][key]??I18N['zh-CN'][key]??key;
@@ -1091,6 +1194,8 @@ const META={
 // 作用于某个系统的阶段（带 --system）；新建系统要先在卡片上确认分区
 const SYSTEM_STAGES=new Set(['volumes','rootfs','patch-rootfs','install','all','build','boot']);
 let pendingRun=null;   // 读完设备分区后要回到的阶段 {stage}
+let settingDefaults={};    // 当前目标的系统设置 {键: 默认值}
+const draftSettings={};    // 还没建记录的新系统：目标 → {键: 值}
 let VS=null;           // /api/slots：系统、分区、设备
 let pendingSelect=null;
 const FEATURE_STAGES=new Set(['build','boot','patch-rootfs','install','all','list']);
@@ -1413,7 +1518,8 @@ $('allocName').addEventListener('change',async()=>{
 });
 function draftConfig(){
  return {features:selectedFeats(),jailbreak_mode:selectedJailbreakMode()||null,
-  data_protection:$('allocDp').value,bootargs:bootargsValue()};
+  data_protection:$('allocDp').value,bootargs:bootargsValue(),
+  ...(Object.keys(settingOverrides()).length?{settings:{...settingOverrides()}}:{})};
 }
 async function createDraft(){
  const sys=+$('allocSys').value,data=+$('allocData').value;
@@ -1728,6 +1834,7 @@ function renderFlags(){
  const rec=curRecord();
  if(rec)flags.push([curSystem()+' · s'+rec.system+'/s'+rec.data+' · '+rec.config.data_protection,rec.config.data_protection==='none'?'risk':'info']);
  if(bootargsValue())flags.push(['boot-args','info']);
+ if(settingValue('ssh_usb_only'))flags.push([settingText('ssh_usb_only')[0],'info']);
  if($('n66ipsw').value.trim())flags.push(['N66 IPSW','info']);
  if($('j96ipsw').value.trim())flags.push(['J96 IPSW','info']);
  $('flags').replaceChildren(...flags.map(([t,c])=>h('span',{class:'flag '+c},t)));
@@ -1759,7 +1866,39 @@ async function loadFeats(){
  }));
  if(!names.length)setFeatMsg('feat.none');
  featsReady=true;
+ settingDefaults=d.settings||{};
+ renderSettings();
  refreshFeats();render();
+}
+// 系统设置：补丁声明的开关（slots settings）。已有系统改了直接记进它的记录，新系统随创建提交
+function settingOverrides(){const r=curRecord();return r?r.config.settings||{}:draftSettings[curTarget()]||{}}
+function settingValue(k){const o=settingOverrides();return k in o?o[k]:settingDefaults[k]}
+function settingText(k){return (SETTINGS_I18N[lang]||SETTINGS_I18N.en)[k]||[k,'']}
+function renderSettings(){
+ const keys=Object.keys(settingDefaults).filter(k=>typeof settingDefaults[k]==='boolean')
+  .sort((a,b)=>(b==='ssh_usb_only')-(a==='ssh_usb_only')||a.localeCompare(b));
+ $('setsection').hidden=!keys.length;
+ $('settings').replaceChildren(...keys.map(k=>{
+  const [name,desc]=settingText(k);
+  const input=h('input',{type:'checkbox',role:'switch',autocomplete:'off',onchange:()=>saveSetting(k,input)});
+  input.checked=!!settingValue(k);
+  return h('label',{class:'optrow'},h('span',null,h('b',null,name),h('em',null,desc)),input,h('span',{class:'sw'}));
+ }));
+ $('setpending').hidden=!(curRecord()||{}).settings_pending_rootfs;
+}
+async function saveSetting(k,input){
+ const value=input.checked===settingDefaults[k]?null:input.checked,sid=curSystem(),target=curTarget();
+ if(!sid){
+  const d=draftSettings[target]=draftSettings[target]||{};
+  if(value===null)delete d[k];else d[k]=value;
+  renderFlags();return;
+ }
+ let error='';
+ try{const r=await j('/api/systems/update',post({id:sid,settings:{[k]:value}}));if(!r.ok)error=r.error||''}
+ catch(e){error=e.message}
+ if(error)notice('notice.req',{msg:error});
+ await vload();
+ if(curSystem()===sid)renderSettings();
 }
 async function loadTargets(){
  await vload();
@@ -2163,7 +2302,7 @@ $('lang').addEventListener('change',e=>{
  try{localStorage.setItem('refract-lang',lang)}catch(err){}
  applyStatic();mkStages();applyTheme();
  if(featMsg)$('feats').textContent=t(featMsg);
- refreshFeats();renderFlags();renderLogMeta();renderNotice();render();
+ refreshFeats();renderSettings();renderFlags();renderLogMeta();renderNotice();render();
  applyVol();if(VS)fillSystems();allocKey='';vrender();renderVolSummary();render();
 });
 /* ---------- 主题：自动（跟随系统）→ 浅色 → 深色 ---------- */
@@ -2250,6 +2389,8 @@ def systems_new(body):
     try:
         version = str(body.get("version", ""))
         config = {**slots.default_config(version), **(body.get("config") or {})}
+        if config.get("settings"):
+            check_settings(version, config["settings"])
 
         def apply(state):
             new, holder["id"] = slots.new_system(state, version, int(body["system"]), int(body["data"]), config,
@@ -2267,6 +2408,10 @@ def systems_update(body):
     from core.slots_cli import state_path
     sid = body.get("id", "")
     try:
+        settings = body.get("settings") or {}
+        if settings:
+            check_settings(slots.get_system(slots.load_state(state_path()), sid)["version"], settings)
+
         def apply(state):
             if "system" in body and "data" in body:
                 if slots.current_identification(state) is None:
@@ -2274,6 +2419,8 @@ def systems_update(body):
                 state = slots.set_slices(state, sid, int(body["system"]), int(body["data"]))
             if body.get("config"):
                 state = slots.set_config(state, sid, body["config"])
+            if settings:
+                state = slots.set_settings(state, sid, settings)
             if "name" in body:
                 if slots.may_be_on_device(state, sid):
                     raise slots.SlotError("设备上已有它的卷，到「系统与分区」里改名（会进 ramdisk 一起改卷名）")
@@ -2435,7 +2582,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/features":
             t = parse_qs(u.query).get("target", ["n56-ios13"])[0]
             sel, allf = target_features(t)
-            return self._send(200, {"sel": sel, "all": allf, "jailbreak": jailbreak_metadata(load_target(t))})
+            return self._send(200, {"sel": sel, "all": allf, "settings": target_settings(t), "jailbreak": jailbreak_metadata(load_target(t))})
         if u.path == "/api/log":
             off = int(parse_qs(u.query).get("off", ["0"])[0])
             lines, total = RUNNER.since(off)

@@ -7,7 +7,7 @@ donors/checkra1n（由 tools/fetch_checkra1n.py 或 tools/setup.py 提取）。
   1. 加载 checkra1nd（Loader），
   2. 若存在 /.refract-cydia-pending（rootfs.cydia 留下）则运行 firmware.sh、完成 Cydia dpkg 配置并注册图标，
   3. 首次开机注册 checkra1n Loader 图标（标记 /private/var/.refract-loader-registered），
-  4. 生成 dropbear RSA 主机密钥并在 127.0.0.1:44 启动 dropbear SSH（`-s`：只认密钥，不接受密码）。
+  4. 生成 dropbear RSA 主机密钥并在 127.0.0.1:44 启动 dropbear SSH（开关 ssh_usb_only 打开时带 `-s`：只认密钥）。
 iproxy 把主机端口转发到设备端口 44，就可以 SSH 进越狱环境：
   iproxy 2244 44；ssh -i state/<设备>/checkra1n-ssh/id_<alg> -p 2244 root@127.0.0.1
 客户端密钥对在主机 state/<设备>/checkra1n-ssh/ 生成一次（私钥不进设备）；公钥放在 System 的
@@ -24,6 +24,7 @@ from core import iosbuild
 from core import target
 from core.context import REPO
 from core.tools import run
+from patches.lib import ssh_access
 
 LABEL = "com.refract.checkra1n"
 DAEMON = f"/System/Library/LaunchDaemons/{LABEL}.plist"
@@ -69,7 +70,7 @@ fi
 if [ ! -s /private/var/dropbear_rsa_host_key ]; then
     /binpack/usr/bin/dropbearkey -t rsa -f /private/var/dropbear_rsa_host_key || exit 1
 fi
-# root 只用密钥登录（dropbear -s）：公钥来自 System 上的 /binpack/etc/refract-authorized_keys
+# root 公钥（开关 ssh_usb_only 打开时 dropbear 带 -s，只认密钥）：来自 System 上的 /binpack/etc/refract-authorized_keys
 mkdir -p /private/var/root/.ssh
 if [ -s /binpack/etc/refract-authorized_keys ]; then
     cat /binpack/etc/refract-authorized_keys > /private/var/root/.ssh/authorized_keys
@@ -78,8 +79,13 @@ chown 0:0 /private/var/root /private/var/root/.ssh
 chmod 700 /private/var/root/.ssh
 [ -e /private/var/root/.ssh/authorized_keys ] && chown 0:0 /private/var/root/.ssh/authorized_keys && \
     chmod 600 /private/var/root/.ssh/authorized_keys
-exec /binpack/usr/sbin/dropbear -F -E -s -p 127.0.0.1:44 -S /binpack/bin/bash -r /private/var/dropbear_rsa_host_key
+exec /binpack/usr/sbin/dropbear -F -E @SSH_FLAGS@-p 127.0.0.1:44 -S /binpack/bin/bash -r /private/var/dropbear_rsa_host_key
 """
+
+
+def init_script(ctx, template=INIT):
+    """开机脚本；ssh_usb_only 打开时 dropbear 只认密钥。"""
+    return template.replace("@SSH_FLAGS@", "-s " if ssh_access.usb_only(ctx) else "")
 
 
 def _build_helper(name, helper, entitlements=None):
@@ -138,7 +144,7 @@ def prepare(ctx):
     if (assets / "loader.app").is_dir():
         shutil.copytree(assets / "loader.app", root / "Applications/loader.app", symlinks=True)
     script = root / "binpack/refract-init.sh"
-    script.write_text(INIT)
+    script.write_text(init_script(ctx))
     script.chmod(0o755)
     install_ssh_key(root, assets)
     if os.environ.get("REFRACT_JB_INFO") == "1":

@@ -1,5 +1,6 @@
 """Explicit opt-in iOS15 rootless staging, only after main's Data initialization."""
 from core.patch import Patch
+from patches.lib import ssh_access
 from patches.system.ios15.impl.rootfs.rootless_bootstrap import package as impl
 
 
@@ -11,6 +12,7 @@ class RootlessBootstrap(Patch):
     scope = 'version'
     checkpoint_version = 'runtime-native-nosuid-v2'
     manual = False
+    settings = ssh_access.SETTINGS
     requires = ('rootfs.finish', 'rootfs.launchd_cache')
     after = ('rootfs.finish', 'rootfs.launchd_cache')
     note = '完整官方 CF1800 bootstrap + arm64工具；TC/UUID绑定后、finish之后分阶段部署，安装授权后基础首启'

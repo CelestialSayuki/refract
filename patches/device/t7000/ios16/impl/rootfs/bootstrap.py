@@ -1,7 +1,7 @@
 """iOS 16 palera1n rootless bootstrap 部署（只动 Data16）。
 
 把 procursus bootstrap-ssh 解到 Data16 的 jb/（/var/jb ← /private/var/jb），生成本机 SSH 密钥对
-（私钥 state/<设备>/ios16-ssh/id_ed25519；设备上 sshd 只听 127.0.0.1:44、只认密钥，USB 用 iproxy 2244 44），
+（私钥 state/<设备>/ios16-ssh/id_ed25519；登录方式由开关 ssh_usb_only 决定，见 patches/lib/ssh_access.py），
 写入开机初始化脚本（每次开机经 /usr/libexec/refract-paleinfo 从内核导出 paleinfo）。System16 的 launchd.plist 由 launchd_cache 注入开机任务。
 """
 import io
@@ -13,13 +13,14 @@ from pathlib import Path
 
 from core import target
 from patches.device.t7000.ios16.impl.rootfs.common import OUT, REPO, put
+from patches.lib import ssh_access
 
 DOWNLOADS = REPO / "ipsw/cache/ios15-rootless"
 BOOTSTRAP_TAR = DOWNLOADS / "bootstrap-ssh-iphoneos-arm64.tar.zst"
 KEYDIR = Path(target.state_dir()) / "ios16-ssh"
 OFFLINE_DEBS = ("dhinakg-keyring_2023.04.02_all.deb", "libkrw0-tfp0_1.1.1_iphoneos-arm64.deb",
                 "libxo0_1.4.0_iphoneos-arm64.deb")
-# SSH：refract 自己的 sshd 任务，只听 127.0.0.1:44、只认公钥（照 15 rootful 的 dropbear :44）。
+# ssh_usb_only 打开时用的 sshd 任务：只听 127.0.0.1:44、只认公钥（照 15 rootful 的 dropbear :44）。
 # 上游 com.openssh.sshd（22、所有网卡、可密码）在 bootstrap-init.sh 里停用。
 SSH_LABEL = "com.refract.ios16.sshd"
 SSH_PLIST = "/var/jb/.refract/sshd.plist"
@@ -91,8 +92,8 @@ def _ensure_keys():
     return private, private.with_suffix(".pub")
 
 
-def _bootstrap_init_sh(pubkey_text):
-    return """\
+def _bootstrap_init_sh(pubkey_text, usb_only):
+    return ("""\
 #!/var/jb/bin/sh
 # refract iOS 16 rootless 首次启动初始化——由 com.refract.ios16.bootstrap LaunchDaemon 调用
 set -u
@@ -125,7 +126,7 @@ fi
 mkdir -p /var/jb/var/empty /var/jb/var/run /var/jb/var/log
 chmod 0755 /var/jb/var/empty
 
-# SSH 主机密钥（原本由 com.openssh.sshd 的 sshd-keygen-wrapper 生成；该任务已停用，见下）
+# SSH 主机密钥
 /var/jb/usr/bin/ssh-keygen -A
 
 # root 授权密钥（每次确保最新）。对应私钥在主机 state/<设备>/ios16-ssh/id_ed25519
@@ -141,29 +142,46 @@ if ! /var/jb/usr/bin/grep -q '^sshd:' /var/jb/etc/master.passwd 2>/dev/null; the
     /var/jb/usr/sbin/pwd_mkdb -p /var/jb/etc/master.passwd
 fi
 
-# root 不留已知口令：写入 13 位随机 crypt 字符（不对应任何可知密码，等同 15 rootful 的随机口令）。
-# 旧版装过的 alpine（/smx7MYTQIi2M）在这里换掉一次
-if [ ! -f /var/jb/.refract/ssh-account-hardened ] || /var/jb/usr/bin/grep -q '^root:/smx7MYTQIi2M:' /var/jb/etc/master.passwd; then
-    pwhash=$(LC_ALL=C /var/jb/usr/bin/tr -dc 'A-Za-z0-9./' < /dev/urandom | /var/jb/usr/bin/head -c 13)
-    [ "${#pwhash}" -eq 13 ] || pwhash='*'
-    /var/jb/usr/bin/sed -i "s|^root:[^:]*:|root:$pwhash:|" /var/jb/etc/master.passwd
-    unset pwhash
-    /var/jb/usr/sbin/pwd_mkdb -p /var/jb/etc/master.passwd
-    mkdir -p /var/jb/.refract && : > /var/jb/.refract/ssh-account-hardened
-fi
-
-# SSH：只听 127.0.0.1:44、只认密钥（照 15 rootful）。上游 com.openssh.sshd 在 22 端口听所有网卡、
-# 允许密码登录，停用并卸掉；主机经 USB 登录：iproxy 2244 44，再
-# ssh -i state/<设备>/ios16-ssh/id_ed25519 -p 2244 root@127.0.0.1
-/var/jb/usr/bin/launchctl disable system/com.openssh.sshd 2>/dev/null || true
-/var/jb/usr/bin/launchctl bootout system/com.openssh.sshd 2>/dev/null || true
-if ! /var/jb/usr/bin/launchctl print system/""" + SSH_LABEL + """ >/dev/null 2>&1; then
-    echo 'refract ios16: loading loopback sshd'
-    /var/jb/usr/bin/launchctl bootstrap system """ + SSH_PLIST + """
-fi
-# 包升级会在本次开机期间把上游 sshd 重新拉起来，由守护任务再停掉
-if ! /var/jb/usr/bin/launchctl print system/""" + GUARD_LABEL + """ >/dev/null 2>&1; then
-    /var/jb/usr/bin/launchctl bootstrap system """ + GUARD_PLIST + """ 2>/dev/null || true
+# SSH 登录方式（开关 ssh_usb_only，见 patches/lib/ssh_access.py）
+SSH_USB_ONLY=@SSH_USB_ONLY@
+LC=/var/jb/usr/bin/launchctl
+mkdir -p /var/jb/.refract
+if [ "$SSH_USB_ONLY" = 1 ]; then
+    # root 不留已知口令：写入 13 位随机 crypt 字符（不对应任何可知密码，等同 15 rootful 的随机口令）。
+    # 装过 alpine（/smx7MYTQIi2M）的在这里换掉
+    if [ ! -f /var/jb/.refract/ssh-account-hardened ] || /var/jb/usr/bin/grep -q '^root:/smx7MYTQIi2M:' /var/jb/etc/master.passwd; then
+        pwhash=$(LC_ALL=C /var/jb/usr/bin/tr -dc 'A-Za-z0-9./' < /dev/urandom | /var/jb/usr/bin/head -c 13)
+        [ "${#pwhash}" -eq 13 ] || pwhash='*'
+        /var/jb/usr/bin/sed -i "s|^root:[^:]*:|root:$pwhash:|" /var/jb/etc/master.passwd
+        unset pwhash
+        /var/jb/usr/sbin/pwd_mkdb -p /var/jb/etc/master.passwd
+        : > /var/jb/.refract/ssh-account-hardened
+    fi
+    # 只听 127.0.0.1:44、只认密钥（照 15 rootful）。上游 com.openssh.sshd 在 22 端口听所有网卡、允许密码登录，
+    # 停用并卸掉；主机经 USB 登录：iproxy 2244 44，再 ssh -i state/<设备>/ios16-ssh/id_ed25519 -p 2244 root@127.0.0.1
+    "$LC" disable system/com.openssh.sshd 2>/dev/null || true
+    "$LC" bootout system/com.openssh.sshd 2>/dev/null || true
+    if ! "$LC" print system/""" + SSH_LABEL + """ >/dev/null 2>&1; then
+        echo 'refract ios16: loading loopback sshd'
+        "$LC" bootstrap system """ + SSH_PLIST + """
+    fi
+    # 包升级会在本次开机期间把上游 sshd 重新拉起来，由守护任务再停掉
+    if ! "$LC" print system/""" + GUARD_LABEL + """ >/dev/null 2>&1; then
+        "$LC" bootstrap system """ + GUARD_PLIST + """ 2>/dev/null || true
+    fi
+else
+    # root 密码 alpine（经典 DES 哈希，与 iOS 15 相同）
+    rm -f /var/jb/.refract/ssh-account-hardened
+    if ! /var/jb/usr/bin/grep -q '^root:/smx7MYTQIi2M:' /var/jb/etc/master.passwd; then
+        /var/jb/usr/bin/sed -i 's|^root:[^:]*:|root:/smx7MYTQIi2M:|' /var/jb/etc/master.passwd
+        /var/jb/usr/sbin/pwd_mkdb -p /var/jb/etc/master.passwd
+    fi
+    # 加载 OpenSSH daemon（端口 22）；enable 撤销 ssh_usb_only 打开时留下的 disable
+    "$LC" enable system/com.openssh.sshd 2>/dev/null || true
+    if ! "$LC" print system/com.openssh.sshd >/dev/null 2>&1; then
+        echo 'refract ios16: loading com.openssh.sshd'
+        "$LC" bootstrap system /var/jb/Library/LaunchDaemons/com.openssh.sshd.plist
+    fi
 fi
 
 # Sileo 与依赖：未装时离线安装一次。uicache 只在安装时跑（iOS 15 经验：每次开机重跑会让 Sileo 崩）
@@ -189,12 +207,12 @@ case " $(sysctl -n kern.bootargs 2>/dev/null) " in
         if [ -x "$script" ]; then "$script" || echo "refract ios16: $script failed"; fi
     done
     /var/jb/usr/bin/launchctl bootstrap system /var/jb/Library/LaunchDaemons || true
-    # 整目录加载会把上游 com.openssh.sshd（22、所有网卡、密码）带起来，再卸掉
-    /var/jb/usr/bin/launchctl bootout system/com.openssh.sshd 2>/dev/null || true ;;
+    # 整目录加载会把上游 com.openssh.sshd（22、所有网卡、密码）带起来，ssh_usb_only 打开时再卸掉
+    if [ "$SSH_USB_ONLY" = 1 ]; then "$LC" bootout system/com.openssh.sshd 2>/dev/null || true; fi ;;
 esac
 
 echo 'refract ios16: bootstrap-init done'
-"""
+""").replace("@SSH_USB_ONLY@", "1" if usb_only else "0")
 
 
 def _offline_debs():
@@ -243,7 +261,7 @@ def deploy(ctx, rd, mnt):
     for deb in debs:
         put(rd, deb, f"{jb}/.refract/offline-debs/{deb.name}", 0o644)
     with tempfile.TemporaryDirectory() as tmp:
-        files = {"init": (_bootstrap_init_sh(pubkey_text).encode(), f"{jb}/etc/refract/bootstrap-init.sh", 0o755),
+        files = {"init": (_bootstrap_init_sh(pubkey_text, ssh_access.usb_only(ctx)).encode(), f"{jb}/etc/refract/bootstrap-init.sh", 0o755),
                  "keys": ((pubkey_text + "\n").encode(), f"{jb}/var/root/.ssh/authorized_keys", 0o600),
                  "sshd": (plistlib.dumps(_sshd_job(), fmt=plistlib.FMT_XML),
                           f"{mnt}/{SSH_PLIST[len('/var/'):]}", 0o644),

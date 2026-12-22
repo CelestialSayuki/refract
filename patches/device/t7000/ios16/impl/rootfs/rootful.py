@@ -2,12 +2,12 @@
 
 - 内核：probe --jailbreak-mode rootful（KPF 带根卷 RW 重挂载补丁）；DT 的 System 条目改 rw（probe.build_dt）。
 - 用户态：procursus CF1800 rootful bootstrap 解到 System16 根；其中 private/var/* 落到 Data16。
-- SSH：CF1800 不带 openssh，与 15 一样用 checkra1n overlay 的 dropbearmulti，照 15 rootful 只听
-  127.0.0.1:44、`-s` 只认密钥，root 口令随机且不保存。dropbear 不支持 ed25519，客户端私钥是
+- SSH：CF1800 不带 openssh，与 15 一样用 checkra1n overlay 的 dropbearmulti（端口 22，密钥 + root/alpine）；
+  开关 ssh_usb_only 打开时照 15 rootful 只听 127.0.0.1:44、`-s` 只认密钥，root 口令随机且不保存。dropbear 不支持 ed25519，客户端私钥是
   state/<设备>/ios16-ssh/id_rsa（公钥写到设备 /var/root/.ssh/authorized_keys）；
-  USB 登录：iproxy 2244 44，再 ssh -i <私钥> -p 2244 root@127.0.0.1。
+  仅 USB 时登录：iproxy 2244 44，再 ssh -i <私钥> -p 2244 root@127.0.0.1。
 - 首次开机由 launchd_cache 注入的 com.refract.ios16.bootstrap 跑 /usr/libexec/refract/bootstrap-init.sh：
-  prep_bootstrap、root 随机口令、dropbear、离线装 Sileo（只一次）。
+  prep_bootstrap、root 口令、dropbear、离线装 Sileo（只一次）。
 """
 import io
 import json
@@ -144,19 +144,19 @@ def _split_bootstrap():
     return tars["system"].getvalue(), tars["data"].getvalue()
 
 
-def _dropbear_job():
+def _dropbear_job(usb_only):
     return {
         "Label": SSH_LABEL,
-        # -s：禁止密码登录；只听回环 44（经 usbmux/iproxy 访问），不暴露在 Wi-Fi 上
-        "ProgramArguments": [LIBEXEC + "/dropbearmulti", "dropbear", "-F", "-E", "-s", "-p", "127.0.0.1:44",
-                             "-r", HOST_KEY],
+        # usb_only：-s 禁止密码登录，只听回环 44（经 usbmux/iproxy 访问），不暴露在 Wi-Fi 上
+        "ProgramArguments": [LIBEXEC + "/dropbearmulti", "dropbear", "-F", "-E",
+                             *(["-s", "-p", "127.0.0.1:44"] if usb_only else ["-p", "22"]), "-r", HOST_KEY],
         "UserName": "root", "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 10,
         "EnvironmentVariables": {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": "/var/root"},
     }
 
 
-def _init_sh(pubkey_text):
-    return """\
+def _init_sh(pubkey_text, usb_only):
+    return ("""\
 #!/bin/sh
 # refract iOS 16 rootful 开机初始化——由 com.refract.ios16.bootstrap LaunchDaemon 调用
 set -u
@@ -178,17 +178,25 @@ chown 0:0 /var/root/.ssh /var/root/.ssh/authorized_keys
 chmod 700 /var/root/.ssh
 chmod 600 /var/root/.ssh/authorized_keys
 
-# root 不留已知口令：13 位随机 crypt 字符（不对应任何可知密码）；旧版装的 alpine 在这里换掉一次
-if [ ! -f /var/lib/refract/ssh-account-hardened ] || grep -q '^root:/smx7MYTQIi2M:' /etc/master.passwd; then
-    pwhash=$(LC_ALL=C tr -dc 'A-Za-z0-9./' < /dev/urandom | head -c 13)
-    [ "${#pwhash}" -eq 13 ] || pwhash='*'
-    sed -i "s|^root:[^:]*:|root:$pwhash:|" /etc/master.passwd
-    unset pwhash
-    pwd_mkdb -p /etc/master.passwd
-    mkdir -p /var/lib/refract && : > /var/lib/refract/ssh-account-hardened
+# root 口令：开关 ssh_usb_only 打开时是 13 位随机 crypt 字符（不对应任何可知密码），否则 alpine（经典 DES 哈希）
+if [ @SSH_USB_ONLY@ = 1 ]; then
+    if [ ! -f /var/lib/refract/ssh-account-hardened ] || grep -q '^root:/smx7MYTQIi2M:' /etc/master.passwd; then
+        pwhash=$(LC_ALL=C tr -dc 'A-Za-z0-9./' < /dev/urandom | head -c 13)
+        [ "${#pwhash}" -eq 13 ] || pwhash='*'
+        sed -i "s|^root:[^:]*:|root:$pwhash:|" /etc/master.passwd
+        unset pwhash
+        pwd_mkdb -p /etc/master.passwd
+        mkdir -p /var/lib/refract && : > /var/lib/refract/ssh-account-hardened
+    fi
+else
+    rm -f /var/lib/refract/ssh-account-hardened
+    if ! grep -q '^root:/smx7MYTQIi2M:' /etc/master.passwd; then
+        sed -i 's|^root:[^:]*:|root:/smx7MYTQIi2M:|' /etc/master.passwd
+        pwd_mkdb -p /etc/master.passwd
+    fi
 fi
 
-# dropbear（127.0.0.1:44，仅密钥）；主机密钥首次生成
+# dropbear；主机密钥首次生成
 if [ ! -s """ + HOST_KEY + """ ]; then
     mkdir -p /var/lib/refract
     """ + LIBEXEC + """/dropbearmulti dropbearkey -t rsa -f """ + HOST_KEY + """
@@ -225,10 +233,10 @@ case " $(sysctl -n kern.bootargs 2>/dev/null) " in
 esac
 
 echo 'refract ios16 rootful: bootstrap-init done'
-"""
+""").replace("@SSH_USB_ONLY@", "1" if usb_only else "0")
 
 
-def deploy(rd, system, data):
+def deploy(rd, system, data, usb_only=False):
     """system / data：System16、Data16 挂载点（Data16 已初始化，未装过 rootless）。"""
     spec = _artifacts()
     debs = [DOWNLOADS / n for n in OFFLINE_DEBS] + [_sileo(spec)]
@@ -251,8 +259,8 @@ def deploy(rd, system, data):
     rd.deploy_path(str(dropbear), f"{system}{LIBEXEC}/dropbearmulti")
     with tempfile.TemporaryDirectory() as tmp:
         init, job = Path(tmp) / "init.sh", Path(tmp) / "dropbear.plist"
-        init.write_text(_init_sh(public_key.read_text()))
-        job.write_bytes(plistlib.dumps(_dropbear_job(), fmt=plistlib.FMT_XML))
+        init.write_text(_init_sh(public_key.read_text(), usb_only))
+        job.write_bytes(plistlib.dumps(_dropbear_job(usb_only), fmt=plistlib.FMT_XML))
         rd.deploy_path(str(init), f"{system}{INIT}")
         rd.deploy_path(str(job), f"{system}{LIBEXEC}/dropbear.plist")
     for deb in debs:

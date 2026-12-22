@@ -206,6 +206,7 @@ def _config_from(args, base):
 
 def cmd_new(args):
     holder = {}
+    changes = parse_setting_changes(args.setting, setting_table(args.version)) if args.setting else {}
 
     def apply(state):
         if args.slices:
@@ -213,6 +214,8 @@ def cmd_new(args):
         else:
             system, data = slots.default_slices(state, args.version)
         config = _config_from(args, slots.default_config(args.version))
+        if changes:
+            config["settings"] = {k: v for k, v in changes.items() if v is not None}
         new, holder["id"] = slots.new_system(state, args.version, system, data, config, name=args.name)
         return new
     state = _update(apply)
@@ -578,6 +581,12 @@ def _config_args(parser):
     parser.add_argument("--bootargs", default=None)
 
 
+def _setting_arg(parser):
+    parser.add_argument("--setting", action="append", default=None, metavar="键=值",
+                        help="系统设置：覆盖补丁声明的开关（可重复；值 true/false/数字/字符串，键= 去掉覆盖），"
+                             "如 ssh_usb_only=true；可改的键见 slots settings")
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="refract.py slots", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -595,13 +604,13 @@ def build_parser():
     n.add_argument("--slices", default=None, help="分区号，如 4/5；缺省覆盖 s1s2 安装（1/2），s1/s2 被占时取最小空号")
     n.add_argument("--name", default=None, help="系统名称（System 卷名，Data 卷为「名称 - Data」）；缺省如 iOS 15")
     _config_args(n)
+    _setting_arg(n)
     n.set_defaults(fn=cmd_new)
     st = sub.add_parser("set")
     st.add_argument("id")
     st.add_argument("--slices", default=None, help="改分区（仅未装时）")
-    st.add_argument("--setting", action="append", default=None, metavar="键=值",
-                    help="覆盖补丁声明的开关（可重复；值 true/false/数字/字符串，键= 去掉覆盖）；可改的键见 slots settings")
     _config_args(st)
+    _setting_arg(st)
     st.set_defaults(fn=cmd_set)
     sg = sub.add_parser("settings", help="列出能改的开关、端口默认值与记录里的覆盖")
     sg.add_argument("id", help="系统编号，或版本（如 macos12，只看默认值）")

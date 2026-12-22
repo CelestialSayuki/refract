@@ -1,5 +1,6 @@
 """checkra1n Loader 服务、binpack 工具与 USB SSH（System14）。"""
 from core.patch import Patch
+from patches.lib import ssh_access
 from patches.device.t7000.ios14.impl.rootfs.checkra1n import prepare
 
 
@@ -10,6 +11,7 @@ class Checkra1nBootstrap(Patch):
     scope = "version"
     feature = "checkra1n"
     requires = ("rootfs.base_stream",)
+    settings = ssh_access.SETTINGS
     note = "checkra1n 0.12.4 binpack + dropbear SSH（端口 44，iproxy 转发）"
 
     def apply(self, ctx, art=None):
