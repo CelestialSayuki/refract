@@ -227,7 +227,10 @@ static IOReturn dirty_process(void *client)
 	}
 	lck_mtx_unlock(s->mtx);
 	if (base == 0) {
-		return kIOReturnSuccess;                /* 没建过环：没有可处理的项 */
+		/* 环的记录被淘汰（之后又有 RING_SLOTS 个连接建了环）或没建过。必须报错：用户态见到成功而 consumer
+		 * 没动，会原地无限重试（WindowServer 主线程死循环，画面冻结）；见到失败则自己把 producer 退回
+		 * consumer 并丢弃这些项，对统一内存正好无害。 */
+		return kIOReturnNotReady;
 	}
 	if (copyin(base + RING_PROD, &prod, sizeof(prod)) != 0 || copyout(&prod, base, sizeof(prod)) != 0) {
 		return kIOReturnBadArgument;
