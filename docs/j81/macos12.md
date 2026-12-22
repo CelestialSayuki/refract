@@ -200,6 +200,29 @@ mdfind -name Safari | head -3     # App 仍能搜到
 - **默认软件渲染**：DSC 补丁 `gl_renderer`（libGFXShared 读不到 IOGLBundleName 时改用 AppleMetalOpenGLRenderer，让 OpenGL 借 Metal 走 GPU）在 j81 上默认不打。上机实测 Photo Booth 拍照、QuickTime 录像时 GPU 固件报 firmware-detected lockup，进程被内核拉黑终止；不打时 OpenGL 用软件渲染，慢一些但不崩。要试 GPU 渲染，在 `ports/j81.py` 的 `dsc_patches` 里取消注释那一行再构建。本节其余的 GL 垫片（`gl_window_shim`、`glvm_relay`）只在打了 `gl_renderer` 时起作用。
 - 之前构建时打过 `gl_renderer` 的：增量构建只会在已打过的缓存上补打，不会撤掉已打的补丁。要去掉它，先删掉构建目录里的 `macos-userland.json`，让用户态改写层从原版整套重做，再重装 rootfs。
 
+## 摄像头
+
+分层仿 Mac 的 H13：DAL 插件 `AppleH6CameraInterface.plugin`（`camera_plugin.c`，跑在用摄像头的 App 里）经 XPC 找守护进程 `appleh6camerad`（`appleh6camerad.m`，借用服务名 `com.apple.appleh13camerad`），守护进程加载 iOS 15 的 `H6ISP.mediacapture`，帧以 IOSurface 发给插件。实现与构建见 `impl/rootfs/camera.py`。
+
+- **方向**：后置传感器与前置差 180°。守护进程读 `refract-rotate` 发布的 `com.refract.display-rotation`（低 16 位是 DT 风格角度 `(360-R)%360`，与触摸插件同一换算；代理还没发布时读 DT `/chosen display-rotation`），只认两个横屏：R=90（Home 键在左，开机默认）时只转后置，R=270（Home 键在右）时只转前置；竖屏（`AllowPortrait`）沿用上一个横屏的判断，不做 90° 旋转。转屏后下一帧就按新方向出。画面不做镜像：Photo Booth、FaceTime 的预览镜像由 App 自己做，录下来的文件保持不镜像。所以后置的预览在这些 App 里也是左右反的（Mac 的 App 都当摄像头朝着用户）；存下来的文件是否镜像看 App（Photo Booth 有"编辑 → 自动翻转新项目"），插件和守护进程送出的帧本身不镜像。插件给前置报 `kCMIODevicePropertyLocationBuiltInDisplay`，后置报 `…ExternalDevice`；CMIO 没有"后置"这个位置，改不了 App 的预览镜像。上机发现两颗方向整体反了时：`sudo defaults write /Library/Preferences/com.refract.camera RotationInvert -bool YES`，下次从停止状态开流时生效。
+- **拍照、录像与 OpenGL**：Photo Booth 拍照、QuickTime 录像会用到 OpenGL。上机实测 OpenGL 借 Metal 走 GPU（DSC 补丁 `gl_renderer`）时，这两个操作会让 GPU 固件报 firmware-detected lockup，进程被内核终止；不打 `gl_renderer`、让 OpenGL 用软件渲染时不会。
+- **默认格式**：插件默认选不超过 1920×1080 的最大格式（同尺寸优先最高帧率不低于 30 里最低的那档），更大的格式仍可在 App 里选。要转 180° 的那颗每帧都在 CPU 上转（vImage），格式越大越费电。
+- **两颗不能同时开**（A8X 的 ISP 限制）：后开的优先。被停的那颗的 App 画面冻住（插件收到 `paused`），后开的那颗没人用了，守护进程按被停那颗最后一次的格式和帧率重新开流（`resumed`），冻住的画面自动恢复；恢复失败时插件把流标成停止（`stopped`）。
+- **多个 App 同时用同一颗**：格式由先开的 App 定。另一个 App 要求不同格式时，开流返回 `kCMIODevicePermissionsError`（`!hog`），不会在别人录像时改分辨率；格式相同则共享画面。帧率是整颗摄像头共用的，最后一次设置生效（按格式自身的范围夹取，上限 120）。
+- **限流**：每个 App 最多 2 帧没有回执，App 卡住时守护进程对它丢帧（也不再为它做旋转），XPC 队列不会无限堆积。
+- **空闲退出**：没有任何 App 连着（插件的 XPC 连接全部断开）、没有任何流、也没有任何订阅，持续 30 秒，守护进程才退出，下次有 App 访问时由 launchd 拉起（要重新初始化 ISP，第一次打开摄像头会慢一点）。有 App 开着（哪怕没开流）守护进程就一直在。插件收到连接中断后自动重连；守护进程崩溃时插件把正在运行的流重新开起来。插件初始化时守护进程不可达，会在 1、2、4…128 秒后重试。
+- **调用超时**：插件发给守护进程的每个同步请求（列设备、开流、停流、改帧率）最多等 10 秒（冷启动要拉起守护进程、建 ISP 设备，所以不是 5 秒）；超时按失败返回给 App（开流失败、设备暂时不可用），App 不会卡死在 CoreMediaIO 的调用里。超时后守护进程才回的回复直接丢掉。
+- **使用中信号**：任一摄像头开流/停流时发 Darwin 通知 `com.refract.camera.on` / `com.refract.camera.off`，并把 `com.refract.camera.inuse` 的状态设为 1/0。目前没有界面指示（绿灯）；`notifyutil -g com.refract.camera.inuse` 可查。守护进程异常退出时状态可能停在 1，下次启动时清零。
+- **访问控制**：连接时核对 euid（root 或当前控制台用户）、App 沙盒的 `device-camera`、hardened runtime 的 `com.apple.security.device.camera`；每次开流再核对一次控制台用户（快速切换用户后原用户的 App 开不了）。TCC 授权仍由 App 侧的 CoreMediaIO/AVFoundation 做，守护进程不重复查。
+
+上机核对：
+
+```sh
+log stream --predicate 'process == "appleh6camerad" OR subsystem == "com.apple.cmio.DAL.AppleH6CameraInterface"'
+notifyutil -g com.refract.camera.inuse          # 开着摄像头时 1
+notifyutil -g com.refract.display-rotation      # 状态（十进制）除以 65536 的余数：270 = R=90，90 = R=270
+```
+
 ## 构建
 
 ```text
