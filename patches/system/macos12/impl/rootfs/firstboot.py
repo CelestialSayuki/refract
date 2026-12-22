@@ -15,7 +15,8 @@ SSHD_ON = ('<?xml version="1.0" encoding="UTF-8"?>\n'
 # 串口 root shell：serial=3 时控制台收发都走串口；没有 usbmux、网络未通时唯一的交互入口。
 # 主机端读串口日志、用 tools/serial_send.py 发命令。没有控制终端（无作业控制），够查日志。
 # /System/Library/LaunchDaemons 带 restricted 标志，ramdisk 写不进，放 /Library/LaunchDaemons
-CONSOLE_PLIST = "/mnt6/Library/LaunchDaemons/com.refract.console.plist"
+DAEMONS = "/mnt6/Library/LaunchDaemons"
+CONSOLE_PLIST = f"{DAEMONS}/com.refract.console.plist"
 CONSOLE = ('<?xml version="1.0" encoding="UTF-8"?>\n'
            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
@@ -73,13 +74,18 @@ SWAP_PREFIX = ('<?xml version="1.0" encoding="UTF-8"?>\n'
 
 # SSH：refract-sshd（userland.SSHD，带 rootless 权限）常驻监听 2222，经 usbmux 用 iproxy 连。
 # 启动前先配 lo0：内核 usbmux 用 sock_connect 连本机端口，不依赖 configd 配好回环。
+# 只听回环（usbmux 只走回环；Wi-Fi 上不暴露 root 的 sshd），只认密钥（authorized_keys 是
+# state/<设备>/macos-ssh/id_ed25519.pub），StrictModes=yes：/var/root 与 .ssh 的属主/权限在 prepare 里设好。
+# ::1 那条在 inet6 配不上时只是绑定失败、sshd 照常听 127.0.0.1。
 SSH_ETC = "/usr/local/etc/refract"
 SSHD_SH = ("#!/bin/sh\n"
            "/sbin/ifconfig lo0 127.0.0.1 netmask 255.0.0.0 up\n"
            "/sbin/ifconfig lo0 inet6 ::1 prefixlen 128 2>/dev/null\n"
            f"exec /usr/local/libexec/refract-sshd -D -e -p 2222 -h {SSH_ETC}/ssh_host_ed25519_key "
+           "-o ListenAddress=127.0.0.1 -o ListenAddress=::1 "
            "-o UsePAM=no -o PermitRootLogin=prohibit-password -o AuthorizedKeysFile=.ssh/authorized_keys "
-           "-o StrictModes=no\n")
+           "-o PasswordAuthentication=no -o KbdInteractiveAuthentication=no "
+           "-o StrictModes=yes\n")
 SSHD_PLIST = ('<?xml version="1.0" encoding="UTF-8"?>\n'
               '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
               '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
@@ -119,10 +125,17 @@ def prepare(ctx, hardware):
     # ramdisk 写不了 SIP 属性（com.apple.rootless 扩展属性、restricted 目录上的 chmod），cp 会报错返回非零；
     # 这些按 rootless.conf 由开机任务 rootless-init 补上
     session.sh("cp -Rpn /mnt6/System/Library/Templates/Data/. /mnt6/ 2>/dev/null; true")
-    session.sh("mkdir -p /mnt6/private/var/db/com.apple.xpc.launchd /mnt6/private/var/root/.ssh "
-               "/mnt6/System/Volumes/Data")
-    session.sh(f"cat > {LAUNCHD_DISABLED}", data=SSHD_ON.encode())
-    session.sh(f"mkdir -p /mnt6/Library/LaunchDaemons && cat > {CONSOLE_PLIST} && /usr/sbin/chown 0:0 {CONSOLE_PLIST} && chmod 644 {CONSOLE_PLIST}",
+    # ramdisk 的 umask 是 0：不显式设 umask，mkdir/cat 建出的是 0777 目录、0666 文件。下面凡是 root 会执行
+    # 或信任的内容（launchd 的 disabled.plist、LaunchDaemons、sshd.sh、主机密钥）都显式 umask 022 并逐个设
+    # 属主 root:wheel 与权限（目录 755、脚本 755、plist 644、私钥 600），已存在的目录也一并改回。
+    session.sh("umask 022; mkdir -p /mnt6/private/var/db/com.apple.xpc.launchd /mnt6/private/var/root/.ssh "
+               "/mnt6/System/Volumes/Data && "
+               "/usr/sbin/chown 0:0 /mnt6/private/var/db/com.apple.xpc.launchd && "
+               "chmod 755 /mnt6/private/var/db/com.apple.xpc.launchd")
+    session.sh(f"umask 022; cat > {LAUNCHD_DISABLED} && /usr/sbin/chown 0:0 {LAUNCHD_DISABLED} && "
+               f"chmod 644 {LAUNCHD_DISABLED}", data=SSHD_ON.encode())
+    session.sh(f"umask 022; mkdir -p {DAEMONS} && /usr/sbin/chown 0:0 {DAEMONS} && chmod 755 {DAEMONS} && "
+               f"cat > {CONSOLE_PLIST} && /usr/sbin/chown 0:0 {CONSOLE_PLIST} && chmod 644 {CONSOLE_PLIST}",
                data=CONSOLE.encode())
     session.sh(f"cat > {HARDWARE_PLIST} && /usr/sbin/chown 0:0 {HARDWARE_PLIST} && chmod 644 {HARDWARE_PLIST}",
                data=hardware_volume(hardware).encode())
@@ -130,13 +143,20 @@ def prepare(ctx, hardware):
                data=SWAP_PREFIX.encode())
     session.deploy_path(ssh_key() + ".pub", "/mnt6/private/var/root/.ssh/authorized_keys")
     etc = "/mnt6" + SSH_ETC
-    session.sh(f"mkdir -p {etc} && cat > {etc}/ssh_host_ed25519_key && chmod 600 {etc}/ssh_host_ed25519_key",
-               data=open(ssh_host_key(), "rb").read())
-    session.sh(f"cat > {etc}/sshd.sh && chmod 755 {etc}/sshd.sh", data=SSHD_SH.encode())
-    plist = "/mnt6/Library/LaunchDaemons/com.refract.sshd.plist"
-    session.sh(f"cat > {plist} && chmod 644 {plist}", data=SSHD_PLIST.encode())
-    session.sh(f"/usr/sbin/chown -R 0:0 {etc} {plist}")
-    session.sh("/usr/sbin/chown -R 0:0 /mnt6/private/var/root/.ssh && chmod 700 /mnt6/private/var/root/.ssh && "
+    # /usr/local 是 firmlink，macos_data 收尾时连同权限搬进 Data：链上每一级都要是 root:wheel 755，
+    # 否则任何用户都能改 root 运行的 sshd.sh、换掉主机密钥。
+    chain = " ".join(("/mnt6/usr/local", "/mnt6/usr/local/etc", etc))
+    session.sh(f"umask 022; mkdir -p {etc} && /usr/sbin/chown 0:0 {chain} && chmod 755 {chain}")
+    session.sh(f"umask 077; cat > {etc}/ssh_host_ed25519_key && /usr/sbin/chown 0:0 {etc}/ssh_host_ed25519_key && "
+               f"chmod 600 {etc}/ssh_host_ed25519_key", data=open(ssh_host_key(), "rb").read())
+    session.sh(f"umask 022; cat > {etc}/sshd.sh && /usr/sbin/chown 0:0 {etc}/sshd.sh && chmod 755 {etc}/sshd.sh",
+               data=SSHD_SH.encode())
+    plist = f"{DAEMONS}/com.refract.sshd.plist"
+    session.sh(f"umask 022; cat > {plist} && /usr/sbin/chown 0:0 {plist} && chmod 644 {plist}",
+               data=SSHD_PLIST.encode())
+    # StrictModes=yes：home 与 .ssh 必须属 root、组/其他不可写
+    session.sh("/usr/sbin/chown 0:0 /mnt6/private/var/root && chmod go-w /mnt6/private/var/root && "
+               "/usr/sbin/chown -R 0:0 /mnt6/private/var/root/.ssh && chmod 700 /mnt6/private/var/root/.ssh && "
                "chmod 600 /mnt6/private/var/root/.ssh/authorized_keys")
     oobe_keyboard.install(ctx)                   # 没有实体键盘：屏幕键盘（设置助理、登录窗口和正常桌面）
     touchid_enroll.install(ctx)                  # Touch ID 录入用的 bktok + 注入 dylib

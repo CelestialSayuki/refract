@@ -2,10 +2,12 @@
 
 - 内核：probe --jailbreak-mode rootful（KPF 带根卷 RW 重挂载补丁）；DT 的 System 条目改 rw（probe.build_dt）。
 - 用户态：procursus CF1800 rootful bootstrap 解到 System16 根；其中 private/var/* 落到 Data16。
-- SSH：CF1800 不带 openssh，与 15 一样用 checkra1n overlay 的 dropbearmulti（端口 22，密钥 + root/alpine）。
-  dropbear 不支持 ed25519，客户端密钥是 state/<设备>/ios16-ssh/id_rsa。
+- SSH：CF1800 不带 openssh，与 15 一样用 checkra1n overlay 的 dropbearmulti，照 15 rootful 只听
+  127.0.0.1:44、`-s` 只认密钥，root 口令随机且不保存。dropbear 不支持 ed25519，客户端私钥是
+  state/<设备>/ios16-ssh/id_rsa（公钥写到设备 /var/root/.ssh/authorized_keys）；
+  USB 登录：iproxy 2244 44，再 ssh -i <私钥> -p 2244 root@127.0.0.1。
 - 首次开机由 launchd_cache 注入的 com.refract.ios16.bootstrap 跑 /usr/libexec/refract/bootstrap-init.sh：
-  prep_bootstrap、root 密码、dropbear、离线装 Sileo（只一次）。
+  prep_bootstrap、root 随机口令、dropbear、离线装 Sileo（只一次）。
 """
 import io
 import json
@@ -101,7 +103,9 @@ def _split_bootstrap():
 def _dropbear_job():
     return {
         "Label": SSH_LABEL,
-        "ProgramArguments": [LIBEXEC + "/dropbearmulti", "dropbear", "-F", "-E", "-p", "22", "-r", HOST_KEY],
+        # -s：禁止密码登录；只听回环 44（经 usbmux/iproxy 访问），不暴露在 Wi-Fi 上
+        "ProgramArguments": [LIBEXEC + "/dropbearmulti", "dropbear", "-F", "-E", "-s", "-p", "127.0.0.1:44",
+                             "-r", HOST_KEY],
         "UserName": "root", "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 10,
         "EnvironmentVariables": {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": "/var/root"},
     }
@@ -130,13 +134,17 @@ chown 0:0 /var/root/.ssh /var/root/.ssh/authorized_keys
 chmod 700 /var/root/.ssh
 chmod 600 /var/root/.ssh/authorized_keys
 
-# root 密码 alpine（经典 DES 哈希）
-if ! grep -q '^root:/smx7MYTQIi2M:' /etc/master.passwd; then
-    sed -i 's|^root:[^:]*:|root:/smx7MYTQIi2M:|' /etc/master.passwd
+# root 不留已知口令：13 位随机 crypt 字符（不对应任何可知密码）；旧版装的 alpine 在这里换掉一次
+if [ ! -f /var/lib/refract/ssh-account-hardened ] || grep -q '^root:/smx7MYTQIi2M:' /etc/master.passwd; then
+    pwhash=$(LC_ALL=C tr -dc 'A-Za-z0-9./' < /dev/urandom | head -c 13)
+    [ "${#pwhash}" -eq 13 ] || pwhash='*'
+    sed -i "s|^root:[^:]*:|root:$pwhash:|" /etc/master.passwd
+    unset pwhash
     pwd_mkdb -p /etc/master.passwd
+    mkdir -p /var/lib/refract && : > /var/lib/refract/ssh-account-hardened
 fi
 
-# dropbear（端口 22）；主机密钥首次生成
+# dropbear（127.0.0.1:44，仅密钥）；主机密钥首次生成
 if [ ! -s """ + HOST_KEY + """ ]; then
     mkdir -p /var/lib/refract
     """ + LIBEXEC + """/dropbearmulti dropbearkey -t rsa -f """ + HOST_KEY + """
@@ -187,9 +195,15 @@ def deploy(rd, system, data):
         raise RuntimeError("Data16 已装 rootless（/var/jb），rootful 只能装在干净的 System16/Data16 上")
     if rd.sh(f"test -f {system}/.procursus_strapped && echo yes || true").strip() != b"yes":
         system_tar, data_tar = _split_bootstrap()
-        rd.sh(f"tar --numeric-owner -xpf - -C {system}", data=system_tar, timeout=1800)
-        rd.sh(f"tar --numeric-owner -xpf - -C {data}", data=data_tar, timeout=1800)
-    rd.sh(f"mkdir -p {system}{LIBEXEC} {system}{DEBS} {data}/root/.ssh")
+        # umask 022：-p 照归档保留成员自身的权限，tar 自行补建的中间目录（归档里没有的）不会继承
+        # ramdisk shell 的宽松 umask
+        rd.sh(f"umask 022; tar --numeric-owner -xpf - -C {system}", data=system_tar, timeout=1800)
+        rd.sh(f"umask 022; tar --numeric-owner -xpf - -C {data}", data=data_tar, timeout=1800)
+    # 存放 root 运行的 init、dropbear 与离线 deb 的目录：root 所有、755。之前部署留下的 0777
+    # 不会被 mkdir -p 改掉，所以这里每次都显式 chown/chmod
+    rd.sh(f"umask 022; mkdir -p {system}{LIBEXEC} {system}{DEBS} {data}/root/.ssh && "
+          f"/usr/sbin/chown 0:0 {system}{LIBEXEC} {system}/.refract {system}{DEBS} && "
+          f"chmod 755 {system}{LIBEXEC} {system}/.refract {system}{DEBS} && chmod 700 {data}/root/.ssh")
     rd.deploy_path(str(dropbear), f"{system}{LIBEXEC}/dropbearmulti")
     with tempfile.TemporaryDirectory() as tmp:
         init, job = Path(tmp) / "init.sh", Path(tmp) / "dropbear.plist"
