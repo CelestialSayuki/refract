@@ -188,8 +188,10 @@ def _one(src, out, rel, st):
     target = out / rel
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
+    same = _recompress(src / rel, target)
+    # 放在压缩之后：非 root 构建时 ditto 会丢掉 setuid/setgid 位（login 没有它写不了 utmp，终端一打开就"进程已完成"）
     os.chmod(target, stat.S_IMODE(st.st_mode))
-    return rel, stats, hashes, _recompress(src / rel, target)
+    return rel, stats, hashes, same
 
 
 # SSH 登录用的 sshd 副本：带 rootless.install(.heritable)，会话及子进程能改带 restricted 标志的系统文件
