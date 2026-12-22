@@ -19,7 +19,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 | 显示与触摸 | 横屏由 SkyLight 内部合成，触摸翻译成指针、滚动、右键 |
 | Wi-Fi、蓝牙 | 蓝牙键盘配对可用 |
 | 音频、摄像头 | 麦克风录音要 GUI 用户身份并授权（TCC） |
-| Touch ID | 录入、验密、解锁 |
+| Touch ID | 录入可用；解锁要开 `kbtoken`（双系统默认不开，此时解锁退回密码，见"Touch ID 与设备钥匙包"） |
 | 睡眠与唤醒 | 睡眠后按电源键从内存唤醒，已实测 1 分钟与 5 分钟两轮 |
 | 电池 | 健康状态与最大容量正常显示；充电提示音可用 |
 | Apple ID | 可登录，两步验证页面是 WebKit，需要网络通畅（网络差时会卡到 30 秒超时） |
@@ -35,6 +35,43 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 | --- | --- |
 | FileVault | 不可用。A8X 的 sepOS 不提供 macOS 的卷密钥绑定与启动前解锁；`kc.securetoken` 只是软件 SecureToken（解锁记录存 Data 卷），不是真 FileVault。 |
 | 查找我的 Mac | 开不了。它的令牌 `fmm-mobileme-token-FMM` 要存进 NVRAM，common 分区太小，`hk_nvram_perm` 拦了所有 `fmm-*`（见"Wi-Fi 与蓝牙"的 NVRAM 一条）。 |
+
+## Touch ID 与设备钥匙包
+
+### 链路
+
+- **录入**：`TouchID.prefPane` 带一条弱依赖 `bkenrollfix.dylib`。面板要发 CredentialSet（A8X 的 sepOS 回 0x101）时，dylib 取面板里的登录明文，在 GUI 会话里 spawn `refract-bktok`；bktok 用 AppleKeyStore selector 0x26 对会话包 -3（`kc.aks_session` 解析成登录用户的包）算出 AuthToken，面板改用 `authtoken` 录入。`biometrickitd`（`biometrickit.py`）把 catacomb 改走 SU 命令、录入命令的设备组清零，模板存在 root 的 `Library/Catacomb`，只可靠支持 uid 501。录入不依赖设备包口令。
+- **解锁**：锁屏/登录窗口经 LocalAuthentication（coreauthd）问 biometrickitd，后者读 SEP 的 SKS 状态（Mesa 命令 39）。位 3（0x8）是解锁令牌，`biometrickit.py` 只补位 9（0x200），其余如实上报；令牌在且没有锁定位时才去匹配。匹配成功后 loginwindow 走 PAM，pam_aks 要求用户钥匙包是解开的，`touchid_unlock.py` 让锁屏不锁用户包（A8X 的 sepOS 解不开 macOS 的用户包）。
+- **为什么要设备包口令**：A8X 的 iOS sepOS 只在设备钥匙包（systembag，AKS handle 0）有口令、并用口令解开过时才发解锁令牌，否则匹配报 FingerOnTokenExpired。`refract-kbtoken`（LaunchDaemon `com.refract.kbtoken`）在 biometrickitd 起来后给设备包设随机口令；令牌每用一次就没了，看门狗"锁上设备包再用口令解开"重发（不改口令），不行才清口令重设（改口令，每次开机限 64 轮）。
+- **先录指纹，后发令牌**：SEP 至少录过一个指纹才发解锁令牌（上机实测：首次开机还在设置助理、没录指纹时，旧版连试 60 轮全部落空，用掉 60 次预算后退出；录好指纹再重启任务立即成功）。现在 kbtoken 设口令前先用 `bioutil -c -s` 数已录入的指纹：一个都没有就常驻等待（设备包保持无口令、不扣预算，每分钟数一次），录入后马上设；数不出来时照常试。每批最多 6 轮，落空后清回无口令继续等，指纹数增加或解锁/登录通知时再试一批（两批之间至少隔 5 分钟，逐次翻倍到 1 小时）；首次设口令最多用到预算只剩 16 次，余下留给看门狗。所以首次开机后只要在"系统偏好设置 → 触控 ID"里录好指纹，不用手动重启任务。看门狗补发失败后若发现指纹已被删光，也会先停下等录入。`--status` 会显示已录入的指纹数和本次开机剩余的改口令次数。
+- **锁定**：连续输错后 SEP 置锁定位（0x02/0x04/0x10/0x40/0x100），loginwindow 提示输入密码。密码解锁后 `refract-osk` 发 `com.refract.unlocked`，kbtoken 再做一次"锁上再解开"复位。这个通知谁都能发：IOConsoleUsers 明确显示锁着/未登录时不复位，两次复位至少隔 60 秒（逐次翻倍，上限 1 小时）。21G115 的会话字典里没有 `CGSSessionScreenIsLocked`，所以这层防护主要靠限速。
+
+### 风险与默认值
+
+- **数据静态保护形同虚设（设计如此）**：口令明文存在 `/private/var/db/refract-kbtoken`（root 600），锁屏不锁用户钥匙包，checkm8 设备的启动链又无法保护，拿到设备的人能读出 Data。
+- **双系统风险（issue #34，未上机证实）**：改设备包口令（设或清）会改写 macOS 和 iPadOS 共用的 SEP 口令存储（口令槽位、NVRAM 的 `com.apple.System.sep.art` 等），iPadOS 的口令和数据可能从此失效。早先怀疑是 BAG1 被轮换，静态分析 21G115 的用户态后排除了：`KBSaveKeyBag` 只写明文 plist、不理会 roll 参数，也没有代码引用 BAG1 标签；#34 的报告也说明 BAG1 没变。反过来，在 iPadOS 里设或改口令会轮换 BAG1，macOS Data 的 `systembag.kb` 就解不开了，所以双系统下 iPadOS 也不要设口令和 Touch ID。所以：
+  - 单系统（macOS 占了原机 System/Data，没有其他系统）：自动开启；
+  - 双系统：**默认不开**，不写 `/usr/libexec/refract-kbtoken.allow`，不装新任务；
+  - 明知风险仍要开启：`REFRACT_KBTOKEN_DUALBOOT=1`（或目标里 `touchid_kbtoken_dualboot: True`）再装一次。
+
+### 不开 kbtoken 时
+
+- 指纹可以录入；锁屏和登录窗口提示"需要输入密码"，不会尝试指纹，密码照常。其他用到 Touch ID 的地方（App 内验证、`sudo` 等）预计同样退回密码（未上机确认）。
+- 第一次打开触控 ID 面板时弹说明（可勾"不再提示"，记在 `com.refract.touchid`）。
+- 旧安装（kbtoken 一直开着）留在 Data 卷上的 `/Library/LaunchDaemons/com.refract.kbtoken.plist` 重装后还在，会拉起新的 kbtoken。它见没有 allow 文件就只清理、不改口令：
+  - 设备包无口令：口令文件改名为 `refract-kbtoken.stale`（不删，以防磁盘上还有带口令的旧包），删掉旧任务并卸载；
+  - 设备包还带旧口令：保留任务，只在设备包上锁时用旧口令解开，日志提示手动清除。
+- 手动命令（root，ssh 登录 macOS 后）：
+
+  ```sh
+  /usr/libexec/refract-kbtoken --status                     # 只读：设备包状态、SKS 状态、相关文件
+  /usr/libexec/refract-kbtoken --clear-passcode             # 只打印风险说明
+  /usr/libexec/refract-kbtoken --clear-passcode --confirm   # 用存下的口令把设备包清回无口令（issue #34 风险同设口令）
+  ```
+
+### 关于 BAG1 检查
+
+`refract-systembag` 每次开机都用 BAG1 locker 解 `Data:/keybags/systembag.kb`，并要求 locker 的 IV 等于文件里的 `_MKBIV`，所以 macOS 能正常进桌面就说明 BAG1 没变。但这**不能**说明 issue #34 的问题没有发生：#34 改坏的是 SEP 里共用的口令状态，不是 BAG1。要观察的是 SEP 的口令状态（例如 AppleKeyStore 相应选择子的返回）和 NVRAM 里 `com.apple.System.sep.art` 的变化，具体方法还没有上机确认。在那之前，双系统请保持 kbtoken 关闭。
 
 ## iPad 激活栈
 
