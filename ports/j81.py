@@ -23,7 +23,9 @@ PORTS = {
                          # 精简后台服务与外观默认值（下面的 trim_* / visual_defaults；层里没有 Mach-O，cdhashes 为空）
                          "patches.device.t7001.macos12.impl.rootfs.trim",
                          # 温控：iPadOS 的 thermalmonitord（开关 ios_thermalmonitord，j81 已开启；关时或依赖不全时不产出，用 macOS 原版）
-                         "patches.device.t7001.macos12.impl.rootfs.thermal"],
+                         "patches.device.t7001.macos12.impl.rootfs.thermal",
+                         # 亮度下限 / 自动亮度代理（开关 brightness_floor 默认开、auto_brightness 默认关）
+                         "patches.device.t7001.macos12.impl.rootfs.autobrightness"],
         "dsc_patches": ["patches.device.t7001.macos12.impl.rootfs.metal_compiler",
                         "patches.device.t7001.macos12.impl.rootfs.native_rotation",
                         "patches.device.t7001.macos12.impl.rootfs.nanozone",
