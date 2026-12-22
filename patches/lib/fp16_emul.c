@@ -133,11 +133,18 @@ static int fcmp_lane(unsigned op, uint16_t a, uint16_t b)     /* 0 EQ 1 GE 2 GT�
     return op == 0 ? x == y : op == 1 ? x >= y : x > y;
 }
 
+/* 0×∞：FRECPS/FRSQRTS 不报无效操作，按乘积为 0 算 */
+static inline int zero_inf(uint16_t a, uint16_t b)
+{
+    a &= 0x7fff; b &= 0x7fff;
+    return (!a && b == 0x7c00) || (a == 0x7c00 && !b);
+}
+
 /* 三操作数：U:a:opcode 选运算；成对运算把 n、m 拼成 2*lanes 个元素两两相邻取 */
 static int vec_three(uint8_t *c, uint32_t w)
 {
     unsigned rd = w & 31, rn = w >> 5 & 31, rm = w >> 16 & 31;
-    unsigned lanes = (w >> 30 & 1) ? 8 : 4, op = (w >> 29 & 1) << 4 | (w >> 23 & 1) << 3 | (w >> 11 & 7);
+    unsigned lanes = (w >> 28 & 1) ? 1 : (w >> 30 & 1) ? 8 : 4, op = (w >> 29 & 1) << 4 | (w >> 23 & 1) << 3 | (w >> 11 & 7);
     uint16_t a[16], b[8], r[8];
     for (unsigned i = 0; i < lanes; i++) { a[i] = lane(c, rn, i); a[lanes + i] = b[i] = lane(c, rm, i); }
     int pair = op == 0x10 || op == 0x12 || op == 0x16 || op == 0x18 || op == 0x1e;
@@ -158,7 +165,7 @@ static int vec_three(uint8_t *c, uint32_t w)
         }
         case 0x02: case 0x12: r[i] = nan ? nan_result(c, x, y, 1) : f2h(fx + fy); break;   /* FADD(P) */
         case 0x0a: r[i] = nan ? nan_result(c, x, y, 1) : f2h(fx - fy); break;              /* FSUB */
-        case 0x1a: r[i] = nan ? nan_result(c, x, y, 1) : f2h(fx - fy) & 0x7fff; break;     /* FABD */
+        case 0x1a: r[i] = (nan ? nan_result(c, x, y, 1) : f2h(fx - fy)) & 0x7fff; break;     /* FABD */
         case 0x13: r[i] = nan ? nan_result(c, x, y, 1) : f2h(fx * fy); break;              /* FMUL */
         case 0x03: {                                                                       /* FMULX：0×∞ = ±2 */
             int zi = (!(x & 0x7fff) && (y & 0x7fff) == 0x7c00) || ((x & 0x7fff) == 0x7c00 && !(y & 0x7fff));
@@ -166,8 +173,8 @@ static int vec_three(uint8_t *c, uint32_t w)
             break;
         }
         case 0x17: r[i] = nan ? nan_result(c, x, y, 1) : f2h(fx / fy); break;              /* FDIV */
-        case 0x07: r[i] = nan ? nan_result(c, x, y, 1) : f2h(2.0f - fx * fy); break;       /* FRECPS */
-        case 0x0f: r[i] = nan ? nan_result(c, x, y, 1) : f2h((3.0f - fx * fy) / 2.0f); break;   /* FRSQRTS */
+        case 0x07: r[i] = nan ? nan_result(c, x ^ 0x8000, y, 1) : zero_inf(x, y) ? 0x4000 : d2h(2.0 - (double)fx * fy); break;       /* FRECPS */
+        case 0x0f: r[i] = nan ? nan_result(c, x ^ 0x8000, y, 1) : zero_inf(x, y) ? 0x3e00 : d2h((3.0 - (double)fx * fy) / 2.0); break;   /* FRSQRTS */
         case 0x04: r[i] = fcmp_lane(0, x, y) ? 0xffff : 0; break;                          /* FCMEQ */
         case 0x14: r[i] = fcmp_lane(1, x, y) ? 0xffff : 0; break;                          /* FCMGE */
         case 0x1c: r[i] = fcmp_lane(2, x, y) ? 0xffff : 0; break;                          /* FCMGT */
@@ -192,7 +199,7 @@ static uint16_t sat16(float x, unsigned rm, int is_unsigned)
 static int vec_misc(uint8_t *c, uint32_t w)
 {
     unsigned rd = w & 31, rn = w >> 5 & 31;
-    unsigned lanes = (w >> 30 & 1) ? 8 : 4, op = (w >> 29 & 1) << 6 | (w >> 23 & 1) << 5 | (w >> 12 & 31);
+    unsigned lanes = (w >> 28 & 1) ? 1 : (w >> 30 & 1) ? 8 : 4, op = (w >> 29 & 1) << 6 | (w >> 23 & 1) << 5 | (w >> 12 & 31);
     uint16_t r[8];
     for (unsigned i = 0; i < lanes; i++) {
         uint16_t a = lane(c, rn, i);
@@ -359,6 +366,22 @@ static int emulate(uint8_t *c, uint32_t w)
         return vec_three(c, w);
     if ((w & 0x9f7e0c00) == 0x0e780800)                 /* 向量双寄存器杂项 .4h/.8h */
         return vec_misc(c, w);
+    /* 标量 SIMD 编码（bit 28 = 1）：只算第 0 通道，其余清零 */
+    if ((w & 0xdf7e0c00) == 0x5e780800) {               /* FCVT*、SCVTF/UCVTF、FCMxx #0；VideoToolbox 转 RGfA 用 UCVTF Hd, Hn */
+        unsigned op = w >> 12 & 31;
+        return ((op >= 0x1a && op <= 0x1d) || (op >= 0x0c && op <= 0x0e)) ? vec_misc(c, w) : 0;
+    }
+    if ((w & 0xdf60c400) == 0x5e400400) {               /* FMULX、FCMxx、FACxx、FRECPS、FRSQRTS、FABD */
+        unsigned op = (w >> 29 & 1) << 4 | (w >> 23 & 1) << 3 | (w >> 11 & 7);
+        return (0x34308098u >> op & 1) ? vec_three(c, w) : 0;
+    }
+    if ((w & 0xff7ffc00) == 0x5e30c800 || (w & 0xfffffc00) == 0x5e30d800 || (w & 0xff7ffc00) == 0x5e30f800) {
+        uint16_t a = lane(c, rn, 0), b = lane(c, rn, 1);        /* FMAXNMP/FMINNMP/FADDP/FMAXP/FMINP Hd, Vn.2H */
+        unsigned op = w >> 12 & 15, mn = w >> 23 & 1;
+        wr_h(c, rd, op != 13 ? minmax(c, (op == 12 ? 6 : 4) + mn, a, b)
+                    : hnan(a) || hnan(b) ? nan_result(c, a, b, 1) : f2h(h2f(a) + h2f(b)));
+        return 1;
+    }
     if ((w & 0xbff8fc00) == 0x0f00fc00) {               /* FMOV Vd.4h/.8h, #imm */
         unsigned imm = (w >> 11 & 0xe0) | (w >> 5 & 0x1f);
         uint16_t b = (imm & 0x80) << 8 | ((imm & 0x40) ? 0x3000 : 0x4000) | (imm & 0x3f) << 6, r[8];
