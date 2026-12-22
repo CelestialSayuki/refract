@@ -65,6 +65,9 @@ def deploy(ctx, mode):
         session.deploy_path(str(local), remote, uid=0, gid=0)
     session.sh(f'mkdir -p "{base}/usr/lib/TweakInject"' if mode == "rootful"
                else f'mkdir -p "/mnt6/{STAGE}/usr/lib/TweakInject"')
+    # systemhook 只从 root 所有、组/其他不可写的 TweakInject 加载 tweak。ramdisk 的 umask 是 0，
+    # mkdir -p 建出来是 0777，所以显式改成 root:wheel 0755（rootless 的暂存目录由 firstboot 用 cp -a 原样拷到 /var/jb）
+    session.sh(f'/usr/sbin/chown 0:0 "{base}/usr/lib/TweakInject" && chmod 755 "{base}/usr/lib/TweakInject"')
     session.sync()
     report.update(launchd_cdhash=launchd_cdhash)
     (OUT / "tweaks.cdhashes").write_text(f"{report['systemhook_cdhash']}\n{launchd_cdhash}\n")
