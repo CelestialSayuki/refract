@@ -172,7 +172,7 @@ enum { EVENT_NO_ACCELERATION = 1 << 8 };
 #define CONFIG_NOTE "com.refract.touch.config"
 #define CONFIG_MAX_BYTES 65536
 
-// ---- 屏幕键盘区域（refract-osk 发布，见 tools/oobe_keyboard/refract-osk.m 的 OSKSetRegion）----
+// ---- 屏幕键盘区域（refract-osk 发布，见 tools/oobe_keyboard/osk_regions.m 的 OSKSetRegion）----
 // 每个区域一个 Darwin 通知名，状态是 64 位：位 48–63 = x，32–47 = y，16–31 = 宽，0–15 = 高，都是主屏的归一化
 // 坐标 × 65535（左上角原点，界面当前方向，与本插件发出的绝对指针坐标 pointer_norm 同一个空间），0 = 不显示。
 // 不用点或像素：用户选了缩放分辨率时点与像素不再是 2 倍，归一化坐标两边都不用知道分辨率。
