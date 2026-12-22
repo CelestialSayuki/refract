@@ -1,12 +1,13 @@
 // 屏幕键盘：J81 没有实体键盘，Language Chooser、设置助理、登录窗口要输入时用。
 //   refract-osk --login  LaunchAgent（LoginWindow 会话）：登录窗口（含 Language Chooser）一直显示，输密码用
-//   refract-osk          LaunchAgent（Aqua 会话）：设置助理和登录后的桌面上一直显示；锁屏时抬到锁屏界面上方
+//   refract-osk          LaunchAgent（Aqua 会话）：设置助理一直显示，桌面上由菜单栏图标显示/隐藏；锁屏时抬到锁屏界面上方
 //   refract-osk --grant  LaunchDaemon（root）：每次开机在系统 TCC 库给本程序授权 PostEvent/Accessibility（按本程序的
 //                        签名要求）；设置完成前守着控制台用户，设置助理换到 _mbsetupuser 会话时 kickstart 那边的 agent
 // 面板底部置顶、不抢焦点，点键用 CGEventPost 发给前台。
 #import <Cocoa/Cocoa.h>
 #include <notify.h>
 #import <Carbon/Carbon.h>
+#import <QuartzCore/QuartzCore.h>
 #import <Security/Security.h>
 #import <SystemConfiguration/SystemConfiguration.h>
 #include <servers/bootstrap.h>
@@ -77,66 +78,183 @@ static int grant(void) {
     return 0;
 }
 
-enum { K_CHAR, K_SHIFT, K_CAPS, K_CTRL, K_OPT, K_CMD };
-typedef struct { const char *n, *s; int code; float w; int kind; } Key;
-#define C(n, s, k) {n, s, kVK_ANSI_##k, 1, K_CHAR}
-// 每行 15 个单位宽，左右对称（两个 ⇧ 一样宽，底行修饰键按 ⌘ 居中对称排）
-static const Key R0[] = {C("`", "~", Grave), C("1", "!", 1), C("2", "@", 2), C("3", "#", 3), C("4", "$", 4),
-    C("5", "%", 5), C("6", "^", 6), C("7", "&", 7), C("8", "*", 8), C("9", "(", 9), C("0", ")", 0),
-    C("-", "_", Minus), C("=", "+", Equal), {"⌫", 0, kVK_Delete, 2, K_CHAR}};
-static const Key R1[] = {{"⇥", 0, kVK_Tab, 1.5, K_CHAR}, C("q", 0, Q), C("w", 0, W), C("e", 0, E), C("r", 0, R),
-    C("t", 0, T), C("y", 0, Y), C("u", 0, U), C("i", 0, I), C("o", 0, O), C("p", 0, P), C("[", "{", LeftBracket),
-    C("]", "}", RightBracket), {"\\", "|", kVK_ANSI_Backslash, 1.5, K_CHAR}};
-static const Key R2[] = {{"⇪", 0, 0, 1.75, K_CAPS}, C("a", 0, A), C("s", 0, S), C("d", 0, D), C("f", 0, F),
-    C("g", 0, G), C("h", 0, H), C("j", 0, J), C("k", 0, K), C("l", 0, L), C(";", ":", Semicolon),
-    C("'", "\"", Quote), {"⏎", 0, kVK_Return, 2.25, K_CHAR}};
-static const Key R3[] = {{"⇧", 0, 0, 2.5, K_SHIFT}, C("z", 0, Z), C("x", 0, X), C("c", 0, C), C("v", 0, V),
-    C("b", 0, B), C("n", 0, N), C("m", 0, M), C(",", "<", Comma), C(".", ">", Period), C("/", "?", Slash),
-    {"⇧", 0, 0, 2.5, K_SHIFT}};
-static const Key R4[] = {{"esc", 0, kVK_Escape, 1.25, K_CHAR}, {"⌃", 0, 0, 1.25, K_CTRL}, {"⌥", 0, 0, 1.25, K_OPT},
-    {"⌘", 0, 0, 1.25, K_CMD}, {"", 0, kVK_Space, 6, K_CHAR}, {"←", 0, kVK_LeftArrow, 1, K_CHAR},
-    {"↑", 0, kVK_UpArrow, 1, K_CHAR}, {"↓", 0, kVK_DownArrow, 1, K_CHAR}, {"→", 0, kVK_RightArrow, 1, K_CHAR}};
+enum { K_CHAR, K_SHIFT, K_CAPS, K_CTRL, K_OPT, K_CMD, K_GLOBE };
+// n 为 NULL：字符键，标签按当前键盘布局现算；否则是功能键，画这个文字或 SF Symbol
+typedef struct { const char *n; int code; float w; int kind; } Key;
+#define C(k) {NULL, kVK_ANSI_##k, 1, K_CHAR}
+#define LEFT_OF_1 -1                // 1 左边和左 ⇧ 右边两键：键码随布局对调，用时再定
+#define RIGHT_OF_SHIFT -2
+// 每行 15 个单位宽
+static const Key R0[] = {{NULL, LEFT_OF_1, 1, K_CHAR}, C(1), C(2), C(3), C(4), C(5), C(6), C(7), C(8), C(9), C(0),
+    C(Minus), C(Equal), {"delete.left", kVK_Delete, 2, K_CHAR}};
+static const Key R1[] = {{"arrow.right.to.line", kVK_Tab, 1.5, K_CHAR}, C(Q), C(W), C(E), C(R), C(T), C(Y), C(U), C(I), C(O), C(P),
+    C(LeftBracket), C(RightBracket), {NULL, kVK_ANSI_Backslash, 1.5, K_CHAR}};
+static const Key R2[] = {{"capslock", 0, 1.75, K_CAPS}, C(A), C(S), C(D), C(F), C(G), C(H), C(J), C(K), C(L), C(Semicolon),
+    C(Quote), {"return", kVK_Return, 2.25, K_CHAR}};
+static const Key R3[] = {{"shift", 0, 1.75, K_SHIFT}, {NULL, RIGHT_OF_SHIFT, 1, K_CHAR}, C(Z), C(X), C(C), C(V), C(B),
+    C(N), C(M), C(Comma), C(Period), C(Slash), {"shift", 0, 2.25, K_SHIFT}};
+static const Key R4[] = {{"esc", kVK_Escape, 1.25, K_CHAR}, {"globe", 0, 1, K_GLOBE}, {"control", 0, 1.25, K_CTRL}, {"option", 0, 1.25, K_OPT},
+    {"command", 0, 1.25, K_CMD}, {"", kVK_Space, 5, K_CHAR}, {"arrowtriangle.left.fill", kVK_LeftArrow, 1, K_CHAR},
+    {"arrowtriangle.up.fill", kVK_UpArrow, 1, K_CHAR}, {"arrowtriangle.down.fill", kVK_DownArrow, 1, K_CHAR}, {"arrowtriangle.right.fill", kVK_RightArrow, 1, K_CHAR}};
 #define N(a) (int)(sizeof(a) / sizeof(*(a)))
 static const Key *ROWS[] = {R0, R1, R2, R3, R4};
 static const int COUNTS[] = {N(R0), N(R1), N(R2), N(R3), N(R4)};
-#define BAR 32.0                    // 顶栏（拖动、收起）
-#define PAD 6.0                     // 键盘四周留边，边上的键不贴屏幕边框
-#define GAP 4.0                     // 键与键之间各留一半的缝
-#define KEY_RATIO 0.85              // 键高 / 单位键宽：接近方键，手指好按
+#define BAR 26.0                    // 顶栏（拖动、大小、收起）
+#define PAD 7.0                     // 键盘四周留边
+#define GAP 2.5                     // 键与键之间各留一半的缝
+#define KEY_RATIO 0.84              // 键高 / 单位键宽
+#define ICON_W 46.0                 // 顶栏图标的点击宽度
+static const CGFloat SCALES[] = {0.58, 0.74, 1.0};     // 占屏幕宽度：小、中、大
+
+static NSString *tr(NSString *en, NSString *fr, NSString *zh) {
+    NSString *l = NSLocale.preferredLanguages.firstObject;
+    return [l hasPrefix:@"fr"] ? fr : [l hasPrefix:@"zh"] ? zh : en;
+}
+
+// 当前键盘布局下某键打出的字符：与 CGEvent 用同一布局、同一键盘类型，标签和打出来的字一致（AZERTY、QWERTZ……）
+static NSData *gLayout;
+static void loadLayout(void) {
+    TISInputSourceRef src = TISCopyCurrentKeyboardLayoutInputSource();
+    CFDataRef d = src ? TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) : NULL;
+    if (!d) {
+        if (src) CFRelease(src);
+        src = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+        d = src ? TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) : NULL;
+    }
+    if (d) gLayout = [NSData dataWithData:(__bridge NSData *)d];
+    if (src) CFRelease(src);
+}
+static NSString *charForCode(int code, UInt32 carbonMods) {
+    if (!gLayout) return @"";
+    UniChar out[8];
+    UniCharCount n = 0;
+    UInt32 dead = 0;
+    if (UCKeyTranslate(gLayout.bytes, (UInt16)code, kUCKeyActionDisplay, (carbonMods >> 8) & 0xff, LMGetKbdType(),
+                       kUCKeyTranslateNoDeadKeysMask, &dead, 8, &n, out)) return @"";
+    return [[NSString stringWithCharacters:out length:n]
+        stringByTrimmingCharactersInSet:NSCharacterSet.controlCharacterSet];
+}
+
+// 欧洲布局（法、德、西……）把 < 放在 kVK_ANSI_Grave 上，它的位置在左 ⇧ 右边，1 左边是 kVK_ISO_Section；美式相反
+static int keyCode(const Key *k) {
+    if (k->code >= 0) return k->code;
+    BOOL iso = [charForCode(kVK_ANSI_Grave, 0) isEqual:@"<"];
+    return (k->code == LEFT_OF_1) == iso ? kVK_ISO_Section : kVK_ANSI_Grave;
+}
+static NSString *charFor(const Key *k, UInt32 carbonMods) { return charForCode(keyCode(k), carbonMods); }
 
 @interface Panel : NSPanel
 @end
 @implementation Panel
 - (BOOL)canBecomeKeyWindow { return NO; }
 - (BOOL)canBecomeMainWindow { return NO; }
+- (NSRect)constrainFrameRect:(NSRect)f toScreen:(NSScreen *)s { return f; }
 @end
 
+// 三种状态：展开；收成角上的小图标（登录窗口、设置助理没有菜单栏图标）；完全隐藏（桌面，由菜单栏图标叫回来）
 @interface Board : NSView
+@property BOOL menuBar;             // 有菜单栏图标
+@property(readonly) BOOL open;
 @end
 @implementation Board {
-    BOOL shift, caps, ctrl, opt, cmd, collapsed;
-    BOOL collapsedPointerDown, collapsedDidDrag;
-    CGFloat collapsedDragX, collapsedDragY;
+    BOOL shift, caps, ctrl, opt, cmd, pillDown, pillDragged, animating;
+    CGFloat dragX, dragY;
     const Key *down;
     NSRect expanded, laidOut;
+    CALayer *flash;
+    NSTimer *repeat;
 }
 - (instancetype)initWithFrame:(NSRect)f {
     if ((self = [super initWithFrame:f])) {
-        expanded = f;
+        self.wantsLayer = YES;
+        self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
+        flash = [CALayer layer];
+        flash.backgroundColor = [NSColor colorWithWhite:0.5 alpha:0.5].CGColor;
+        flash.cornerRadius = 6;
+        flash.opacity = 0;
+        [self.layer addSublayer:flash];
+        _open = YES;
+        loadLayout();
     }
     return self;
 }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
-- (void)fit {                                      // 屏幕底部整宽；屏幕没变不动（保留用户拖动和收起）
+- (BOOL)isFlipped { return YES; }
+- (void)layoutChanged { loadLayout(); [self setNeedsDisplay:YES]; }
+
+// ---- 大小与位置 ----
+- (NSInteger)scale {
+    id v = [NSUserDefaults.standardUserDefaults objectForKey:@"Scale"];
+    return v ? MAX(0, MIN(2, [v integerValue])) : 1;
+}
+- (NSRect)frameForScale {                          // 底部居中，让开 Dock
+    NSScreen *s = NSScreen.mainScreen;
+    CGFloat w = round(s.frame.size.width * SCALES[self.scale]), u = (w - 2 * PAD) / 15.0;
+    CGFloat h = round(u * KEY_RATIO * 5 + BAR + PAD), margin = self.scale == 2 ? 0 : 8;
+    return NSMakeRect(round(NSMidX(s.frame) - w / 2), s.visibleFrame.origin.y + margin, w, h);
+}
+- (NSRect)pillFrame {
+    NSRect s = NSScreen.mainScreen.frame;
+    return NSMakeRect(NSMaxX(s) - 64, s.origin.y + 12, 52, 38);
+}
+- (void)fit {                                      // 屏幕没变不动（保留用户拖动和收起）
     NSRect screen = NSScreen.mainScreen.frame;
     if (NSIsEmptyRect(screen) || NSEqualRects(screen, laidOut)) return;
     laidOut = screen;
-    CGFloat unit = (screen.size.width - 2 * PAD) / 15.0;
-    CGFloat height = MIN(screen.size.height * 0.42, unit * KEY_RATIO * 5 + BAR + PAD);
-    expanded = NSMakeRect(screen.origin.x, screen.origin.y, screen.size.width, height);
-    [self setCollapsed:collapsed];
+    expanded = [self frameForScale];
+    [self.window setFrame:_open ? expanded : [self pillFrame] display:YES];
+    [self setNeedsDisplay:YES];
 }
-- (BOOL)isFlipped { return YES; }
+- (void)applyScale:(NSInteger)n {
+    [NSUserDefaults.standardUserDefaults setInteger:n forKey:@"Scale"];
+    expanded = [self frameForScale];
+    if (!_open) { [self setOpen:YES animated:YES]; return; }
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {      // 淡出、换大小、淡入：不逐帧重画整块键盘
+        c.duration = 0.1;
+        self.window.animator.alphaValue = 0;
+    } completionHandler:^{
+        [self.window setFrame:self->expanded display:YES];
+        [self setNeedsDisplay:YES];
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
+            c.duration = 0.14;
+            self.window.animator.alphaValue = 1;
+        } completionHandler:nil];
+    }];
+}
+- (void)setOpen:(BOOL)o animated:(BOOL)anim {
+    if (o == _open) return;
+    [self letGo];
+    if (!o) expanded = self.window.frame;
+    _open = o;
+    BOOL pill = !o && !self.menuBar;
+    NSRect low = NSOffsetRect(expanded, 0, -36);
+    CGFloat d = anim ? 0.2 : 0;
+    if (o) {
+        self.window.alphaValue = 0;
+        [self.window setFrame:low display:YES];
+        [self setNeedsDisplay:YES];
+        [self.window orderFrontRegardless];
+    }
+    animating = YES;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
+        c.duration = d;
+        c.timingFunction = [CAMediaTimingFunction functionWithName:o ? kCAMediaTimingFunctionEaseOut
+                                                                     : kCAMediaTimingFunctionEaseIn];
+        self.window.animator.alphaValue = o ? 1 : 0;
+        [self.window.animator setFrame:o ? self->expanded : low display:NO];
+    } completionHandler:^{
+        self->animating = NO;
+        if (self->_open != o) return;                                    // 动画没完又切换了
+        if (o) return;
+        if (!pill) { [self.window orderOut:nil]; return; }
+        [self.window setFrame:[self pillFrame] display:YES];
+        [self setNeedsDisplay:YES];
+        self.window.alphaValue = 1;
+    }];
+}
+- (void)keepFront { if ((_open || !self.menuBar) && !animating) [self.window orderFrontRegardless]; }
+
+// ---- 几何 ----
 - (CGFloat)unit { return (self.bounds.size.width - 2 * PAD) / 15.0; }
 - (CGFloat)rowHeight { return (self.bounds.size.height - BAR - PAD) / 5.0; }
 - (NSRect)cellFor:(int)r index:(int)i {          // 键占的整格（含缝），点击按整格算，缝里也不落空
@@ -145,127 +263,262 @@ static const int COUNTS[] = {N(R0), N(R1), N(R2), N(R3), N(R4)};
     return NSMakeRect(x, BAR + r * [self rowHeight], ROWS[r][i].w * u, [self rowHeight]);
 }
 - (NSRect)rectFor:(int)r index:(int)i { return NSInsetRect([self cellFor:r index:i], GAP, GAP); }
-- (BOOL)isLetter:(const Key *)k { return k->n[0] >= 'a' && k->n[0] <= 'z' && !k->n[1]; }
-- (BOOL)isSymbol:(const Key *)k { return k->kind == K_CHAR && k->s; }   // 带上档的符号键（和字母同为浅色）
+- (NSRect)hideRect { return NSMakeRect(self.bounds.size.width - ICON_W - 4, 0, ICON_W, BAR); }
+- (NSRect)sizeRect { return NSOffsetRect([self hideRect], -ICON_W, 0); }
+
+// ---- 标签 ----
+- (UInt32)mods { return (shift ? shiftKey : 0) | (caps ? alphaLock : 0) | (opt ? optionKey : 0); }
+- (BOOL)isLetter:(const Key *)k {
+    if (k->n) return NO;
+    NSString *c = charFor(k, 0);
+    return c.length == 1 && [NSCharacterSet.letterCharacterSet characterIsMember:[c characterAtIndex:0]] &&
+           [c.uppercaseString isEqual:charFor(k, shiftKey)];
+}
 - (BOOL)latched:(const Key *)k {
     switch (k->kind) {
     case K_SHIFT: return shift; case K_CAPS: return caps; case K_CTRL: return ctrl;
-    case K_OPT: return opt; case K_CMD: return cmd; default: return k == down;
+    case K_OPT: return opt; case K_CMD: return cmd; default: return NO;
     }
 }
-- (NSString *)label:(const Key *)k {
-    BOOL up = [self isLetter:k] ? (shift != caps) : shift;
-    if ([self isLetter:k] && up) return [[NSString stringWithUTF8String:k->n] uppercaseString];
-    return [NSString stringWithUTF8String:(up && k->s) ? k->s : k->n];
+// iPadOS 键盘的配色，随系统深浅外观
+- (BOOL)dark {
+    return [[self.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
+        isEqual:NSAppearanceNameDarkAqua];
 }
-- (void)text:(NSString *)s in:(NSRect)r size:(CGFloat)size {
+- (NSColor *)ink:(CGFloat)a { return [NSColor colorWithWhite:[self dark] ? 1 : 0 alpha:a]; }
+- (void)viewDidChangeEffectiveAppearance { [self setNeedsDisplay:YES]; }
+- (void)text:(NSString *)s in:(NSRect)r size:(CGFloat)size alpha:(CGFloat)w {
     NSMutableParagraphStyle *p = [NSMutableParagraphStyle new];
     p.alignment = NSTextAlignmentCenter;
     NSDictionary *a = @{NSFontAttributeName: [NSFont systemFontOfSize:size], NSParagraphStyleAttributeName: p,
-                        NSForegroundColorAttributeName: NSColor.whiteColor};
+                        NSForegroundColorAttributeName: [self ink:w]};
     CGFloat h = [s sizeWithAttributes:a].height;
     [s drawInRect:NSMakeRect(r.origin.x, r.origin.y + (r.size.height - h) / 2, r.size.width, h) withAttributes:a];
 }
-- (NSRect)hideRect { return NSMakeRect(self.bounds.size.width - 130 - PAD, 3, 130, BAR - 6); }
+- (void)symbol:(NSString *)name in:(NSRect)r size:(CGFloat)size color:(NSColor *)color {
+    NSImageSymbolConfiguration *c = [NSImageSymbolConfiguration configurationWithPointSize:size weight:NSFontWeightRegular];
+    if (@available(macOS 12.0, *))
+        c = [c configurationByApplyingConfiguration:[NSImageSymbolConfiguration
+            configurationWithPaletteColors:@[color]]];
+    NSImage *i = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] imageWithSymbolConfiguration:c];
+    NSSize z = i.size;
+    [i drawInRect:NSMakeRect(NSMidX(r) - z.width / 2, NSMidY(r) - z.height / 2, z.width, z.height) fromRect:NSZeroRect
+        operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+}
 - (void)drawRect:(NSRect)dirty {
-    [[NSColor colorWithWhite:0.12 alpha:0.96] setFill];
-    NSRectFill(self.bounds);
-    if (collapsed) { [self text:@"⌨ 键盘" in:self.bounds size:22]; return; }
-    [self text:@"拖动这里移动 · Refract 屏幕键盘" in:NSMakeRect(0, 0, self.bounds.size.width - 140, BAR) size:14];
-    [[NSColor colorWithWhite:0.3 alpha:1] setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:[self hideRect] xRadius:6 yRadius:6] fill];
-    [self text:@"收起 ▾" in:[self hideRect] size:15];
+    BOOL dark = [self dark];
+    CGFloat radius = _open ? (self.scale == 2 ? 0 : 14) : 12;
+    [(dark ? [NSColor colorWithWhite:0.13 alpha:0.97] : [NSColor colorWithRed:0.82 green:0.83 blue:0.86 alpha:0.98]) setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:radius yRadius:radius] fill];
+    if (!_open) { [self symbol:@"keyboard" in:self.bounds size:19 color:[self ink:0.85]]; return; }
+    [[self ink:0.3] setFill];                                             // 拖动条
+    [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(NSMidX(self.bounds) - 22, BAR / 2 - 1, 44, 4)
+                                     xRadius:2 yRadius:2] fill];
+    [self symbol:@"textformat.size" in:[self sizeRect] size:13 color:[self ink:0.7]];
+    [self symbol:@"keyboard.chevron.compact.down" in:[self hideRect] size:14 color:[self ink:0.7]];
+    NSColor *keyFill = dark ? [NSColor colorWithWhite:0.42 alpha:1] : NSColor.whiteColor;
+    NSColor *fnFill = dark ? [NSColor colorWithWhite:0.27 alpha:1] : [NSColor colorWithRed:0.67 green:0.69 blue:0.74 alpha:1];
+    NSColor *shade = [NSColor colorWithWhite:0 alpha:dark ? 0.45 : 0.28];
+    CGFloat big = MIN([self rowHeight] * 0.48, 26), small = MAX(big * 0.58, 9);
     for (int r = 0; r < 5; r++)
         for (int i = 0; i < COUNTS[r]; i++) {
             const Key *k = &ROWS[r][i];
             NSRect rect = [self rectFor:r index:i];
-            BOOL plain = [self isLetter:k] || [self isSymbol:k] || k->code == kVK_Space;
-            NSColor *fill = [self latched:k] ? [NSColor colorWithRed:0.2 green:0.45 blue:0.9 alpha:1]
-                          : [NSColor colorWithWhite:plain ? 0.36 : 0.22 alpha:1];      // 功能键深一档
-            [fill setFill];
-            [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:7 yRadius:7] fill];
-            CGFloat size = MIN([self rowHeight] * (plain ? 0.42 : 0.34), 30);
-            [self text:[self label:k] in:rect size:size];
+            BOOL on = [self latched:k];
+            [shade setFill];                                              // 键下沿一条细影
+            [[NSBezierPath bezierPathWithRoundedRect:NSOffsetRect(rect, 0, 1) xRadius:6 yRadius:6] fill];
+            [(on ? NSColor.whiteColor : !k->n || k->code == kVK_Space ? keyFill : fnFill) setFill];     // 按住的修饰键变白，同 iPadOS
+            [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:6 yRadius:6] fill];
+            if (k->n) {
+                NSColor *c = on ? NSColor.blackColor : [self ink:1];
+                NSString *n = [NSString stringWithUTF8String:k->n];
+                if (k->code == kVK_Escape) [self text:n in:rect size:big * 0.72 alpha:1];
+                else if (n.length) [self symbol:on && k->kind <= K_CAPS ? [n stringByAppendingString:@".fill"] : n in:rect
+                                           size:big * (k->code >= kVK_LeftArrow ? 0.5 : 0.74) color:c];
+                continue;
+            }
+            NSString *main = charFor(k, [self mods]), *up = charFor(k, shiftKey);
+            if (shift || opt || [self isLetter:k] || !up.length || [up isEqual:main]) {
+                [self text:main in:rect size:big alpha:1];
+                continue;
+            }
+            NSRect top = rect, bottom = rect;                             // 符号键像实体键盘一样标两行：上档字符在上
+            top.size.height = rect.size.height * 0.46;
+            bottom.origin.y += rect.size.height * 0.36;
+            bottom.size.height = rect.size.height * 0.64;
+            [self text:up in:top size:small alpha:0.55];
+            [self text:main in:bottom size:big * 0.86 alpha:1];
         }
 }
-- (const Key *)hit:(NSPoint)p {
+
+// 切到下一个已启用的输入源（系统设置里加的键盘），布局数据只留当前这一份
+- (void)nextInputSource {
+    NSDictionary *q = @{(__bridge id)kTISPropertyInputSourceCategory: (__bridge id)kTISCategoryKeyboardInputSource,
+                        (__bridge id)kTISPropertyInputSourceIsSelectCapable: @YES};
+    NSArray *all = CFBridgingRelease(TISCreateInputSourceList((__bridge CFDictionaryRef)q, false));
+    TISInputSourceRef cur = TISCopyCurrentKeyboardInputSource();
+    if (cur && all.count > 1) {
+        id curID = (__bridge id)TISGetInputSourceProperty(cur, kTISPropertyInputSourceID);
+        NSUInteger at = [all indexOfObjectPassingTest:^BOOL(id o, NSUInteger i, BOOL *stop) {
+            return [(__bridge id)TISGetInputSourceProperty((__bridge TISInputSourceRef)o, kTISPropertyInputSourceID) isEqual:curID];
+        }];
+        TISSelectInputSource((__bridge TISInputSourceRef)all[at == NSNotFound ? 0 : (at + 1) % all.count]);
+    }
+    if (cur) CFRelease(cur);
+    [self layoutChanged];
+}
+
+// ---- 按键 ----
+- (const Key *)hit:(NSPoint)p rect:(NSRect *)rect {
     for (int r = 0; r < 5; r++)
         for (int i = 0; i < COUNTS[r]; i++)
-            if (NSPointInRect(p, [self cellFor:r index:i])) return &ROWS[r][i];
+            if (NSPointInRect(p, [self cellFor:r index:i])) { *rect = [self rectFor:r index:i]; return &ROWS[r][i]; }
     return NULL;
 }
-- (void)post:(const Key *)k down:(BOOL)isDown {
+- (void)post:(const Key *)k down:(BOOL)isDown repeat:(BOOL)again {
     CGEventFlags f = 0;
-    if (shift || (caps && [self isLetter:k])) f |= kCGEventFlagMaskShift;
+    if (shift) f |= kCGEventFlagMaskShift;
+    if (caps) f |= kCGEventFlagMaskAlphaShift;
     if (ctrl) f |= kCGEventFlagMaskControl;
     if (opt) f |= kCGEventFlagMaskAlternate;
     if (cmd) f |= kCGEventFlagMaskCommand;
     // 不预先建 CGEventSource：开机早期建的源在会话建好后失效，再用时 SkyLight 清理旧源死锁在自己的锁上（风火轮）
-    CGEventRef e = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)k->code, isDown);
+    CGEventRef e = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)keyCode(k), isDown);
     CGEventSetFlags(e, f);
+    if (again) CGEventSetIntegerValueField(e, kCGKeyboardEventAutorepeat, 1);
     CGEventPost(kCGHIDEventTap, e);
     CFRelease(e);
 }
-- (void)setCollapsed:(BOOL)c {
-    collapsed = c;
-    NSRect f = c ? NSMakeRect(NSMaxX(expanded) - 180, expanded.origin.y + 8, 172, 56) : expanded;
-    [self.window setFrame:f display:YES];
-    [self setNeedsDisplay:YES];
+- (void)flashIn:(NSRect)r {
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    [flash removeAllAnimations];
+    flash.frame = r;
+    flash.opacity = 1;
+    [CATransaction commit];
+}
+- (void)flashOut {
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    a.fromValue = @1;
+    a.toValue = @0;
+    a.duration = 0.22;
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    flash.opacity = 0;
+    [CATransaction commit];
+    [flash addAnimation:a forKey:@"fade"];
+}
+- (void)letGo {
+    [repeat invalidate];
+    repeat = nil;
+    if (!down) return;
+    [self post:down down:NO repeat:NO];
+    down = NULL;
+    [self flashOut];
+    if (shift || ctrl || opt || cmd) {             // 修饰键只管下一个键；大写锁定一直保持
+        shift = ctrl = opt = cmd = NO;
+        [self setNeedsDisplay:YES];
+    }
 }
 - (void)mouseDown:(NSEvent *)e {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    if (collapsed) {
-        collapsedPointerDown = YES;
-        collapsedDidDrag = NO;
-        collapsedDragX = collapsedDragY = 0;
+    if (!_open) {
+        pillDown = YES;
+        pillDragged = NO;
+        dragX = dragY = 0;
         return;
     }
     if (p.y < BAR) {
-        if (NSPointInRect(p, [self hideRect])) {
-            expanded = self.window.frame;
-            [self setCollapsed:YES];
-        } else {
-            [self.window performWindowDragWithEvent:e];
-            expanded = self.window.frame;
-        }
+        if (NSPointInRect(p, [self hideRect])) [self setOpen:NO animated:YES];
+        else if (NSPointInRect(p, [self sizeRect])) [self applyScale:(self.scale + 1) % 3];
+        else [self.window performWindowDragWithEvent:e];
         return;
     }
-    const Key *k = [self hit:p];
+    NSRect r;
+    const Key *k = [self hit:p rect:&r];
     if (!k) return;
+    [self letGo];
     switch (k->kind) {
     case K_SHIFT: shift = !shift; break;
     case K_CAPS: caps = !caps; break;
     case K_CTRL: ctrl = !ctrl; break;
     case K_OPT: opt = !opt; break;
     case K_CMD: cmd = !cmd; break;
-    default: down = k; [self post:k down:YES];
+    case K_GLOBE: [self nextInputSource]; break;
+    default:
+        down = k;
+        [self flashIn:r];
+        [self post:k down:YES repeat:NO];
+        if (cmd || ctrl) return;
+        // 按住：发自动重复事件；删除、方向键连发，字母键由系统弹出重音字符选单
+        repeat = [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES block:^(NSTimer *t) {
+            if (self->down) [self post:self->down down:YES repeat:YES];
+        }];
+        repeat.fireDate = [NSDate dateWithTimeIntervalSinceNow:0.45];
+        return;
     }
     [self setNeedsDisplay:YES];
 }
 - (void)mouseDragged:(NSEvent *)e {
-    if (!collapsed || !collapsedPointerDown) return;
-    collapsedDragX += e.deltaX;
-    collapsedDragY += e.deltaY;
-    if (!collapsedDidDrag && hypot(collapsedDragX, collapsedDragY) < 5) return;
-    collapsedDidDrag = YES;
+    if (_open || !pillDown) return;
+    dragX += e.deltaX;
+    dragY += e.deltaY;
+    if (!pillDragged && hypot(dragX, dragY) < 5) return;
+    pillDragged = YES;
     NSPoint origin = self.window.frame.origin;
     origin.x += e.deltaX;
-    origin.y += e.deltaY;
+    origin.y -= e.deltaY;                          // deltaY 向下为正，窗口坐标向上为正
     [self.window setFrameOrigin:origin];
 }
 - (void)mouseUp:(NSEvent *)e {
-    if (collapsedPointerDown) {
-        BOOL shouldExpand = !collapsedDidDrag;
-        collapsedPointerDown = collapsedDidDrag = NO;
-        if (shouldExpand) [self setCollapsed:NO];
+    if (pillDown) {
+        BOOL tap = !pillDragged;
+        pillDown = pillDragged = NO;
+        if (tap) [self setOpen:YES animated:YES];
         return;
     }
-    if (!down) return;
-    [self post:down down:NO];
-    down = NULL;
-    shift = ctrl = opt = cmd = NO;                 // 修饰键只管下一个键；大写锁定一直保持
-    [self setNeedsDisplay:YES];
+    [self letGo];
 }
+@end
+
+// 菜单栏图标：点一下显示/隐藏；右键（或按住 ⌃ 点）选大小
+@interface Status : NSObject
+@end
+@implementation Status {
+    NSStatusItem *item;
+    Board *board;
+}
+- (instancetype)initWithBoard:(Board *)b {
+    if ((self = [super init])) {
+        board = b;
+        item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+        item.autosaveName = @"refract-osk";
+        NSString *name = tr(@"On-screen keyboard", @"Clavier à l’écran", @"屏幕键盘");
+        item.button.image = [NSImage imageWithSystemSymbolName:@"keyboard" accessibilityDescription:name];
+        item.button.toolTip = name;
+        item.button.target = self;
+        item.button.action = @selector(click:);
+        [item.button sendActionOn:NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp];
+    }
+    return self;
+}
+- (void)click:(id)sender {
+    NSEvent *e = NSApp.currentEvent;
+    if (e.type != NSEventTypeRightMouseUp && !(e.modifierFlags & NSEventModifierFlagControl)) {
+        [board setOpen:!board.open animated:YES];
+        return;
+    }
+    NSMenu *m = [NSMenu new];
+    NSArray *names = @[tr(@"Small", @"Petit", @"小"), tr(@"Medium", @"Moyen", @"中"), tr(@"Large", @"Grand", @"大")];
+    for (int i = 0; i < 3; i++) {
+        NSMenuItem *mi = [m addItemWithTitle:names[i] action:@selector(pick:) keyEquivalent:@""];
+        mi.target = self;
+        mi.tag = i;
+        mi.state = board.scale == i ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    [m popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, item.button.bounds.size.height + 4) inView:item.button];
+}
+- (void)pick:(NSMenuItem *)mi { [board applyScale:mi.tag]; }
 @end
 
 // 手动锁屏：loginwindow 锁屏/解锁时发分布式通知 com.apple.screenIsLocked / screenIsUnlocked（日志里的
@@ -318,10 +571,22 @@ int main(int argc, char **argv) {
         panel.level = CGShieldingWindowLevel() + 2;
         panel.becomesKeyOnlyIfNeeded = YES;
         panel.canBecomeVisibleWithoutLogin = YES;      // 登录窗口阶段也能显示
+        panel.opaque = NO;
+        panel.backgroundColor = NSColor.clearColor;
+        panel.hasShadow = YES;
+        panel.animationBehavior = NSWindowAnimationBehaviorNone;
         Board *board = [[Board alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
         panel.contentView = board;
+        // 普通用户的桌面有菜单栏图标；登录窗口（root）和设置助理（_mbsetupuser）没有，收起时留小图标
+        static Status *status;
+        if (getuid() >= 500) {
+            board.menuBar = YES;
+            status = [[Status alloc] initWithBoard:board];
+            (void)status;                              // 只为一直持有
+        }
         [board fit];
-        [panel orderFrontRegardless];
+        if (!board.menuBar) [panel orderFrontRegardless];
+        if (board.menuBar) [board setOpen:NO animated:NO];      // 桌面上默认收起，只由菜单栏图标叫出来
         // 开机时 agent 常比 WindowServer 配好屏幕早起来（没有屏幕、面板尺寸为 0），换分辨率后点数也会变：
         // 屏幕参数变了就重新铺满底部
         [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification
@@ -329,20 +594,27 @@ int main(int argc, char **argv) {
             [board fit];
         }];
         NSDistributedNotificationCenter *dnc = NSDistributedNotificationCenter.defaultCenter;
+        [dnc addObserver:board selector:@selector(layoutChanged)
+                    name:(__bridge NSString *)kTISNotifySelectedKeyboardInputSourceChanged object:nil
+      suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+        __block BOOL hiddenBeforeLock = NO;
         [dnc addObserverForName:@"com.apple.screenIsLocked" object:nil queue:nil usingBlock:^(NSNotification *n) {
             [board fit];
+            hiddenBeforeLock = !board.open;        // 锁屏要输密码：先叫出来，解锁后恢复原样
+            if (board.menuBar) [board setOpen:YES animated:NO];
             [panel orderFrontRegardless];
             raiseOverLockScreen(panel);
         }];
         [dnc addObserverForName:@"com.apple.screenIsUnlocked" object:nil queue:nil usingBlock:^(NSNotification *n) {
+            if (hiddenBeforeLock && board.menuBar) [board setOpen:NO animated:YES];
             notify_post("com.refract.unlocked");           // 告诉 kbtoken 看门狗：用户解锁了，Touch ID 锁定可以复位
         }];
         if (!login) notify_post("com.refract.unlocked");   // Aqua 会话刚起来 = 刚登录
         [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
             if (!onConsole()) exit(1);
-            // 登录窗口、设置助理和正常 Aqua 桌面都常驻显示；锁屏时由通知将面板抬到锁屏空间
+            // 锁屏时由通知将面板抬到锁屏空间；用户隐藏了就不再叫出来
             [board fit];
-            [panel orderFrontRegardless];               // 切换应用后仍保持可见
+            [board keepFront];                          // 切换应用后仍保持可见
         }];
         [NSApp run];
     }
