@@ -38,6 +38,77 @@ PREBOOT_MOUNT = "/mnt8"                          # 原机 Preboot 只读挂载�
 # /mnt1、/mnt5–9 由安装、卷识别、Preboot、Hardware 占用，/mnt4 也是 llb 工具内存盘的位置
 SEP_RAM_MOUNTS = ("/mnt3", "/mnt4", "/mnt2")
 
+# ramdisk 上没有 logd / syslogd。SSHRD 的 restored_external 每来一个 SSH 连接就起一次 "/usr/local/bin/dropbear -i"
+# （写死在它的二进制里），dropbear 默认走 syslog：libsystem 依次查 com.apple.system.logger 与 com.apple.logd，
+# 查不到，launchd 就在控制台（-v）为每次查找打一行
+#   "failed lookup: name = com.apple.logd, flags = 0x9, requestor = dropbear[pid], error = 3: No such process"，
+# 安装、修补阶段每秒都有新连接，刷满屏幕。生成 ramdisk 时把这个路径换成包装脚本：真身改名，脚本带 -E
+# （日志写 stderr，不再调 syslog，也就不查这两个服务），stderr 丢进 /dev/null（-i 模式下 stdin/stdout 是连接本身，
+# 日志不能混进去；会话里命令的 stderr 走 dropbear 自己建的管道，不受影响）。快速通道的 dropbear 也走这个路径。
+# 代价：dropbear 自己的报错（主机密钥读不了、参数不对之类的 fatal）也一起丢了。所以：
+#   - 只有确认二进制支持 -E（帮助文字里有 DROPBEAR_E_MARK）才换包装；不支持就不换，ramdisk 照旧可用（只是刷屏）；
+#   - 包装里先确认真身可执行才带 -E、吞 stderr；不可执行时退回不带 -E、不重定向的 exec，让报错照常可见；
+#   - 要排查 SSH 连不上时，生成 ramdisk 前设 REFRACT_RAMDISK_QUIET=0（见 ramdisk_quiet()）：不换包装、
+#     快速通道也不加 -E，dropbear 的日志照旧走 syslog（控制台会刷 failed lookup，但报错不会丢）。
+DROPBEAR_PATH = "usr/local/bin/dropbear"
+DROPBEAR_REAL = "usr/local/bin/dropbear.refract"
+DROPBEAR_E_MARK = "Log to stderr"                        # dropbear 用法说明里 -E 那一行（svr-runopts.c）
+DROPBEAR_WRAPPER = ("#!/bin/sh",
+                    "# Refract: dropbear -E, stderr -> /dev/null (REFRACT_RAMDISK_QUIET=0 disables at build)",
+                    f'[ -x /{DROPBEAR_REAL} ] && exec /{DROPBEAR_REAL} -E "$@" 2>/dev/null',
+                    f'exec /{DROPBEAR_REAL} "$@"')
+QUIET_DROPBEAR_STAMP = "refract-quiet-dropbear"          # sshrd.sh 换成功后写进 sshramdisk/（随镜像搬到设备目录）
+# 只改 ssh.tar 这一支（Apple TV / T2 的 atvssh、t2ssh 不动）；Darwin 用 hdiutil 挂载后 gtar 解包，Linux 用 hfsplus
+SSHRD_UNTAR_DARWIN = re.compile(r'^([ \t]*)"\$oscheck"/gtar -x --no-overwrite-dir -f sshtars/ssh\.tar\.gz -C /tmp/SSHRD/[ \t]*$',
+                                re.M)
+SSHRD_UNTAR_LINUX = re.compile(r'^([ \t]*)"\$oscheck"/hfsplus work/ramdisk\.dmg untar sshtars/ssh\.tar > /dev/null[ \t]*$',
+                               re.M)
+
+
+def ramdisk_quiet():
+    """生成 ramdisk 时要不要换 dropbear 包装（默认要）。REFRACT_RAMDISK_QUIET=0 关掉：排查 SSH 问题时用，
+    dropbear 的报错照旧进 syslog / 控制台，不被 -E 加 /dev/null 吞掉。"""
+    return os.environ.get("REFRACT_RAMDISK_QUIET", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def quiet_dropbear(script):
+    """在 sshrd.sh 解包 ssh.tar 之后插入"换 dropbear 包装脚本"的步骤。返回 (新脚本, 插入了几处)。
+
+    sshrd.sh 整体在 set -e 下：判断都放在 if 条件里。先确认 dropbear 支持 -E（用法说明里有 DROPBEAR_E_MARK），
+    不支持就整段跳过。Darwin 一支写包装失败就把真身挪回原位（ramdisk 照常可用，只是控制台照旧刷屏），
+    不写标记；Linux 一支改名没成功（ls 里没有真身）同样不动。"""
+    wrapper = "printf '%s\\n' " + " ".join(shlex.quote(line) for line in DROPBEAR_WRAPPER)
+    stamp = f"echo {DROPBEAR_REAL} > sshramdisk/{QUIET_DROPBEAR_STAMP}"
+    mark = shlex.quote(DROPBEAR_E_MARK)
+
+    def darwin(m):
+        ind, path, real = m.group(1), f"/tmp/SSHRD/{DROPBEAR_PATH}", f"/tmp/SSHRD/{DROPBEAR_REAL}"
+        return (f"{m.group(0)}\n"
+                f"{ind}# Refract：dropbear 不走 syslog（core/ramdisk.py quiet_dropbear）\n"
+                f"{ind}if grep -q {mark} {path} && mv {path} {real}; then\n"
+                f"{ind}    if {wrapper} > {path} && chmod 755 {path}; then {stamp}; else rm -f {path}; mv {real} {path}; fi\n"
+                f"{ind}fi")
+
+    def linux(m):
+        ind, hfs = m.group(1), '"$oscheck"/hfsplus work/ramdisk.dmg'
+        return (f"{m.group(0)}\n"
+                f"{ind}# Refract：dropbear 不走 syslog（core/ramdisk.py quiet_dropbear）\n"
+                f"{ind}if tar -xOf sshtars/ssh.tar {DROPBEAR_PATH} 2>/dev/null | grep -q {mark}; then\n"
+                f"{ind}{wrapper} > work/refract-dropbear\n"
+                f"{ind}{hfs} mv {DROPBEAR_PATH} {DROPBEAR_REAL} > /dev/null || true\n"
+                f"{ind}if {hfs} ls {os.path.dirname(DROPBEAR_PATH)} | grep -q '{os.path.basename(DROPBEAR_REAL)}'; then\n"
+                f"{ind}    {hfs} add work/refract-dropbear {DROPBEAR_PATH} > /dev/null\n"
+                f"{ind}    {hfs} chmod 755 {DROPBEAR_PATH} > /dev/null\n"
+                f"{ind}    {stamp}\n"
+                f"{ind}else\n"
+                f"{ind}    {hfs} mv {DROPBEAR_REAL} {DROPBEAR_PATH} > /dev/null 2>&1 || true\n"
+                f"{ind}fi\n"
+                f"{ind}fi")
+
+    script, n_darwin = SSHRD_UNTAR_DARWIN.subn(darwin, script)
+    script, n_linux = SSHRD_UNTAR_LINUX.subn(linux, script)
+    return script, n_darwin + n_linux
+
 RAMDISK_SEND = ["iBSS", "iBEC", "ramdisk", "devicetree", "trustcache", "kernelcache"]
 
 
@@ -105,7 +176,17 @@ class Ramdisk:
             return [name for name in required
                     if not os.path.isfile(os.path.join(rd_dir, f"{name}.img4"))]
 
+        quiet_wanted = ramdisk_quiet()
         if not missing():
+            stamped = os.path.isfile(os.path.join(rd_dir, QUIET_DROPBEAR_STAMP))
+            if stamped and not quiet_wanted:
+                log.warn("设了 REFRACT_RAMDISK_QUIET=0，但现有 SSH ramdisk 镜像里 dropbear 已换成安静包装（报错进 /dev/null）。"
+                         f"要看到 dropbear 的报错，把 {rd_dir} 改名挪开，下次引导 ramdisk 时按原样重新生成")
+            if not stamped and quiet_wanted:
+                # 旧镜像照常用（重建要 DFU、要几分钟），只提示：控制台会继续刷 dropbear 的 failed lookup
+                log.warn("SSH ramdisk 镜像是旧版生成的（dropbear 走 syslog，-v 控制台会刷 \"failed lookup ... "
+                         f"requestor = dropbear\"）。不影响安装；想要安静的控制台，把 {rd_dir} 改名挪开，"
+                         "下次引导 ramdisk 时会重新生成")
             return
         sshrd = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "SSHRD_Script")
         script = os.path.join(sshrd, "sshrd.sh")
@@ -141,6 +222,14 @@ class Ramdisk:
                               lambda m: f"{m.group(1)}\ncd {shlex.quote(root)} && {shlex.quote(sys.executable)} -m "
                                         f"{kernel_patch} {shlex.quote(sshrd)}/work/kcache.patched; cd - >/dev/null",
                               contents, flags=re.M)
+        if quiet_wanted:
+            contents, quiet = quiet_dropbear(contents)
+        else:
+            quiet = True
+            log.log("REFRACT_RAMDISK_QUIET=0：不换 dropbear 包装，日志照旧走 syslog（-v 控制台会刷 failed lookup）")
+        if not quiet:
+            log.warn("sshrd.sh 里没找到解包 ssh.tar 的那一行（SSHRD 脚本改版？），ramdisk 的 dropbear 仍走 syslog，"
+                     "-v 控制台会刷 failed lookup")
         if contents != original:
             descriptor, script_to_run = tempfile.mkstemp(
                 prefix=".sshrd-refract-", suffix=".sh", dir=os.path.dirname(script))
@@ -850,9 +939,13 @@ class Ramdisk:
             time.sleep(0.5)
         if self._bulk_alive():
             return True
-        # 设备端 dropbear 自行转入后台，主机密钥用 ramdisk 自带的。
-        self.sh(f"/usr/local/bin/dropbear -p {self.bulk_port} -W {self.BULK_WINDOW} "
-                "-r /private/etc/dropbear/dropbear_rsa_host_key", check=False)
+        # 设备端 dropbear 自行转入后台，主机密钥用 ramdisk 自带的。-E 加上标准输入输出全接 /dev/null：
+        # 每个连接 fork 出的子进程不调 syslog（ramdisk 没有 logd，launchd 会为每次查找在控制台刷一行，见 DROPBEAR_PATH），
+        # 日志也不留在这条 SSH 会话的管道上。旧镜像里这个路径是 dropbear 本身，新镜像是包装脚本（再加一次 -E 无妨）
+        # REFRACT_RAMDISK_QUIET=0 时不加 -E（日志照旧走 syslog，方便排查）
+        quiet = "-E " if ramdisk_quiet() else ""
+        self.sh(f"/usr/local/bin/dropbear {quiet}-p {self.bulk_port} -W {self.BULK_WINDOW} "
+                "-r /private/etc/dropbear/dropbear_rsa_host_key </dev/null >/dev/null 2>&1", check=False)
         for _ in range(10):
             if self._bulk_alive():
                 log.log(f"快速通道已就绪（dropbear -W {self.BULK_WINDOW // 1024}KB，端口 {self.bulk_port}）")
