@@ -21,7 +21,9 @@ PORTS = {
                          "patches.device.t7001.macos12.impl.rootfs.oscar",
                          "patches.device.t7001.macos12.impl.rootfs.ios_activation",
                          # 精简后台服务与外观默认值（下面的 trim_* / visual_defaults；层里没有 Mach-O，cdhashes 为空）
-                         "patches.device.t7001.macos12.impl.rootfs.trim"],
+                         "patches.device.t7001.macos12.impl.rootfs.trim",
+                         # 温控：iPadOS 的 thermalmonitord（开关 ios_thermalmonitord，j81 已开启；关时或依赖不全时不产出，用 macOS 原版）
+                         "patches.device.t7001.macos12.impl.rootfs.thermal"],
         "dsc_patches": ["patches.device.t7001.macos12.impl.rootfs.metal_compiler",
                         "patches.device.t7001.macos12.impl.rootfs.native_rotation",
                         "patches.device.t7001.macos12.impl.rootfs.nanozone",
@@ -46,6 +48,8 @@ PORTS = {
         "trim_analytics_submission": True,     # 不自动提交诊断与分析数据
         "visual_defaults": False,              # 不换墙纸：保留系统默认的动态墙纸
         "reduce_transparency": False,          # 不开"减少透明度"：保留 Dock/菜单栏毛玻璃
+        # 温控：用 iPadOS 15.8.8 自带 J81 模型的 thermalmonitord（未上机验证；目前缺 Celestial 等三个框架，实际不装；关：改 False 重装 rootfs）
+        "ios_thermalmonitord": True,
         "features": ["macos"],
     },
 }
