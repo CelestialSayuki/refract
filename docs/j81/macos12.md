@@ -87,6 +87,71 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
     ```
 
     出现几百字节以上的陌生变量时，确认 j81 的 iBoot 不读它，再把名字加进 `.Lnvram_mac_vars`。
+## 精简后台服务与外观默认值
+
+`rootfs.trim`（`impl/rootfs/trim.py`）。每组一个端口配置开关，写在 `ports/j81.py` 的 macos12 项里，j81 端口里默认开启；代码里没写的开关按关处理。每个系统还可以在记录里单独覆盖（见下文"开关"）。
+
+| 开关 | 停掉 / 改掉什么 | 保留什么 |
+| --- | --- | --- |
+| `trim_software_update` | `/Library/Preferences/com.apple.SoftwareUpdate` 的 `AutomaticCheckEnabled`、`AutomaticDownload`、`AutomaticallyInstallMacOSUpdates`、`CriticalUpdateInstall`、`ConfigDataInstall` 设为 false；`com.apple.commerce` 的 `AutoUpdate` 设为 false；停 `com.apple.SoftwareUpdateNotificationManager`（更新通知与角标）；`/etc/hosts` 里加一段 `# refract-trim begin/end`，把 `swscan.apple.com`（Safari 等推荐更新的目录）和 `gdmf.apple.com`（Apple 芯片的系统更新）指向 `0.0.0.0`/`::`，手点"软件更新"也列不出更新；开关关掉后开机时整段删掉 | `softwareupdated` 不停，App Store、"软件更新"面板和手动 `softwareupdate -l` 照常可用。本移植只支持 21G115，自动装上新版本就起不来。代价：XProtect、MRT 等安全数据也不再自动更新，"软件更新"面板一直显示没有更新。不拦的话，手点装上的 Safari 更新（实测 17.6）是没改写的 arm64e 程序、不在 TrustCache 里，Safari 显示禁止符号打不开；系统更新装上就起不来。App Store 的 App 更新不受影响 |
+| `trim_find_my` | 停 `com.apple.icloud.findmydeviced`、`com.apple.icloud.findmydeviced.findmydevice-user-agent`、`com.apple.findmymacd`、`com.apple.findmymacmessenger` | `fmfd`（共享位置，信息 App 也用）、`searchpartyd`/`searchpartyuseragent`（物品）不停。"查找我的 Mac"本来就开不了（`fmm-*` 被 NVRAM 钩子拦了） |
+| `trim_classroom_screentime` | 停 `com.apple.studentd`（课堂）、`com.apple.ScreenTimeAgent`、`com.apple.UsageTrackingAgent` | |
+| `trim_tips_gamecenter` | 停 `com.apple.tipsd`、`com.apple.gamed` | `gamecontrollerd`/`gamecontrolleragentd` 不停（蓝牙手柄要用） |
+| `trim_spotlight_content` | Spotlight 隐私排除里加 `/Users` 和 `/System/Volumes/Data/Users`（改 `/System/Volumes/Data/.Spotlight-V100/VolumeConfiguration.plist` 的 `Exclusions`），用户目录里的文件不再提取内容、也搜不到 | App、系统设置、`/Applications`、`/System` 照常索引和搜索。没改 mdimporter（改系统包要破签名，也会连带影响 App 元数据） |
+| `trim_siri_suggestions` | 停 `com.apple.Siri.agent`、`siriknowledged`、`siriinferenced`、`suggestd`、`reversetemplated`、`knowledge-agent`、`proactiveeventtrackerd`、`parsec-fbf`（`duetexpertd` 在 21G115 上没有程序文件，找不到就跳过）；新用户首次登录时写 `com.apple.assistant.support` 的 `Assistant Enabled`=false、`com.apple.Siri` 的 `StatusMenuVisible`=false | `assistantd`/`assistant_service` 不停：听写要用（没有实体键盘时的另一种输入），Siri 关着时它们只按需启动。`biomed`/`BiomeAgent`、`siriactionsd`（快捷指令）、`parsecd`（Spotlight、Safari 联想）、`proactived` 不停 |
+| `trim_analytics_submission` | `/Library/Application Support/CrashReporter/DiagnosticMessagesHistory.plist` 的 `AutoSubmit`、`ThirdPartyDataSubmit` 设为 false | ReportCrash、`analyticsd`、`SubmitDiagInfo` 与本地日志照旧；只是不上传 |
+| `visual_defaults` | 每个用户（uid ≥ 501）首次登录时播种一次：墙纸设为静态纯色图（构建时按顺序在 `/System/Library/Desktop Pictures/Solid Colors/` 里找 `Space Gray Pro.png`、`Space Gray.png`、`Stone.png`、`Black.png`，都没有就取第一张 png/jpg） | 只做一次，之后用户可以在系统偏好设置里改回，不会再被改 |
+| `reduce_transparency` | 默认**关**。开时首次登录播种 `com.apple.universalaccess reduceTransparency`=true（去掉 Dock、菜单栏、侧边栏的毛玻璃，省 GPU） | 只做一次 |
+
+做法：
+
+- **launchd 任务**：按 Label 精确匹配（凭 macOS 12 的经验，未离线核对），或按程序路径（已在 21G115 用户态里核对存在）匹配、且 Label 在本组允许列表里（本组列出的 Label 或它的 `Label.` 子项）——共用同一个程序、Label 不认识的任务不停，构建日志里每条匹配和每条被拒的都有一行；在 `System/Library/Launch{Daemons,Agents}` 里找；开着时层里放加了 `Disabled=true` 的副本，关掉时放系统盘上的原版，安装时覆盖回原样（同 `disable_background_gpu_analysis`）。一条都没找到的只在构建日志里提示，不报错。`Disabled` 只是默认值，可以临时 `sudo launchctl enable system/<Label>`（代理用 `gui/501/<Label>`）。
+- **系统级偏好与 Spotlight 排除**：在 Data 卷上，装系统时写不进去，由开机任务 `com.refract.trim`（`/usr/libexec/refract-trim`，root，开关在构建时写进脚本）做。开着的组每次开机都核对，不对就改回；第一次改之前把原值记在 `/private/var/db/refract-trim/`，组关掉后下次开机按记录恢复并删记录——只在当前值仍是 trim 写的值时恢复，用户在那之后自己改过的保留不动。Spotlight：首次开机 mds 还没建索引库时最多等 10 分钟，没有就等下次开机；改配置时先冻住 mds，改完直接结束它，再由 launchd 拉起来读新配置（不给它写回旧配置的机会）。脚本无论怎么退出（出错、被杀）都会给 mds 补一个 SIGCONT，不会让 Spotlight 一直冻着。一次开机里试 2 次都没留住，就记下 `/private/var/db/refract-trim/spotlight.failed`，7 天内开机不再去冻、杀 mds（到期或删掉这个文件再试）。日志在 `/private/var/log/refract-trim.log` 和统一日志（`refract-trim`）。
+- **用户默认值**：LaunchAgent `com.refract.firstlogin-defaults`（`/usr/libexec/refract-firstlogin-defaults`）。先等本用户的设置助理结束（最多 15 分钟），面板里的选择不会盖掉这里的默认值；做完在用户域 `com.refract.firstlogin` 记一笔。墙纸用 JXA 调 `NSWorkspace setDesktopImageURL`，不走 Apple 事件，不会弹"控制 System Events"的授权。某项失败时 2 分钟后重试，同一项失败 5 次就放弃。不管开关怎么设，它都会关掉滚轮式滚动加速（`defaults write -g com.apple.scrollwheel.scaling -float -1`，同"系统偏好设置"里关掉鼠标滚动加速，下次登录生效）：触摸滚动经 macOS 的滚轮加速后，划得稍快内容就飞出去，上机用 `hidutil` 临时关掉加速后明显跟手；所以这个代理总会装。已有用户下次登录时也会播种一次。
+
+关掉某项：把对应开关改成 `False`（或 `slots set <编号> --setting <开关>=false`），重建后重跑 patch-rootfs。launchd 配置立即换回原版（重启后生效）；系统级偏好和 Spotlight 排除在下次开机按记录恢复。用户级的默认值只播种一次，关掉开关不会撤回，用户自己改即可；要让某个用户重新播种：`defaults delete com.refract.firstlogin`。
+
+设置助理与已知影响（都没上机验证）：
+
+- launchd 的 `Disabled` 在装系统时就写进了系统卷，首次开机的设置助理里这些服务已经停着。没有改成"设置完成后再 `launchctl disable`"：那要在开机任务里按每个用户写 launchd 覆盖表（代理在 `gui/<uid>` 域），没法离线验证，出错的后果（设置助理里卡住）比现在更难排查。所以**设置助理里**：
+  - "Siri"选"以后/不启用"，"屏幕使用时间"选"以后设置"；选了启用也不会崩，只是服务停着不起作用；首次登录代理会在设置助理结束后把 Siri 设回关；
+  - "Apple ID"建议选"以后设置"，进了桌面再到系统偏好设置里登录。要在设置助理里就登录 Apple ID 的，先把 `trim_find_my` 关掉（登录流程会去开"查找我的 Mac"，`findmydeviced` 停着时可能报错或停在那一页；未上机验证）。
+  - 设置助理卡在某一页超过几分钟：长按电源键 2 秒出关机对话框重启（refract-homed），重启要连线引导；回到 Mac 上把对应的开关关掉，重跑 patch-rootfs + build 再启动。
+- 登录 iCloud 时，"查找我的 Mac"会开不了或报错（本来就开不了），登录本身应不受影响；Game Center 会登录失败，游戏里的 Game Center 功能不可用。
+- 系统偏好设置的"屏幕使用时间""课堂"面板可能空白或打不开；"软件更新"面板仍能手动检查。
+- `com.apple.universalaccess` 在 Mac 内核上受 TCC 保护；这里的内核是 iOS 的，预计能写，写不进时日志里有"写不进 com.apple.universalaccess"，可以在系统偏好设置的辅助功能里手动打开。减少透明度在首次登录时写入，下次登录才完全生效。
+- 本项目自己的组件（kbtoken、`refract-osk` 的解锁通知、激活栈、apsd 身份）都不依赖这些服务。
+
+上机核对（root，ssh 登录 macOS 后）：
+
+```sh
+launchctl print-disabled system | head; launchctl print system/com.apple.icloud.findmydeviced 2>&1 | head -3
+launchctl print gui/501/com.apple.suggestd 2>&1 | head -3        # 应提示找不到服务或已禁用
+plutil -p /System/Library/LaunchAgents/com.apple.tipsd.plist | grep Disabled
+defaults read /Library/Preferences/com.apple.SoftwareUpdate; defaults read /Library/Preferences/com.apple.commerce AutoUpdate
+defaults read "/Library/Application Support/CrashReporter/DiagnosticMessagesHistory"
+/usr/libexec/PlistBuddy -c "Print :Exclusions" /System/Volumes/Data/.Spotlight-V100/VolumeConfiguration.plist
+ls /private/var/db/refract-trim; tail -20 /private/var/log/refract-trim.log
+log show --last boot --predicate 'eventMessage CONTAINS "refract-trim" OR eventMessage CONTAINS "refract-firstlogin"'
+sudo -u "$(stat -f %Su /dev/console)" defaults read com.refract.firstlogin   # 用户级播种结果
+mdfind -name Safari | head -3     # App 仍能搜到
+```
+
+## 开关（端口默认值与每个系统的覆盖）
+
+上面各节的开关（`trim_*`、`disable_background_gpu_analysis`、`visual_defaults`、`reduce_transparency`、`ios_thermalmonitord`、`brightness_floor`、`auto_brightness`、`hardware_buttons`、`window_button_targets`）的默认值写在 `ports/j81.py`；每个系统的记录还可以单独覆盖（`volumes.json` 里系统的 `config.settings`），构建、patch-rootfs 时合到目标清单上（`core/target.apply_settings`）。能改哪些键由补丁声明（各补丁叶子的 `settings`，`core/patch.declared_settings`），拼错或类型不对（开关只认 true/false）直接报错。
+
+```sh
+.venv/bin/python refract.py --device j81 slots settings macos12-1            # 列出能改的开关：端口默认值 → 实际值，* 为覆盖
+.venv/bin/python refract.py --device j81 slots set macos12-1 --setting trim_find_my=false --setting visual_defaults=true
+.venv/bin/python refract.py --device j81 slots set macos12-1 --setting trim_find_my=   # 去掉覆盖，回到端口默认值
+```
+
+改了开关以后：
+
+- 还没装的系统：照常 install 即可。
+- 已装的系统：记录标上"待 patch-rootfs"（`settings_pending_rootfs`），启动包标为过期。设备上的文件要重跑 `sudo refract.py patch-rootfs --system <编号>`（只重跑声明了开关、且开关值变了的补丁：rootfs 补丁的断点里带着开关值）再 `build`（TrustCache 的指纹也带着开关值）才生效，**不用重装、不清数据**。
+- 只改记录不跑 patch-rootfs 就直接 `build`/`boot`：refract 会警告。启动包按新开关重建 TrustCache，系统卷上的文件却还是旧的：开关不生效，关掉的程序（如温控、按键代理）还在盘上却不在 TrustCache 里、起不来。所以一定先 patch-rootfs。
 
 ## 构建
 
