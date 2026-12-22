@@ -159,12 +159,15 @@ SUGID sugid_gid
 SUGID sugid_mac
 
 // proc_exit：workq_exit/throttle_lowpri_io 之后（xnu 在这里依次 shmexit、semexit）
+// 另清掉这个进程 task 名下的 GPU 脏区环槽位（iogpu_compat.c）
 .globl _hk_semexit
 _hk_semexit:
     mov x0, SEMEXIT_PROC
     bl refract_shm_exit
     mov x0, SEMEXIT_PROC
     bl refract_sem_exit
+    mov x0, SEMEXIT_PROC
+    bl refract_iogpu_proc_gone
 .globl _hk_semexit_orig
 _hk_semexit_orig:
     nop
@@ -172,13 +175,17 @@ _hk_semexit_orig:
 _hk_semexit_back:
     nop
 
-// exec_mach_imgact：_aio_exec 之后（xnu 在这里 shmexec、semexit）
+// exec_mach_imgact：_aio_exec 之后（xnu 在这里 shmexec、semexit）。refract_iogpu_proc_gone 按 p->task 清 GPU 脏区环槽位，
+// 但这里 p->task 多半已换成新 task（还没有环），通常什么也清不掉；旧 task 的槽位靠 iogpu_compat.c 的第 1 道
+// （旧 task 的端口销毁后 user client 释放）和第 3 道兜底回收，cookie 核对保证不会写错进程。留着这次调用无害。
 .globl _hk_shmexec
 _hk_shmexec:
     mov x0, EXEC_PROC
     bl refract_shm_exec
     mov x0, EXEC_PROC
     bl refract_sem_exit
+    mov x0, EXEC_PROC
+    bl refract_iogpu_proc_gone
 .globl _hk_shmexec_orig
 _hk_shmexec_orig:
     nop
@@ -218,6 +225,20 @@ IOGPU iogpu_newuc, refract_iogpu_newuc, w3      // IOGraphicsAccelerator2::newUs
 IOGPU iogpu_dev, refract_iogpu_dev, w2          // AGXDevice::getTargetAndMethodForIndex：w2 = 序号
 IOGPU iogpu_shared, refract_iogpu_shared, w1    // AGXSharedUserClient::externalMethod：w1 = 选择子
 IOGPU iogpu_queue, refract_iogpu_queue, w1      // AGXCommandQueue::externalMethod：w1 = 选择子
+
+// IOAccelSharedUserClient2::free(this) 入口（AGXSharedUserClient 没覆盖 free，与基类共用）：
+// C 里按 vtable 认出 AGXSharedUserClient，清掉它的脏区环槽位；随后重放原指令进原函数
+.globl _hk_iogpu_close
+_hk_iogpu_close:
+    stp x0, x30, [sp, #-0x10]!
+    bl refract_iogpu_client_gone
+    ldp x0, x30, [sp], #0x10
+.globl _hk_iogpu_close_orig
+_hk_iogpu_close_orig:
+    nop
+.globl _hk_iogpu_close_back
+_hk_iogpu_close_back:
+    nop
 
 // IOMFB（legacy，CLCDTransaction）swap 提交入口：x0 = this，x1 = 记录，w2 = 大小（iOS 15 只收 0x318）。
 // macOS 12 的记录 0x320：在 +0x2ea 插了 1 字节（其后字节字段整体后移 1），末尾追加 8 字节 double。
