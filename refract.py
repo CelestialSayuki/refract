@@ -53,7 +53,9 @@ if __name__ == "__main__":
         target.take_device_arg(sys.argv)      # 设备决定分区布局与状态目录，要先于其余 core 模块定下
     except KeyError as exc:
         sys.exit(f"[ERROR] {exc.args[0]}")
-    if not any(a in ("-h", "--help") for a in sys.argv):
+    if any(a in ("-h", "--help") for a in sys.argv):
+        target.for_help()                     # 其余 core 模块一载入就要知道设备
+    else:
         target.require()
 
 from core import log, patch as patchmod

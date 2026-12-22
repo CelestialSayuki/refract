@@ -156,6 +156,15 @@ def require():
         sys.exit(f"[ERROR] {exc.args[0]}")
 
 
+def for_help():
+    """只看 --help 时：定不下设备就临时用第一台（帮助文字与设备无关），不记成上次选的设备。"""
+    try:
+        return current()
+    except KeyError:
+        os.environ[DEVICE_ENV] = devices()[0]
+        return current()
+
+
 def versions(device_name=None):
     """{"13": "n56-ios13", …}：设备能装的系统，键是主版本号。"""
     device_name = device_name or current()
