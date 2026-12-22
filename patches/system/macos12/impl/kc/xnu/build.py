@@ -79,14 +79,19 @@ def build(input_path, output_dir, sites):
                                  HERE / "sendfile.c", HERE / "sysv_ipc.c", HERE / "sysv_sem.c", HERE / "sysv_msg.c",
                                  HERE / "sysv_shm.c", HERE / "iogpu_compat.c", HERE / "hooks.S"], work, defines=sites.DEFINES)
     data_base, room = data_slack(kernel)
+    # refract_audit_startup 首次运行时把 [refract_data_start, refract_data_end) 整体清零（段尾开机内容不保证）
+    symbols.update(refract_data_start=data_base, refract_data_end=data_base)
     code, data_size, _ = kcc.link(objs, 0xfffffff000000000, data_base, symbols)
     if data_size > room:
         raise ValueError(f"可写状态 {data_size:#x} 字节放不进 __DATA 段尾（{room:#x}）")
+    symbols["refract_data_end"] = data_base + data_size
     try:
         base = allocate_prelink(kernel, len(code))
     except ValueError:                      # __PLK_TEXT_EXEC 空隙不够：__hib_text 与 __text 之间的填充
         base = allocate_section_padding(kernel, len(code))
-    code, data_size, labels = kcc.link(objs, base, data_base, symbols)
+    code, size_again, labels = kcc.link(objs, base, data_base, symbols)
+    if size_again != data_size:
+        raise ValueError("两次链接的可写区大小不一致")
     labels = {k.lstrip("_"): v for k, v in labels.items()}
 
     def put(label, word):
