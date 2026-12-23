@@ -1,13 +1,14 @@
 """iOS 音频设备的 IOAudio2 控件改成 macOS 能用的样子。
 
 - Speaker（MAX98721 功放）：标 "is private"，跟 Apple Silicon Mac 一样由 MacAudio.driver 接管，音量在数字信号上做
-  （-63.5..0 dB）；功放增益固定在上限。配套调音见 rootfs.speaker_dsp。
+  （-63.5..0 dB）；功放增益由设备树定（dt.speaker_safety）。配套调音见 rootfs.speaker_dsp。
 - Speaker 的输入流（功放 I/V 回采）不发给 HAL；设备名换成 Mac 叫法。
 - Codec（CS42L81 耳机口）：删掉 range 全 0 的空音量（HAL 算出 NaN），耳机音量/静音挪到主元素并收窄范围；
   机身麦克风输入音量范围收窄到 0..+32 dB；没插耳机时不发输出流（耳机设备从输出列表消失，插上再出现），即 Mac 的耳机自动切换。
 逻辑见 audio_controls.c，跳板见 audio_controls.S。地址是 iPadOS 15.8.8 19H422 J81 内核未滑动的 VA，
 构建时逐字核对原指令。
 """
+import hashlib
 import struct
 from pathlib import Path
 
@@ -43,10 +44,16 @@ WORDS = {
     0xfffffff005dc4018: (0x52801002, 0x52800402),   # mov w2, #0x80           -> mov w2, #0x20（32 档）
     0xfffffff005dc4024: (0x52800000, 0x121b0500),   # mov w0, #0              -> and w0, w8, #0x60（起始整数）
 }
-# AppleMAX98721Amp 按每颗功放的配置表写寄存器 0x2D 增益（静音时写 0）
 # IOAudio2Device::requestConfigChange(this, type, arg, a, b)：发 'conf' 通知给 HAL
-SYMBOLS = {"AMP_APPLY_GAIN": 0xfffffff00697fddc, "REQUEST_CONFIG_CHANGE": 0xfffffff005ca93fc,
+SYMBOLS = {"REQUEST_CONFIG_CHANGE": 0xfffffff005ca93fc,
            "SET_CONTROL_VALUES": 0xfffffff005cd3d8c, "PUBLISH_CONTROLS": 0xfffffff005cd0a08}
+
+
+def source_digest():
+    digest = hashlib.sha256()
+    for name in ("audio_controls.py", "audio_controls.c", "audio_controls.S"):
+        digest.update((IMPL / name).read_bytes())
+    return digest.hexdigest()[:16]
 
 
 def _b(pc, target):

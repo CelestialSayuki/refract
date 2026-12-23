@@ -6,12 +6,11 @@
  *
  * 功放：寄存器 0x2D 低 5 位是增益码（高 3 位保留），0 = 静音（驱动静音时就写 0）。驱动按每颗功放一项的配置表
  * （amp+0x1c8，每项 0x10 字节，第 1 字节是增益码；项数 amp+0x1c0）写增益，静音切换、上电都会按表重写。
- * 增益固定在 GAIN_MAX，不再随音量变。
+ * 增益不随音量变，由设备树 speaker-config 定（dt/speaker_safety.py：出厂 0x16 改成 0x10），表就是那份数据，这里不改它。
  *
  * 发布：init 里首次 publishControls 时设备还没 UID/名字/provider，所以在 init 设完 UID 后再处理一次；
  *       之后的重发布在 publishControls 中点（setProperty 之前）处理。
  * 耳机（Codec）的控件修正见 fix_codec，同样在这两个发布点做。
- * 开机增益表压到上限：见 clamp_gain（功放比音频设备晚注册，在几个钩子里都试，先找到功放的那次生效）。
  */
 /* 整个文件按 minsize 编译：__PLK_TEXT_EXEC 空闲代码空间紧张（lse_emul 要一整块 0x214a） */
 #pragma clang attribute push (__attribute__((minsize)), apply_to = function)
@@ -23,13 +22,8 @@ typedef long long int64_t;
 #define kIOReturnSuccess 0
 #define PASS 0ULL
 
-/* 上限：iOS 出厂表值是 0x16，但 macOS 下没有 iPadOS 的扬声器保护（I/V 回采、调音 EQ、限幅都不跑），
- * 满量程低频可能损坏喇叭；先压到 0x10（约 -6 dB，功率约 1/4），等有了保护守护进程再放开。 */
-#define GAIN_MAX 0x10
 #define FOURCC(a, b, c, d) (((uint32_t)(a) << 24) | ((uint32_t)(b) << 16) | ((uint32_t)(c) << 8) | (uint32_t)(d))
 
-extern void *ZN9IOService15serviceMatchingEPKcP12OSDictionary(const char *, void *);
-extern void *ZN9IOService19copyMatchingServiceEP12OSDictionary(void *);
 extern void *ZN12OSDictionary12withCapacityEj(uint32_t);
 extern int ZN12OSDictionary9setObjectEPKcPK15OSMetaClassBase(void *, const char *, const void *);
 extern void *ZN8OSNumber10withNumberEyj(uint64_t, uint32_t);
@@ -56,63 +50,9 @@ extern int ZN15IORegistryEntry11setPropertyEPKcyj(void *, const char *, uint64_t
 extern int ZN15IORegistryEntry11setPropertyEPKcb(void *, const char *, int);
 extern void ZN15IORegistryEntry14removePropertyEPKc(void *, const char *);
 extern int REQUEST_CONFIG_CHANGE(void *device, uint32_t type, uint32_t arg, uint64_t a, uint64_t b);
-extern int AMP_APPLY_GAIN(void *amp);
 /* AppleEmbeddedAudioDevice 多值设控件：in = {控件 ID, 值...}，size 字节；gate 里设值并下发 codec，*outSize 不够就不回拷 */
 extern int PUBLISH_CONTROLS(void *device, void *unused);
 extern int SET_CONTROL_VALUES(void *device, const uint32_t *in, void *out, uint64_t size, uint64_t *outSize);
-
-static void *find_amp(void)
-{
-	void *match = ZN9IOService15serviceMatchingEPKcP12OSDictionary("AppleMAX98721Amp", 0);
-	void *amp;
-
-	if (match == 0) {
-		return 0;
-	}
-	amp = ZN9IOService19copyMatchingServiceEP12OSDictionary(match);
-	ZNK8OSObject7releaseEv(match);
-	return amp;
-}
-
-static uint8_t *gain_table(void *amp, uint32_t *count)
-{
-	*count = *(uint32_t *)((char *)amp + 0x1c0);
-	return *(uint8_t **)((char *)amp + 0x1c8);
-}
-
-/*
- * 增益表里高于 GAIN_MAX 的项压到 GAIN_MAX（只降不升，重复调用无副作用）。开机时表是设备树 speaker-config 的
- * 出厂值（0x16），驱动每次给功放上电都按表写增益，所以只要在第一次上电（第一次播放）之前改好表就够。
- * 功放驱动（AppleMAX98721Amp）不一定比音频设备先注册，Speaker 的 init 末尾多半还找不到它，因此在下面几处都试：
- *   - refract_spk_init / refract_spk_publish：设备初始化、每次重发布控件；
- *   - refract_streams：设备发布、重发布流（设备启动时；HAL 改格式开流前也会重发布）；
- *   - refract_spk_set：HAL 给 Speaker 设任何控件（coreaudiod 发现设备后先恢复存档的音量/静音，早于应用播放）。
- * 前三处都在 HAL 能看到设备之前或配置流程里，只改表、不写寄存器（同原来 init 里的做法：那时 I2C/上电状态不明）；
- * setControlValue 里本来就会调 AMP_APPLY_GAIN，apply 为真且表真的改了才立即按表重写寄存器（万一已经在放）。
- * 没有一处能保证一定早于第一次上电：严格的保证要在功放自己的上电/写增益路径上挂钩（AMP_APPLY_GAIN 入口），
- * 那需要新的挂钩点（audio_controls.py/.S），这里没有做。
- */
-static void clamp_gain(int apply)
-{
-	void *amp = find_amp();
-	uint32_t count = 0, i, lowered = 0;
-	uint8_t *table;
-
-	if (amp == 0) {
-		return;
-	}
-	table = gain_table(amp, &count);
-	for (i = 0; table != 0 && i < count; i++) {
-		if (table[1 + 0x10 * i] > GAIN_MAX) {
-			table[1 + 0x10 * i] = GAIN_MAX;
-			lowered = 1;
-		}
-	}
-	if (apply && lowered) {
-		AMP_APPLY_GAIN(amp);
-	}
-	ZNK8OSObject7releaseEv(amp);
-}
 
 static void put(void *dict, const char *key, uint64_t value, uint32_t bits)
 {
@@ -385,7 +325,6 @@ void refract_spk_publish(void *device, void *controls)
 	}
 	if (controls != 0 && uid_is(device, "Speaker")) {
 		fix_speaker(controls);
-		clamp_gain(0);
 	}
 }
 
@@ -397,7 +336,6 @@ void refract_spk_init(void *device)
 	refract_spk_publish(device, (void *)ZN15OSMetaClassBase12safeMetaCastEPKS_PK11OSMetaClass(controls, ZN7OSArray10gMetaClassE));
 	/* 设备名换成 Mac 的叫法（原来是 "Codec"/"Speaker"） */
 	if (uid_is(device, "Speaker")) {
-		clamp_gain(0);                 /* 多半还找不到功放（见 clamp_gain），后面的钩子会再试 */
 		ZN15IORegistryEntry11setPropertyEPKcS1_(device, "device name", "iPad扬声器");
 		ZN15IORegistryEntry11setPropertyEPKcb(device, "is private", 1);     /* 交给 MacAudio.driver，见文件头 */
 	} else if (uid_is(device, "Codec")) {
@@ -415,7 +353,6 @@ void refract_streams(void *device, void *inputs)
 		if (inputs != 0) {
 			ZN7OSArray15flushCollectionEv(inputs);
 		}
-		clamp_gain(0);
 	}
 	/* 刚发布的输出流：没插耳机就照样藏起来 */
 	if (uid_is(device, "Codec") && saved_jack(device) == 0) {
@@ -430,10 +367,6 @@ uint64_t refract_spk_set(void *device, uint32_t id, uint32_t value, uint32_t *ou
 	if (uid_is(device, "Codec") && ZNK15IORegistryEntry11getPropertyEPKc(device, "refract source") == 0) {
 		ZN15IORegistryEntry11setPropertyEPKcyj(device, "refract source", 1, 32);
 		select_source(device, saved_jack(device));
-	}
-	/* Speaker：MacAudio.driver 每次开流都先取消静音，这里趁机把增益表压到上限（早于出声） */
-	if (uid_is(device, "Speaker")) {
-		clamp_gain(1);
 	}
 	return PASS;
 }
