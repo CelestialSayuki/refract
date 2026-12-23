@@ -566,6 +566,38 @@ static id new_texture_bc(id self, SEL cmd, id desc)
     return bc_mark(texture, f);
 }
 
+/* A8X 只有一个 viewport / scissor（多个要 Apple5 起）。GL 渲染器在有几何着色器时一次设 16 个（GL_MAX_VIEWPORTS），驱动不检查
+ * 个数，后 15 个写出界、盖掉编码器里当前管线的指针，下一次设深度状态就崩。只留第一个。 */
+static IMP viewports_orig, scissors_orig;
+static void set_viewports(id self, SEL cmd, const void *values, uint64_t count)
+{
+    ((void (*)(id, SEL, const void *, uint64_t))viewports_orig)(self, cmd, values, count > 1 ? 1 : count);
+}
+static void set_scissors(id self, SEL cmd, const void *values, uint64_t count)
+{
+    ((void (*)(id, SEL, const void *, uint64_t))scissors_orig)(self, cmd, values, count > 1 ? 1 : count);
+}
+
+/* GL 渲染器把几何着色器和变换反馈编成计算管线（GL IR → kernel，函数名都是 __main）。iPadOS 的编译器不会：几何着色器报
+ * "Function __main was not found"，变换反馈让编译服务崩溃，重试完要等 30 多秒。结果都是退回 CPU 处理顶点，画面正确，
+ * 所以直接报错，不去编。只在 GL 渲染器问过 refractDecodesBC 的进程里。 */
+static IMP compute_pipeline_orig;
+static id compute_pipeline(id self, SEL cmd, id desc, uint64_t options, id *reflection, id *error)
+{
+    id function = bc_tracking && desc ? ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("computeFunction")) : 0;
+    id name = function ? ((id (*)(id, SEL))objc_msgSend)(function, sel_registerName("name")) : 0;
+    const char *text = name ? ((const char *(*)(id, SEL))objc_msgSend)(name, sel_registerName("UTF8String")) : 0;
+    if (!text || strcmp(text, "__main"))
+        return ((id (*)(id, SEL, id, uint64_t, id *, id *))compute_pipeline_orig)(self, cmd, desc, options, reflection, error);
+    if (error) {
+        id domain = ((id (*)(id, SEL, const char *))objc_msgSend)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"),
+                                                                "refract-agx-shim");
+        *error = ((id (*)(id, SEL, id, long, id))objc_msgSend)((id)objc_getClass("NSError"), sel_registerName("errorWithDomain:code:userInfo:"),
+                                                             domain, 1, 0);
+    }
+    return 0;
+}
+
 __attribute__((constructor)) static void refract_agx_shim(void)
 {
     Class blit = objc_getClass("AGXA8XBlitContext");
@@ -575,6 +607,11 @@ __attribute__((constructor)) static void refract_agx_shim(void)
     }
     hook_draws();
     hook_store_actions();
+    Class render = objc_getClass("AGXA8XRenderContext");
+    if (render) {
+        hook_method(render, "setViewports:count:", (IMP)set_viewports, &viewports_orig);
+        hook_method(render, "setScissorRects:count:", (IMP)set_scissors, &scissors_orig);
+    }
     Class texture = objc_getClass("AGXA8XTexture");
     if (texture)
         class_replaceMethod(texture, sel_registerName("canGenerateMipmapLevels"), (IMP)no, "B16@0:8");
@@ -604,6 +641,7 @@ __attribute__((constructor)) static void refract_agx_shim(void)
     clamp_public_limits(cls);
     static const struct { const char *sel; IMP imp; IMP *orig; } HOOKS[] = {
         {"newTextureWithDescriptor:", (IMP)new_texture, &new_texture_orig},
+        {"newComputePipelineStateWithDescriptor:options:reflection:error:", (IMP)compute_pipeline, &compute_pipeline_orig},
         {"allocBufferSubDataWithLength:options:alignment:heapIndex:bufferIndex:bufferOffset:", (IMP)sub_data, &sub_data_orig},
     };
     for (unsigned i = 0; i < sizeof HOOKS / sizeof *HOOKS; i++) {
