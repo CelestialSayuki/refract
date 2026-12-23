@@ -1176,6 +1176,18 @@ static bool press_together(Proxy *p, const int *v, int n, uint64_t ts) {
     return true;
 }
 
+// 在 down 时刻落在 pos 的单指轻点是不是双击的第二下：与上一下单击间隔不超过 DoubleTapInterval、离得不超过
+// DoubleTapSlop（上一下吸附过窗口按钮时放宽到 SnapRadius）。是则 *at = 上一下的位置
+static bool double_tap_spot(const Proxy *p, Spot pos, uint64_t down, Spot *at) {
+    const Config *c = &p->cfg;
+    if (!p->t_click || elapsed(p->t_click, down) > c->double_tap) return false;
+    double reach = c->double_tap_slop * PX_PER_PT;
+    if (p->last_snapped) reach = fmax(reach, c->snap_radius * PX_PER_PT);
+    if (dist(pos, p->last_click) > reach) return false;
+    *at = p->last_click;
+    return true;
+}
+
 static void begin(Proxy *p, const int *v, int n, uint64_t ts) {
     momentum_stop(p);                           // 手指一碰就停住惯性（发惯性结束，应用停止回弹/滑行）
     p->scroll_sign = scroll_sign(p);
@@ -1189,7 +1201,11 @@ static void begin(Proxy *p, const int *v, int n, uint64_t ts) {
     p->t_down = ts, p->max_gap = 0, p->down = t->pos, p->drag_armed = false;
     p->edge_start = t->edge0 < p->cfg.edge_band * PX_PER_PT;
     p->winbuttons_down = stable_winbuttons(p, ts);   // 按落下时（已稳定）的布局吸附
-    pointer(p, ts, t->pos, 0);
+    // 可能是双击的第二下：指针直接停在上一下的位置，不先移到手指处。NX 翻译器从上一次按下起累计指针位移，
+    // 任一方向超过 HIDClickSpace/2（默认 3，单位是 1/1024 屏宽或屏高，约 3 像素）就把连击数清零；
+    // 先移到手指处再在 tap() 里吸附回来，按下时就只算单击（桌面上双击打不开文件）
+    Spot at;
+    pointer(p, ts, double_tap_spot(p, t->pos, ts, &at) ? at : t->pos, 0);
 }
 
 static void drag_to(Proxy *p, uint64_t ts, Spot raw) {
@@ -1218,11 +1234,9 @@ static void tap(Proxy *p, uint64_t ts) {
     // 双击第二下落在上一下附近就点在同一位置；上一下吸附过窗口按钮时，"附近"放宽到 SnapRadius（双击标题栏按钮照样成立），
     // 上一下没吸附过就不再吸附按钮（双击位置不跳）。不是双击时才按窗口按钮框吸附（长按右键不走这里，不吸附）
     Spot at = p->down;
-    bool snapped = false, again = p->t_click && elapsed(p->t_click, p->t_down) <= c->double_tap;
-    double reach = c->double_tap_slop * PX_PER_PT;
-    if (again && p->last_snapped) reach = fmax(reach, c->snap_radius * PX_PER_PT);
-    if (again && dist(at, p->last_click) <= reach) {
-        at = p->last_click, snapped = p->last_snapped;
+    bool snapped = false;
+    if (double_tap_spot(p, p->down, p->t_down, &at)) {
+        snapped = p->last_snapped;
     } else if (snap_to_window_buttons(p, p->down, &at)) {
         snapped = true;
         if (c->debug) LOG("轻点 (%.0f,%.0f) 吸附到窗口按钮 (%.0f,%.0f)", p->down.x, p->down.y, at.x, at.y);
