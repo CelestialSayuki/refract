@@ -16,7 +16,7 @@ static NSDictionary *defaults(void) {
     if (!d) d = @{
         @"osk.LauncherMode": @"both", @"osk.ButtonDrag": @"move", @"osk.ButtonScrollSpeed": @1.0, @"osk.Scale": @1,
         @"osk.ButtonWhileKeyboardShown": @YES, @"osk.PasswordKeyboard": @"full",
-        @"touch.OneFingerScroll": @NO, @"touch.ScrollSpeed": @0.1, @"touch.Momentum": @YES, @"touch.PinchEnabled": @YES,
+        @"touch.OneFingerScroll": @NO, @"touch.ScrollSpeed": @0.065, @"touch.Momentum": @YES, @"touch.PinchEnabled": @YES,
         @"touch.LongPressRightClick": @YES, @"winbuttons.Enabled": @YES,
         @"rotate.AllowPortrait": @NO, @"rotate.FadeEnabled": @YES,
         @"homebutton.SingleAction": @"showdesktop", @"homebutton.DoubleAction": @"missioncontrol",

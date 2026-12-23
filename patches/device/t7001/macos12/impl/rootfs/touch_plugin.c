@@ -216,7 +216,7 @@ static const NumberKey NUMBER_KEYS[] = {
     {"PinchAxis", offsetof(Config, pinch_axis), 2, 0, 2},
     // 滚动增益（像鼠标 DPI）：手指移动 1 pt 发出的精确滚动量。理论上 1 = 内容贴着手指走，但 21G115 上机实测
     // 1 时划一点内容就走很远、0.25 仍偏快（应用端还有一层放大，原因未查清），默认取 0.1，下限放到 0.01 便于细调
-    {"ScrollSpeed", offsetof(Config, scroll_speed), 0.1, 0.01, 8},
+    {"ScrollSpeed", offsetof(Config, scroll_speed), 0.065, 0.01, 8},   // 上机按手感调：0.1、0.08 都比 iPadOS 快
     {"MomentumDecay", offsetof(Config, momentum_decay), 0.998, 0.99, 0.9995},  // 惯性每毫秒保留的速度比例（同 UIScrollView）
     {"MomentumMinVelocity", offsetof(Config, momentum_min), 300, 50, 5000},    // 手指 pt/秒：抬手速度低于不出惯性（甩动才有）
     // pt：轻点离窗口按钮框（量到框的边）不超过这么远就吸附到按钮中心。默认 8：框本身已有十几 pt 高，再大就会把
