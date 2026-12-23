@@ -181,11 +181,11 @@ class FlowFingerprintTests(unittest.TestCase):
         p = FakePatch()
         plain = SimpleNamespace(checkpoint_version=2, settings={})
         stub = SimpleNamespace(ctx=SimpleNamespace(t={"a_flag": False}), sel={"rootfs": [p, plain]})
-        marker = flow.Flow._marker_version(stub, p)
-        self.assertEqual(flow.Flow._marker_version(stub, plain), "2")          # 没声明开关的补丁不变
+        marker = flow.Flow._marker_value(stub, p)
+        self.assertEqual(flow.Flow._marker_value(stub, plain), "2")          # 没声明开关的补丁不变
         self.assertEqual(marker, "|settings=" + json.dumps({"a_flag": False, "b_flag": True}, sort_keys=True))
         stub.ctx.t["a_flag"] = True
-        self.assertNotEqual(flow.Flow._marker_version(stub, p), marker)
+        self.assertNotEqual(flow.Flow._marker_value(stub, p), marker)
         self.assertEqual(flow.Flow._rootfs_settings(stub), {"a_flag": True, "b_flag": True})
 
 

@@ -1,5 +1,6 @@
 """macOS 首次启动：模板与 SSH、LaunchDaemons 等先写进系统卷的 firmlink 目录，收尾时由 rootfs.macos_data 整体搬进 Data。
-不写 .AppleSetupDone，开机走设置助理建用户。"""
+不写 .AppleSetupDone，开机走设置助理建用户。设了 firmlink 以后这些目录在 ramdisk 里写不进（EPERM），所以本模块只在
+首次安装的收尾（rootfs.finish）跑；装好以后还要更新的程序放 /usr/libexec，由 rootfs.macos_tools 部署。"""
 import os
 import plistlib
 import subprocess
@@ -203,7 +204,8 @@ def prepare(ctx, hardware):
     session.sh(f"umask 022; mkdir -p {DAEMONS} && /usr/sbin/chown 0:0 {DAEMONS} && chmod 755 {DAEMONS} && "
                f"cat > {CONSOLE_PLIST} && /usr/sbin/chown 0:0 {CONSOLE_PLIST} && chmod 644 {CONSOLE_PLIST}",
                data=CONSOLE.encode())
-    hwvol.install(ctx)                           # /usr/libexec/refract-hwvol（Hardware 卷掉了就重挂）
+    # /usr/libexec 下的程序（refract-hwvol、refract-osk、Touch ID 录入、akd 身份 dylib）不在这里装：由 overlay
+    # rootfs.macos_tools 部署（排在收尾之前），源码变了 patch-rootfs 会单独重装。这里只写 firmlink 目录里的配置
     session.sh(f"cat > {HARDWARE_PLIST} && /usr/sbin/chown 0:0 {HARDWARE_PLIST} && chmod 644 {HARDWARE_PLIST}",
                data=hardware_volume(hardware).encode())
     session.sh(f"cat > {SWAP_PLIST} && /usr/sbin/chown 0:0 {SWAP_PLIST} && chmod 644 {SWAP_PLIST}",
@@ -228,9 +230,9 @@ def prepare(ctx, hardware):
     session.sh("/usr/sbin/chown 0:0 /mnt6/private/var/root && chmod go-w /mnt6/private/var/root && "
                "/usr/sbin/chown -R 0:0 /mnt6/private/var/root/.ssh && chmod 700 /mnt6/private/var/root/.ssh && "
                "chmod 600 /mnt6/private/var/root/.ssh/authorized_keys")
-    oobe_keyboard.install(ctx)                   # 没有实体键盘：屏幕键盘（设置助理、登录窗口和正常桌面）
-    touchid_enroll.install(ctx)                  # Touch ID 录入用的 bktok + 注入 dylib
-    akd_identity.install(ctx)                    # akd 对 Apple ID 服务器报 J81AP 的 dylib + 配置
+    oobe_keyboard.install_launchd(ctx)           # 没有实体键盘：屏幕键盘的 launchd 配置（设置助理、登录窗口和正常桌面）
+    touchid_enroll.install_kbtoken(ctx)          # Touch ID 解锁用的 kbtoken 开关与 launchd 配置
+    akd_identity.install_config(ctx)             # akd 对 Apple ID 服务器报 J81AP 的配置
 
 
 def init_data(ctx):

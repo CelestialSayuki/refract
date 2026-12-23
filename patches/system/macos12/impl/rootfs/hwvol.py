@@ -1,14 +1,13 @@
 """refract-hwvol（hwvol.c）：事件驱动地保持 Hardware 卷挂在 /System/Volumes/Hardware（launchd 配置见 firstboot.hardware_volume）。
 
-按源码与本文件的哈希缓存；cdhash 并入信任缓存（trustcache.build 的系统层模块表）。
+按源码与本文件的哈希缓存；cdhash 并入信任缓存（trustcache.build 的系统层模块表）；程序由 rootfs.macos_tools 部署。
 """
-import hashlib
 import json
 import shutil
 import subprocess
 from pathlib import Path
 
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.impl.rootfs import build_inputs, ios_binary
 
 SRC = Path(__file__).with_name("hwvol.c")
 BINARY = "/usr/libexec/refract-hwvol"
@@ -16,11 +15,16 @@ BINARY = "/usr/libexec/refract-hwvol"
 CLANG = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2"]
 
 
+def source_digest():
+    """构建缓存键（也是 rootfs.macos_tools 的断点）。"""
+    return build_inputs.digest(SRC, __file__)
+
+
 def build(ctx):
     """返回 (覆盖系统卷的目录, [cdhash])。"""
     root = Path(ctx.wk("macos-hwvol/layer"))
     report = root.parent / "layer.json"
-    digest = hashlib.sha256(SRC.read_bytes() + Path(__file__).read_bytes()).hexdigest()
+    digest = source_digest()
     if root.exists() and report.exists() and json.loads(report.read_text())["src"] == digest:
         return root, json.loads(report.read_text())["cdhashes"]
     if root.exists():
@@ -44,5 +48,6 @@ def cdhashes(ctx):
 
 
 def install(ctx):
+    """程序写到系统卷 /usr/libexec（rootfs.macos_tools 调用）。"""
     layer, _ = build(ctx)
     ctx.ssh.deploy_path(str(layer), "/mnt6", uid=0, gid=0)

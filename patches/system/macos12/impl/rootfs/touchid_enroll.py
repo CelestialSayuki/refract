@@ -33,10 +33,10 @@ GUI 会话里的进程(面板本身、它 spawn 的子进程)才算得出，全�
      缺失时面板照常打开，只是不改写，不至于打不开面板）。这步是 userland 的 FIXUP。
 
 两个新二进制编纯 arm64（宿主经 as_arm64_process 实际按 arm64 进程跑，纯 arm64 无 PAC 指令、架构精确
-匹配，免去 arm64e.rewrite）；并入 TrustCache、装到系统卷 /usr/libexec，随收尾部署。
+匹配，免去 arm64e.rewrite）；并入 TrustCache、由 rootfs.macos_tools 装到系统卷 /usr/libexec（源码变了
+patch-rootfs 会重装）；kbtoken 的开关与 launchd 配置（install_kbtoken）随收尾写。
 相关：[[macos12-touchid]]、biometrickit.py（EnrollMode/SU 那层）。
 """
-import hashlib
 import json
 import shutil
 import struct
@@ -44,7 +44,7 @@ import subprocess
 from pathlib import Path
 
 from core.context import REPO
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.impl.rootfs import build_inputs, ios_binary
 
 SRC_DIR = Path(REPO) / "tools/touchid_enroll"
 DYLIB_PATH = "/usr/libexec/bkenrollfix.dylib"          # 面板弱依赖指向这里，dylib 的 install_name 也用它
@@ -104,14 +104,18 @@ def _sdk():
                           check=True, capture_output=True, text=True).stdout.strip()
 
 
+def source_digest():
+    """构建缓存键（也是 rootfs.macos_tools 的断点）：源码、本文件、共用签名代码与工具链版本。"""
+    srcs = sorted(SRC_DIR.glob("*.c")) + sorted(SRC_DIR.glob("*.m"))
+    return build_inputs.digest(*srcs, __file__)
+
+
 def build(ctx):
-    """返回 (覆盖系统卷的目录, [cdhash])；按源码+本文件哈希缓存。"""
+    """返回 (覆盖系统卷的目录, [cdhash])；按 source_digest 缓存。"""
     from core import log
     root = Path(ctx.wk("macos-touchid/layer"))
     report = root.parent / "layer.json"
-    srcs = sorted(SRC_DIR.glob("*.c")) + sorted(SRC_DIR.glob("*.m"))
-    digest = hashlib.sha256(b"".join(p.read_bytes() for p in srcs) +
-                            Path(__file__).read_bytes()).hexdigest()
+    digest = source_digest()
     if root.exists() and report.exists() and json.loads(report.read_text())["src"] == digest:
         return root, json.loads(report.read_text())["cdhashes"]
     if root.exists():
@@ -135,6 +139,7 @@ def build(ctx):
     cdhashes = [ios_binary.sign(bktok, entitlements=BKTOK_ENT, identifier="com.refract.bktok"),
                 ios_binary.sign(dylib, identifier="com.refract.bkenrollfix"),
                 ios_binary.sign(kbtoken, entitlements=KBTOKEN_ENT, identifier="com.refract.kbtoken")]
+    build_inputs.strip_sidecars(root)
     for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
         d.chmod(0o755)
     report.write_text(json.dumps({"src": digest, "cdhashes": cdhashes}) + "\n")
@@ -172,9 +177,16 @@ def kbtoken_policy(ctx):
 
 
 def install(ctx):
-    from core import log
+    """三个程序写到系统卷 /usr/libexec（rootfs.macos_tools 调用；装好的系统上也能重跑）。"""
     layer, _ = build(ctx)
     ctx.ssh.deploy_path(str(layer), "/mnt6", uid=0, gid=0)
+    ctx.ssh.sh(f"/bin/rm -f /mnt6/{BKTOK_REL}.entitlements /mnt6/{KBTOKEN_REL}.entitlements")   # 早先版本误装的签名用文件
+
+
+def install_kbtoken(ctx):
+    """kbtoken 的开关（系统卷 KBTOKEN_ALLOW）与 launchd 配置（系统卷 /Library，随 firmlink 目录搬进 Data）。
+    收尾 firstboot 调用：/Library 只在设 firmlink 之前写得进。"""
+    from core import log
     enabled, reason = kbtoken_policy(ctx)
     if enabled:
         log.log(f"Touch ID 设备包口令（kbtoken）：开启——{reason}")

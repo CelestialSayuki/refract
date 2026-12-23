@@ -14,15 +14,25 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.impl.rootfs import build_inputs, ios_binary
 
 DAEMON = "usr/libexec/oscard"
 PLIST = "System/Library/LaunchDaemons/com.apple.oscard.plist"
 FIRMWARE = "usr/standalone/firmware/oscar"
 ROTATE = "usr/libexec/refract-rotate"
 ROTATE_PLIST = "System/Library/LaunchAgents/com.refract.rotate.plist"
+# 本层自己编译的源码（refract-rotate）
+SOURCES = ("rotate.c", "rotate_overlay.m", "rotate_overlay.h")
 ROTATE_AGENT = dict(Label="com.refract.rotate", ProgramArguments=["/" + ROTATE], RunAtLoad=True, KeepAlive=True,
                     LimitLoadToSessionType=["Aqua", "LoginWindow"])
+
+
+def source_digest(ctx):
+    """断点版本（rootfs/oscar.py 的 checkpoint_key）：refract-rotate 的源码、本文件、共用签名代码与工具链版本，
+    以及 oscard 与固件取自哪个 iPadOS 镜像。"""
+    here = Path(__file__)
+    return build_inputs.digest(*(here.with_name(n) for n in SOURCES), here,
+                               extra=[build_inputs.rootfs_source(ctx, ctx.t["gpu_source"])])
 
 
 def build(ctx):
@@ -35,6 +45,7 @@ def build(ctx):
     shutil.copy2(ipad / DAEMON, root / DAEMON)
     (root / PLIST).parent.mkdir(parents=True)
     shutil.copyfile(ipad / PLIST, root / PLIST)
+    (root / PLIST).chmod(0o644)
     shutil.copytree(ipad / FIRMWARE, root / FIRMWARE)
     binary = root / DAEMON
     ios_binary.retarget(binary, {path: path for path in ios_binary.loads(binary)})
@@ -47,9 +58,14 @@ def build(ctx):
                     "-Wl,-sectcreate,__CGPreLoginApp,__cgpreloginapp,/dev/null",
                     str(Path(__file__).with_name("rotate.c")), str(Path(__file__).with_name("rotate_overlay.m")),
                     "-o", str(agent)], check=True)
+    agent.chmod(0o755)
     hashes.append(ios_binary.sign(agent))
+    build_inputs.strip_sidecars(root)
     (root / ROTATE_PLIST).parent.mkdir(parents=True, exist_ok=True)
     (root / ROTATE_PLIST).write_bytes(plistlib.dumps(ROTATE_AGENT))
+    (root / ROTATE_PLIST).chmod(0o644)
+    for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
+        d.chmod(0o755)                    # deploy_path 会把目录权限带到卷上（含卷根），不随构建机的 umask
     return root, hashes
 
 

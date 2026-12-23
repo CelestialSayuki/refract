@@ -16,7 +16,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.impl.rootfs import build_inputs, ios_binary
 
 SRC = Path(__file__).with_name("winbuttons.m")
 AGENT_BINARY = "usr/libexec/refract-winbuttons"
@@ -31,6 +31,11 @@ ENTITLEMENTS = {"com.apple.private.tcc.allow": ["kTCCServiceAccessibility"]}
 
 def enabled(ctx):
     return bool(ctx.t.get(SETTING, True))
+
+
+def source_digest():
+    """断点版本（rootfs/winbuttons.py 的 checkpoint_version）：源码、本文件、共用签名代码与工具链版本（build_inputs.digest）。"""
+    return build_inputs.digest(SRC, __file__)
 
 
 def agent():
@@ -60,8 +65,13 @@ def build(ctx):
                         str(SRC), "-o", str(binary)], check=True)
         binary.chmod(0o755)
         hashes.append(ios_binary.sign(binary, plistlib.dumps(ENTITLEMENTS), identifier=LABEL))
+        build_inputs.strip_sidecars(root)
         (root / PLIST).parent.mkdir(parents=True)
         (root / PLIST).write_bytes(plistlib.dumps(agent()))
+        (root / PLIST).chmod(0o644)
+    # deploy_path 会把目录权限带到卷上（含卷根，开关关着时层是空目录也一样），不能随构建机的 umask
+    for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
+        d.chmod(0o755)
     ctx._refract_winbuttons = (root, hashes)
     return root, hashes
 

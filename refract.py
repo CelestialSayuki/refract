@@ -7,7 +7,8 @@
   ramdisk       引导 SSH ramdisk（已在运行时直接沿用）
   extract-im4m  从 LLB 位置重提本机 IM4M，顺带备份原版 LLB（刷机后必做）
   volumes       建 System / Data 卷
-  rootfs        清空目标 System 卷并写入系统镜像（需要 root）
+  rootfs        把系统镜像写入目标 System 卷，断了可以接着跑（需要 root）。macOS 不会先清空 System，装好的系统
+                要重刷用 install（会清空 System、重建 Data）
   patch-rootfs  写入 overlay 补丁、初始化 Data、设置卷 role
   rootfs-finalize  单独重试安装收尾
   install       volumes + rootfs + patch-rootfs（需要 root）
@@ -343,6 +344,7 @@ def make_flow(args):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    os.umask(0o022)                             # 各层的目录权限会原样带到系统卷，不能随构建机的设置走
     if argv and argv[0] == "llb":
         from core.llb import main as llb_main
         return llb_main(argv[1:])

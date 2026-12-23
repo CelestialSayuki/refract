@@ -20,7 +20,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.impl.rootfs import build_inputs, ios_binary
 
 SRC = Path(__file__).with_name("homed.m")
 DAEMON = "usr/libexec/refract-homed"
@@ -42,6 +42,11 @@ AGENT = dict(Label=LABEL, ProgramArguments=["/" + DAEMON], RunAtLoad=True, KeepA
 
 def enabled(ctx):
     return bool(ctx.t.get(SETTING, True))
+
+
+def source_digest():
+    """断点版本（rootfs/homed.py 的 checkpoint_version）：源码、本文件、共用签名代码与工具链版本（build_inputs.digest）。"""
+    return build_inputs.digest(SRC, __file__)
 
 
 def build(ctx):
@@ -73,9 +78,10 @@ def build(ctx):
         shutil.copy2(stage, binary)
         (root / PLIST).parent.mkdir(parents=True)
         (root / PLIST).write_bytes(plistlib.dumps(AGENT))
-        for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
-            d.chmod(0o755)
         (root / PLIST).chmod(0o644)
+    # deploy_path 会把目录权限带到卷上（含卷根，开关关着时层是空目录也一样），不能随构建机的 umask
+    for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
+        d.chmod(0o755)
     ctx._refract_homed = (root, hashes)
     return root, hashes
 

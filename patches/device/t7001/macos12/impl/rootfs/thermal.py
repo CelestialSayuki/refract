@@ -38,8 +38,8 @@ import plistlib
 import shutil
 from pathlib import Path
 
-from core import log
-from patches.system.macos12.impl.rootfs import ios_binary
+from core import dyld_cache, log
+from patches.system.macos12.impl.rootfs import build_inputs, ios_binary
 
 SETTING = "ios_thermalmonitord"
 DAEMON = "usr/libexec/thermalmonitord"
@@ -52,10 +52,17 @@ def enabled(ctx):
     return bool(ctx.t.get(SETTING, False))
 
 
+def source_digest(ctx):
+    """断点版本（rootfs/thermal.py 的 checkpoint_key）：决定层里装什么、最终 cdhash 是多少的全部输入——程序取自哪个
+    iPadOS 镜像、依赖拿哪个 macOS 镜像的 DSC 核对（缺了就不装）、改写与签名代码、工具链版本、本文件。"""
+    return build_inputs.digest(__file__, dyld_cache.__file__,
+                               extra=[build_inputs.rootfs_source(ctx, ctx.t["gpu_source"]),
+                                      build_inputs.rootfs_source(ctx, ctx.t["userland"])])
+
+
 def _missing(dependencies, mac):
     """macOS 用户态里找不到的依赖（盘上文件或 DSC 里的映像；框架按 Versions/A|C 也认）。"""
-    from core.dyld_cache import DyldCache
-    with DyldCache(mac / MAC_CACHE) as cache:
+    with dyld_cache.DyldCache(mac / MAC_CACHE) as cache:
         images = set(cache.images)
 
     def present(path):
@@ -89,12 +96,17 @@ def build(ctx):
             ios_binary.retarget(binary, {p: p for p in ios_binary.loads(binary)})
             binary.chmod(0o755)
             hashes.append(ios_binary.sign(binary, ios_binary.entitlements(source)))
+            build_inputs.strip_sidecars(root)
             (root / PLIST).parent.mkdir(parents=True)
             job = plistlib.loads((ipad / PLIST).read_bytes())
             (root / PLIST).write_bytes(plistlib.dumps(job))
+            (root / PLIST).chmod(0o644)
             if (ipad / CONFIG_DIR).is_dir():
                 shutil.copytree(ipad / CONFIG_DIR, root / CONFIG_DIR)
             log.log(f"ios_thermalmonitord：已搬 iPadOS 的 thermalmonitord（{hashes[0]}）")
+    # deploy_path 会把目录权限带到卷上（含卷根，没装时层是空目录也一样），不能随构建机的 umask
+    for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
+        d.chmod(0o755)
     ctx._refract_thermal = (root, hashes)
     return root, hashes
 

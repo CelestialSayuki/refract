@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 from core.context import REPO
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.impl.rootfs import build_inputs, ios_binary
 
 SRC = Path(REPO) / "tools/refract_app"
 APP = "System/Applications/Refract.app"
@@ -29,6 +29,11 @@ CLANG_A8 = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=1
 
 def enabled(ctx):
     return bool(ctx.t.get(SETTING, True))
+
+
+def source_digest():
+    """断点版本（rootfs/settings_app.py 的 checkpoint_version）：全部源码与翻译表、本文件、共用签名代码与工具链版本。"""
+    return build_inputs.digest(*sorted(p for p in SRC.rglob("*") if p.is_file() and not p.name.startswith(".")), __file__)
 
 
 def languages():
@@ -90,6 +95,10 @@ def build(ctx):
         hashes.append(ios_binary.sign(daemon, identifier=LABEL))
         (root / PLIST).write_bytes(plistlib.dumps(dict(Label=LABEL, ProgramArguments=["/" + DAEMON],
                                                        MachServices={LABEL: True})))
+        (root / PLIST).chmod(0o644)
+    # deploy_path 会把目录权限带到卷上（含卷根），不能随构建机的 umask
+    for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
+        d.chmod(0o755)
     ctx._refract_settings_app = (root, hashes)
     return root, hashes
 
