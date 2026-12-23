@@ -309,6 +309,16 @@ launchctl print gui/$UID/com.refract.homed | grep -E 'state|pid'
 
 插件用到的 `IOHIDEvent*` 函数都是私有导出，全部在载入时用 dlsym 解析，不做强导入。核心函数缺了任何一个，插件就不做代理，直接交出原生插件；可选的（阶段、事件标志）缺了只关掉对应功能，并记一行日志。
 
+### Refract.app（设备上的设置）
+
+`rootfs.settings_app`（开关 `settings_app`，默认开）在系统卷装 `/System/Applications/Refract.app` 和按需启动的 root 助手 `/usr/libexec/refract-settingsd`（`com.refract.settings`，空闲 20 秒退出）。首页两张卡片“平板”“电脑”一次设好一组值，其余各页改的就是本文列出的偏好：屏幕键盘、触摸、Home 键与电源键、旋转、熄屏时间、SSH。“状态”页显示内存、交换、处理器、GPU、温度、电池的实时读数，并能导出去掉用户名、地址、编号的诊断文本。“关于”页可以全部恢复成第一次打开时的样子（SSH 除外）。源码在 `tools/refract_app`，翻译在 `strings/*.strings`（键是英文原文，`core/test_settings_app.py` 检查各语言齐全）。
+
+助手只收白名单里的键和取值，只应答占着控制台的管理员；改 SSH 每次都要输管理员密码。SSH 的选择写在 `/usr/local/etc/refract/ssh-mode`（`all`、`usb`、`off`），`sshd.sh` 启动时读；`off` 时另外停用 `com.refract.sshd`，要在 App 里或 ramdisk 上才能重新打开。
+
+命令行：`Refract.app/Contents/MacOS/Refract --read`、`--set touch.ScrollSpeed 0.15`、`--profile tablet`、`--restore`、`--diagnostic`；`--capture 目录 [宽 高] -AppleLanguages "(de)"` 不开窗口把各页画成 PNG，并报告放不下的文字和要滚动的页。
+
+屏幕键盘相关偏好（`com.refract.osk`，改完 `notifyutil -p com.refract.osk.config`）：`PasswordKeyboard` = `full`（默认，登录窗口和锁屏用贴底边的全键盘）或 `pad`（数字小键盘）；登录窗口读 `/Library/Preferences` 里的那份。`ButtonDrag` = `move`（默认）或 `scroll`（浮动按钮当摇杆滚动最前面的窗口，先按住 0.45 秒再拖是挪位置），`ButtonScrollSpeed` 调倍率。挪动按钮时屏幕下方出现 ✕，拖上去就藏起按钮（`LauncherMode` = `menubar`），从菜单栏图标打开键盘，右键菜单里可以叫回来。
+
 ### 窗口按钮触摸放大
 
 窗口左上角的关闭、最小化、缩放三个按钮直径只有十几 pt，手指很难点准。`rootfs.winbuttons`（`impl/rootfs/winbuttons.{m,py}`，端口配置 `window_button_targets`，默认开）装一个 LaunchAgent `com.refract.winbuttons`（`/usr/libexec/refract-winbuttons`，只在 Aqua 会话），用辅助功能 API 取**前台应用焦点窗口**这三个按钮的外接矩形，经 Darwin 通知 `com.refract.winbuttons` 发给触摸插件，插件把落在附近的点按吸到按钮上。按钮外观不变。吸附范围是按钮外接框向四周各外扩 `SnapRadius`（默认 8 pt，量到框的边），框下方更远处的工具栏、标签页不受影响。框在手指落下前必须已经 0.1 s 没变过，刚切换前台应用、刚移动窗口时这一下照原样点，不吸附。

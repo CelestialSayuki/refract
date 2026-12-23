@@ -1,8 +1,8 @@
 """屏幕键盘：J81 没有实体键盘，Language Chooser、设置助理、登录窗口自动显示，桌面上由菜单栏图标叫出。
 
 tools/oobe_keyboard/ 下的 .m 编成一个程序 refract-osk，三种用法：LoginWindow 会话的 agent（--login）一直显示，
-登录窗口输密码用（默认右下角的数字小键盘）；Aqua 会话的 agent（--desktop）在设置助理一直显示，桌面上默认收起，
-由菜单栏图标或可拖动的浮动圆按钮开关，锁屏时弹出数字小键盘；面板置顶、不抢焦点，点键用
+登录窗口输密码用（默认贴底边的全键盘，偏好可改成数字小键盘）；Aqua 会话的 agent（--desktop）在设置助理一直显示，桌面上默认收起，
+由菜单栏图标或可拖动的浮动圆按钮开关，锁屏时弹出输密码的键盘；面板置顶、不抢焦点，点键用
 CGEventPost 发给前台。LaunchDaemon 以 root 跑 --grant，每次开机在系统 TCC 库给它授权 PostEvent（没有授权
 事件被 WindowServer 丢掉；ramdisk 上 TCC 库还没建，只能开机后由 tccd 建好再写），设置完成前守着控制台用户：
 设置助理以 _mbsetupuser 登录后 launchd 不按 RunAtLoad 拉起 agent，由它 kickstart。程序在系统卷 /usr/libexec，

@@ -7,6 +7,7 @@
 // ---- 通用（refract-osk.m）----
 #define OSK_SLOP 8.0                // 指针移动超过这个距离（点）才算拖动，否则算点按
 NSUserDefaults *OSKDefaults(void);  // 偏好域 com.refract.osk（defaults write com.refract.osk …）
+BOOL OSKPasswordPad(void);          // 输密码时先弹数字小键盘（偏好 PasswordKeyboard = pad），默认 full：全键盘
 NSString *OSKTr(NSString *en, NSString *fr, NSString *zh);  // 按系统首选语言取英/法/中文
 NSPanel *OSKMakePanel(void);        // 不抢焦点、所有空间可见、不进调度中心的置顶无边框面板
 NSPoint OSKEventScreenLocation(NSEvent *e);  // 事件发生那一刻的指针位置（AppKit 全局坐标），不受窗口移动、处理延迟影响
@@ -35,6 +36,8 @@ BOOL OSKRotationSettling(void);     // 正在转屏（com.refract.display-rotati
 @property (nonatomic) NSRect keyboardFrame;     // 键盘停的位置（AppKit 全局坐标，收起时 NSZeroRect）：浮动按钮避开它
 @property (nonatomic) BOOL locked;      // 锁屏时菜单栏不可用，只能用浮动按钮
 @property (copy) void (^onShowWhileLocked)(NSWindow *window);   // 锁屏时浮动按钮显示出来后调（抬到锁屏空间）
+@property (nonatomic) BOOL buttonEnabled;       // 桌面上的浮动按钮（LauncherMode 不是 menubar）；设它会写偏好
+- (void)reload;         // 偏好变了：重读并立即套用
 - (void)screenChanged;
 - (void)raise;
 - (void)applyLevel;     // 层级默认值（OSKPanelLevel）变了：浮动按钮面板跟着改
