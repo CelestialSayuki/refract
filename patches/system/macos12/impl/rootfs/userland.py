@@ -410,6 +410,35 @@ def build(ctx):
     return out
 
 
+def special_modes(src, out):
+    """改写层里原版带 setuid/setgid 的文件：[(相对路径, uid, gid, 权限)]，都取自原版镜像。
+
+    层里的权限位不可靠：经 sudo 构建后 refract 把文件属主还给用户，macOS 改属主时会清掉这两位（root 也一样）；
+    写盘又统一成 0:0，setgid 程序的组（tty、_postdrop）也要还原。缺了它们 login 起不来（"终端"一开就"进程已完成"），
+    sudo、su 不能用。"""
+    rows = []
+    for root, _, files in os.walk(out):
+        for name in files:
+            rel = os.path.relpath(os.path.join(root, name), out)
+            try:
+                st = os.lstat(os.path.join(src, rel))
+            except OSError:                      # 层里自己加的文件
+                continue
+            if stat.S_ISREG(st.st_mode) and st.st_mode & (stat.S_ISUID | stat.S_ISGID):
+                rows.append((rel.replace(os.sep, "/"), st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)))
+    return sorted(rows)
+
+
+def restore_special_modes(session, rows, mount="/mnt6"):
+    """在设备上还原：先改属主（会清掉特殊位）再 chmod，最后读回确认。"""
+    for rel, uid, gid, mode in rows:
+        path = f"{mount}/{rel}"
+        session.sh(f'/usr/sbin/chown {uid}:{gid} "{path}" && /bin/chmod {mode:o} "{path}"')
+        for bit, flag, name in ((stat.S_ISUID, "-u", "setuid"), (stat.S_ISGID, "-g", "setgid")):
+            if mode & bit and session.sh(f'test {flag} "{path}" && echo yes || true').strip() != b"yes":
+                log.die(f"{path} 的 {name} 位没写上")
+
+
 def x86_only(ctx):
     """改写层报告里没有 arm64e 切片的 Mach-O（Intel Mac 专用，Rosetta 在 A8 上跑不起来）。"""
     report = out_dir(ctx).parent / "macos-userland.json"
