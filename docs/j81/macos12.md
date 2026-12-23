@@ -198,6 +198,12 @@ mdfind -name Safari | head -3     # App 仍能搜到
 ## OpenGL
 
 - **默认软件渲染**：DSC 补丁 `gl_renderer`（libGFXShared 读不到 IOGLBundleName 时改用 AppleMetalOpenGLRenderer，让 OpenGL 借 Metal 走 GPU）在 j81 上默认不打。上机实测 Photo Booth 拍照、QuickTime 录像时 GPU 固件报 firmware-detected lockup，进程被内核拉黑终止；不打时 OpenGL 用软件渲染，慢一些但不崩。要试 GPU 渲染，在 `ports/j81.py` 的 `dsc_patches` 里取消注释那一行再构建。本节其余的 GL 垫片（`gl_window_shim`、`glvm_relay`）只在打了 `gl_renderer` 时起作用。
+- **打了 `gl_renderer` 时，`agx_shim.c` 补上的几处**（A8X 或 iPadOS 编译器与 macOS 渲染器对不上）：
+  - 多重采样附件推迟决定 store action 会卡死 GPU（上面说的 Photo Booth 拍照就是这个），改为一开始就保存；
+  - iPadOS 编译器给出的管线反射里，uniform block 和固定管线、ARB 程序的 uniform 缓冲没有名字，渲染器不绑，画面丢失（旧式 OpenGL 一用矩阵就什么都画不出来）；补上名字；
+  - `glGenerateMipmap` 走到渲染器里没有实现的 CPU 路径而 abort；改走 GPU；
+  - `glDrawElementsBaseVertex` 等带 base 的画法驱动会抛异常；第三方程序里平移顶点缓冲偏移来画（`agx_base_draw.c`）。
+- **仍然不行的**（软件渲染没有这些问题）：S3TC/RGTC 压缩纹理（扩展照样报给程序，一用就 abort）；几何着色器（崩溃）；`glVertexAttribDivisor` 大于 1（画面丢失）；着色器不写 `gl_PointSize` 时 `glPointSize` 不起作用；变换反馈第一次编译失败三次才退回 CPU，要等约 30 秒。
 - 之前构建时打过 `gl_renderer` 的：增量构建只会在已打过的缓存上补打，不会撤掉已打的补丁。要去掉它，先删掉构建目录里的 `macos-userland.json`，让用户态改写层从原版整套重做，再重装 rootfs。
 
 ## 摄像头
