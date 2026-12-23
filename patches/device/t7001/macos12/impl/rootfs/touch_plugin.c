@@ -1581,6 +1581,9 @@ static CFTypeRef copy_property(void *self, CFStringRef key) {
     if (CFEqual(key, CFSTR("PrimaryUsagePage"))) return number(1);         // Generic Desktop
     if (CFEqual(key, CFSTR("PrimaryUsage"))) return number(2);             // Mouse
     if (CFEqual(key, CFSTR("HIDPointerButtonCount"))) return number(3);
+    // 滚动不参与加速：本服务报成鼠标，IOHIDPointerScrollFilter 会按 com.apple.scrollwheel.scaling（"鼠标"偏好设置页的滚动速度
+    // 滑块）放大。过滤器建加速曲线前先查这个属性，答 NO 就不建，滑块只管真鼠标的滚轮。手感只由 ScrollSpeed 决定
+    if (CFEqual(key, CFSTR("HIDSupportsScrollAcceleration"))) return CFRetain(kCFBooleanFalse);
     if (CFEqual(key, CFSTR("DeviceUsagePairs"))) {
         CFDictionaryRef pairs[] = {usage_pair(1, 2), usage_pair(1, 1), usage_pair(13, 4)};
         CFArrayRef a = CFArrayCreate(NULL, (const void **)pairs, 3, &kCFTypeArrayCallBacks);
