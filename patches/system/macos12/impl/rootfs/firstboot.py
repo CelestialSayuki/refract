@@ -125,6 +125,8 @@ SSHD_SH = ("#!/bin/sh\n"
            "/sbin/ifconfig lo0 127.0.0.1 netmask 255.0.0.0 up\n"
            "/sbin/ifconfig lo0 inet6 ::1 prefixlen 128 2>/dev/null\n"
            f"[ -e /{SSH_USB_FLAG} ] && set -- -o ListenAddress=127.0.0.1 -o ListenAddress=::1\n"
+           # 用户在设备上的选择（Refract.app → refract-settingsd 写 ssh-mode：all | usb | off，off 时另外 disable 本任务）
+           f'[ "$(cat {SSH_ETC}/ssh-mode 2>/dev/null)" = usb ] && set -- -o ListenAddress=127.0.0.1 -o ListenAddress=::1\n'
            f"exec /usr/local/libexec/refract-sshd -D -e -p 2222 -h {SSH_ETC}/ssh_host_ed25519_key "
            "-o UsePAM=no -o PermitRootLogin=prohibit-password -o AuthorizedKeysFile=.ssh/authorized_keys "
            "-o PasswordAuthentication=no -o KbdInteractiveAuthentication=no "

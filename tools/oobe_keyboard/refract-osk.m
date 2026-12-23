@@ -1,9 +1,11 @@
 // 屏幕键盘：J81 没有实体键盘，Language Chooser、设置助理、登录窗口、锁屏和桌面要输入时用。
-//   refract-osk --login    LaunchAgent（LoginWindow 会话）：登录窗口（含 Language Chooser）先弹出右下角的数字小键盘
-//                          （整块键盘会挡住居中的密码框），点"全键盘"换成完整键盘，收起后留一个浮动圆按钮
+//   refract-osk --login    LaunchAgent（LoginWindow 会话）：登录窗口（含 Language Chooser）先弹出贴底边的全键盘，高度限制在
+//                          不挡住居中密码框的范围里；偏好 PasswordKeyboard = pad 时改为右下角的数字小键盘
+//                          （点"全键盘"换成完整键盘）。收起后留一个浮动圆按钮。登录窗口以 root 运行，读
+//                          /Library/Preferences/com.refract.osk.plist；锁屏时用户自己的偏好优先
 //   refract-osk --desktop  LaunchAgent（Aqua 会话）：设置助理期间键盘一直先显示；设置完成后的桌面上由菜单栏图标和
 //                          可拖动的浮动圆按钮开关（登录时恢复上次的开关状态，默认收起；偏好见 osk_launcher.m）；
-//                          锁屏时同登录窗口：右下角的数字小键盘，抬到锁屏界面上方，解锁后回到锁屏前的样子
+//                          锁屏时同登录窗口，键盘抬到锁屏界面上方，解锁后回到锁屏前的样子
 //   refract-osk --grant    LaunchDaemon（root）：每次开机在系统 TCC 库给本程序授权 PostEvent/Accessibility（按本程序的
 //                          签名要求）；设置完成前守着控制台用户，设置助理换到 _mbsetupuser 会话时 kickstart 那边的 agent
 //   --menubar              （与 --desktop、--grant 同用）把"菜单栏不自动隐藏、全屏时也显示"设成默认值，只设一次，
@@ -24,6 +26,7 @@
 #include <unistd.h>
 
 #define SETUP_DONE "/private/var/db/.AppleSetupDone"
+#define SETTINGS_APP @"/System/Applications/Refract.app"
 #define SELF_PATH "/usr/libexec/refract-osk"
 #define TCC_DB "/Library/Application Support/com.apple.TCC/TCC.db"
 
@@ -136,6 +139,11 @@ NSUserDefaults *OSKDefaults(void) {
     return defaults;
 }
 
+BOOL OSKPasswordPad(void) {
+    NSString *v = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("PasswordKeyboard"), CFSTR("com.refract.osk")));
+    return [v isKindOfClass:NSString.class] && [v isEqualToString:@"pad"];
+}
+
 // 用事件自带的位置（CGEvent，左上角原点）而不是处理时的 NSEvent.mouseLocation：插件按下后指针马上跟着手指走，
 // 等主线程处理到按下事件时光标可能已经挪开了。换成 AppKit 全局坐标（主屏左下角原点）
 NSPoint OSKEventScreenLocation(NSEvent *e) {
@@ -227,6 +235,8 @@ static const PadKey PADKEYS[] = {
     {{"keyboard", 0, 1, K_FULL}, 0, 3, 1}, {P(0), 1, 3, 1}, {{"delete.left", kVK_Delete, 1, K_CHAR}, 2, 3, 1},
 };
 #define PAD_PITCH 64.0              // 数字小键盘每格（含缝）64 点：面板 4 × 64 + 2 × PAD = 270 点见方
+#define PASSWORD_MAX 0.31           // 输密码时全键盘顶边不超过屏幕高度的这个比例
+#define PASSWORD_MARGIN 6.0
 #define PAD_MARGIN 16.0             // 数字小键盘离屏幕可见区右边、底边的距离
 
 #define REPEAT_DELAY 0.45           // 按住多久开始连发（秒）
@@ -275,7 +285,7 @@ static BOOL firesOnPress(const Key *k) {
 // 两种样子：全键盘（底部居中，三档大小，可拖动）、数字小键盘（右下角）；收起时整个面板 orderOut
 @interface Board : NSView
 @property(readonly) BOOL open, pad;
-@property BOOL passwordEntry;       // 登录窗口、锁屏：收起全键盘先回到数字小键盘
+@property (nonatomic) BOOL passwordEntry;   // 登录窗口、锁屏：全键盘停在不挡密码框的地方，按偏好先出数字小键盘
 @property (copy) void (^onChange)(void);   // 显示与否、停靠位置变了（区域、浮动按钮避让、记偏好由主程序做）
 - (void)setOpen:(BOOL)o animated:(BOOL)anim;
 - (void)setPad:(BOOL)p;
@@ -283,6 +293,7 @@ static BOOL firesOnPress(const Key *k) {
 - (void)fit;
 - (void)raise;
 - (void)releaseKeys;
+- (void)reload;
 - (NSInteger)scale;
 - (NSRect)regionFrame;
 @end
@@ -293,7 +304,9 @@ static BOOL firesOnPress(const Key *k) {
     const Key *down;
     int heldCode;                   // 发 keyDown 时的键码：keyUp 必须用同一个（中途换了布局，ISO 两键的键码会对调）
     NSTimeInterval heldSince;
-    NSRect expanded, laidOut;       // 全键盘停的位置（含用户拖动）；上次布局用的屏幕
+    NSRect expanded, laidOut;       // 桌面上全键盘停的位置（含用户拖动）；上次布局用的屏幕
+    NSRect password;                // 输密码时全键盘停的位置
+    NSInteger applied;              // 已套用的大小（偏好从外面改了才重新铺）
     CALayer *flash;
     NSTimer *repeat;
 }
@@ -327,6 +340,17 @@ static BOOL firesOnPress(const Key *k) {
     CGFloat h = round(u * KEY_RATIO * 5 + BAR + PAD), margin = self.scale == 2 ? 0 : 8;
     return NSMakeRect(round(NSMidX(s.frame) - w / 2), s.visibleFrame.origin.y + margin, w, h);
 }
+// 输密码：贴着屏幕底边（登录窗口、锁屏没有 Dock），高度不超过屏幕的 PASSWORD_MAX，密码框在屏幕中线稍下，不会被盖住
+- (NSRect)frameForPassword {
+    NSRect s = NSScreen.mainScreen.frame, f = [self frameForScale];
+    CGFloat limit = NSHeight(s) * PASSWORD_MAX - PASSWORD_MARGIN;
+    if (NSHeight(f) > limit) {
+        CGFloat w = floor((limit - BAR - PAD) / (KEY_RATIO * 5) * 15 + 2 * PAD);
+        f = NSMakeRect(round(NSMidX(s) - w / 2), 0, w, floor(limit));
+    }
+    f.origin.y = NSMinY(s) + PASSWORD_MARGIN;
+    return f;
+}
 // 数字小键盘停在右下角：macOS 12 的密码框水平居中、在屏幕中线稍下，1024×768 横屏时面板左边在 x ≈ 738，
 // 离密码框右端还有一百多点
 - (NSRect)padFrame {
@@ -334,7 +358,7 @@ static BOOL firesOnPress(const Key *k) {
     CGFloat side = 4 * PAD_PITCH + 2 * PAD;
     return NSMakeRect(NSMaxX(vf) - PAD_MARGIN - side, NSMinY(vf) + PAD_MARGIN, side, side);
 }
-- (NSRect)shownFrame { return _pad ? [self padFrame] : expanded; }
+- (NSRect)shownFrame { return _pad ? [self padFrame] : _passwordEntry ? password : expanded; }
 // 发给触摸插件和浮动按钮的区域：显示中就是停靠的终点（动画途中也按终点算，手指落在正滑上来的键盘上照样按住），
 // 收起时一开始就清掉
 - (NSRect)regionFrame { return _open ? [self shownFrame] : NSZeroRect; }
@@ -343,6 +367,8 @@ static BOOL firesOnPress(const Key *k) {
     if (NSIsEmptyRect(screen) || NSEqualRects(screen, laidOut)) return;
     laidOut = screen;
     expanded = [self frameForScale];
+    password = [self frameForPassword];
+    applied = self.scale;
     if (_open) [self.window setFrame:[self shownFrame] display:YES];
     [self setNeedsDisplay:YES];
     [self changed];
@@ -350,7 +376,8 @@ static BOOL firesOnPress(const Key *k) {
 // 用户拖动全键盘（顶栏 performWindowDragWithEvent）：记下新位置，停下来再发区域（拖动途中手指一直按着，用不上）
 - (void)windowMoved:(NSNotification *)n {
     if (!_open || _pad || animating) return;
-    expanded = self.window.frame;
+    if (_passwordEntry) password = self.window.frame;
+    else expanded = self.window.frame;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(changed) object:nil];
     [self performSelector:@selector(changed) withObject:nil afterDelay:0.15];
 }
@@ -371,9 +398,22 @@ static BOOL firesOnPress(const Key *k) {
         }];
     }];
 }
+- (void)rescale {
+    applied = self.scale;
+    expanded = [self frameForScale];
+    password = [self frameForPassword];
+}
+// 偏好从外面改了（设置 App）：大小变了就换，正显示着就淡出淡入
+- (void)reload {
+    if (self.scale == applied) return;
+    [self cancelTouch];
+    [self rescale];
+    if (_open && !_pad) [self fade];
+    [self changed];
+}
 - (void)applyScale:(NSInteger)n {
     [OSKDefaults() setInteger:n forKey:@"Scale"];
-    expanded = [self frameForScale];
+    [self rescale];
     BOOL wasPad = _pad;
     [self setPad:NO];                               // 选大小 = 要全键盘（显示中的数字小键盘会淡出淡入换过去）
     if (!_open) [self setOpen:YES animated:YES];
@@ -421,14 +461,14 @@ static BOOL firesOnPress(const Key *k) {
         else [self.window orderOut:nil];
     }];
 }
-// 菜单栏、浮动按钮：开关键盘。输密码的场合弹出的总是数字小键盘
+// 菜单栏、浮动按钮：开关键盘。输密码的场合按偏好弹出数字小键盘或全键盘
 - (void)toggle {
-    if (!_open && self.passwordEntry) [self setPad:YES];
+    if (!_open && self.passwordEntry) [self setPad:OSKPasswordPad()];
     [self setOpen:!_open animated:YES];
 }
-// 收起键：输密码的场合，全键盘先回到数字小键盘；其余情况收起
+// 收起键：输密码、偏好数字小键盘时，全键盘先回到数字小键盘；其余情况收起
 - (void)dismiss {
-    if (!_pad && self.passwordEntry) [self setPad:YES];
+    if (!_pad && self.passwordEntry && OSKPasswordPad()) [self setPad:YES];
     else [self setOpen:NO animated:YES];
 }
 - (void)raise { if (_open && !animating) [self.window orderFrontRegardless]; }
@@ -754,7 +794,8 @@ static BOOL firesOnPress(const Key *k) {
 
 // ---- 锁屏 ----
 // 手动锁屏：loginwindow 锁屏/解锁时发分布式通知 com.apple.screenIsLocked / screenIsUnlocked（日志里的
-// "Sending com.apple.screenIsLocked"）。会话字典里没有 CGSSessionScreenIsLocked 这个键（21G115 实测）
+// "Sending com.apple.screenIsLocked"）。会话字典的 CGSSessionScreenIsLocked 只在锁着时才有，
+// 启动时看它一次：锁屏期间本程序被重新拉起时，通知早就发过了，不看的话锁屏上没有键盘可用（上机遇到过）
 // 手动锁屏时 loginwindow 把锁屏窗口放在自己的无管理空间（绝对层级 kSLSSpaceAbsoluteLevelScreenLock=300），
 // WindowServer 此时只显示锁屏空间及更高层空间里的窗口，光把窗口层级调高没用（实测：加窗口标签、改窗口层级都不显示）。
 // 键盘窗口要放进自己建的 300 级无管理空间并显示（LoginUIKit 的 LUIUnmanagedSpaceManager 也是这么做；上机实测可见）。
@@ -819,6 +860,11 @@ static BOOL onConsole(void) {
     return session != NULL;
 }
 
+static BOOL lockedAtLaunch(void) {
+    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    return [session[@"CGSSessionScreenIsLocked"] boolValue];
+}
+
 // ---- 主控：显示状态、锁屏、启动按钮 ----
 @interface Controller : NSObject
 @end
@@ -838,7 +884,7 @@ static BOOL onConsole(void) {
         _board = [[Board alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
         _panel.contentView = _board;
         _board.passwordEntry = login;
-        if (login) [_board setPad:YES];             // 登录窗口：输密码用数字小键盘
+        if (login && OSKPasswordPad()) [_board setPad:YES];
         __weak Controller *weakSelf = self;
         __weak Board *weakBoard = _board;
         _launcher = [[OSKLauncher alloc] initWithMenuBar:menuBar action:^{ [weakBoard toggle]; }
@@ -863,7 +909,33 @@ static BOOL onConsole(void) {
         mi.tag = i;
         mi.state = !_board.pad && _board.scale == i ? NSControlStateValueOn : NSControlStateValueOff;
     }
+    [m addItem:NSMenuItem.separatorItem];
+    NSMenuItem *button = [m addItemWithTitle:OSKTr(@"Floating Button", @"Bouton flottant", @"浮动按钮")
+                                      action:@selector(toggleButton:) keyEquivalent:@""];
+    button.target = self;
+    button.state = _launcher.buttonEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    if ([NSFileManager.defaultManager fileExistsAtPath:SETTINGS_APP]) {
+        NSMenuItem *mi = [m addItemWithTitle:OSKTr(@"Keyboard Settings…", @"Réglages du clavier…", @"键盘设置…")
+                                      action:@selector(openSettings:) keyEquivalent:@""];
+        mi.target = self;
+    }
     return m;
+}
+- (void)toggleButton:(id)sender { _launcher.buttonEnabled = !_launcher.buttonEnabled; }
+- (void)openSettings:(id)sender {
+    NSWorkspaceOpenConfiguration *c = [NSWorkspaceOpenConfiguration configuration];
+    c.arguments = @[@"--keyboard"];
+    // 已经开着时参数不会再传过去：另发一条通知让它换页
+    [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"com.refract.settings.page" object:@"keyboard"
+                                                               userInfo:nil deliverImmediately:YES];
+    [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:SETTINGS_APP] configuration:c completionHandler:nil];
+}
+- (void)toggle { [_board toggle]; }
+- (void)reload {
+    [OSKDefaults() synchronize];
+    CFPreferencesAppSynchronize(CFSTR("com.refract.osk"));
+    [_board reload];
+    [_launcher reload];
 }
 - (void)boardChanged {
     NSRect frame = [_board regionFrame];
@@ -888,20 +960,20 @@ static BOOL onConsole(void) {
     _panel.level = OSKPanelLevel();
     [_launcher applyLevel];
 }
-// 锁屏：换到屏蔽层，弹出右下角的数字小键盘（整块键盘会挡住密码框）并抬到锁屏空间
+// 锁屏：换到屏蔽层，弹出输密码的键盘（见 PasswordKeyboard）并抬到锁屏空间
 - (void)screenLocked {
     BOOL again = _locked;           // 重复的锁屏通知：不动用户在锁屏上收起或换过的键盘
     if (!_locked) _shownBeforeLock = _board.open;
     _locked = YES;
-    _board.passwordEntry = YES;
     OSKSetShielded(YES);
     [self applyLevel];
     _launcher.locked = YES;
     [self fit];
     if (again) return;
-    // 桌面上的全键盘先收掉（窗口还在用户空间），换成数字小键盘后重新显示：boardChanged 会把它抬到锁屏空间
+    // 桌面上的全键盘先收掉（窗口还在用户空间），换成输密码的样子后重新显示：boardChanged 会把它抬到锁屏空间
     [_board setOpen:NO animated:NO];
-    [_board setPad:YES];
+    _board.passwordEntry = YES;
+    [_board setPad:OSKPasswordPad()];
     [_board setOpen:YES animated:YES];
 }
 // 解锁：窗口移出锁屏空间、回到桌面层级，键盘恢复锁屏前的显示状态（锁屏时用户收起或弹出过都不算）
@@ -909,7 +981,6 @@ static BOOL onConsole(void) {
     notify_post("com.refract.unlocked");           // 告诉 kbtoken 看门狗：用户解锁了，Touch ID 锁定可以复位
     if (!_locked) return;
     _locked = NO;
-    _board.passwordEntry = _login;
     leaveLockScreen();
     OSKSetShielded(_kiosk);
     [self applyLevel];
@@ -917,9 +988,10 @@ static BOOL onConsole(void) {
     // 数字小键盘不留到桌面（登录窗口会话除外，那里一直是输密码的场合）：先收起再换回全键盘，免得闪一下；
     // 再恢复锁屏前的显示状态（设置助理期间保持当前的显示与否）
     BOOL show = _kiosk ? _board.open : _shownBeforeLock;
-    if (_board.pad && !_login) {
+    if (!_login) {
         [_board setOpen:NO animated:NO];
         [_board setPad:NO];
+        _board.passwordEntry = NO;
     }
     [_board setOpen:show animated:NO];
     [self raise];
@@ -982,6 +1054,10 @@ int main(int argc, char **argv) {
             [ctl fit];
             OSKRegionsRefresh(NO);      // 屏幕宽高跟上转屏后，fit 没变位置（180°）的区域也要重新判断
         }];
+        // 设置 App（或命令行）改了偏好、要开关键盘
+        int token;
+        notify_register_dispatch("com.refract.osk.config", &token, dispatch_get_main_queue(), ^(int t) { [ctl reload]; });
+        if (!login) notify_register_dispatch("com.refract.osk.toggle", &token, dispatch_get_main_queue(), ^(int t) { [ctl toggle]; });
         NSDistributedNotificationCenter *dnc = NSDistributedNotificationCenter.defaultCenter;
         [dnc addObserver:ctl selector:@selector(layoutChanged:)
                     name:(__bridge NSString *)kTISNotifySelectedKeyboardInputSourceChanged object:nil
@@ -992,7 +1068,8 @@ int main(int argc, char **argv) {
         [dnc addObserverForName:@"com.apple.screenIsUnlocked" object:nil queue:nil usingBlock:^(NSNotification *n) {
             [ctl screenUnlocked];
         }];
-        if (!login) notify_post("com.refract.unlocked");   // Aqua 会话刚起来 = 刚登录
+        if (!login && lockedAtLaunch()) [ctl screenLocked];
+        else if (!login) notify_post("com.refract.unlocked");   // Aqua 会话刚起来 = 刚登录
         if (kiosk) {
             // 登录窗口、设置助理会不断换自己的窗口，隔 0.5 秒把键盘（或浮动按钮）重新提到最前；会话没了就退出重来。
             // 只在这两个阶段跑，桌面上没有定时器

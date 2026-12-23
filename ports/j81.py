@@ -29,7 +29,9 @@ PORTS = {
                          # Home 键与电源键代理（开关 hardware_buttons 默认开）
                          "patches.device.t7001.macos12.impl.rootfs.homed",
                          # 窗口按钮触摸放大：前台窗口关闭/最小化/缩放按钮位置发给触摸插件（开关 window_button_targets，默认开）
-                         "patches.device.t7001.macos12.impl.rootfs.winbuttons"],
+                         "patches.device.t7001.macos12.impl.rootfs.winbuttons",
+                         # Refract.app：在 iPad 上改上面这些代理的偏好（开关 settings_app，默认开）
+                         "patches.device.t7001.macos12.impl.rootfs.settings_app"],
         "dsc_patches": ["patches.device.t7001.macos12.impl.rootfs.metal_compiler",
                         "patches.device.t7001.macos12.impl.rootfs.native_rotation",
                         "patches.device.t7001.macos12.impl.rootfs.nanozone",

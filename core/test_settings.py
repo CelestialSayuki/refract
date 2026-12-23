@@ -140,6 +140,8 @@ class LeafDefaultsTests(unittest.TestCase):
         empty = SimpleNamespace(t={})
         self.assertEqual(self.leaf("homed", "HardwareButtons"), {homed.SETTING: homed.enabled(empty)})
         self.assertEqual(self.leaf("winbuttons", "WindowButtons"), {winbuttons.SETTING: winbuttons.enabled(empty)})
+        app = self.impl("settings_app")
+        self.assertEqual(self.leaf("settings_app", "SettingsApp"), {app.SETTING: app.enabled(empty)})
         floor = self.leaf("autobrightness", "Autobrightness")
         self.assertEqual(floor, {auto.FLOOR_SETTING: True, auto.AUTO_SETTING: False})
         self.assertEqual(auto.enabled(empty), (True, False))
