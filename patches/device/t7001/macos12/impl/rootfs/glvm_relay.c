@@ -1,43 +1,77 @@
 /* OpenGL 走 GPU：iPadOS 的 MTLCompiler 按 iOS 路径 /System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib 加载
- * GL 着色器插件（把 GL 程序转成 AIR）。本库放在这个路径上，加载真正的插件（iPadOS 的 libGLVMPlugin，ipados.py 放进
- * GPUCompiler.framework/iOS），并做三件事：
+ * GL 着色器插件（把 GL 程序转成 AIR）。本库放在这个路径上，加载真正的插件，并做四件事：
  *
- * 1. 补 oglCodeGenServiceGenerateIRWithPluginData / …AndPluginReturnData：macOS 的 OpenGL（AppleMetalOpenGLRenderer）是桌面 GL，
- *    MTLCompiler 对桌面 GL 不检查就调这两个（iOS 插件只服务 GLES，没有）。pluginData 是固定功能状态（约 128 字节，几乎全 0），
- *    iOS 插件没有接收它的入口，这里只能丢掉，直接走 GenerateIR。已知限制：依赖这份状态的固定管线功能（alpha test、
- *    用户裁剪面、point sprite、flat shading 等）可能画得不对；GLSL 程序与已测的场景不受影响。
- * 2. 入口函数：iOS 插件命名为 "#main"（GLES），macOS 的 OpenGL 按 "__main" 找。
- * 3. 参数名：AppleMetalOpenGLRenderer 按反射里的名字决定绑定什么——下标 0 的 uniform 缓冲叫 vs_/fs_uniform_buffer，纹理
- *    vs_/fs_tex_N，采样器 vs_/fs_smp_N（与 Apple Silicon 上实测的反射一致）。iOS 插件不给名字，渲染器就不送 uniform，
- *    GPU 读未绑定的缓冲，命令缓冲报 Invalid Resource。
- * 2、3 用 LLVM C API 打印模块、改文本、在同一 LLVMContext 里重新解析（iPadOS libLLVM 没导出改 MDNode 操作数的 C 接口）；
- * 解析失败就原样返回插件的模块。
+ * 1. 按输入的首字选插件（两个插件的分派表相同，都链 iPadOS 的 libLLVM，ipados.py 放进 GPUCompiler.framework/iOS）：
+ *    - LLVM 位码（0，或直接是包装头 0x0B17C0DE）：插件只解析，用 iPadOS 的 libGLVMPlugin；
+ *    - 其余（1 固定管线顶点、2 固定管线片元、3 GLSL、4 ARB 程序）：IR 由插件生成，用 macOS 自带的桌面版
+ *      libGLVMPlugin31001。iOS 版是给 GLES 的，不能代替：uniform 缓冲放在 12 号（桌面版 0 号；渲染器把顶点缓冲绑在
+ *      2–17 号，12 会撞上），状态参数的编号也不同（iOS 版多了矩阵调色板），片元颜色用 half。
+ *      桌面版加载失败时返回空模块（编译失败），不退回 iOS 版：绑定错的着色器会读未绑定的缓冲。
+ * 2. 补 oglCodeGenServiceGenerateIRWithPluginData / …AndPluginReturnData：macOS 的 OpenGL（AppleMetalOpenGLRenderer）是桌面 GL，
+ *    MTLCompiler 对桌面 GL 不检查就调这两个，两个插件都没有。pluginData 是函数变体的状态（约 128 字节，几乎全 0），
+ *    插件没有接收它的入口，这里只能丢掉，直接走 GenerateIR。已知限制：依赖这份状态的功能（alpha test、
+ *    用户裁剪面、point sprite、flat shading 等）可能画得不对；非零时打一行日志（子系统 com.refract.gl）。
+ * 3. 入口函数：插件命名为 "#main"，macOS 的 OpenGL 按 "__main" 找。
+ * 4. 参数名：AppleMetalOpenGLRenderer 按反射里的名字决定绑定什么——下标 0 的 uniform 缓冲叫 vs_/fs_uniform_buffer，纹理
+ *    vs_/fs_tex_N，采样器 vs_/fs_smp_N（与 Apple Silicon 上实测的反射一致），GLSL（3 或位码）的 uniform block 叫
+ *    vs_/fs_ubo_N（第 N 个放在顶点 18+N、片元 2+N，A8X 上实测的反射如此）。插件不给名字，渲染器就不送 uniform，
+ *    GPU 读未绑定的缓冲，命令缓冲报 Invalid Resource。变换反馈的 tf_buffer_N 还没有命名。
+ * 3、4 用 LLVM C API 打印模块、改文本、在同一 LLVMContext 里重新解析（iPadOS libLLVM 没导出改 MDNode 操作数的 C 接口）；
+ * 解析失败就打日志、返回空模块（编译失败）：没改名的模块渲染器找不到入口、也不会绑定缓冲，不能交给 GPU。
  */
 #include <dlfcn.h>
+#include <os/log.h>
 #include <pthread.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define PLUGIN "/System/Library/PrivateFrameworks/GPUCompiler.framework/iOS/libGLVMPlugin.dylib"
+#define DESKTOP_PLUGIN "/System/Library/PrivateFrameworks/GPUCompiler.framework/iOS/libGLVMPlugin-desktop.dylib"
+
+enum { GLSL = 3 };                                       /* 输入首字：GLSL 程序 */
+enum { UBO_VERTEX = 18, UBO_FRAGMENT = 2 };              /* uniform block 0 的缓冲号 */
 
 typedef void *(*generate_fn)(void *, const void *, size_t);
 static void *plugin;
 static void (*plugin_init)(void);
 static void (*plugin_term)(void);
 static generate_fn plugin_generate;
+static void (*desktop_init)(void);
+static void (*desktop_term)(void);
+static generate_fn desktop_generate;
 static char *(*print_module)(void *);
 static void (*dispose_message)(char *);
 static void *(*memory_buffer)(const char *, size_t, const char *);
 static int (*parse_ir)(void *, void *, void **, char **);
 static void (*dispose_module)(void *);
 
+static os_log_t relay_log(void)
+{
+    static os_log_t log;
+    if (!log)
+        log = os_log_create("com.refract.gl", "glvm");       /* 同名返回同一对象，重复建无害 */
+    return log;
+}
+
 static void load_once(void)
 {
     void *handle = dlopen(PLUGIN, RTLD_NOW | RTLD_LOCAL);
-    if (!handle)
+    void *desktop;
+    if (!handle) {
+        os_log_error(relay_log(), "GL 插件加载失败：%{public}s", dlerror());
         return;
+    }
+    desktop = dlopen(DESKTOP_PLUGIN, RTLD_NOW | RTLD_LOCAL);
+    if (desktop) {
+        desktop_init = dlsym(desktop, "oglCodeGenServiceInitialize");
+        desktop_term = dlsym(desktop, "oglCodeGenServiceTerminate");
+        desktop_generate = (generate_fn)dlsym(desktop, "oglCodeGenServiceGenerateIR");
+    } else {
+        os_log_error(relay_log(), "桌面 GL 插件加载失败，固定管线与 ARB 程序不可用：%{public}s", dlerror());
+    }
     plugin_init = dlsym(handle, "oglCodeGenServiceInitialize");
     plugin_term = dlsym(handle, "oglCodeGenServiceTerminate");
     plugin_generate = (generate_fn)dlsym(handle, "oglCodeGenServiceGenerateIR");
@@ -100,7 +134,7 @@ static const char *find_element(const char *line, const char *end, const char *n
 
 /* 参数元数据行：!N = !{i32 K, !"air.buffer"|!"air.texture"|!"air.sampler", …, !"air.location_index", i32 L, …}，补 air.arg_name。
  * 逐个记号核对：行首 !<数字> = !{i32 <数字>, 紧跟种类元素，结尾是 }；位置号是完整的十进制数。 */
-static void name_argument(const char *line, size_t n, char stage, char **out)
+static void name_argument(const char *line, size_t n, char stage, int glsl, char **out)
 {
     const char *end = line + n, *p, *kind = NULL, *index;
     char name[64], add[96];
@@ -128,11 +162,15 @@ static void name_argument(const char *line, size_t n, char stage, char **out)
         return;
     }
     if (!strcmp(kind, "buffer")) {
-        if (location != 0) {                                  /* 固定功能的状态缓冲（如 12）不改 */
+        long ubo = stage == 'f' ? UBO_FRAGMENT : UBO_VERTEX;
+        if (location == 0) {
+            snprintf(name, sizeof name, "%cs_uniform_buffer", stage);
+        } else if (glsl && location >= ubo) {
+            snprintf(name, sizeof name, "%cs_ubo_%ld", stage, location - ubo);
+        } else {
             put(out, line, n);
             return;
         }
-        snprintf(name, sizeof name, "%cs_uniform_buffer", stage);
     } else {
         snprintf(name, sizeof name, "%cs_%s_%ld", stage, kind, location);
     }
@@ -147,7 +185,8 @@ static int is_fragment(const char *text)
     return !strncmp(text, "!air.fragment = ", 16) || strstr(text, "\n!air.fragment = ") != NULL;
 }
 
-static void *adapt(void *context, void *module)
+/* glsl：只有 GLSL 的非 0 号缓冲是 uniform block */
+static void *adapt(void *context, void *module, int glsl)
 {
     char *text, *out, *o, *line, *lo, *error = NULL, stage;
     void *buffer, *fresh = NULL;
@@ -187,7 +226,7 @@ static void *adapt(void *context, void *module)
             }
         }
         if (lo > line)
-            name_argument(line, (size_t)(lo - line), stage, &o);
+            name_argument(line, (size_t)(lo - line), stage, glsl, &o);
         free(line);
         if (!newline)
             break;
@@ -202,9 +241,10 @@ static void *adapt(void *context, void *module)
     if (!buffer)
         return module;
     if (parse_ir(context, buffer, &fresh, &error) || !fresh) {
+        os_log_error(relay_log(), "GL 着色器 IR 重新解析失败：%{public}s", error ? error : "?");
         if (error && dispose_message)
             dispose_message(error);
-        return module;
+        fresh = NULL;
     }
     if (dispose_module)
         dispose_module(module);
@@ -216,6 +256,8 @@ void oglCodeGenServiceInitialize(void)
     load();
     if (plugin_init)
         plugin_init();
+    if (desktop_init)
+        desktop_init();
 }
 
 void oglCodeGenServiceTerminate(void)
@@ -223,18 +265,37 @@ void oglCodeGenServiceTerminate(void)
     load();
     if (plugin_term)
         plugin_term();
+    if (desktop_term)
+        desktop_term();
 }
 
 void *oglCodeGenServiceGenerateIR(void *context, const void *data, size_t size)
 {
+    uint32_t kind;
+    int bitcode;
+    generate_fn generate;
+
     load();
-    return adapt(context, plugin_generate ? plugin_generate(context, data, size) : NULL);
+    if (!data || size < sizeof kind)
+        return NULL;
+    memcpy(&kind, data, sizeof kind);
+    bitcode = kind == 0 || kind == 0x0B17C0DE;
+    generate = bitcode ? plugin_generate : desktop_generate;
+    return adapt(context, generate ? generate(context, data, size) : NULL, bitcode || kind == GLSL);
 }
 
 void *oglCodeGenServiceGenerateIRWithPluginData(void *context, const void *data, size_t size, const void *plugin_data, size_t plugin_size)
 {
-    (void)plugin_data;
-    (void)plugin_size;
+    const unsigned char *state = plugin_data;
+    char text[256];
+    int used = 0;
+
+    text[0] = 0;
+    for (size_t i = 0; state && i < plugin_size && used < (int)sizeof text - 24; i++)      /* 只记非零字节：偏移=值 */
+        if (state[i])
+            used += snprintf(text + used, sizeof text - (size_t)used, " %zu=%02x", i, state[i]);
+    if (used)
+        os_log(relay_log(), "丢弃的 pluginData（%zu 字节）非零：%{public}s", plugin_size, text);
     return oglCodeGenServiceGenerateIR(context, data, size);
 }
 

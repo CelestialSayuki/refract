@@ -197,23 +197,44 @@ mdfind -name Safari | head -3     # App 仍能搜到
 
 ## OpenGL
 
-- **默认软件渲染**：DSC 补丁 `gl_renderer`（libGFXShared 读不到 IOGLBundleName 时改用 AppleMetalOpenGLRenderer，让 OpenGL 借 Metal 走 GPU）在 j81 上默认不打。上机实测 Photo Booth 拍照、QuickTime 录像时 GPU 固件报 firmware-detected lockup，进程被内核拉黑终止；不打时 OpenGL 用软件渲染，慢一些但不崩。要试 GPU 渲染，在 `ports/j81.py` 的 `dsc_patches` 里取消注释那一行再构建。本节其余的 GL 垫片（`gl_window_shim`、`glvm_relay`）只在打了 `gl_renderer` 时起作用。
-- **打了 `gl_renderer` 时，`agx_shim.c` 补上的几处**（A8X 或 iPadOS 编译器与 macOS 渲染器对不上）：
-  - 多重采样附件推迟决定 store action 会卡死 GPU（上面说的 Photo Booth 拍照就是这个），改为一开始就保存；
-  - iPadOS 编译器给出的管线反射里，uniform block 和固定管线、ARB 程序的 uniform 缓冲没有名字，渲染器不绑，画面丢失（旧式 OpenGL 一用矩阵就什么都画不出来）；补上名字；
-  - `glGenerateMipmap` 走到渲染器里没有实现的 CPU 路径而 abort；改走 GPU；
-  - `glDrawElementsBaseVertex` 等带 base 的画法驱动会抛异常；第三方程序里平移顶点缓冲偏移来画（`agx_base_draw.c`）。
-  - S3TC/RGTC 压缩纹理：A8X 硬件没有，建纹理时换成不压缩的格式，上传时在 CPU 上解码（`agx_bc.c`），画面与 Mac 一致，显存占 2–8 倍；`gl_window_shim.m` 给渲染器补上块大小（iPadOS 的 Metal 答 0，渲染器会写出界）；
+- **按进程名单选 GPU 或软件渲染**：DSC 补丁 `gl_renderer`（libGFXShared 读不到 IOGLBundleName 时问名单库 `gl_policy.c`，名单说走 GPU 就改用 AppleMetalOpenGLRenderer，让 OpenGL 借 Metal 走 GPU；否则同不打补丁，软件渲染）。Photo Booth 曾因此让 GPU 卡死、进程被内核拉黑终止（原因见"摄像头"一节，已处理），别的程序也可能撞上没见过的问题，所以**默认白名单**：只有名单里的程序走 GPU，其余照旧软件渲染（慢一些但不崩）。本节其余的 GL 垫片（`gl_window_shim`、`glvm_relay`）只在走 GPU 的进程里起作用。
+- **内置白名单**：Photo Booth `com.apple.PhotoBooth`（上机验证过）、国际象棋 `com.apple.Chess`、Grapher `com.apple.grapher`，以及屏幕保护程序 Flurry。后三个只按 12.6 的二进制静态核对过（没有 alpha test 和用户裁剪面，或用了也不影响画面），还没有上机验证；怀疑画错或卡死时放进下面的 `CPU` 数组即可退回。Grapher 和 Flurry 申请的像素格式只认硬件加速，软件渲染下多半建不出来、画面空白（按反汇编判断），退回后可能不是变慢而是不显示；国际象棋有备用格式。Flurry 是单缓冲，只调 `glFlush`，由 `gl_window_shim` 在命令缓冲排上 GPU 时显示。
+  - 屏幕保护程序（全屏和系统偏好设置里的预览）都由宿主 `com.apple.ScreenSaver.Engine.legacyScreenSaver` 加载，第三方屏保也在里面，所以不按宿主名放行：宿主里加载了 Flurry、又没有 `/System/Library/Screen Savers/` 以外的屏保时才走 GPU。每个进程只判断一次，同一个宿主进程放行后再加载的第三方屏保也会走 GPU（例如在系统偏好设置里先预览 Flurry 再点第三方屏保；结束宿主进程后重新判断）。只认 `.saver`，宿主里的 `.qtz`、`.slideSaver` 不参与判断。要整个退回软件渲染，把宿主名加进 `CPU` 数组。
+  - 没列进来的：Arabesque、Shell 和音乐的可视化效果本来就用 Metal；ColorSync 实用工具用 `glPointSize` 画点、用多边形线框，上机自检里这两样 GPU 都画不对（见下面"仍然不行的"），不要加。
+- **固定管线与 ARB 程序**的着色器由 macOS 自带的桌面版 `libGLVMPlugin31001`（接 iPadOS 的 libLLVM，装成 `GPUCompiler.framework/iOS/libGLVMPlugin-desktop.dylib`）生成。早先用 iPadOS 的 GLES 版：uniform 缓冲放在 12 号（桌面版 0 号，渲染器也不认 12），参数编号也不同，着色器读的是未绑定的缓冲。上机自检里固定管线和 ARB 程序的用例都画对了。已知限制：变体状态 pluginData 被丢弃，alpha test、用户裁剪面等可能画错，非零时日志（子系统 `com.refract.gl`）里有一行。
+- **驱动垫片 `agx_shim.c` 替 OpenGL 补上的几处**（A8X 与 macOS 渲染器对不上）：
+  - 多重采样附件推迟决定存储动作会卡死 GPU（Photo Booth 拍照就是这个），改为建编码器时就填 Store；
+  - `glDrawElementsBaseVertex` 等带 base 的画法驱动会抛异常：第三方程序里平移顶点缓冲偏移来画（`agx_base_draw.c`），做不到时改写索引，两条都不行才照旧抛异常；
+  - `glGenerateMipmap` 对小纹理会走到渲染器里没有实现的 CPU 路径而 abort，改走 GPU；
+  - S3TC/RGTC 压缩纹理：A8X 硬件没有，建纹理时换成不压缩的格式，上传时在 CPU 上解码（`agx_bc.c`），显存占 2–8 倍；`gl_window_shim.m` 给渲染器补上块大小（iPadOS 的 Metal 答 0，渲染器会写出界）；
   - 立方体贴图（天空盒、反射）：没开 `GL_TEXTURE_CUBE_MAP_SEAMLESS` 时六个面全错，改为一律无缝采样（`GLD_FORCE_SEAMLESS_CUBEMAP`）。
-- **仍然不行的**（软件渲染没有这些问题）：几何着色器（崩溃）；压缩纹理读回（`glGetCompressedTexImage` 得到全 0），以及用 GPU 写出来的缓冲当压缩数据上传；`glVertexAttribDivisor` 大于 1（画面丢失）；着色器不写 `gl_PointSize` 时 `glPointSize` 不起作用；变换反馈第一次编译失败三次才退回 CPU，要等约 30 秒。
-- 之前构建时打过 `gl_renderer` 的：增量构建只会在已打过的缓存上补打，不会撤掉已打的补丁。要去掉它，先删掉构建目录里的 `macos-userland.json`，让用户态改写层从原版整套重做，再重装 rootfs。
+- **仍然不行的**（软件渲染没有这些问题）：几何着色器（崩溃）；压缩纹理读回（`glGetCompressedTexImage` 得到全 0），以及用 GPU 写出来的缓冲当压缩数据上传；`glVertexAttribDivisor` 大于 1（画面丢失）；着色器不写 `gl_PointSize` 时（固定管线也是）`glPointSize` 不起作用，点的大小是乱的，会盖住大片画面；`glPolygonMode(GL_LINE)` 的线框不显示；平滑线的边缘没有平滑；变换反馈第一次编译失败三次才退回 CPU，要等约 30 秒。用到这些的程序不要放进白名单。
+- **内置黑名单**（只在黑名单模式下有意义）：QuickTime Player `com.apple.QuickTimePlayerX`（曾观察到录像失败，但留存日志里没有 GPU 错误，要重测），FaceTime `com.apple.FaceTime`（同走摄像头，未实测，按推测排除）。照片、预览也链接 OpenGL，但主要经 Core Image，用不用 GL、会不会撞上卡死不清楚，没放进任何内置名单。
+- **判断顺序**（先命中先生效）：环境变量 `REFRACT_GL=gpu|cpu` → 名单文件的 `CPU` 数组 → 名单文件的 `GPU` 数组 → 内置黑名单 → 内置白名单（含屏幕保护程序的判断） → 名单文件的 `Mode`（`blacklist` 时默认 GPU，其余默认软件渲染）。名单文件是 `/Library/Application Support/refract/OpenGL.plist`（不放 `/Library/Preferences`：App 沙盒不让读）。名单项与进程的 bundle ID 或进程名完全相等即命中，区分大小写。每个进程只判断一次，改了要重开程序，不用重新构建：
+  ```sh
+  F="/Library/Application Support/refract/OpenGL.plist"; sudo mkdir -p "${F%/*}"
+  sudo defaults write "$F" GPU -array io.mpv com.example.SomeApp && sudo chmod 644 "$F"    # 这些程序走 GPU（整个数组会被替换）
+  sudo defaults write "$F" CPU -array com.apple.Chess com.apple.ScreenSaver.Engine.legacyScreenSaver && sudo chmod 644 "$F"    # 这些程序固定软件渲染
+  sudo defaults write "$F" Mode -string blacklist && sudo chmod 644 "$F"               # 改成黑名单模式（不建议）
+  sudo rm "$F"                                                                         # 恢复默认
+  REFRACT_GL=gpu /Applications/Foo.app/Contents/MacOS/Foo                                          # 只这一次试 GPU
+  log show --last 10m --predicate 'subsystem == "com.refract.gl"'                                  # 看各进程的判断结果
+  ```
+  沙盒程序能读这个位置是按新版系统的 `application.sb` 判断的，12.6 上还没核对；读不了时日志里有一行，按内置名单和默认模式走。
+- **自检**：`tools/gl_selftest/build.sh` 在 Mac 上编译出 `build/gl_selftest`，拷到 iPad 上在登录用户的终端里跑。每个用例用软件渲染和 GPU 各画一遍、逐点比较（GLSL、固定管线、ARB 程序、纹理、读回等），图片存 `/tmp/refract-gl-selftest`；它自己设 `REFRACT_GL`，不用改名单。GPU 进程异常终止时默认停下。摄像头那条路（IOSurface 纹理）只在点名或加 `--all` 时跑，上机两例都画对了。往内置白名单加程序之前先跑一遍：
+  ```sh
+  ./gl_selftest glsl_uniform ffp_matrix     # 先确认 GLSL 和固定管线这两条路
+  ./gl_selftest                             # 除摄像头外的全部用例
+  ```
+  **iPad 上报的"不通过"不能直接算在 GPU 头上**：macOS 12.6 自带的软件渲染器在 A8X 上自己会画错（三角形中间顶点以上的部分，原因未查明）。把图片取回 Mac，用 `tools/gl_selftest/compare.py <图片目录>` 拿 Mac 的软件渲染当参考重新核对。重装后的上机结果：23 例里 GPU 画对 21 例（含摄像头的两例），软件渲染只画对 14 例。`state_points`、`state_points_smooth`、`state_wireframe`（ColorSync 实用工具）和 `state_lines`（Grapher）、`state_stencil`（国际象棋、Grapher）是之后加的，在当时装着的旧垫片上单独试过：`state_stencil` 对；点大小和线框不对，归为已知限制；线宽、折线画出来了（当时线和线框在同一个用例里，拆开后的 `state_lines` 还没有单独跑过）。`mipmap_small`、`cubemap`、`compressed_texture` 对应上面从上游合入的几处，还没有上机跑过。旧垫片画不对、已改好的三类：`glsl_ubo`（真实 GLSL 以类型 3 进中继，uniform block 参数没补名字，没绑上缓冲）；`multisample`（A8X 上多重采样附件的存储动作不能等到编码结束前才定，否则之后着色器读它时 GPU 卡死，`agx_shim.c` 改为开头就定）；`glsl_base_vertex`（A8X 不支持非 0 的 baseVertex，`agx_shim.c` 改写索引）。`state_alpha_test`、`state_clip_plane` 没有效果（中继丢掉 pluginData），是已知限制。查原因用 `--trace`：打印 OpenGL 发给 Metal 的调用、管线参数和命令缓冲错误，`ubo_*`、`multisample_clear`、`multisample_part` 是拆细的用例，只在点名时跑；配合 `GL_SELFTEST_SHIM=<dylib>` 可以在重装前试新编的 `agx_shim.c`，`GL_SELFTEST_TRY` 见 `trace.m`（`compressed_texture`、`cubemap` 还要靠 `gl_window_shim.m`，只有重装后才能测）。`trace_app.sh` 给系统 App 的副本加上同一个跟踪库，用来查真实程序（Photo Booth 就是这样查出来的）。
+- 改了 `gl_renderer` 或去掉它，重新构建即可：DSC 补丁的摘要变了，用户态改写层会从原版缓存整套重打；然后重装 rootfs。改了 `gl_policy.c`、`gl_window_shim.m`、`agx_shim.c`（含 `agx_base_draw.c`、`agx_bc.c`）同样要整套重装：它们随 `rootfs.ipados` 装，没有就地更新，重装前设备上用的一直是旧的那份。
 
 ## 摄像头
 
 分层仿 Mac 的 H13：DAL 插件 `AppleH6CameraInterface.plugin`（`camera_plugin.c`，跑在用摄像头的 App 里）经 XPC 找守护进程 `appleh6camerad`（`appleh6camerad.m`，借用服务名 `com.apple.appleh13camerad`），守护进程加载 iOS 15 的 `H6ISP.mediacapture`，帧以 IOSurface 发给插件。实现与构建见 `impl/rootfs/camera.py`。
 
 - **方向**：后置传感器与前置差 180°。守护进程读 `refract-rotate` 发布的 `com.refract.display-rotation`（低 16 位是 DT 风格角度 `(360-R)%360`，与触摸插件同一换算；代理还没发布时读 DT `/chosen display-rotation`），只认两个横屏：R=90（Home 键在左，开机默认）时只转后置，R=270（Home 键在右）时只转前置；竖屏（`AllowPortrait`）沿用上一个横屏的判断，不做 90° 旋转。转屏后下一帧就按新方向出。画面不做镜像：Photo Booth、FaceTime 的预览镜像由 App 自己做，录下来的文件保持不镜像。所以后置的预览在这些 App 里也是左右反的（Mac 的 App 都当摄像头朝着用户）；存下来的文件是否镜像看 App（Photo Booth 有"编辑 → 自动翻转新项目"），插件和守护进程送出的帧本身不镜像。插件给前置报 `kCMIODevicePropertyLocationBuiltInDisplay`，后置报 `…ExternalDevice`；CMIO 没有"后置"这个位置，改不了 App 的预览镜像。上机发现两颗方向整体反了时：`sudo defaults write /Library/Preferences/com.refract.camera RotationInvert -bool YES`，下次从停止状态开流时生效。
-- **拍照、录像与 OpenGL**：Photo Booth 拍照、QuickTime 录像会用到 OpenGL。上机实测 OpenGL 借 Metal 走 GPU（DSC 补丁 `gl_renderer`）时，这两个操作会让 GPU 固件报 firmware-detected lockup，进程被内核终止；不打 `gl_renderer`、让 OpenGL 用软件渲染时不会。
+- **拍照、录像与 OpenGL**：Photo Booth 的预览是 Core Image 用 Metal 计算着色器画的，拍照时会用 OpenGL 画一小块 4× 多重采样画面再用着色器读回来。旧的驱动垫片下这一步让 GPU 卡死、进程被内核终止：附件的存储动作开始时是 Unknown、编码结束前才定，A8X 受不了，`agx_shim.c` 改为开头就定。用新垫片跑 Photo Booth 副本（带跟踪库），预览、拍照期间 1105 个命令缓冲全部正常完成，所以放进了内置 GPU 白名单。QuickTime 录像当时也观察到失败，但留存的日志里没有 GPU 错误，原因待重测；QuickTime Player、FaceTime 默认仍是软件渲染（见"OpenGL"一节）。
 - **默认格式**：插件默认选不超过 1920×1080 的最大格式（同尺寸优先最高帧率不低于 30 里最低的那档），更大的格式仍可在 App 里选。要转 180° 的那颗每帧都在 CPU 上转（vImage），格式越大越费电。
 - **两颗不能同时开**（A8X 的 ISP 限制）：后开的优先。被停的那颗的 App 画面冻住（插件收到 `paused`），后开的那颗没人用了，守护进程按被停那颗最后一次的格式和帧率重新开流（`resumed`），冻住的画面自动恢复；恢复失败时插件把流标成停止（`stopped`）。
 - **多个 App 同时用同一颗**：格式由先开的 App 定。另一个 App 要求不同格式时，开流返回 `kCMIODevicePermissionsError`（`!hog`），不会在别人录像时改分辨率；格式相同则共享画面。帧率是整颗摄像头共用的，最后一次设置生效（按格式自身的范围夹取，上限 120）。
