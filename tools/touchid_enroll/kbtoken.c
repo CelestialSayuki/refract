@@ -196,7 +196,7 @@ static int cf_bool(CFTypeRef v, int *out) {
 // IOConsoleUsers（WindowServer 经内核发布，普通进程改不了）里控制台会话的状态：
 //   1 = 有在控制台的会话，且没有明确显示"登录未完成"或"屏幕锁着"；0 = 明确显示锁着/未登录/没人在控制台；
 //   -1 = 读不到（这套内核/WindowServer 没发布）。
-// 21G115 实测会话字典里没有 CGSSessionScreenIsLocked（见 refract-osk.m），键缺失时不能当"锁着"，
+// 会话字典的 CGSSessionScreenIsLocked 平时没有，锁着时有没有上机记录不一致（见 refract-osk.m），键缺失时不能当"锁着"，
 // 否则锁定永远复位不了；所以这里只在键明确为真时才拦，防护较弱，主要靠限速。
 static int console_unlocked(void) {
     io_registry_entry_t root = IORegistryGetRootEntry(kIOMainPortDefault);
