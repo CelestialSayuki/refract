@@ -52,6 +52,7 @@
  */
 #include <objc/message.h>
 #include <objc/runtime.h>
+#include <os/lock.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,8 +65,13 @@ typedef struct { uint64_t width, height, depth; } mtl_size;
 
 static IMP new_texture_orig;
 
+static const struct bc_format_s *bc_format_of(id desc);
+static id new_texture_bc(id self, SEL cmd, id desc);
+
 static id new_texture(id self, SEL cmd, id desc)
 {
+    if (bc_format_of(desc))
+        return new_texture_bc(self, cmd, desc);
     if (((uint64_t (*)(id, SEL))objc_msgSend)(desc, sel_registerName("storageMode")) != STORAGE_MEMORYLESS)
         return ((id (*)(id, SEL, id))new_texture_orig)(self, cmd, desc);
     id copy = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("copy"));
@@ -136,6 +142,7 @@ static int defines(Class cls, SEL sel)
 }
 
 #include "agx_base_draw.c"
+#include "agx_bc.c"
 
 static void draw_base(id self, SEL cmd, uint64_t type, uint64_t start, uint64_t count, uint64_t instances, uint64_t base)
 {
@@ -475,6 +482,17 @@ static const struct { const char *sel; IMP imp; const char *types; } METHODS[] =
     {"peerCount", (IMP)one, "I16@0:8"},
 };
 
+/* agx_bc.c 在后面才 #include，这两个给 new_texture 用 */
+static const bc_format *bc_format_of(id desc) { return bc_enabled && desc ? bc_find(bc_get(desc, "pixelFormat")) : 0; }
+static id new_texture_bc(id self, SEL cmd, id desc)
+{
+    const bc_format *f;
+    id copy = bc_descriptor(desc, &f);
+    id texture = new_texture(self, cmd, copy);                 /* 描述符已不是 BC，只会递归一层 */
+    ((void (*)(id, SEL))objc_msgSend)(copy, sel_registerName("release"));
+    return bc_mark(texture, f);
+}
+
 __attribute__((constructor)) static void refract_agx_shim(void)
 {
     Class blit = objc_getClass("AGXA8XBlitContext");
@@ -490,6 +508,9 @@ __attribute__((constructor)) static void refract_agx_shim(void)
     Class cls = objc_getClass("AGXA8XDevice");
     if (!cls)
         return;
+    bc_install(blit, texture);
+    if (bc_enabled)                                       /* gl_window_shim.m 据此才告诉 GL 渲染器 BC 的块大小 */
+        class_addMethod(cls, sel_registerName("refractDecodesBC"), (IMP)bc_decodes, "B16@0:8");
     hook_method(cls, "newRenderPipelineStateWithDescriptor:options:reflection:error:", (IMP)pipeline_reflection, &pipeline_reflection_orig);
     for (unsigned i = 0; i < sizeof METHODS / sizeof *METHODS; i++) {
         SEL sel = sel_registerName(METHODS[i].sel);
