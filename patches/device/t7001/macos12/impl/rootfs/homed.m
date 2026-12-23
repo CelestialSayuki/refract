@@ -53,6 +53,8 @@ typedef struct __IOHIDServiceClient *ServiceRef;
 typedef struct __IOHIDEvent *EventRef;
 extern ClientRef IOHIDEventSystemClientCreateWithType(CFAllocatorRef, int, CFDictionaryRef);
 extern void IOHIDEventSystemClientSetMatching(ClientRef, CFDictionaryRef);
+extern void IOHIDEventSystemClientRegisterDeviceMatchingCallback(ClientRef, void *, void *, void *);
+extern Boolean IOHIDServiceClientSetProperty(ServiceRef, CFStringRef, CFTypeRef);
 extern CFArrayRef IOHIDEventSystemClientCopyServices(ClientRef);
 extern void IOHIDEventSystemClientScheduleWithRunLoop(ClientRef, CFRunLoopRef, CFStringRef);
 extern void IOHIDEventSystemClientRegisterEventCallback(ClientRef, void *, void *, void *);
@@ -662,6 +664,48 @@ static void observe(void) {
                                         CFNotificationSuspensionBehaviorDeliverImmediately);
 }
 
+// ---- 鼠标：补上加速类型 ----
+// macOS 的 IOHIDEventDriver 给每个指针设备写 HIDPointerAccelerationType / HIDScrollAccelerationType；iPadOS 内核不写。
+// 系统偏好设置的"鼠标"页靠 HIDPointerAccelerationType == HIDMouseAcceleration 认鼠标，没有就当作没接鼠标，
+// 能用的鼠标调不了速度和主按钮。蓝牙、USB 鼠标接上时在事件系统的服务上补写这两个属性（重连后是新服务，要再写）。
+// 触摸屏的代理服务（touch_plugin.c）也报成鼠标，它的 Transport 是 SPI，不动；带触控板数字化仪集合的设备也不动
+#define CLIENT_PASSIVE 2
+static BOOL is_plain_mouse(ServiceRef s) {
+    NSString *transport = CFBridgingRelease(IOHIDServiceClientCopyProperty(s, CFSTR("Transport")));
+    if (![transport isKindOfClass:NSString.class] || !([transport hasPrefix:@"Bluetooth"] || [transport isEqualToString:@"USB"]))
+        return NO;
+    NSArray *pairs = CFBridgingRelease(IOHIDServiceClientCopyProperty(s, CFSTR("DeviceUsagePairs")));
+    if ([pairs isKindOfClass:NSArray.class])
+        for (NSDictionary *u in pairs)
+            if ([u isKindOfClass:NSDictionary.class] && [u[@"DeviceUsagePage"] intValue] == 0x0D) return NO;
+    id type = CFBridgingRelease(IOHIDServiceClientCopyProperty(s, CFSTR("HIDPointerAccelerationType")));
+    return type == nil;                     // 已有值（真正的触控板驱动、上次写过）就保留
+}
+
+static void tag_mice(void *target, void *refcon, ServiceRef added) {
+    (void)refcon; (void)added;
+    NSArray *services = CFBridgingRelease(IOHIDEventSystemClientCopyServices((ClientRef)target));
+    for (id x in services) {
+        ServiceRef s = (__bridge ServiceRef)x;
+        if (!is_plain_mouse(s)) continue;
+        Boolean pointer = IOHIDServiceClientSetProperty(s, CFSTR("HIDPointerAccelerationType"), CFSTR("HIDMouseAcceleration"));
+        Boolean scroll = IOHIDServiceClientSetProperty(s, CFSTR("HIDScrollAccelerationType"), CFSTR("HIDMouseScrollAcceleration"));
+        os_log(logger, "鼠标服务 0x%llx：补写加速类型 指针 %d 滚动 %d", (unsigned long long)registry_id(s), pointer, scroll);
+    }
+}
+
+static void watch_mice(void) {
+    ClientRef client = IOHIDEventSystemClientCreateWithType(kCFAllocatorDefault, CLIENT_PASSIVE, NULL);
+    if (!client) {
+        os_log_error(logger, "建不了查鼠标用的 HID 客户端，“鼠标”偏好设置页可能找不到鼠标");
+        return;
+    }
+    IOHIDEventSystemClientSetMatching(client, (__bridge CFDictionaryRef)@{@"DeviceUsagePage": @1, @"DeviceUsage": @2});
+    IOHIDEventSystemClientRegisterDeviceMatchingCallback(client, (void *)tag_mice, (void *)client, NULL);
+    IOHIDEventSystemClientScheduleWithRunLoop(client, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
+    tag_mice((void *)client, NULL, NULL);           // 已经连着的；client 一直留着，不释放
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         logger = os_log_create("com.refract.homed", "buttons");
@@ -705,6 +749,7 @@ int main(int argc, char **argv) {
         IOHIDEventSystemClientRegisterEventCallback(client, on_event, NULL, NULL);
         IOHIDEventSystemClientScheduleWithRunLoop(client, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
         observe();
+        watch_mice();
         os_log(logger, "已监听按键服务 0x%llx（Home = 0x0C/0x40，电源键 = 0x0C/0x30）",
                (unsigned long long)button_sender);
         CFRunLoopRun();
