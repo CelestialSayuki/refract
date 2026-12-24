@@ -461,6 +461,7 @@ amfi_get_out_of_my_way=1 cs_enforcement_disable=1 max_task_pmem=1024 IOUSBDevice
 - `kc.hw_model_identifier`：`hw.model` 报 `iPad5,3`。
 - `kc.amfi_map_jit`：MAP_JIT 不再要求 iOS 的 `dynamic-codesigning`。
 - `kc.multiple_jit`：一个进程可以有多个 MAP_JIT 区域（iOS 版 xnu 只许一个，第二次 `mmap(MAP_JIT)` 返回 EINVAL）。.NET 等会建多个 JIT 区域的 macOS 程序因此能启动，例如 osu!lazer 不再报 `Failed to create CoreCLR, HRESULT: 0x8007000E`。
+- `kc.anon_exec`：没用 MAP_JIT 的匿名内存写好代码再 `mprotect` 成可执行，照 macOS 规则能执行（iPadOS 内核里第一次执行就被杀：CODESIGNING，Invalid Page）。LuaJIT 这样做，所以 IINA 一打开视频就退出。只放开带执行权限的匿名内存；文件映射的代码照旧验签。已上机：IINA 能播放。
 - `kc.jit_sharing`：MAP_JIT 区域可以经 `mach_make_memory_entry_64` 共享给别的进程，对方那份映射也保留 JIT 标记，能执行（iOS 版 xnu 一律返回 KERN_INVALID_ARGUMENT，上机用小程序核对过）。macOS 的 OpenGL 着色器编译服务 CVMServer 靠它把编好的代码交给程序；不打这个补丁它每次都失败，第二个要同一着色器的程序还会让它空指针崩溃，正在等它的程序（Grapher）跟着卡死。只放开共享、不保留标记的话，对方一访问就被代码签名检查杀掉（上机见过）。已上机：共享出去的代码能执行，Grapher 和“桌面与屏幕保护程序”面板都正常。只管带 `MAP_MEM_VM_SHARE` 做的内存条目（CVMServer 用的就是它）；不带的做出来没有 JIT 标记，映射后一访问仍会被杀。依赖 `kc.multiple_jit`（否则只有进程里第一个 JIT 区域带标记），会自动选上。共享来的映射不被 fork 出的子进程继承，与 iOS 上普通 JIT 区域相同。`vm_remap` 走同一处，也跟着放开（同 macOS）。
 - `kc.swap_files`：交换文件上限 5 → 32 个（每个 128 MB，640 MB → 4 GB），按需创建，不用不占空间。已上机。
 - `kc.swap_first`：内存紧张时先换出，压缩器到告警线或交换区用尽才叫醒 jetsam（照 macOS）；原来一判定“该换出”就杀进程，交换区用量还是 0。按可用页数触发的 jetsam 不动。已上机：测试程序约 110 MB/s 填内存，原来到 1050 MB 就被杀，现在是 2450 MB；超过约 2 GB 时系统服务仍会先于它被杀。
