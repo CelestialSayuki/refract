@@ -770,7 +770,7 @@ def _source(*functions):
 
 
 def _gl_digest():
-    return _digest(_HERE / "agx_shim.c", _HERE / "glvm_relay.c", MTLCOMPILER_WORDS, CLANG_A8,
+    return _digest(_HERE / "agx_shim.c", _HERE / "agx_base_draw.c", _HERE / "glvm_relay.c", MTLCOMPILER_WORDS, CLANG_A8,
                    *_source(_agx_shim, _glvm_relay, _add_gl))
 
 
@@ -827,7 +827,7 @@ def _agx_shim(root):
     shim = root / AGX_SHIM.lstrip("/")
     shim.parent.mkdir(parents=True, exist_ok=True)
     shim.unlink(missing_ok=True)
-    subprocess.run([*CLANG_A8, "-dynamiclib", "-Wl,-no_warn_inits", "-install_name", AGX_SHIM, "-lobjc",
+    subprocess.run([*CLANG_A8, "-fexceptions", "-dynamiclib", "-Wl,-no_warn_inits", "-install_name", AGX_SHIM, "-lobjc",
                     str(_HERE / "agx_shim.c"), "-o", str(shim)], check=True)
     return ios_binary.sign(shim)
 

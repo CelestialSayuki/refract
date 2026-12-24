@@ -28,7 +28,19 @@
  * 渲染编码器的 drawPrimitives:…baseInstance: 与 drawIndexedPrimitives:…baseVertex:baseInstance:：A8X（Apple2 级）没有
  * baseVertex/baseInstance，驱动一律抛 APINotSupported；macOS 的 OpenGL（AppleMetalOpenGLRenderer）不看
  * supportsBaseVertexInstanceDrawing，每次画都走这两个方法（参数为 0）。为 0 时改调不带这两个参数的同名方法，结果相同；
- * 非 0 仍交给原实现（照旧抛异常，不静默画错）。
+ * 非 0 时在第三方程序里平移顶点缓冲偏移来画（见 agx_base_draw.c；Chrome/Electron 的 Graphite 会用到），
+ * 做不到等价的仍交给原实现（照旧抛异常，不静默画错）。
+ *
+ * macOS 的 OpenGL 渲染器按管线反射里的名字找 uniform 缓冲（vs_uniform_buffer、vs_ubo_N……），找不到就不绑。iPadOS 的编译器
+ * 把 uniform block 和固定管线的 uniform 缓冲的名字留空，画的时候读到没绑的缓冲，整个命令缓冲以 Invalid Resource 失败、
+ * 画面丢掉。见 name_buffers()。
+ *
+ * canGenerateMipmapLevels 在 iPadOS 上对小纹理答 YES；渲染器随即走 CPU 生成 mipmap，而那条路在 21G115 里只有一句 abort()，
+ * glGenerateMipmap 一调就崩。答 NO 后它用 GPU 生成。
+ *
+ * 多重采样附件推迟决定 store action（描述符里写 MTLStoreActionUnknown，结束前再 setColorStoreAction:）会让 A8X 的 3D 引擎
+ * 卡死（firmware-detected lockup，guilty DM 3D），进程被内核拉黑。macOS 的 OpenGL 渲染器总是这样写，所以 4x 抗锯齿的 GL
+ * 窗口必卡：Photo Booth 拍照后飞入照片条的动画就是。见 render_encoder()。
  *
  * 计算编码器的 dispatchThreads:threadsPerThreadgroup:（非均匀线程组，Apple4 起才有）在 A8X 上同样抛 APINotSupported；
  * OpenGL 用它转换客户端顶点数组。改用 dispatchThreadgroups:threadsPerThreadgroup:，每一维的线程组大小取
@@ -41,11 +53,14 @@
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define STORAGE_PRIVATE 2
 #define STORAGE_MEMORYLESS 3
+
+typedef struct { uint64_t width, height, depth; } mtl_size;
 
 static IMP new_texture_orig;
 
@@ -80,7 +95,13 @@ static struct { Class cls; IMP draw, indexed; } draw_orig[MAX_DRAW_CLASSES];
 
 /* base 不为 0 时交给原实现。原实现若再调 [super …]，又会进到这里（父类也换了）：按线程记下正在执行哪个类的原实现，
  * 对同一个对象的再次进入从它的父类往上找，相当于 super 派发，不会在父子类之间来回递归。 */
-static __thread struct { id self; Class cls; } draw_running[2];
+typedef struct { id self; Class cls; } draw_frame;
+static __thread draw_frame draw_running[2];
+
+/* 原实现会抛 APINotSupported：用 cleanup 还原（本文件用 -fexceptions 编译，展开时也执行）。否则记录留在原地，
+ * 调用方接住异常继续用同一个编码器时，之后的画全被当成重入而悄悄丢掉。 */
+typedef struct { int indexed; draw_frame saved; } draw_scope;
+static void draw_leave(draw_scope *scope) { draw_running[scope->indexed] = scope->saved; }
 
 static IMP orig_after(id self, int indexed, Class *found)
 {
@@ -99,34 +120,57 @@ static IMP orig_after(id self, int indexed, Class *found)
 #define CALL_ORIG(indexed, type, ...) do { \
         Class k_; IMP f_ = orig_after(self, indexed, &k_); \
         if (!f_) break; \
-        __typeof__(draw_running[0]) saved_ = draw_running[indexed]; \
+        __attribute__((cleanup(draw_leave))) draw_scope scope_ = {indexed, draw_running[indexed]}; \
         draw_running[indexed].self = self; draw_running[indexed].cls = k_; \
         ((type)f_)(__VA_ARGS__); \
-        draw_running[indexed] = saved_; \
     } while (0)
+
+static int defines(Class cls, SEL sel)
+{
+    unsigned n = 0, found = 0;
+    Method *list = class_copyMethodList(cls, &n);
+    for (unsigned i = 0; i < n && !found; i++)
+        found = method_getName(list[i]) == sel;
+    free(list);
+    return found;
+}
+
+#include "agx_base_draw.c"
 
 static void draw_base(id self, SEL cmd, uint64_t type, uint64_t start, uint64_t count, uint64_t instances, uint64_t base)
 {
+    vb_state *shifted;
+    uint32_t moved;
     if (base == 0)
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t))objc_msgSend)
             (self, sel_registerName("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
-    else
+    else if (vb_shift(self, 0, base, &shifted, &moved)) {
+        ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t))objc_msgSend)
+            (self, sel_registerName("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
+        vb_restore(self, shifted, moved);
+    } else
         CALL_ORIG(0, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t), self, cmd, type, start, count, instances, base);
 }
 
 static void draw_indexed_base(id self, SEL cmd, uint64_t type, uint64_t count, uint64_t index_type, id buffer, uint64_t offset,
                               uint64_t instances, int64_t base_vertex, uint64_t base_instance)
 {
+    vb_state *shifted;
+    uint32_t moved;
     if (base_vertex == 0 && base_instance == 0)
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
             (self, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
              type, count, index_type, buffer, offset, instances);
-    else
+    else if (vb_shift(self, base_vertex, base_instance, &shifted, &moved)) {
+        ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
+            (self, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
+             type, count, index_type, buffer, offset, instances);
+        vb_restore(self, shifted, moved);
+    } else
         CALL_ORIG(1, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t, int64_t, uint64_t),
                   self, cmd, type, count, index_type, buffer, offset, instances, base_vertex, base_instance);
 }
 
-typedef struct { uint64_t width, height, depth; } mtl_size;
 
 /* 线程组取"网格大小不超过请求值的最大因数"：线程总数精确。质数网格会退化成每组 1 个线程（慢，但正确）：
  * 用 dispatchThreads 的核函数本来就要处理边缘的不满线程组，应按 [[threads_per_threadgroup]] 而不是写死的组大小做组内归约。 */
@@ -146,16 +190,6 @@ static void dispatch_threads(id self, SEL cmd, mtl_size threads, mtl_size group)
                   divisor_at_most(threads.depth, group.depth)};
     mtl_size n = {threads.width / g.width, threads.height / g.height, threads.depth / g.depth};
     ((void (*)(id, SEL, mtl_size, mtl_size))objc_msgSend)(self, sel_registerName("dispatchThreadgroups:threadsPerThreadgroup:"), n, g);
-}
-
-static int defines(Class cls, SEL sel)
-{
-    unsigned n = 0, found = 0;
-    Method *list = class_copyMethodList(cls, &n);
-    for (unsigned i = 0; i < n && !found; i++)
-        found = method_getName(list[i]) == sel;
-    free(list);
-    return found;
 }
 
 static void hook_draws(void)
@@ -193,6 +227,169 @@ static void hook_draws(void)
             method_setImplementation(class_getInstanceMethod(cls, threads), (IMP)dispatch_threads);
     }
     free(names);
+    Class encoders[MAX_DRAW_CLASSES];
+    for (unsigned i = 0; i < used; i++)
+        encoders[i] = draw_orig[i].cls;
+    vb_install(encoders, used, device);
+}
+
+/* 多重采样附件的 Unknown 在建编码器时就改成 Store：保留内容总是对的（DontCare 只是允许丢掉），之后对这些附件的
+ * set…StoreAction: 不再转给驱动。带 resolveTexture 的不动：Apple2 没有“保存并解析”，猜不出调用方最后要哪一种。
+ * 位 0–7 是颜色附件，8 深度，9 模板；记在编码器上。 */
+enum { STORE_STORE = 1, STORE_UNKNOWN = 4, DEPTH_BIT = 8, STENCIL_BIT = 9 };
+static IMP render_encoder_orig;
+static struct { IMP color, depth, stencil; } store_orig[MAX_DRAW_CLASSES];
+static char forced_store_key;
+
+static id attachment(id desc, unsigned bit)
+{
+    if (bit >= DEPTH_BIT)
+        return ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName(bit == DEPTH_BIT ? "depthAttachment" : "stencilAttachment"));
+    id colors = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("colorAttachments"));
+    return ((id (*)(id, SEL, uint64_t))objc_msgSend)(colors, sel_registerName("objectAtIndexedSubscript:"), bit);
+}
+
+static id render_encoder(id self, SEL cmd, id desc)
+{
+    id copy = 0;
+    uintptr_t forced = 0;
+    for (unsigned bit = 0; desc && bit <= STENCIL_BIT; bit++) {
+        id a = attachment(desc, bit);
+        if (((uint64_t (*)(id, SEL))objc_msgSend)(a, sel_registerName("storeAction")) != STORE_UNKNOWN)
+            continue;
+        id texture = ((id (*)(id, SEL))objc_msgSend)(a, sel_registerName("texture"));
+        if (!texture || ((uint64_t (*)(id, SEL))objc_msgSend)(texture, sel_registerName("sampleCount")) <= 1 ||
+            ((id (*)(id, SEL))objc_msgSend)(a, sel_registerName("resolveTexture")))
+            continue;
+        if (!copy)                                        /* 不改调用方的描述符：它可能拿去画下一帧 */
+            copy = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("copy"));
+        ((void (*)(id, SEL, uint64_t))objc_msgSend)(attachment(copy, bit), sel_registerName("setStoreAction:"), STORE_STORE);
+        forced |= 1u << bit;
+    }
+    id encoder = ((id (*)(id, SEL, id))render_encoder_orig)(self, cmd, copy ? copy : desc);
+    if (copy)
+        ((void (*)(id, SEL))objc_msgSend)(copy, sel_registerName("release"));
+    if (encoder && forced) {
+        id mask = ((id (*)(id, SEL, uint64_t))objc_msgSend)((id)objc_getClass("NSNumber"),
+                                                            sel_registerName("numberWithUnsignedLongLong:"), forced);
+        objc_setAssociatedObject(encoder, &forced_store_key, mask, OBJC_ASSOCIATION_RETAIN);
+    }
+    return encoder;
+}
+
+static int store_forced(id encoder, uint64_t bit)
+{
+    id mask = objc_getAssociatedObject(encoder, &forced_store_key);
+    return mask && bit <= STENCIL_BIT &&
+           (((uint64_t (*)(id, SEL))objc_msgSend)(mask, sel_registerName("unsignedLongLongValue")) >> bit & 1);
+}
+
+/* 每个编码器类各一份：子类里 [super …] 进父类那份时用的是父类自己的原实现 */
+#define STORE_HOOKS(N) \
+static void color_store_##N(id self, SEL cmd, uint64_t action, uint64_t index) \
+{ \
+    if (!store_forced(self, index)) \
+        ((void (*)(id, SEL, uint64_t, uint64_t))store_orig[N].color)(self, cmd, action, index); \
+} \
+static void depth_store_##N(id self, SEL cmd, uint64_t action) \
+{ \
+    if (!store_forced(self, DEPTH_BIT)) \
+        ((void (*)(id, SEL, uint64_t))store_orig[N].depth)(self, cmd, action); \
+} \
+static void stencil_store_##N(id self, SEL cmd, uint64_t action) \
+{ \
+    if (!store_forced(self, STENCIL_BIT)) \
+        ((void (*)(id, SEL, uint64_t))store_orig[N].stencil)(self, cmd, action); \
+}
+STORE_HOOKS(0)
+STORE_HOOKS(1)
+
+/* 反射里没有名字的缓冲参数，对照同一程序在 Mac 上的反射得出：
+ *   - GLSL 程序：普通 uniform 的缓冲有名字（vs_uniform_buffer / fs_uniform_buffer），没名字的是 uniform block，次序与渲染器的
+ *     编号一致。顶点从 18 起（前 2 个是渲染器自己的，再 16 个留给顶点属性），片元从 2 起；
+ *   - 固定管线和 ARB 汇编程序：普通 uniform（矩阵、光照、程序参数）的缓冲本身没有名字，固定在 12。不补上的话，旧式 OpenGL 一用
+ *     矩阵就什么都画不出来。
+ * 只管 OpenGL 的管线：普通 Metal 程序的参数都有名字，也不按名字找。 */
+enum { VS_UBO_BASE = 18, FS_UBO_BASE = 2, LEGACY_UNIFORMS = 12, ARGUMENT_BUFFER = 0 };
+static IMP pipeline_reflection_orig;
+
+static const char *argument_name(id argument)
+{
+    id name = ((id (*)(id, SEL))objc_msgSend)(argument, sel_registerName("name"));
+    const char *text = name ? ((const char *(*)(id, SEL))objc_msgSend)(name, sel_registerName("UTF8String")) : 0;
+    return text ? text : "";
+}
+
+static void name_buffers(id arguments, uint64_t base, const char *stage)
+{
+    uint64_t count = arguments ? ((uint64_t (*)(id, SEL))objc_msgSend)(arguments, sel_registerName("count")) : 0;
+    char text[32];
+    int glsl = 0;
+    snprintf(text, sizeof text, "%s_uniform_buffer", stage);
+    for (uint64_t i = 0; i < count && !glsl; i++)
+        glsl = !strcmp(argument_name(((id (*)(id, SEL, uint64_t))objc_msgSend)(arguments, sel_registerName("objectAtIndex:"), i)), text);
+    for (uint64_t i = 0; i < count; i++) {
+        id argument = ((id (*)(id, SEL, uint64_t))objc_msgSend)(arguments, sel_registerName("objectAtIndex:"), i);
+        uint64_t index = ((uint64_t (*)(id, SEL))objc_msgSend)(argument, sel_registerName("index"));
+        if (((uint64_t (*)(id, SEL))objc_msgSend)(argument, sel_registerName("type")) != ARGUMENT_BUFFER ||
+            *argument_name(argument) || (glsl ? index < base : index != LEGACY_UNIFORMS))
+            continue;
+        Ivar ivar = class_getInstanceVariable(object_getClass(argument), "_name");
+        if (!ivar)
+            return;
+        if (glsl)
+            snprintf(text, sizeof text, "%s_ubo_%u", stage, (unsigned)(index - base));
+        id old = object_getIvar(argument, ivar);
+        id fixed = ((id (*)(id, SEL, const char *))objc_msgSend)
+            (((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("NSString"), sel_registerName("alloc")),
+             sel_registerName("initWithUTF8String:"), text);     /* +1 归这个 ivar，参数对象释放时一起放掉 */
+        object_setIvar(argument, ivar, fixed);
+        ((void (*)(id, SEL))objc_msgSend)(old, sel_registerName("release"));
+    }
+}
+
+static id pipeline_reflection(id self, SEL cmd, id desc, uint64_t options, id *reflection, id *error)
+{
+    id pipeline = ((id (*)(id, SEL, id, uint64_t, id *, id *))pipeline_reflection_orig)(self, cmd, desc, options, reflection, error);
+    SEL gl = sel_registerName("openGLModeEnabled");
+    if (pipeline && reflection && *reflection && class_respondsToSelector(object_getClass(desc), gl) &&
+        ((BOOL (*)(id, SEL))objc_msgSend)(desc, gl)) {
+        name_buffers(((id (*)(id, SEL))objc_msgSend)(*reflection, sel_registerName("vertexArguments")), VS_UBO_BASE, "vs");
+        name_buffers(((id (*)(id, SEL))objc_msgSend)(*reflection, sel_registerName("fragmentArguments")), FS_UBO_BASE, "fs");
+    }
+    return pipeline;
+}
+
+static void hook_method(Class cls, const char *name, IMP imp, IMP *orig)
+{
+    SEL sel = sel_registerName(name);
+    if (!defines(cls, sel))
+        return;
+    Method m = class_getInstanceMethod(cls, sel);
+    *orig = method_getImplementation(m);
+    method_setImplementation(m, imp);
+}
+
+static void hook_store_actions(void)
+{
+    static const char *const CLASSES[] = {"AGXA8XRenderContext", "AGXA8XSampledRenderContext"};
+    const IMP hooks[][3] = {{(IMP)color_store_0, (IMP)depth_store_0, (IMP)stencil_store_0},
+                            {(IMP)color_store_1, (IMP)depth_store_1, (IMP)stencil_store_1}};
+    Class buffer = objc_getClass("AGXA8XCommandBuffer"), base = objc_getClass(CLASSES[0]);
+    SEL create = sel_registerName("renderCommandEncoderWithDescriptor:");
+    /* 少一个就整体不启用：只改描述符而不拦后面的 set，等于没改 */
+    if (!buffer || !base || !defines(buffer, create) || !defines(base, sel_registerName("setColorStoreAction:atIndex:")) ||
+        !defines(base, sel_registerName("setDepthStoreAction:")) || !defines(base, sel_registerName("setStencilStoreAction:")))
+        return;
+    for (unsigned i = 0; i < 2; i++) {
+        Class cls = objc_getClass(CLASSES[i]);
+        if (!cls)
+            continue;
+        hook_method(cls, "setColorStoreAction:atIndex:", hooks[i][0], &store_orig[i].color);
+        hook_method(cls, "setDepthStoreAction:", hooks[i][1], &store_orig[i].depth);
+        hook_method(cls, "setStencilStoreAction:", hooks[i][2], &store_orig[i].stencil);
+    }
+    hook_method(buffer, "renderCommandEncoderWithDescriptor:", (IMP)render_encoder, &render_encoder_orig);
 }
 
 static void sync_nop(id self, SEL _cmd) {}
@@ -286,9 +483,14 @@ __attribute__((constructor)) static void refract_agx_shim(void)
         class_addMethod(blit, sel_registerName("synchronizeTexture:slice:level:"), (IMP)sync_nop, "v40@0:8@16Q24Q32");
     }
     hook_draws();
+    hook_store_actions();
+    Class texture = objc_getClass("AGXA8XTexture");
+    if (texture)
+        class_replaceMethod(texture, sel_registerName("canGenerateMipmapLevels"), (IMP)no, "B16@0:8");
     Class cls = objc_getClass("AGXA8XDevice");
     if (!cls)
         return;
+    hook_method(cls, "newRenderPipelineStateWithDescriptor:options:reflection:error:", (IMP)pipeline_reflection, &pipeline_reflection_orig);
     for (unsigned i = 0; i < sizeof METHODS / sizeof *METHODS; i++) {
         SEL sel = sel_registerName(METHODS[i].sel);
         if (!class_respondsToSelector(cls, sel))
