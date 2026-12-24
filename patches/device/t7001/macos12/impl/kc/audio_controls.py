@@ -1,7 +1,7 @@
 """iOS 音频设备的 IOAudio2 控件改成 macOS 能用的样子。
 
-- Speaker（MAX98721 功放）：iOS 喇叭音量是用户态软件做的，内核设备只有静音；macOS 只有设备带音量控件才给
-  滑块、响应音量键。加一个音量控件，值写功放增益寄存器。
+- Speaker（MAX98721 功放）：标 "is private"，跟 Apple Silicon Mac 一样由 MacAudio.driver 接管，音量在数字信号上做
+  （-63.5..0 dB）；功放增益固定在上限。配套调音见 rootfs.speaker_dsp。
 - Speaker 的输入流（功放 I/V 回采）不发给 HAL；设备名换成 Mac 叫法。
 - Codec（CS42L81 耳机口）：删掉 range 全 0 的空音量（HAL 算出 NaN），耳机音量/静音挪到主元素并收窄范围；
   机身麦克风输入音量范围收窄到 0..+32 dB；没插耳机时不发输出流（耳机设备从输出列表消失，插上再出现），即 Mac 的耳机自动切换。

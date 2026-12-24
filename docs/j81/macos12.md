@@ -231,9 +231,20 @@ log stream --predicate 'process == "appleh6camerad" OR subsystem == "com.apple.c
 notifyutil -g com.refract.camera.inuse          # 开着摄像头时 1
 notifyutil -g com.refract.display-rotation      # 状态（十进制）除以 65536 的余数：270 = R=90，90 = R=270
 ```
-## 扬声器安全
+## 扬声器：音量与安全
 
-iPadOS 用功放回采的电压/电流做扬声器保护（调音 EQ、限幅、振膜行程与温度模型）；macOS 下这套保护**不运行**，macOS 的音频驱动只能开环工作。为降低损坏喇叭的风险，`audio_controls.c` 把扬声器增益上限从出厂表值 0x16 压到 **0x10**（约 −6 dB，功率约 1/4），开机时也先把增益表压到上限。功放驱动往往比音频设备晚注册，所以压表在几个时机都会尝试，以先找到功放的那次为准（只降不升，重复执行无副作用）：设备初始化、发布或重发布控件与流，以及 HAL 给扬声器设任何控件时（coreaudiod 发现设备后会先恢复存档的音量和静音，早于应用播放）。其中最后一处若真的改了表，会立即重写功放寄存器。这几处都不能严格保证早于功放第一次上电，严格的保证需要在功放写增益的函数上另加挂钩点，目前还没有做（**未上机验证**。增益表在内核里，用户态看不到；上机时可以这样核对：开机后先不动音量，第一次外放的响度不应明显大于把音量滑块拉满时的响度）。外放时避免长时间满音量播放重低音；要大声听请用耳机（耳机走 Codec，不受影响）。真正的保护守护进程（类似 Asahi 的 speakersafetyd）排在下一轮。
+**音量在数字信号上做。** 功放（MAX98721）的增益只有 -6..+9 dB、1 dB 一档，拿它当系统音量，最小一格仍然很响。现在跟 Apple Silicon Mac 一样：`kc.audio_controls` 给内核的 Speaker 设备标 `is private`，HAL 不直接用它，由 macOS 自带的 `MacAudio.driver` 接管，音量是 DSP 里的参数（-63.5..0 dB），系统里显示为"iPad Air 2 扬声器"。调音由 `rootfs.speaker_dsp` 在 macOS 的 Generic 配置上改（改了什么、为什么见 `impl/rootfs/speaker_dsp.py`）。耳机口走 Codec，不受影响。
+
+**内核和调音要一起更新**：已装的系统先跑 `patch-rootfs`，再 `build`、`boot`。只换内核的话 `MacAudio.driver` 找不到能用的配置，喇叭没有声音（`build` 会警告）；只换调音没有影响。
+
+上机核对：
+
+```sh
+ioreg -lw0 -r -n Speaker | grep "is private"           # Yes
+log show --last 10m --predicate 'process == "coreaudiod" AND senderImagePath CONTAINS "MacAudio"'   # 不应有 "DSP configuration failed"
+```
+
+**安全**：iPadOS 用功放回采的电压/电流做扬声器保护（调音 EQ、限幅、振膜行程与温度模型）；macOS 下这套保护**不运行**。为降低损坏喇叭的风险：功放增益固定在 **0x10**（出厂 0x16，约低 6 dB），DSP 再降 3 dB，并切掉 200 Hz 以下。开机时功放驱动往往比音频设备晚注册，所以把增益表压到上限会在几个时机尝试，以先找到功放的那次为准（只降不升，重复执行无副作用）：设备初始化、发布或重发布控件与流，以及给扬声器设控件时（每次开流先取消静音，走的就是这里，若真的改了表会立即重写功放寄存器）。这几处都不能严格保证早于功放第一次上电。外放时避免长时间满音量播放重低音。真正的保护守护进程（类似 Asahi 的 speakersafetyd）还没有做。
 ## 内存（2 GB）
 
 内核是 iPadOS 的，带 jetsam：可用内存低于水位线时按档位从低到高杀进程（Mac 的内核没有这一步，所以 macOS 自带的表放在这里不合适）。
