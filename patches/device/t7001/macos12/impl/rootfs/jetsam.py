@@ -52,6 +52,7 @@ import shutil
 from pathlib import Path
 
 from core import log
+from patches.system.macos12.impl.rootfs import build_inputs
 
 LAUNCH_DAEMONS = "System/Library/LaunchDaemons"
 PREFIX = "com.apple.jetsamproperties."
@@ -232,6 +233,11 @@ def source(mac):
         log.warn(f"jetsam：{LAUNCH_DAEMONS} 下有 {len(found)} 份 {PREFIX}*.plist（应为 1），不改 jetsam 表")
         return None
     return f"{LAUNCH_DAEMONS}/{found[0].name}"
+
+
+def source_digest():
+    """断点版本（rootfs/jetsam.py 的 checkpoint_version）：只看本文件，底表随 macOS 版本固定。"""
+    return build_inputs.digest(__file__)
 
 
 def work_dir(ctx):

@@ -494,7 +494,7 @@ class DeviceLayers(unittest.TestCase):
         patch = _patch_class(importlib.import_module(f"{DEVICE}.rootfs.ipados"))()
         self.assertFalse(patchmod.checkpoint_declared(patch))
         self.assertTrue(patch.keep_stale_checkpoint)         # 改开关失败后改回去仍能跳过
-        for name in ("jetsam", "finish", "ios_activation"):  # 断点内容固定：代码、开关怎么变都不会重跑
+        for name in ("finish", "ios_activation"):  # 断点内容固定：代码、开关怎么变都不会重跑
             other = _patch_class(importlib.import_module(f"{DEVICE}.rootfs.{name}"))()
             self.assertFalse(patchmod.checkpoint_declared(other) or other.settings, name)
 
