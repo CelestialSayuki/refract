@@ -46,17 +46,25 @@
  * OpenGL 用它转换客户端顶点数组。改用 dispatchThreadgroups:threadsPerThreadgroup:，每一维的线程组大小取
  * "网格大小不超过原线程组大小的最大因数"，线程组正好铺满网格、不多不少（核函数不做越界判断也安全），结果与原调用相同。
  *
+ * 没有计算管线时跳过 dispatchThreadgroups:threadsPerThreadgroup:：A8X 编不了读写立方体纹理的核函数（AGXMetalA8X Code=3），
+ * SceneKit 建管线失败后不检查，照样派发，驱动读空管线崩溃（“Hello”屏幕保护程序、系统设置里它的预览）。跳过的那次计算没有结果，
+ * 画面可能缺环境光照，但程序不退出；每次跳过记一条系统日志（每个进程最多 8 条）。见 dispatch_groups()。
+ *
  * blit 编码器补 synchronizeResource:/synchronizeTexture:slice:level: 空实现：A8X 驱动照样建出 managed 纹理，
  * CoreImage 渲染完对 managed 纹理调 synchronizeResource:，iOS 驱动没覆盖它，落到 MTLIOAccelBlitCommandEncoder 的
  * "is not supported on this platform" 直接 abort（Setup Assistant 画单选按钮崩）。A8X 统一内存，CPU/GPU 本来一致，无需同步。
  */
+#include <dlfcn.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/lock.h>
+#include <stdatomic.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 
 #define STORAGE_PRIVATE 2
 #define STORAGE_MEMORYLESS 3
@@ -199,6 +207,56 @@ static void dispatch_threads(id self, SEL cmd, mtl_size threads, mtl_size group)
     ((void (*)(id, SEL, mtl_size, mtl_size))objc_msgSend)(self, sel_registerName("dispatchThreadgroups:threadsPerThreadgroup:"), n, g);
 }
 
+/* 驱动的计算编码器把当前管线记在 _impl + 0x3c0（setComputePipelineState: 写，新建时清零），dispatchThreadgroups 一上来就取它的内容。
+ * 只管“一直没设过管线”的编码器：驱动复用编码器时（reInitWithCommandBuffer:）不清它，会照旧管线派发；setComputePipelineState:nil
+ * 在驱动里自己就崩，到不了这里。AGXA8XSampledComputeContext（看样子只在采样性能计数器时用）有自己的实现，指令不同，不挂。
+ * 这个偏移只对固定的一份驱动成立，所以先核对原实现里读它的两条指令，不符就不挂。 */
+#define PIPELINE_OFFSET 0x3c0
+static const uint32_t LOAD_PIPELINE[] = {0xF941E26A, 0xF940014A};   /* ldr x10, [x19, #0x3c0]; ldr x10, [x10] */
+#define LOAD_PIPELINE_AT 0x50                                      /* 相对方法开头 */
+static void (*dispatch_groups_orig)(id, SEL, mtl_size, mtl_size);
+static ptrdiff_t compute_impl;
+
+/* 这时没有管线，说不出是哪个核函数，只能记编码器的标签和谁派发的 */
+#define SKIP_LOGS 8
+static void log_skip(id self, const void *caller)
+{
+    static atomic_uint logged;
+    if (atomic_load(&logged) >= SKIP_LOGS || atomic_fetch_add(&logged, 1) >= SKIP_LOGS)
+        return;
+    Dl_info from = {0};
+    dladdr(caller, &from);
+    id label = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("label"));
+    const char *text = label ? ((const char *(*)(id, SEL))objc_msgSend)(label, sel_registerName("UTF8String")) : 0;
+    syslog(LOG_ERR, "refract agx_shim: skipped compute dispatch without a pipeline, encoder \"%s\", from %s (%s)",
+           text ? text : "", from.dli_sname ? from.dli_sname : "?", from.dli_fname ? from.dli_fname : "?");
+}
+
+static void dispatch_groups(id self, SEL cmd, mtl_size groups, mtl_size group)
+{
+    const char *impl = *(const char *const *)((const char *)self + compute_impl);
+    if (impl && !*(void *const *)(impl + PIPELINE_OFFSET)) {
+        log_skip(self, __builtin_return_address(0));
+        return;
+    }
+    dispatch_groups_orig(self, cmd, groups, group);
+}
+
+static void hook_dispatch(Class cls)
+{
+    SEL sel = sel_registerName("dispatchThreadgroups:threadsPerThreadgroup:");
+    Ivar impl = class_getInstanceVariable(cls, "_impl");
+    if (dispatch_groups_orig || !impl || !defines(cls, sel))
+        return;
+    Method m = class_getInstanceMethod(cls, sel);
+    IMP orig = method_getImplementation(m);
+    if (memcmp((const char *)orig + LOAD_PIPELINE_AT, LOAD_PIPELINE, sizeof LOAD_PIPELINE))
+        return;
+    compute_impl = ivar_getOffset(impl);
+    dispatch_groups_orig = (void (*)(id, SEL, mtl_size, mtl_size))orig;
+    method_setImplementation(m, (IMP)dispatch_groups);
+}
+
 static void hook_draws(void)
 {
     static const char *const CLASSES[] = {"AGXA8XRenderContext", "AGXA8XSampledRenderContext"};
@@ -232,6 +290,8 @@ static void hook_draws(void)
         Class cls = objc_getClass(names[i]);
         if (cls && defines(cls, threads))
             method_setImplementation(class_getInstanceMethod(cls, threads), (IMP)dispatch_threads);
+        if (cls)
+            hook_dispatch(cls);
     }
     free(names);
     Class encoders[MAX_DRAW_CLASSES];
