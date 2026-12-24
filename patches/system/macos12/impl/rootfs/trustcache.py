@@ -8,6 +8,10 @@ from pathlib import Path
 from core.context import IPSW_DIR
 from patches.system.macos12.impl.rootfs import deployed, userland
 
+# 系统层另加的自编程序：systembag 加载器、设置助理屏幕键盘、Touch ID 录入工具等，各自的 cdhashes(ctx) 都要收
+SYSTEM_MODULES = tuple(f"patches.system.macos12.impl.rootfs.{name}" for name in (
+    "data_volume", "oobe_keyboard", "touchid_enroll", "akd_identity", "hwvol"))
+
 
 def _der(buf, pos):
     """返回 (tag, 内容起点, 内容长度)。"""
@@ -46,13 +50,7 @@ def build(ctx):
     uuid, entries = stock(ctx)
     out = userland.build(ctx)
     rows = userland.cdhashes(out)
-    for module in ("patches.system.macos12.impl.rootfs.data_volume", "patches.system.macos12.impl.rootfs.oobe_keyboard",
-                   "patches.system.macos12.impl.rootfs.touchid_enroll",
-                   "patches.system.macos12.impl.rootfs.akd_identity",
-                   "patches.system.macos12.impl.rootfs.hwvol",
-                   "patches.system.macos12.impl.rootfs.safari_update",
-                   *ctx.t.get("macos_extras", ())):
-        # 系统层另加的 systembag 加载器、设置助理屏幕键盘、Touch ID 录入工具；设备层另加的文件（如显卡用户态）
+    for module in (*SYSTEM_MODULES, *ctx.t.get("macos_extras", ())):       # 后者是设备层另加的文件（如显卡用户态）
         rows += importlib.import_module(module).cdhashes(ctx)
     rows += deployed.merge(ctx, rows)            # 设备上还是旧文件的，旧 cdhash 也要收
     for cdhash, kind in rows:
