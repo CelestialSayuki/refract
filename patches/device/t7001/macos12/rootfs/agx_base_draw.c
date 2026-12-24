@@ -31,7 +31,7 @@ static id vb_data(const void *bytes, uint64_t length)          /* +0 的 NSMutab
     return VB_SEND(id, const void *, uint64_t)((id)objc_getClass("NSMutableData"), sel_registerName("dataWithBytes:length:"), bytes, length);
 }
 
-static void *vb_bytes(id data) { return data ? VB_SEND(void *)(data, sel_registerName("mutableBytes")) : 0; }
+static void *vb_bytes(id data) { return data ? VB_SEND(void *)(data, SELECTOR("mutableBytes")) : 0; }
 
 static vb_state *vb_state_of(id encoder)
 {
@@ -197,7 +197,7 @@ static int vb_shift(id self, int64_t base_vertex, uint64_t base_instance, vb_sta
             __builtin_add_overflow((int64_t)s->offset[i], delta, &to[i]) || to[i] < 0)
             return 0;
     }
-    SEL set = sel_registerName("setVertexBufferOffset:atIndex:");
+    SEL set = SELECTOR("setVertexBufferOffset:atIndex:");
     uint64_t old[VB_SLOTS];
     memcpy(old, s->offset, sizeof old);
     for (uint32_t m = mask; m; m &= m - 1) {
@@ -212,7 +212,7 @@ static int vb_shift(id self, int64_t base_vertex, uint64_t base_instance, vb_sta
 
 static void vb_restore(id self, vb_state *s, uint32_t moved)
 {
-    SEL set = sel_registerName("setVertexBufferOffset:atIndex:");
+    SEL set = SELECTOR("setVertexBufferOffset:atIndex:");
     for (uint32_t m = moved; m; m &= m - 1) {
         unsigned i = __builtin_ctz(m);
         VB_SEND(void, uint64_t, uint64_t)(self, set, s->offset[i], i);

@@ -58,6 +58,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* 每次绘制都走的方法：选择子只查一次。sel_registerName 每次都要算哈希、查 dyld 共享缓存里的表（上机实测占 OpenGL 游戏主线程的 2%）。 */
+#define SELECTOR(name) ({ \
+        static SEL cached_; \
+        SEL sel_ = __atomic_load_n(&cached_, __ATOMIC_RELAXED); \
+        if (!sel_) { \
+            sel_ = sel_registerName(name); \
+            __atomic_store_n(&cached_, sel_, __ATOMIC_RELAXED); \
+        } \
+        sel_; \
+    })
+
 #define STORAGE_PRIVATE 2
 #define STORAGE_MEMORYLESS 3
 
@@ -72,7 +83,7 @@ static id new_texture(id self, SEL cmd, id desc)
 {
     if (bc_format_of(desc))
         return new_texture_bc(self, cmd, desc);
-    if (((uint64_t (*)(id, SEL))objc_msgSend)(desc, sel_registerName("storageMode")) != STORAGE_MEMORYLESS)
+    if (((uint64_t (*)(id, SEL))objc_msgSend)(desc, SELECTOR("storageMode")) != STORAGE_MEMORYLESS)
         return ((id (*)(id, SEL, id))new_texture_orig)(self, cmd, desc);
     id copy = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("copy"));
     ((void (*)(id, SEL, uint64_t))objc_msgSend)(copy, sel_registerName("setStorageMode:"), STORAGE_PRIVATE);
@@ -150,10 +161,10 @@ static void draw_base(id self, SEL cmd, uint64_t type, uint64_t start, uint64_t 
     uint32_t moved;
     if (base == 0)
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t))objc_msgSend)
-            (self, sel_registerName("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
+            (self, SELECTOR("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
     else if (vb_shift(self, 0, base, &shifted, &moved)) {
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t))objc_msgSend)
-            (self, sel_registerName("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
+            (self, SELECTOR("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
         vb_restore(self, shifted, moved);
     } else
         CALL_ORIG(0, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t), self, cmd, type, start, count, instances, base);
@@ -166,11 +177,11 @@ static void draw_indexed_base(id self, SEL cmd, uint64_t type, uint64_t count, u
     uint32_t moved;
     if (base_vertex == 0 && base_instance == 0)
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
-            (self, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
+            (self, SELECTOR("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
              type, count, index_type, buffer, offset, instances);
     else if (vb_shift(self, base_vertex, base_instance, &shifted, &moved)) {
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
-            (self, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
+            (self, SELECTOR("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
              type, count, index_type, buffer, offset, instances);
         vb_restore(self, shifted, moved);
     } else
@@ -196,7 +207,7 @@ static void dispatch_threads(id self, SEL cmd, mtl_size threads, mtl_size group)
     mtl_size g = {divisor_at_most(threads.width, group.width), divisor_at_most(threads.height, group.height),
                   divisor_at_most(threads.depth, group.depth)};
     mtl_size n = {threads.width / g.width, threads.height / g.height, threads.depth / g.depth};
-    ((void (*)(id, SEL, mtl_size, mtl_size))objc_msgSend)(self, sel_registerName("dispatchThreadgroups:threadsPerThreadgroup:"), n, g);
+    ((void (*)(id, SEL, mtl_size, mtl_size))objc_msgSend)(self, SELECTOR("dispatchThreadgroups:threadsPerThreadgroup:"), n, g);
 }
 
 static void hook_draws(void)
