@@ -32,8 +32,8 @@
 #define RENDERER "AppleMetalOpenGLRenderer"
 #define LIST_FILE "/Library/Application Support/refract/OpenGL.plist"
 
-/* 内置白名单。Photo Booth 上机验证过；国际象棋、Grapher 按 12.6 的二进制静态核对过：没有 alpha test、用户裁剪面、多边形线框和
- * glPointSize，用到的线宽、折线、模板在 A8X 上单独试过能画，两个程序本身还没有上机验证。怀疑画错或卡死时加进用户 CPU 名单即可退回。
+/* 内置白名单。Photo Booth、国际象棋、Grapher 都上机看过，显示正常；后两个另按 12.6 的二进制核对过：没有 alpha test、用户裁剪面、多边形线框和
+ * glPointSize，用到的线宽、折线、模板在 A8X 上单独试过能画。怀疑画错或卡死时加进用户 CPU 名单即可退回。
  * 不列的：ColorSync 实用工具用 glPointSize 和多边形线框，上机试过，GPU 上点大小是乱的、线框不显示；
  * 音乐的可视化效果默认用 Metal（use-metal-for-visualizers），不经过这里；屏幕保护程序见 system_gl_saver()。 */
 static const char *const BUILTIN_GPU[] = {
