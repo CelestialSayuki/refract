@@ -385,7 +385,7 @@ static void loadAndPublish(void)
     LOG("发布 %d 个摄像头", n - first);
 }
 
-static OSStatus devCall(Dev *v, const char *op)
+static xpc_object_t request(Dev *v, const char *op)
 {
     xpc_object_t m = xpc_dictionary_create(0, 0, 0);
     xpc_dictionary_set_string(m, "op", op);
@@ -393,11 +393,32 @@ static OSStatus devCall(Dev *v, const char *op)
     xpc_dictionary_set_int64(m, "fmt", v->active);
     xpc_dictionary_set_double(m, "max", v->rate);
     xpc_dictionary_set_double(m, "min", v->minRate);
+    return m;
+}
+
+static OSStatus devCall(Dev *v, const char *op)
+{
+    xpc_object_t m = request(v, op);
     xpc_object_t r = call(m);
     xpc_release(m);
     OSStatus err = r ? (OSStatus)xpc_dictionary_get_int64(r, "err") : kCMIOHardwareNotRunningError;
     if (r) xpc_release(r);
     return err;
+}
+
+// start 没等到回复时补一条 stop，不等结果：守护进程可能晚些时候才开流成功，而这边已按失败处理，之后不会再叫它停。
+// 同一连接上按顺序处理，stop 一定排在那条 start 后面
+static void stopLateStart(Dev *v)
+{
+    os_unfair_lock_lock(&lk);
+    xpc_connection_t c = conn;
+    if (c) xpc_retain(c);
+    os_unfair_lock_unlock(&lk);
+    if (!c) return;
+    xpc_object_t m = request(v, "stop");
+    xpc_connection_send_message_with_reply(c, m, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(xpc_object_t r) {});
+    xpc_release(m);
+    xpc_release(c);
 }
 
 // ctl 上：守护进程换了实例（interrupted）或连接作废。正在运行的流重新开流，开不起来就报停止。
@@ -419,6 +440,7 @@ static void reconnected(int interrupted)
         if (!v->running) continue;
         OSStatus err = devCall(v, "start");
         LOG("%{public}s 守护进程重连后重新开流：%d", v->name, (int)err);
+        if (err == kCMIOHardwareNotRunningError) stopLateStart(v);
         if (err) markStopped(v);
         else dispatch_sync(q, ^{ v->discontinuity = 1; });
     }
@@ -655,6 +677,7 @@ static OSStatus DeviceStartStream(CMIOHardwarePlugInRef self, CMIODeviceID dev, 
     if (!v) return kCMIOHardwareBadObjectError;
     if (v->running) return 0;
     OSStatus err = devCall(v, "start");
+    if (err == kCMIOHardwareNotRunningError) stopLateStart(v);
     if (err) return err;
     dispatch_sync(q, ^{ v->running = 1; v->discontinuity = 1; });
     runningChanged(self, v);
