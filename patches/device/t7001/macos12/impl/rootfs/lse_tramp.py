@@ -15,7 +15,7 @@ swift_retain/swift_release、objc_retain/release、CFRetain/Release、os_unfair_
 - FCMP(E) Hn,Hm -> 存 q30/q31，FCVT 成单精度再 FCMP(E)，恢复（半精度转单精度精确；FPCR.FZ16=0 时 NZCV/FPSR 相同）；
   FMOV Hd,#imm -> MOVZ Wt,#位模式 ; FMOV Sd,Wt（同样清掉 Vd 其余位）；
 - 跳板放在可执行映射里、镜像 __TEXT 段之内、不属于镜像头或任何节的全零区（段内对齐填充；>= 256 字节，前留 0x20、后留 0x10），
-  离原指令 ±120 MiB 以内；缓存元数据区一概不用；放不下就不改（这些指令照旧陷入内核模拟，结果正确、只是慢）。
+  离原指令 ±120 MiB 以内；缓存元数据区一概不用；放不下的再用 32 字节以上的小空隙（前留 8），还放不下就不改（这些指令照旧陷入内核模拟，结果正确、只是慢）。
 - 放置率：每次构建都在日志里打一行"找到/放下"（LSE 与 FP16 分开，另列没放下最多的镜像），并写进
   macos-userland.json 的 dsc.patch_reports.lse_tramp；任一类放下率低于 PLACED_WARN 时打警告（空闲区不够或寄存器不够）。
 同一"形状"（指令种类、宽度、内存序、寄存器、临时/保存寄存器）生成的跳板除回跳外逐字相同；tools/lse_tramp/ 按形状逐一
@@ -39,14 +39,17 @@ CoreUI ViewBridge UIFoundation WebKit WebCore JavaScriptCore WebKitLegacy CoreSe
 SystemConfiguration IOKit CoreDisplay ColorSync CoreImage CoreSVG RenderBox Accelerate vImage libvDSP AppleJPEG
 GPUWrangler AGXMetalA8X IOAccelerator DesktopServicesPriv FinderKit AudioSession caulk TextInput
 SwiftUI AttributeGraph Combine
-FontServices CoreAutoLayout RunningBoardServices HIServices ATS vecLib CoreData""".split())
+FontServices CoreAutoLayout RunningBoardServices HIServices ATS vecLib CoreData
+AudioServerDriver CoreSymbolication VectorKit GeoServices AppleMediaServices SpotlightIndex PHASE OpenAL CoreServicesStore
+TSPersistence RawCamera MetalPerformanceShaders MPSCore""".split())
+IOS_SUPPORT = {"UIKitCore"}                                     # /System/iOSSupport 里只处理这些（地图、信息等 Catalyst 程序）
 LIB_PREFIXES = ("/usr/lib/system/", "/usr/lib/swift/", "/usr/lib/libobjc", "/usr/lib/libc++", "/usr/lib/libSystem", "/usr/lib/libz",
-                "/usr/lib/libxml2", "/usr/lib/libsqlite3", "/usr/lib/libicucore", "/usr/lib/libnetwork")
+                "/usr/lib/libxml2", "/usr/lib/libsqlite3", "/usr/lib/libicucore", "/usr/lib/libnetwork", "/usr/lib/libAudioToolboxUtility")
 
 
 def wanted(path):
     if path.startswith("/System/iOSSupport/"):
-        return False
+        return path.split("/")[-1] in IOS_SUPPORT
     if path.startswith(LIB_PREFIXES):
         return True
     # 嵌套的子框架（CoreServices 里的 CarbonCore、Carbon 里的 HIToolbox、Accelerate 里的 vecLib……）看路径上的每一层
@@ -680,17 +683,33 @@ def plan(paths, processes=None, stats=None):
     found = [r for r in found if r[2] == "lse"] + [r for r in found if r[2] == "fp16"]
     zones = free_zones(cache)
     head, tail, used = 0x20, 0x10, {}
-    out = []
-    for va, w, kind, d, x in found:
+    out, rest = [], []
+    for site in found:
+        va, w, kind, d, x = site
         a = gen(d, *x) if kind == "lse" else gen16(d, *x)
         size = 4 * len(a.items)
         z = min((z for z in zones if abs(z[0] - va) < 120 << 20 and z[1] - tail - (z[0] + head + used.get(z[0], 0)) >= size),
                 key=lambda z: abs(z[0] - va), default=None)
-        if z is None:                               # 附近没有放得下的空闲区：不改，计入统计
+        if z is None:                               # 附近的大空闲区放不下：留给下面的小空隙
+            rest.append(site)
             continue
         blk = z[0] + head + used.get(z[0], 0)
         used[z[0]] = used.get(z[0], 0) + (size + 15) // 16 * 16
         out.append((va, w, enc_b(va, blk), blk, a.words(blk, va + 4), kind, d, x, sites[va]))
+    # 第二遍：CoreAudio 到 LaunchServices 一带的大空闲区已用完，剩下的放进不足 256 字节的对齐空隙（前留 8 字节，挑最小的）。
+    # 空隙总共只有几 KB，先放没放下的条数少的镜像（CarbonCore、LaunchServices、IOKit……），放不下的才计入统计。
+    left = {}
+    for site in rest:
+        left[sites[site[0]]] = left.get(sites[site[0]], 0) + 1
+    small = [[a + 8, b] for a, b in free_zones(cache, 32, 8) if all(b <= x or y <= a for x, y in zones)] if rest else []
+    for va, w, kind, d, x in sorted(rest, key=lambda r: (left[sites[r[0]]], r[0])):
+        a = gen(d, *x) if kind == "lse" else gen16(d, *x)
+        size = 4 * len(a.items)
+        z = min((z for z in small if abs(z[0] - va) < 120 << 20 and z[1] - z[0] >= size), key=lambda z: (z[1] - z[0], z[0]), default=None)
+        if z is None:
+            continue
+        out.append((va, w, enc_b(va, z[0]), z[0], a.words(z[0], va + 4), kind, d, x, sites[va]))
+        z[0] += size
     if stats is not None:
         stats.update(_stats(found, [(r[0], r[5]) for r in out], unsupported, sites))
     return out
