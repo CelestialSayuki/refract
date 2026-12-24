@@ -770,7 +770,7 @@ def _source(*functions):
 
 
 def _gl_digest():
-    return _digest(_HERE / "agx_shim.c", _HERE / "agx_base_draw.c", _HERE / "glvm_relay.c", MTLCOMPILER_WORDS, CLANG_A8,
+    return _digest(_HERE / "agx_shim.c", _HERE / "agx_base_draw.c", _HERE / "agx_bc.c", _HERE / "glvm_relay.c", MTLCOMPILER_WORDS, CLANG_A8,
                    *_source(_agx_shim, _glvm_relay, _add_gl))
 
 

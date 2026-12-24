@@ -58,6 +58,7 @@
 #include <stdatomic.h>
 #include <os/lock.h>
 #include <mach-o/dyld.h>
+#include <mach/mach.h>
 #include <mach-o/getsect.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
@@ -735,8 +736,79 @@ static const struct { const char *cls, *sel, *types; IMP fn; IMP *orig; } HOOKS[
 
 static BOOL types_are(Method m, const char *types) { return m && !strcmp(method_getTypeEncoding(m), types); }
 
+/* ---- BC（S3TC/RGTC）的块大小 ----
+ * 渲染器照样向程序报 GL_EXT_texture_compression_s3tc / rgtc；纹理由 agx_shim.c 换成不压缩的格式、上传时解码（见 agx_bc.c）。
+ * 但它按 Metal 的 MTLPixelFormatGetInfoForDevice / MTLGetTextureLevelInfoForDeviceWithOptions 算暂存缓冲的大小，A8X 不支持 BC，
+ * 两个都答 0（上机实测），缓冲分配得太小，拷贝写出界，程序崩在别处。这里只在渲染器自己的导入表里换掉这两个指针，
+ * 其他代码看到的 Metal 不变。 */
+typedef struct { uint64_t v[7]; } FormatInfo;           /* [0] 名字，[1] 标志，[3] 块字节数，[4]-[6] 块宽高深（低/高 32 位各半） */
+typedef struct { uint64_t v[13]; } LevelInfo;
+static FormatInfo (*o_format_info)(id, NSUInteger);
+static FormatInfo (*generic_format_info)(NSUInteger);
+static LevelInfo (*o_level_info)(id, NSUInteger, NSUInteger, NSUInteger, NSUInteger, NSUInteger, NSUInteger, uint32_t);
+
+static BOOL is_bc(NSUInteger format) { return (format >= 130 && format <= 135) || (format >= 140 && format <= 143); }
+static FormatInfo bc_format_info(id device, NSUInteger format)
+{
+    if (!is_bc(format)) return o_format_info(device, format);
+    FormatInfo info = generic_format_info(format);       /* 不问设备的版本：块大小是对的 */
+    info.v[1] |= 4;                                      /* 与 Mac 上的回答一致：可过滤 */
+    return info;
+}
+static LevelInfo bc_level_info(id device, NSUInteger format, NSUInteger w, NSUInteger h, NSUInteger d, NSUInteger a, NSUInteger b,
+                               uint32_t options)
+{
+    if (is_bc(format))                                   /* 换成 A8X 支持、同样 4x4 一块且字节数相同的格式去问：EAC_R11 8 字节，ASTC_4x4 16 字节 */
+        format = format <= 131 || format == 140 || format == 141 ? MTLPixelFormatEAC_R11Unorm : MTLPixelFormatASTC_4x4_LDR;
+    return o_level_info(device, format, w, h, d, a, b, options);
+}
+
+static unsigned rebind(const struct mach_header_64 *mh, const char *section, void *from, void *to)
+{
+    unsigned long size = 0, n = 0;
+    void **slot = (void **)getsectiondata(mh, "__DATA_CONST", section, &size);
+    for (unsigned long i = 0; slot && i < size / sizeof *slot; i++) {
+        if (slot[i] != from) continue;
+        vm_address_t page = (vm_address_t)&slot[i] & ~(vm_address_t)(vm_page_size - 1);
+        if (vm_protect(mach_task_self(), page, vm_page_size, NO, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) continue;
+        slot[i] = to, n++;
+        vm_protect(mach_task_self(), page, vm_page_size, NO, VM_PROT_READ);
+    }
+    return n;
+}
+/* 立方体贴图：没开 GL_TEXTURE_CUBE_MAP_SEAMLESS 时，渲染器把它换成 2D 数组视图绑给 texturecube 的着色器，靠较新 GPU 的采样器
+ * （forceSeamsOnCubemapFiltering）按面取。A8X 没有这个功能，方向的 xy 被当成 2D 坐标，六个面全错（天空盒、反射）。让渲染器一律按
+ * 无缝处理（它自己的开关），差别只在面与面交界处的过滤。渲染器第一次用采样器时才读这个变量，这里已经够早。 */
+static void install_a8x_fixes(void)
+{
+    @autoreleasepool {
+        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        SEL ask = sel_registerName("refractDecodesBC");      /* 问这一次同时让 agx_shim.c 开始记缓冲间拷贝 */
+        BOOL decodes = [device respondsToSelector:ask] && ((BOOL (*)(id, SEL))objc_msgSend)(device, ask);
+        [device release];
+        if (!decodes) return;                            /* 没有解码（不是 A8X，或 agx_shim 没装上）：报了块大小也没用 */
+    }
+    setenv("GLD_FORCE_SEAMLESS_CUBEMAP", "1", 0);
+    o_format_info = dlsym(RTLD_DEFAULT, "MTLPixelFormatGetInfoForDevice");
+    generic_format_info = dlsym(RTLD_DEFAULT, "MTLPixelFormatGetInfo");
+    o_level_info = dlsym(RTLD_DEFAULT, "MTLGetTextureLevelInfoForDeviceWithOptions");
+    if (!o_format_info || !generic_format_info || !o_level_info) return;
+    for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+        const char *name = _dyld_get_image_name(i);
+        if (!name || !strstr(name, "/AppleMetalOpenGLRenderer") || strstr(name, "refract-")) continue;
+        const struct mach_header_64 *mh = (const void *)_dyld_get_image_header(i);
+        const char *sections[] = {"__auth_got", "__got"};
+        for (int s = 0; s < 2; s++) {
+            rebind(mh, sections[s], (void *)o_level_info, (void *)bc_level_info);
+            rebind(mh, sections[s], (void *)o_format_info, (void *)bc_format_info);
+        }
+        return;
+    }
+}
+
 __attribute__((constructor)) static void init(void)
 {
+    install_a8x_fixes();
     Class drawable = objc_getClass("MTLIOAccelGLDrawable");
     Ivar cfg = drawable ? class_getInstanceVariable(drawable, "_surfaceConfig") : NULL;
     if (!cfg || !config_layout_ok(drawable, cfg) || !objc_getClass("NSCGLSurface") || !objc_getClass("NSOpenGLContext") ||

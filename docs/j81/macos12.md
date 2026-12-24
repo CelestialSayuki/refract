@@ -203,7 +203,9 @@ mdfind -name Safari | head -3     # App 仍能搜到
   - iPadOS 编译器给出的管线反射里，uniform block 和固定管线、ARB 程序的 uniform 缓冲没有名字，渲染器不绑，画面丢失（旧式 OpenGL 一用矩阵就什么都画不出来）；补上名字；
   - `glGenerateMipmap` 走到渲染器里没有实现的 CPU 路径而 abort；改走 GPU；
   - `glDrawElementsBaseVertex` 等带 base 的画法驱动会抛异常；第三方程序里平移顶点缓冲偏移来画（`agx_base_draw.c`）。
-- **仍然不行的**（软件渲染没有这些问题）：S3TC/RGTC 压缩纹理（扩展照样报给程序，一用就 abort）；几何着色器（崩溃）；`glVertexAttribDivisor` 大于 1（画面丢失）；着色器不写 `gl_PointSize` 时 `glPointSize` 不起作用；变换反馈第一次编译失败三次才退回 CPU，要等约 30 秒。
+  - S3TC/RGTC 压缩纹理：A8X 硬件没有，建纹理时换成不压缩的格式，上传时在 CPU 上解码（`agx_bc.c`），画面与 Mac 一致，显存占 2–8 倍；`gl_window_shim.m` 给渲染器补上块大小（iPadOS 的 Metal 答 0，渲染器会写出界）；
+  - 立方体贴图（天空盒、反射）：没开 `GL_TEXTURE_CUBE_MAP_SEAMLESS` 时六个面全错，改为一律无缝采样（`GLD_FORCE_SEAMLESS_CUBEMAP`）。
+- **仍然不行的**（软件渲染没有这些问题）：几何着色器（崩溃）；压缩纹理读回（`glGetCompressedTexImage` 得到全 0），以及用 GPU 写出来的缓冲当压缩数据上传；`glVertexAttribDivisor` 大于 1（画面丢失）；着色器不写 `gl_PointSize` 时 `glPointSize` 不起作用；变换反馈第一次编译失败三次才退回 CPU，要等约 30 秒。
 - 之前构建时打过 `gl_renderer` 的：增量构建只会在已打过的缓存上补打，不会撤掉已打的补丁。要去掉它，先删掉构建目录里的 `macos-userland.json`，让用户态改写层从原版整套重做，再重装 rootfs。
 
 ## 摄像头
