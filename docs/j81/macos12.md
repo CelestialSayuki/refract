@@ -271,6 +271,15 @@ iPadOS 用功放回采的电压/电流做扬声器保护（调音 EQ、限幅、
   ```
   要关掉的症状：不热时也明显变慢、`CPU_Speed_Limit` 长期低于 100、亮度被压低拉不上去、thermalmonitord 反复崩溃重启；或者反过来，长时间高负载后机身烫手却从不降频（模型在 macOS 上没起作用）。
 - **关掉**：`ports/j81.py` 改成 `"ios_thermalmonitord": False`，或只改这个系统的记录：`refract.py slots set <编号> --setting ios_thermalmonitord=false`；然后 `sudo refract.py patch-rootfs --system <编号>`、`sudo refract.py build --system <编号>`（TrustCache 跟着变）再启动。设备上换回 macOS 原版的 thermalmonitord 与 launchd 配置，不用重装、不清数据。
+## Apple 的可下载资源
+
+桌面图片、字体、词典、语音等的目录由 `mobileassetd` 取。它把本系统当成 Apple 内部版本（csrctl 放开了 `APPLE_INTERNAL`），默认去内部服务器，列表一直为空。安装时在 `/Library/Preferences/com.apple.MobileAsset.plist` 里按类型写了公开地址（`firstboot.py` 的 `MOBILEASSET_TYPES`）。装在这个改动之前的系统，按类型补一条再重启服务即可：
+
+```sh
+sudo defaults write /Library/Preferences/com.apple.MobileAsset MobileAssetServerURL-com.apple.MobileAsset.DesktopPicture https://mesu.apple.com/assets/macos/
+sudo launchctl kickstart -k system/com.apple.mobileassetd
+```
+
 ## 亮度、环境光、夜览
 
 - 手动亮度：滑块经 CoreBrightness → SkyLight → IOMobileFramebuffer 写背光（`dt.backlight_force_control`）。设备树 `/backlight` 的 Lmin/Lmid/Lmax 为 4/140/400 nits。

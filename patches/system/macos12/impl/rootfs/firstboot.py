@@ -143,6 +143,27 @@ SSHD_PLIST = ('<?xml version="1.0" encoding="UTF-8"?>\n'
               '</dict></plist>\n')
 
 
+# 可下载资源（桌面图片、字体、词典、语音、时区、证书补充……）的目录地址。mobileassetd 在 csr_check 报告 APPLE_INTERNAL 时把系统
+# 当成 Apple 内部版本，去 basejumper.apple.com 取目录，外网解析不到，列表一直是空的；本项目的 csrctl 正好放开了这一位
+# （kc/xnu/csr.c，看日志要用）。按类型写上公开地址即可，它优先于内部地址。
+# 列表：mobileassetd（21G115）里出现的和常见的类型，逐个请求过 mesu.apple.com/assets/macos，2026-12-23 有应答的都在这里；
+# 其余类型公开服务器返回 403（走别的接口或已停用）。KextDenyList 有应答但不取：移植进来的 kext 不需要再过一道黑名单。
+MOBILEASSET_URL = "https://mesu.apple.com/assets/macos/"
+MOBILEASSET_TYPES = """
+CoreSuggestions DesktopPicture DictionaryServices.dictionaryOSX EmbeddedSpeech Font3 Font4 Font5 Font6
+Font7 GeoPolygonDataAssets LinguisticData MacinTalkVoiceAssets MediaSupport PKITrustSupplementals
+ProactiveEventTrackerAssets RawCamera.Camera SpeechTranslationAssets TTSAXResourceModelAssets
+TimeZoneUpdate VoiceServices.CombinedVocalizerVoices VoiceServices.CustomVoice
+VoiceServices.GryphonVoice VoiceServices.VoiceResources VoiceServicesVocalizerVoice
+VoiceTriggerAssetsMac
+""".split()
+MOBILEASSET_PLIST = "/mnt6/Library/Preferences/com.apple.MobileAsset.plist"
+
+
+def mobileasset_preferences():
+    return plistlib.dumps({f"MobileAssetServerURL-com.apple.MobileAsset.{t}": MOBILEASSET_URL for t in MOBILEASSET_TYPES})
+
+
 def ssh_key():
     """state/<设备>/macos-ssh/id_ed25519：登录 macOS root 用。"""
     directory = os.path.join(target.state_dir(), "macos-ssh")
@@ -187,6 +208,9 @@ def prepare(ctx, hardware):
                data=hardware_volume(hardware).encode())
     session.sh(f"cat > {SWAP_PLIST} && /usr/sbin/chown 0:0 {SWAP_PLIST} && chmod 644 {SWAP_PLIST}",
                data=SWAP_PREFIX.encode())
+    # /Library/Preferences 由上面的模板铺好（权限也来自模板）
+    session.sh(f"umask 022; cat > {MOBILEASSET_PLIST} && /usr/sbin/chown 0:0 {MOBILEASSET_PLIST} && "
+               f"chmod 644 {MOBILEASSET_PLIST}", data=mobileasset_preferences())
     session.deploy_path(ssh_key() + ".pub", "/mnt6/private/var/root/.ssh/authorized_keys")
     etc = "/mnt6" + SSH_ETC
     # /usr/local 是 firmlink，macos_data 收尾时连同权限搬进 Data：链上每一级都要是 root:wheel 755，
