@@ -209,6 +209,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
 ## OpenGL
 
 - **默认软件渲染**：DSC 补丁 `gl_renderer`（libGFXShared 读不到 IOGLBundleName 时改用 AppleMetalOpenGLRenderer，让 OpenGL 借 Metal 走 GPU）在 j81 上默认不打。上机实测 Photo Booth 拍照、QuickTime 录像时 GPU 固件报 firmware-detected lockup，进程被内核拉黑终止；不打时 OpenGL 用软件渲染，慢一些但不崩。要试 GPU 渲染，在 `ports/j81.py` 的 `dsc_patches` 里取消注释那一行再构建。本节其余的 GL 垫片（`gl_window_shim`、`glvm_relay`）只在打了 `gl_renderer` 时起作用。
+- **GLES 没有的管线状态**：iPadOS 的 GL 插件不接收 alpha test、用户裁剪面、点的大小，由中继 `glvm_relay.c` 补进生成的 AIR（值由渲染器接在程序常量后面送来）。没补时 alpha test 与裁剪面不起作用，点不显示或变成随机大小的白块（A8X 上点的大小只能由顶点函数给）。对照 Mac 上机测了 40 种组合：33 种逐像素统计一致，6 种边缘差 1–5 个像素，点与裁剪面同时用时裁法不同。Metal 会缓存编好的着色器：更新中继后要删掉 `$(getconf DARWIN_USER_CACHE_DIR)` 下各程序的 `com.apple.metal*`，否则旧结果还在。
 - **打了 `gl_renderer` 时，`agx_shim.c` 补上的几处**（A8X 或 iPadOS 编译器与 macOS 渲染器对不上）：
   - 多重采样附件推迟决定 store action 会卡死 GPU（上面说的 Photo Booth 拍照就是这个），改为一开始就保存；
   - 多重采样颜色附件的 StoreAndMultisampleResolve（要 Apple3 起才有）会让 GPU 随机卡死，拆成“保留样本”和“载入后解析”两趟。Safari 的 WebGL 一开抗锯齿加阴影就卡 5 秒，拆开后 three.js 场景（200 个物体、阴影）从约 3 帧/秒到约 50 帧/秒，22 秒内没有卡死；两个颜色附件时原来解析出来全黑，现在与 Mac 相符（误差在边缘像素的舍入）；
