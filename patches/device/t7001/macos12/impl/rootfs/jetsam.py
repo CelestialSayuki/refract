@@ -35,6 +35,11 @@ macOS 自带的表里 WindowServer、watchdogd 写的是 -1（Mac 内核上等�
 条目里显式写的上限优先于类别 Global（macOS 自带的表就是这样用的：Daemon 的 Global 写了 InactiveHardMemoryLimit -1，
 hidd、configd 等再在自己条目里写 InactiveSoftMemoryLimit）。
 
+系统设置的面板（*.remoteservice）和各种 ViewService 是单独的 XPC 服务，把画面嵌进主程序的窗口。macOS 的表给它们 15 MB
+软上限、档位 0（比 App 还低）；Mac 不按上限杀进程，搬到这里一打开就超限，内存一紧张最先被杀，面板变成一片白
+（上机：“桌面与屏幕保护程序”用到 160 MB，JetsamEvent 里 reason=highwater）。它们属于正在看的窗口，上限提到与系统设置
+主程序相同（PANE_LIMIT_MB）、档位提到与 App 相同（PANE_PRIORITY）。
+
 Finder：LaunchAgent 的 Label 是 com.apple.Finder，plist 里另有 CFBundleIdentifier com.apple.finder；macOS 自带的表
 用的是小写的 com.apple.finder（App 类别，带 1600 MB 软上限）。launchd 按哪个查没有确认，两个键都写、内容相同
 （大写的那条照抄小写那条的上限，见 ALIASES），按哪个查结果都一样。
@@ -117,6 +122,11 @@ NONFATAL = (
     ("Daemon", "com.apple.watchdogd"),
     ("App", "com.apple.loginwindow"),
 )
+# 嵌在别的程序窗口里的界面服务（见文件头“系统设置的面板”）：只改 XPCService 类别里已有的条目
+PANE_SUFFIXES = (".remoteservice", "ViewService", "RemoteService")
+PANE_LABELS = ("com.apple.systempreferences.legacyLoader.arm64",)
+PANE_LIMIT_MB = 300           # = 表里 com.apple.systempreferences 的软上限
+PANE_PRIORITY = 1             # = App 类别的 Global
 SOFT_HARD = (("ActiveSoftMemoryLimit", "ActiveHardMemoryLimit"),
              ("InactiveSoftMemoryLimit", "InactiveHardMemoryLimit"))
 
@@ -180,6 +190,13 @@ def _relax(entry, mb):
     return (before, after) if before != after else None
 
 
+def _panes(table):
+    """界面服务的 (类别, Label)。"""
+    override = table["Version4"].get("XPCService", {}).get("Override", {})
+    return [("XPCService", label) for label in override
+            if label.endswith(PANE_SUFFIXES) or label in PANE_LABELS]
+
+
 def compose(base):
     """base：macOS 自带的表。返回 (新表, 档位改动[(类别, Label, 旧档位, 新档位)],
     上限改动[(类别, Label, 改前, 改后)], 是否从 0–210 折回)。"""
@@ -188,7 +205,8 @@ def compose(base):
         raise ValueError("jetsam 表缺 Version4")
     rescaled = _normalize_scale(out)
     changes = []
-    for (default_category, label), wanted in TABLE.items():
+    panes = _panes(out)
+    for (default_category, label), wanted in [*TABLE.items(), *((pane, PANE_PRIORITY) for pane in panes)]:
         for name in _where(out, default_category, label):
             override = _override(out, name)
             floor = override.get("Global", {}).get("JetsamPriority", 0)
@@ -198,9 +216,10 @@ def compose(base):
                 entry["JetsamPriority"] = wanted
                 changes.append((name, label, old, wanted))
     limits = []
-    for default_category, label in NONFATAL:
+    for (default_category, label), mb in [*((key, RELAXED_LIMIT_MB) for key in NONFATAL),
+                                          *((pane, PANE_LIMIT_MB) for pane in panes)]:
         for name in _where(out, default_category, label):
-            relaxed = _relax(_entry(_override(out, name), label), RELAXED_LIMIT_MB)
+            relaxed = _relax(_entry(_override(out, name), label), mb)
             if relaxed:
                 limits.append((name, label, *relaxed))
     return out, changes, limits, rescaled
