@@ -1,11 +1,12 @@
 // 屏幕键盘：J81 没有实体键盘，Language Chooser、设置助理、登录窗口、锁屏和桌面要输入时用。
-//   refract-osk --login    LaunchAgent（LoginWindow 会话）：登录窗口（含 Language Chooser）先弹出贴底边的全键盘，高度限制在
-//                          不挡住居中密码框的范围里；偏好 PasswordKeyboard = pad 时改为右下角的数字小键盘
-//                          （点"全键盘"换成完整键盘）。收起后留一个浮动圆按钮。登录窗口以 root 运行，读
-//                          /Library/Preferences/com.refract.osk.plist；锁屏时用户自己的偏好优先
-//   refract-osk --desktop  LaunchAgent（Aqua 会话）：设置助理期间键盘一直先显示；设置完成后的桌面上由菜单栏图标和
-//                          可拖动的浮动圆按钮开关（登录时恢复上次的开关状态，默认收起；偏好见 osk_launcher.m）；
-//                          锁屏时同登录窗口，键盘抬到锁屏界面上方，解锁后回到锁屏前的样子
+//   refract-osk --login    LaunchAgent（LoginWindow 会话）：登录界面显示出来后，贴底边淡入全键盘，高度限制在不挡住居中
+//                          密码框的范围里；偏好 PasswordKeyboard = pad 时改为右下角的数字小键盘（点"全键盘"换成完整
+//                          键盘）。收起后留一个浮动圆按钮；首次开机的 Language Chooser 不用打字，只有浮动按钮。
+//                          登录窗口以 root 运行，读 /Library/Preferences/com.refract.osk.plist；锁屏时用户自己的偏好优先
+//   refract-osk --desktop  LaunchAgent（Aqua 会话）：设置助理期间平时只有浮动按钮，光标进了输入框才弹出键盘、离开就收；
+//                          设置完成后的桌面上由菜单栏图标和可拖动的浮动圆按钮开关（登录时恢复上次的开关状态，默认收起；
+//                          偏好见 osk_launcher.m）；锁屏时同登录窗口：等锁屏界面显示出来再淡入输密码的键盘（抬到锁屏
+//                          界面上方），解锁后回到锁屏前的样子。熄屏、充电提示期间什么都不显示（见 osk_visibility.m）
 //   refract-osk --grant    LaunchDaemon（root）：每次开机在系统 TCC 库给本程序授权 PostEvent/Accessibility（按本程序的
 //                          签名要求）；设置完成前守着控制台用户，设置助理换到 _mbsetupuser 会话时 kickstart 那边的 agent
 //   --menubar              （与 --desktop、--grant 同用）把"菜单栏不自动隐藏、全屏时也显示"设成默认值，只设一次，
@@ -134,13 +135,13 @@ NSUserDefaults *OSKDefaults(void) {
     static NSUserDefaults *defaults;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.refract.osk"] ?: NSUserDefaults.standardUserDefaults;
+        defaults = [[NSUserDefaults alloc] initWithSuiteName:@OSK_DOMAIN] ?: NSUserDefaults.standardUserDefaults;
     });
     return defaults;
 }
 
 BOOL OSKPasswordPad(void) {
-    NSString *v = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("PasswordKeyboard"), CFSTR("com.refract.osk")));
+    NSString *v = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("PasswordKeyboard"), CFSTR(OSK_DOMAIN)));
     return [v isKindOfClass:NSString.class] && [v isEqualToString:@"pad"];
 }
 
@@ -217,12 +218,28 @@ static const Key R4[] = {{"esc", kVK_Escape, 1.25, K_CHAR}, {"globe", 0, 1, K_GL
 #define N(a) (int)(sizeof(a) / sizeof(*(a)))
 static const Key *ROWS[] = {R0, R1, R2, R3, R4};
 static const int COUNTS[] = {N(R0), N(R1), N(R2), N(R3), N(R4)};
-#define BAR 26.0                    // 顶栏（拖动、大小、收起）
+#define BAR 30.0                    // 顶栏（拖动、大小、收起）
 #define PAD 7.0                     // 键盘四周留边
 #define GAP 2.5                     // 键与键之间各留一半的缝
-#define KEY_RATIO 0.84              // 键高 / 单位键宽
-#define ICON_W 46.0                 // 顶栏图标的点击宽度
-static const CGFloat SCALES[] = {0.58, 0.74, 1.0};     // 占屏幕宽度：小、中、大
+#define KEY_RATIO 0.9               // 键高 / 单位键宽
+#define ICON_W 50.0                 // 顶栏图标的点击宽度
+#define MAX_HEIGHT 0.43             // 键盘最高占屏幕高度的比例：大档、宽屏时压低键高，不挡太多内容
+#define PASSWORD_MAX 0.31           // 输密码时全键盘顶边不超过屏幕高度的这个比例：密码框在屏幕中线稍下，不能盖住
+#define PASSWORD_MARGIN 6.0
+#define SLIDE 16.0                  // 点：弹出、收起时滑动的距离
+static const CGFloat SCALES[] = {0.64, 0.82, 1.0};     // 占屏幕宽度：小、中、大
+static NSSize keyboardSize(NSSize screen, NSInteger scale, CGFloat maxHeight) {     // 太高时压低键高，宽度不变
+    CGFloat w = round(screen.width * SCALES[scale]);
+    CGFloat row = MIN((w - 2 * PAD) / 15 * KEY_RATIO, (maxHeight - BAR - PAD) / 5);
+    return NSMakeSize(w, round(row * 5 + BAR + PAD));
+}
+
+// 输密码的全键盘：贴着屏幕底边（登录窗口、锁屏没有 Dock）
+static NSRect passwordFrame(NSRect screen, NSInteger scale) {
+    CGFloat margin = scale == 2 ? 0 : PASSWORD_MARGIN;
+    NSSize z = keyboardSize(screen.size, scale, floor(screen.size.height * PASSWORD_MAX) - margin);
+    return NSMakeRect(round(NSMidX(screen) - z.width / 2), NSMinY(screen) + margin, z.width, z.height);
+}
 
 // 数字小键盘（登录窗口、锁屏输密码）：照 iPad 的密码键盘排 1 2 3 / 4 5 6 / 7 8 9 / 全键盘 0 ⌫，右列是收起和占
 // 三行的换行（Mac 的密码框要按换行才提交）。用小键盘键码：数字不随布局变（AZERTY 主键盘上的数字要按上档）
@@ -234,10 +251,13 @@ static const PadKey PADKEYS[] = {
     {P(7), 0, 2, 1}, {P(8), 1, 2, 1}, {P(9), 2, 2, 1},
     {{"keyboard", 0, 1, K_FULL}, 0, 3, 1}, {P(0), 1, 3, 1}, {{"delete.left", kVK_Delete, 1, K_CHAR}, 2, 3, 1},
 };
-#define PAD_PITCH 64.0              // 数字小键盘每格（含缝）64 点：面板 4 × 64 + 2 × PAD = 270 点见方
-#define PASSWORD_MAX 0.31           // 输密码时全键盘顶边不超过屏幕高度的这个比例
-#define PASSWORD_MARGIN 6.0
+#define PAD_PITCH 70.0              // 数字小键盘每格（含缝）70 点：面板 4 × 70 + 2 × PAD = 294 点见方
+#define PAD_CLEAR 160.0             // 面板左边离屏幕中线至少这么远（居中的密码框）：竖屏放不下时格子缩小
 #define PAD_MARGIN 16.0             // 数字小键盘离屏幕可见区右边、底边的距离
+static CGFloat padSide(CGFloat screenWidth) {
+    CGFloat fits = floor((screenWidth / 2 - PAD_CLEAR - PAD_MARGIN - 2 * PAD) / 4);
+    return 4 * MAX(44, MIN(PAD_PITCH, fits)) + 2 * PAD;
+}
 
 #define REPEAT_DELAY 0.45           // 按住多久开始连发（秒）
 #define REPEAT_INTERVAL 0.06        // 连发间隔（秒）
@@ -246,9 +266,13 @@ static const PadKey PADKEYS[] = {
 // 当前键盘布局下某键打出的字符：与 CGEvent 用同一布局、同一键盘类型，标签和打出来的字一致（AZERTY、QWERTZ……）。
 // 只在主线程读写（加载在 init 和输入源变化的分布式通知里，通知投递到主线程）；NSData 是拷贝出来的，不引用输入源对象
 static NSData *gLayout;
+static NSString *gSourceName;       // 当前输入源的名字，标在空格键上：拼音和 ABC 的键面一样，只有它看得出切没切
 static BOOL gISO;                   // 欧洲布局：1 左边和左 ⇧ 右边两键的键码对调（见 keyCode）
 static NSString *charForCode(int code, UInt32 carbonMods);
-static void loadLayout(void) {
+static BOOL loadLayout(void) {      // 返回 YES：布局或名字变了，标签要重算
+    TISInputSourceRef current = TISCopyCurrentKeyboardInputSource();
+    NSString *name = current ? [(__bridge NSString *)TISGetInputSourceProperty(current, kTISPropertyLocalizedName) copy] : nil;
+    if (current) CFRelease(current);
     TISInputSourceRef src = TISCopyCurrentKeyboardLayoutInputSource();
     CFDataRef d = src ? TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) : NULL;
     if (!d) {
@@ -256,11 +280,16 @@ static void loadLayout(void) {
         src = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
         d = src ? TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) : NULL;
     }
-    gLayout = d ? [NSData dataWithData:(__bridge NSData *)d] : nil;     // 拷贝完再放掉输入源
+    NSData *layout = d ? [NSData dataWithData:(__bridge NSData *)d] : nil;      // 拷贝完再放掉输入源
     if (src) CFRelease(src);
+    BOOL same = (layout == gLayout || [layout isEqual:gLayout]) && (name == gSourceName || [name isEqual:gSourceName]);
+    if (same) return NO;
+    gLayout = layout;
+    gSourceName = name;
     // 欧洲布局（法、德、西……）把 < 放在 kVK_ANSI_Grave 上，它的位置在左 ⇧ 右边，1 左边是 kVK_ISO_Section；美式相反。
     // 换布局时算一次，不在每次画键、发键时重算
     gISO = [charForCode(kVK_ANSI_Grave, 0) isEqual:@"<"];
+    return YES;
 }
 static NSString *charForCode(int code, UInt32 carbonMods) {
     if (gLayout.length < sizeof(UCKeyboardLayout)) return @"";
@@ -283,9 +312,22 @@ static BOOL firesOnPress(const Key *k) {
 }
 
 // 两种样子：全键盘（底部居中，三档大小，可拖动）、数字小键盘（右下角）；收起时整个面板 orderOut
+//
+// 绘制：没有 drawRect、没有整块位图，全是 Core Animation 图层，由 WindowServer 的 GPU 合成。每个键两层：键帽（全部键
+// 共用三张小图，九宫格拉伸，下沿细影画在图里）和标签（只有字那么大的位图，按内容缓存）。按下高亮是夹在两者之间的
+// 唯一一层，只改位置和不透明度；修饰键、大小写只换 contents 指针，换过一次的标签不再栅格化。不用图层阴影、
+// 遮罩、模糊，免得离屏渲染。
+#define LABEL_CACHE_MAX 240         // 标签缓存上限（张）：一种样式常用的不到 150 张，超了就清掉重攒，不无限增长
+#define BOUNCE 0.05                 // 秒：抬起后这么快又在原处按下，是触点抖动或一根手指被认成两个触点，不是第二次点按
+#define BOUNCE_RADIUS 24.0          // 点：多近算原处
+#define RIGHT_BOUNCE 0.3            // 秒：兜底的右键要按住长按时间才出（插件 LongPress 最小 0.3），比这早的不是新的一次点按
+enum { CAP_KEY, CAP_FN, CAP_ON, CAP_COUNT };    // 键帽：字符键、功能键、按住的修饰键（白）
+#define MAX_KEYS 72
+
 @interface Board : NSView
 @property(readonly) BOOL open, pad;
-@property (nonatomic) BOOL passwordEntry;   // 登录窗口、锁屏：全键盘停在不挡密码框的地方，按偏好先出数字小键盘
+@property (nonatomic) BOOL passwordEntry;   // 登录窗口、锁屏：全键盘停在不挡密码框的地方，按偏好先出数字小键盘。收起时才改
+@property (copy) void (^onUser)(BOOL open);  // 用户要开/关键盘：由主程序记下来，再回来调 setOpen:animated:
 @property (copy) void (^onChange)(void);   // 显示与否、停靠位置变了（区域、浮动按钮避让、记偏好由主程序做）
 - (void)setOpen:(BOOL)o animated:(BOOL)anim;
 - (void)setPad:(BOOL)p;
@@ -299,34 +341,50 @@ static BOOL firesOnPress(const Key *k) {
 @end
 @implementation Board {
     BOOL shift, caps, ctrl, opt, cmd, animating;
-    // 一次触摸：tracking 从按下到抬起（或作废）；down 是手指下高亮的键；held 表示 down 已经发了 keyDown
+    int motion;                     // 显示/收起、换样子的动画每开始一次加一：被后一次顶掉的动画不再收尾
+    // 一次触摸：tracking 从按下到抬起（或作废）；down 是手指下的键；held 表示 down 已经发了 keyDown
     BOOL tracking, held, viaRight;
     const Key *down;
     int heldCode;                   // 发 keyDown 时的键码：keyUp 必须用同一个（中途换了布局，ISO 两键的键码会对调）
     NSTimeInterval heldSince;
-    NSRect expanded, laidOut;       // 桌面上全键盘停的位置（含用户拖动）；上次布局用的屏幕
-    NSRect password;                // 输密码时全键盘停的位置
+    NSTimeInterval liftedAt;        // 上一次抬起：事件时间戳、位置（见 bounced:）
+    NSPoint liftedPoint;
+    NSRect expanded, password;      // 全键盘停的位置（含用户拖动）：桌面上、输密码时，各记各的
+    NSRect laidOut;                 // 上次布局用的屏幕
     NSInteger applied;              // 已套用的大小（偏好从外面改了才重新铺）
-    CALayer *flash;
     NSTimer *repeat;
+    // 现在铺着的图层。点击也按这里的格子算，换样子的淡出途中看到什么就点到什么
+    int count;
+    const Key *keys[MAX_KEYS];
+    NSRect cells[MAX_KEYS];         // 每个键占的整格（含缝，左上角原点）：缝里也不落空
+    CALayer *capLayers[MAX_KEYS], *labelLayers[MAX_KEYS];
+    CALayer *stage;                 // 整块键盘（底色、键）都在里面：淡入淡出、滑动动的是它，窗口和根图层不动
+    CGFloat strip;                  // 滑动期间窗口在键盘下面多出的高度，平时 0
+    CALayer *flash;
+    id capImages[CAP_COUNT];
+    NSMutableDictionary<NSString *, id> *labels;    // 标签位图（CGImage），只存当前样式的
+    BOOL builtPad, builtDark;       // 铺图层时的样式：都没变就不重铺
+    NSSize builtSize;
+    CGFloat builtScale;
 }
 - (instancetype)initWithFrame:(NSRect)f {
     if ((self = [super initWithFrame:f])) {
+        self.layer = [CALayer layer];   // 自己管图层树（layer-hosting），AppKit 不给它建整块位图
         self.wantsLayer = YES;
-        self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
-        flash = [CALayer layer];
-        flash.backgroundColor = [NSColor colorWithWhite:0.5 alpha:0.5].CGColor;
-        flash.cornerRadius = 6;
-        flash.opacity = 0;
-        [self.layer addSublayer:flash];
+        stage = [CALayer layer];
+        stage.allowsGroupOpacity = YES;     // 半透明时整块一起淡，键不会从底色里透出来
+        [self.layer addSublayer:stage];
+        labels = [NSMutableDictionary new];
+        liftedAt = -1;
         loadLayout();
     }
     return self;
 }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
-- (BOOL)isFlipped { return YES; }
-- (void)layoutChanged { loadLayout(); [self setNeedsDisplay:YES]; }
+- (void)layoutChanged {
+    if (loadLayout()) [self refresh:YES];       // 同一次切换会来几次通知：没变就不动
+}
 - (void)changed { if (self.onChange) self.onChange(); }
 
 // ---- 大小与位置 ----
@@ -336,29 +394,29 @@ static BOOL firesOnPress(const Key *k) {
 }
 - (NSRect)frameForScale {                          // 底部居中，让开 Dock
     NSScreen *s = NSScreen.mainScreen;
-    CGFloat w = round(s.frame.size.width * SCALES[self.scale]), u = (w - 2 * PAD) / 15.0;
-    CGFloat h = round(u * KEY_RATIO * 5 + BAR + PAD), margin = self.scale == 2 ? 0 : 8;
-    return NSMakeRect(round(NSMidX(s.frame) - w / 2), s.visibleFrame.origin.y + margin, w, h);
+    NSSize z = keyboardSize(s.frame.size, self.scale, s.frame.size.height * MAX_HEIGHT);
+    CGFloat margin = self.scale == 2 ? 0 : 8;
+    return NSMakeRect(round(NSMidX(s.frame) - z.width / 2), s.visibleFrame.origin.y + margin, z.width, z.height);
 }
-// 输密码：贴着屏幕底边（登录窗口、锁屏没有 Dock），高度不超过屏幕的 PASSWORD_MAX，密码框在屏幕中线稍下，不会被盖住
-- (NSRect)frameForPassword {
-    NSRect s = NSScreen.mainScreen.frame, f = [self frameForScale];
-    CGFloat limit = NSHeight(s) * PASSWORD_MAX - PASSWORD_MARGIN;
-    if (NSHeight(f) > limit) {
-        CGFloat w = floor((limit - BAR - PAD) / (KEY_RATIO * 5) * 15 + 2 * PAD);
-        f = NSMakeRect(round(NSMidX(s) - w / 2), 0, w, floor(limit));
-    }
-    f.origin.y = NSMinY(s) + PASSWORD_MARGIN;
-    return f;
+- (NSRect)frameForPassword { return passwordFrame(NSScreen.mainScreen.frame, self.scale); }
+- (void)rescale {
+    applied = self.scale;
+    expanded = [self frameForScale];
+    password = [self frameForPassword];
 }
-// 数字小键盘停在右下角：macOS 12 的密码框水平居中、在屏幕中线稍下，1024×768 横屏时面板左边在 x ≈ 738，
-// 离密码框右端还有一百多点
+// 数字小键盘停在右下角：macOS 12 的密码框水平居中、在屏幕中线稍下，1024×768 横屏时面板左边在 x = 714，
+// 离密码框右端还有约 90 点
 - (NSRect)padFrame {
     NSRect vf = NSScreen.mainScreen.visibleFrame;
-    CGFloat side = 4 * PAD_PITCH + 2 * PAD;
+    CGFloat side = padSide(NSScreen.mainScreen.frame.size.width);
     return NSMakeRect(NSMaxX(vf) - PAD_MARGIN - side, NSMinY(vf) + PAD_MARGIN, side, side);
 }
-- (NSRect)shownFrame { return _pad ? [self padFrame] : _passwordEntry ? password : expanded; }
+- (NSRect)fullFrame { return _passwordEntry ? password : expanded; }
+- (void)setFullFrame:(NSRect)f {
+    if (_passwordEntry) password = f;
+    else expanded = f;
+}
+- (NSRect)shownFrame { return _pad ? [self padFrame] : [self fullFrame]; }
 // 发给触摸插件和浮动按钮的区域：显示中就是停靠的终点（动画途中也按终点算，手指落在正滑上来的键盘上照样按住），
 // 收起时一开始就清掉
 - (NSRect)regionFrame { return _open ? [self shownFrame] : NSZeroRect; }
@@ -366,42 +424,105 @@ static BOOL firesOnPress(const Key *k) {
     NSRect screen = NSScreen.mainScreen.frame;
     if (NSIsEmptyRect(screen) || NSEqualRects(screen, laidOut)) return;
     laidOut = screen;
-    expanded = [self frameForScale];
-    password = [self frameForPassword];
-    applied = self.scale;
-    if (_open) [self.window setFrame:[self shownFrame] display:YES];
-    [self setNeedsDisplay:YES];
+    [self rescale];
+    if (_open) [self settle];                       // 屏幕变了：进行中的动画作废，直接到位
     [self changed];
 }
 // 用户拖动全键盘（顶栏 performWindowDragWithEvent）：记下新位置，停下来再发区域（拖动途中手指一直按着，用不上）
 - (void)windowMoved:(NSNotification *)n {
     if (!_open || _pad || animating) return;
-    if (_passwordEntry) password = self.window.frame;
-    else expanded = self.window.frame;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(changed) object:nil];
-    [self performSelector:@selector(changed) withObject:nil afterDelay:0.15];
+    [self setFullFrame:self.window.frame];
+    [self settleSoon];
 }
-// 淡出、换尺寸、淡入：不逐帧重画整块键盘
+- (void)settleSoon {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(dragSettled) object:nil];
+    [self performSelector:@selector(dragSettled) withObject:nil afterDelay:0.15];
+}
+// 松手后整块收回屏幕里（菜单栏以下）：拖到边外的键点不到，顶栏拖出去就再也拖不回来
+- (void)dragSettled {
+    if (!_open || _pad || animating) return;
+    if (NSEvent.pressedMouseButtons & 1) {          // 停着没松手：这时挪窗口会和手指打架
+        [self settleSoon];
+        return;
+    }
+    NSScreen *s = NSScreen.mainScreen;
+    NSRect f = [self fullFrame];
+    f.origin.x = MAX(NSMinX(s.frame), MIN(f.origin.x, NSMaxX(s.frame) - f.size.width));
+    f.origin.y = MAX(NSMinY(s.frame), MIN(f.origin.y, NSMaxY(s.visibleFrame) - f.size.height));
+    if (!NSEqualRects(f, [self fullFrame])) {
+        [self setFullFrame:f];
+        [self setRestFrame:f strip:0];
+    }
+    [self changed];
+}
+// 窗口去掉滑动用的多余部分 = 键盘停着时的位置
+- (NSRect)restFrame {
+    NSRect f = self.window.frame;
+    return NSMakeRect(f.origin.x, f.origin.y + strip, f.size.width, f.size.height - strip);
+}
+// 窗口放到 f，下面多留 extra 给滑动用。多出来的是全透明的，点击照常落到后面的窗口
+- (void)setRestFrame:(NSRect)f strip:(CGFloat)extra {
+    strip = extra;
+    [self.window setFrame:NSMakeRect(f.origin.x, f.origin.y - extra, f.size.width, f.size.height + extra) display:YES];
+    [self placeStage];
+}
+// 键盘贴着窗口上边：窗口在下面变高变矮时它在屏幕上不动
+- (void)placeStage {
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    stage.bounds = (CGRect){CGPointZero, builtSize};
+    stage.position = CGPointMake(builtSize.width / 2, self.bounds.size.height - builtSize.height / 2);
+    [CATransaction commit];
+}
+- (void)poseOpacity:(CGFloat)opacity shift:(CGFloat)y {     // 不带动画，进行中的动画作废
+    [stage removeAllAnimations];
+    stage.opacity = (float)opacity;
+    stage.transform = CATransform3DMakeTranslation(0, y, 0);
+}
+// 大档铺满屏宽、没有圆角：停着时整个窗口声明为不透明，下面的内容不用混合。动画途中要透出下面，不能声明
+- (void)applyOpaque {
+    BOOL opaque = _open && !animating && !builtPad && stage.cornerRadius == 0;
+    if (self.window.opaque != opaque) self.window.opaque = opaque;
+}
+// 显示着的键盘直接到位：停靠位置、完全不透明、窗口收回原大。随时可调，进行中的动画作废
+- (void)settle {
+    motion++;
+    OSKAtomically(^{
+        [self poseOpacity:1 shift:0];
+        [self setRestFrame:[self shownFrame] strip:0];
+        [self rebuildIfNeeded];
+    });
+    animating = NO;
+    [self applyOpaque];
+}
+- (void)vanish {                                    // 收起的收尾
+    motion++;
+    [self.window orderOut:nil];
+    OSKAtomically(^{
+        [self poseOpacity:0 shift:0];
+        [self setRestFrame:[self restFrame] strip:0];
+    });
+    animating = NO;
+}
+// 淡出、换尺寸、淡入：只在看不见时重铺一次图层
 - (void)fade {
+    int m = ++motion;
     animating = YES;
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
-        c.duration = 0.1;
-        self.window.animator.alphaValue = 0;
-    } completionHandler:^{
-        if (self->_open) [self.window setFrame:[self shownFrame] display:YES];  // 淡出期间可能又换了一次：按最新的
-        [self setNeedsDisplay:YES];
-        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
-            c.duration = 0.14;
-            self.window.animator.alphaValue = self->_open ? 1 : 0;
-        } completionHandler:^{
-            self->animating = NO;
-        }];
-    }];
-}
-- (void)rescale {
-    applied = self.scale;
-    expanded = [self frameForScale];
-    password = [self frameForPassword];
+    [self applyOpaque];
+    CALayer *l = stage;
+    OSKMotion(0.1, ^{
+        OSKLayerAnimate(l, @"opacity", OSKLayerNow(l, @"opacity"), @0, 0.1, kCAMediaTimingFunctionEaseInEaseOut);
+    }, ^{
+        if (m != self->motion) return;              // 又换了一次，或者收起了：由后一次收尾
+        OSKAtomically(^{
+            [self poseOpacity:0 shift:0];
+            [self setRestFrame:[self shownFrame] strip:0];
+            [self rebuildIfNeeded];
+        });
+        OSKMotion(0.14, ^{ OSKLayerAnimate(l, @"opacity", @0, @1, 0.14, kCAMediaTimingFunctionEaseInEaseOut); }, ^{
+            if (m == self->motion) [self settle];
+        });
+    });
 }
 // 偏好从外面改了（设置 App）：大小变了就换，正显示着就淡出淡入
 - (void)reload {
@@ -416,7 +537,7 @@ static BOOL firesOnPress(const Key *k) {
     [self rescale];
     BOOL wasPad = _pad;
     [self setPad:NO];                               // 选大小 = 要全键盘（显示中的数字小键盘会淡出淡入换过去）
-    if (!_open) [self setOpen:YES animated:YES];
+    if (!_open) [self user:YES];
     else if (!wasPad) [self fade];
     [self changed];
 }
@@ -427,83 +548,285 @@ static BOOL firesOnPress(const Key *k) {
     [self cancelTouch];
     [self consumeModifiers];
     _pad = p;
-    if (_open) [self fade];
-    else [self setNeedsDisplay:YES];
+    if (_open) [self fade];                         // 收起时不用管：显示时按新样子铺
     [self changed];
 }
+// 弹出：从停靠位置稍低处滑上来、淡入；收起反过来。途中又切换就从屏幕上现在的位置和透明度接着走，不跳也不闪。
+// 系统打开"减弱动态效果"时只淡入淡出。anim 为 NO：立刻到位（熄屏时不留半截动画）
 - (void)setOpen:(BOOL)o animated:(BOOL)anim {
-    if (o == _open) {
-        if (o) [self.window orderFrontRegardless];
+    NSWindow *w = self.window;
+    if (o == _open && (anim || !animating)) {
+        if (o) [w orderFrontRegardless];
         return;
     }
-    [self cancelTouch];
-    _open = o;
-    NSRect target = [self shownFrame], low = NSOffsetRect(target, 0, -36);
-    CGFloat d = anim && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 0.2 : 0;
-    if (o) {
-        self.window.alphaValue = 0;
-        [self.window setFrame:low display:YES];
-        [self setNeedsDisplay:YES];
-        [self.window orderFrontRegardless];
+    BOOL still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    BOOL changing = o != _open;
+    if (changing) {
+        [self cancelTouch];
+        if (!o) [self consumeModifiers];            // 只管一个键的修饰键不留到下次打开
+        _open = o;
     }
-    [self changed];                                 // 先发区域：浮动按钮马上让位，插件马上认键盘
+    int m = ++motion;                               // 先作废旧动画的收尾，再动窗口
     animating = YES;
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
-        c.duration = d;
-        c.timingFunction = [CAMediaTimingFunction functionWithName:o ? kCAMediaTimingFunctionEaseOut
-                                                                     : kCAMediaTimingFunctionEaseIn];
-        self.window.animator.alphaValue = o ? 1 : 0;
-        [self.window.animator setFrame:o ? target : low display:NO];
-    } completionHandler:^{
-        if (self->_open != o) return;               // 动画没完又切换了：由后一次收尾
-        self->animating = NO;
-        if (o) [self.window setFrame:[self shownFrame] display:YES];   // 动画途中换过样子（数字/全键盘）
-        else [self.window orderOut:nil];
-    }];
+    CGFloat slide = still || !anim ? 0 : SLIDE;
+    if (o) {
+        NSRect target = [self shownFrame];
+        // 从头出现；收起到一半又打开、位置大小都没变时，从屏幕上现在的样子接着走
+        BOOL fresh = !w.isVisible || !NSEqualRects([self restFrame], target);
+        OSKAtomically(^{
+            if (fresh) [self poseOpacity:0 shift:-slide];
+            [self setRestFrame:target strip:fresh ? slide : MAX(slide, self->strip)];
+            [self rebuildIfNeeded];
+        });
+        [self applyOpaque];
+        [w orderFrontRegardless];
+    } else {
+        // 从窗口现在的样子往下走：换样子的淡出途中收起时，停靠位置的大小已经变了，按它走要重铺
+        [self applyOpaque];
+        OSKAtomically(^{ [self setRestFrame:[self restFrame] strip:MAX(slide, self->strip)]; });
+    }
+    if (changing) [self changed];                   // 先发区域：浮动按钮马上让位，插件马上认键盘
+    if (m != motion) return;                        // 发区域时又切换了
+    if (!anim) {
+        if (o) [self settle];
+        else [self vanish];
+        return;
+    }
+    NSTimeInterval seconds = still ? 0.15 : o ? 0.28 : 0.2;
+    CAMediaTimingFunctionName curve = o ? kCAMediaTimingFunctionEaseOut : kCAMediaTimingFunctionEaseIn;
+    CALayer *l = stage;
+    NSString *shift_ = @"transform.translation.y";
+    OSKMotion(seconds, ^{
+        OSKLayerAnimate(l, @"opacity", OSKLayerNow(l, @"opacity"), o ? @1 : @0, seconds, curve);
+        OSKLayerAnimate(l, shift_, OSKLayerNow(l, shift_), @(o ? 0 : -slide), seconds, curve);
+    }, ^{
+        if (m != self->motion) return;              // 动画没完又切换了：由后一次收尾
+        if (o) [self settle];
+        else [self vanish];
+    });
 }
 // 菜单栏、浮动按钮：开关键盘。输密码的场合按偏好弹出数字小键盘或全键盘
+- (void)user:(BOOL)open { if (self.onUser) self.onUser(open); }
 - (void)toggle {
     if (!_open && self.passwordEntry) [self setPad:OSKPasswordPad()];
-    [self setOpen:!_open animated:YES];
+    [self user:!_open];
 }
 // 收起键：输密码、偏好数字小键盘时，全键盘先回到数字小键盘；其余情况收起
 - (void)dismiss {
     if (!_pad && self.passwordEntry && OSKPasswordPad()) [self setPad:YES];
-    else [self setOpen:NO animated:YES];
+    else [self user:NO];
 }
 - (void)raise { if (_open && !animating) [self.window orderFrontRegardless]; }
 
-// ---- 几何 ----
-- (CGFloat)unit { return (self.bounds.size.width - 2 * PAD) / 15.0; }
-- (CGFloat)rowHeight { return _pad ? (self.bounds.size.height - 2 * PAD) / 4.0 : (self.bounds.size.height - BAR - PAD) / 5.0; }
-// 每个键占的整格（含缝）：点击按整格算，缝里也不落空
-- (void)eachKey:(void (^)(const Key *k, NSRect cell, BOOL *stop))f {
-    BOOL stop = NO;
-    CGFloat rh = [self rowHeight];
-    if (_pad) {
-        CGFloat u = (self.bounds.size.width - 2 * PAD) / 4.0;
-        for (int i = 0; i < N(PADKEYS) && !stop; i++) {
+// ---- 几何（左上角原点；图层和窗口坐标是左下角原点，出入口处换算）----
+- (NSRect)hideRect { return NSMakeRect(builtSize.width - ICON_W - 4, 0, ICON_W, BAR); }
+- (NSRect)sizeRect { return NSOffsetRect([self hideRect], -ICON_W, 0); }
+- (NSPoint)pointOf:(NSEvent *)e {
+    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
+    CGFloat shifted = animating ? [OSKLayerNow(stage, @"transform.translation.y") doubleValue] : 0;     // 滑动途中：看到什么点到什么
+    return NSMakePoint(p.x, self.bounds.size.height - p.y + shifted);
+}
+// 换成图层坐标，四边对齐到像素：键宽不是整数点，不对齐的话键边和字都发虚
+- (CGRect)layerRect:(NSRect)r {
+    CGFloat s = builtScale, x0 = round(NSMinX(r) * s) / s, x1 = round(NSMaxX(r) * s) / s;
+    CGFloat y0 = round((builtSize.height - NSMaxY(r)) * s) / s, y1 = round((builtSize.height - NSMinY(r)) * s) / s;
+    return CGRectMake(x0, y0, x1 - x0, y1 - y0);
+}
+- (void)addKey:(const Key *)k cell:(NSRect)cell {
+    if (count == MAX_KEYS) return;
+    keys[count] = k;
+    cells[count++] = cell;
+}
+- (void)layOutCells {
+    count = 0;
+    CGFloat w = builtSize.width - 2 * PAD;
+    if (builtPad) {
+        CGFloat u = w / 4, rh = (builtSize.height - 2 * PAD) / 4;
+        for (int i = 0; i < N(PADKEYS); i++) {
             const PadKey *p = &PADKEYS[i];
-            f(&p->k, NSMakeRect(PAD + p->col * u, PAD + p->row * rh, u, p->rows * rh), &stop);
+            [self addKey:&p->k cell:NSMakeRect(PAD + p->col * u, PAD + p->row * rh, u, p->rows * rh)];
         }
         return;
     }
-    CGFloat u = [self unit];
-    for (int r = 0; r < 5 && !stop; r++) {
+    CGFloat u = w / 15, rh = (builtSize.height - BAR - PAD) / 5;
+    for (int r = 0; r < 5; r++) {
         CGFloat x = PAD;
-        for (int i = 0; i < COUNTS[r] && !stop; i++) {
-            f(&ROWS[r][i], NSMakeRect(x, BAR + r * rh, ROWS[r][i].w * u, rh), &stop);
+        for (int i = 0; i < COUNTS[r]; i++) {
+            [self addKey:&ROWS[r][i] cell:NSMakeRect(x, BAR + r * rh, ROWS[r][i].w * u, rh)];
             x += ROWS[r][i].w * u;
         }
     }
 }
-- (NSRect)hideRect { return NSMakeRect(self.bounds.size.width - ICON_W - 4, 0, ICON_W, BAR); }
-- (NSRect)sizeRect { return NSOffsetRect([self hideRect], -ICON_W, 0); }
+
+// ---- 位图（标签、键帽）----
+- (id)imageOfSize:(NSSize)z draw:(void (^)(void))draw {
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(NULL, (size_t)MAX(1, ceil(z.width * builtScale)),
+                                           (size_t)MAX(1, ceil(z.height * builtScale)), 8, 0, space,
+                                           (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host);
+    CGColorSpaceRelease(space);
+    if (!c) return nil;
+    CGContextScaleCTM(c, builtScale, builtScale);
+    CGContextSetShouldSmoothFonts(c, false);        // 透明底上只能用灰度抗锯齿
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:c flipped:NO];
+    draw();
+    [NSGraphicsContext restoreGraphicsState];
+    id image = CFBridgingRelease(CGBitmapContextCreateImage(c));
+    CGContextRelease(c);
+    return image;
+}
+- (NSColor *)ink:(CGFloat)a { return [NSColor colorWithWhite:builtDark ? 1 : 0 alpha:a]; }
+- (NSDictionary *)font:(CGFloat)size alpha:(CGFloat)a {
+    return @{NSFontAttributeName: [NSFont systemFontOfSize:size], NSForegroundColorAttributeName: [self ink:a]};
+}
+- (id)label:(NSString *)key make:(id (^)(void))make {
+    id image = labels[key];
+    if (image) return image;
+    if (labels.count >= LABEL_CACHE_MAX) [labels removeAllObjects];     // 正在用的由图层持有，不受影响
+    image = make();
+    if (image) labels[key] = image;
+    return image;
+}
+- (id)text:(NSString *)s size:(CGFloat)size alpha:(CGFloat)a {
+    if (!s.length) return nil;
+    return [self label:[NSString stringWithFormat:@"t%.1f/%.2f/%@", size, a, s] make:^id {
+        NSDictionary *f = [self font:size alpha:a];
+        return [self imageOfSize:[s sizeWithAttributes:f] draw:^{ [s drawAtPoint:NSZeroPoint withAttributes:f]; }];
+    }];
+}
+// 符号键像实体键盘一样标两行：上档字符在上。高就是键高，两行各自居中在 23%、68% 处
+- (id)text:(NSString *)s under:(NSString *)up size:(CGFloat)size height:(CGFloat)h {
+    return [self label:[NSString stringWithFormat:@"u%@\n%@", s, up] make:^id {
+        NSDictionary *f = [self font:size * 0.86 alpha:1], *g = [self font:MAX(size * 0.58, 9) alpha:0.6];
+        NSSize a = [s sizeWithAttributes:f], b = [up sizeWithAttributes:g];
+        CGFloat w = MAX(a.width, b.width);
+        return [self imageOfSize:NSMakeSize(w, h) draw:^{
+            [up drawAtPoint:NSMakePoint((w - b.width) / 2, h * 0.77 - b.height / 2) withAttributes:g];
+            [s drawAtPoint:NSMakePoint((w - a.width) / 2, h * 0.32 - a.height / 2) withAttributes:f];
+        }];
+    }];
+}
+- (id)symbol:(NSString *)name size:(CGFloat)size color:(NSColor *)color tag:(NSString *)tag {
+    return [self label:[NSString stringWithFormat:@"s%.1f/%@/%@", size, tag, name] make:^id {
+        NSImageSymbolConfiguration *c = [[NSImageSymbolConfiguration configurationWithPointSize:size
+                                                                                         weight:NSFontWeightRegular]
+            configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[color]]];
+        NSImage *i = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] imageWithSymbolConfiguration:c];
+        if (!i) return nil;
+        return [self imageOfSize:i.size draw:^{
+            [i drawInRect:NSMakeRect(0, 0, i.size.width, i.size.height)];
+        }];
+    }];
+}
+// 键帽 14×16 点：圆角 6，下沿 1 点细影；横竖中间 2 点拉伸（contentsCenter）。iPadOS 键盘的配色
+- (void)makeCaps {
+    NSColor *fills[CAP_COUNT] = {
+        [CAP_KEY] = builtDark ? [NSColor colorWithWhite:0.42 alpha:1] : NSColor.whiteColor,
+        [CAP_FN] = builtDark ? [NSColor colorWithWhite:0.27 alpha:1]
+                             : [NSColor colorWithRed:0.67 green:0.69 blue:0.74 alpha:1],
+        [CAP_ON] = NSColor.whiteColor,
+    };
+    NSColor *shade = [NSColor colorWithWhite:0 alpha:builtDark ? 0.45 : 0.28];
+    for (int i = 0; i < CAP_COUNT; i++) {
+        NSColor *fill = fills[i];
+        capImages[i] = [self imageOfSize:NSMakeSize(14, 16) draw:^{
+            [shade setFill];
+            [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, 14, 15) xRadius:6 yRadius:6] fill];
+            [fill setFill];
+            [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 1, 14, 15) xRadius:6 yRadius:6] fill];
+        }];
+    }
+}
+
+// ---- 图层 ----
+- (CALayer *)addLayer {
+    CALayer *l = [CALayer layer];
+    l.contentsScale = builtScale;
+    [stage addSublayer:l];
+    return l;
+}
+// 放一张标签：按位图大小居中在 cell 里，对齐到像素
+- (void)put:(id)image on:(CALayer *)l in:(NSRect)cell {
+    if (l.contents == image) return;
+    l.contents = image;
+    if (!image) return;
+    CGFloat s = builtScale, w = CGImageGetWidth((__bridge CGImageRef)image) / s,
+            h = CGImageGetHeight((__bridge CGImageRef)image) / s;
+    l.frame = CGRectMake(round((NSMidX(cell) - w / 2) * s) / s,
+                         round((builtSize.height - NSMidY(cell) - h / 2) * s) / s, w, h);
+}
+- (BOOL)systemDark {
+    return [[self.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
+        isEqual:NSAppearanceNameDarkAqua];
+}
+// 样子、大小、像素倍数、深浅外观变了才重铺。收起时不铺，显示时再说
+- (void)rebuildIfNeeded {
+    CGFloat s = self.window.backingScaleFactor ?: 2;
+    BOOL dark = [self systemDark];
+    NSSize z = NSMakeSize(self.bounds.size.width, self.bounds.size.height - strip);
+    if (!_open || (count && builtPad == _pad && builtDark == dark && builtScale == s && NSEqualSizes(builtSize, z))) return;
+    [self cancelTouch];                             // 手指下的键要换地方了
+    builtPad = _pad, builtDark = dark, builtScale = s, builtSize = z;
+    [labels removeAllObjects];                      // 字号、颜色都变了
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    CALayer *root = stage;
+    root.sublayers = nil;
+    root.contentsScale = s;
+    [self placeStage];
+    // 底色不透明：下面的内容不用透过来混合
+    BOOL square = !_pad && self.scale == 2;
+    root.cornerRadius = square ? 0 : 14;
+    root.backgroundColor = (dark ? [NSColor colorWithWhite:0.13 alpha:1]
+                                 : [NSColor colorWithRed:0.82 green:0.83 blue:0.86 alpha:1]).CGColor;
+    root.borderWidth = 1 / s;                       // 代替窗口阴影，和后面的窗口分开
+    root.borderColor = [self ink:0.18].CGColor;
+    [self applyOpaque];
+    [self makeCaps];
+    [self layOutCells];
+    for (int i = 0; i < count; i++) {
+        CALayer *l = capLayers[i] = [self addLayer];
+        l.contentsCenter = CGRectMake(6.0 / 14, 7.0 / 16, 2.0 / 14, 2.0 / 16);
+        CGRect r = [self layerRect:NSInsetRect(cells[i], GAP, GAP)];
+        r.origin.y -= 1, r.size.height += 1;        // 下沿的细影
+        l.frame = r;
+    }
+    flash = [self addLayer];                        // 在键帽之上、标签之下：高亮不盖字
+    flash.backgroundColor = [NSColor colorWithWhite:0.5 alpha:0.6].CGColor;
+    flash.cornerRadius = 6;
+    flash.opacity = 0;
+    for (int i = 0; i < count; i++) labelLayers[i] = [self addLayer];
+    if (!_pad) {
+        CALayer *grip = [self addLayer];            // 拖动条
+        grip.backgroundColor = [self ink:0.3].CGColor;
+        grip.cornerRadius = 2;
+        grip.frame = [self layerRect:NSMakeRect(z.width / 2 - 22, BAR / 2 - 2, 44, 4)];
+        [self put:[self symbol:@"textformat.size" size:14 color:[self ink:0.7] tag:@"bar"] on:[self addLayer]
+               in:[self sizeRect]];
+        [self put:[self symbol:@"keyboard.chevron.compact.down" size:15 color:[self ink:0.7] tag:@"bar"]
+               on:[self addLayer] in:[self hideRect]];
+    }
+    [self refresh:YES];
+    [CATransaction commit];
+}
+- (void)setFrameSize:(NSSize)z {
+    [super setFrameSize:z];
+    [self rebuildIfNeeded];
+    [self placeStage];
+}
+- (void)viewDidChangeBackingProperties {            // 换到别的倍数的屏幕
+    [super viewDidChangeBackingProperties];
+    [self rebuildIfNeeded];
+}
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    [self rebuildIfNeeded];
+}
 
 // ---- 标签 ----
 - (UInt32)mods { return (shift ? shiftKey : 0) | (caps ? alphaLock : 0) | (opt ? optionKey : 0); }
 - (BOOL)isLetter:(const Key *)k {
-    if (k->n) return NO;
     NSString *c = charFor(k, 0);
     return c.length == 1 && [NSCharacterSet.letterCharacterSet characterIsMember:[c characterAtIndex:0]] &&
            [c.uppercaseString isEqual:charFor(k, shiftKey)];
@@ -514,90 +837,36 @@ static BOOL firesOnPress(const Key *k) {
     case K_OPT: return opt; case K_CMD: return cmd; default: return NO;
     }
 }
-// iPadOS 键盘的配色，随系统深浅外观
-- (BOOL)dark {
-    return [[self.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
-        isEqual:NSAppearanceNameDarkAqua];
-}
-- (NSColor *)ink:(CGFloat)a { return [NSColor colorWithWhite:[self dark] ? 1 : 0 alpha:a]; }
-- (void)viewDidChangeEffectiveAppearance { [self setNeedsDisplay:YES]; }
-- (void)text:(NSString *)s in:(NSRect)r size:(CGFloat)size alpha:(CGFloat)w {
-    NSMutableParagraphStyle *p = [NSMutableParagraphStyle new];
-    p.alignment = NSTextAlignmentCenter;
-    NSDictionary *a = @{NSFontAttributeName: [NSFont systemFontOfSize:size], NSParagraphStyleAttributeName: p,
-                        NSForegroundColorAttributeName: [self ink:w]};
-    CGFloat h = [s sizeWithAttributes:a].height;
-    [s drawInRect:NSMakeRect(r.origin.x, r.origin.y + (r.size.height - h) / 2, r.size.width, h) withAttributes:a];
-}
-- (void)symbol:(NSString *)name in:(NSRect)r size:(CGFloat)size color:(NSColor *)color {
-    NSImageSymbolConfiguration *c = [[NSImageSymbolConfiguration configurationWithPointSize:size weight:NSFontWeightRegular]
-        configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[color]]];
-    NSImage *i = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] imageWithSymbolConfiguration:c];
-    NSSize z = i.size;
-    [i drawInRect:NSMakeRect(NSMidX(r) - z.width / 2, NSMidY(r) - z.height / 2, z.width, z.height) fromRect:NSZeroRect
-        operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
-}
-- (void)drawRect:(NSRect)dirty {
-    BOOL dark = [self dark];
-    CGFloat radius = !_pad && self.scale == 2 ? 0 : 14;
-    [(dark ? [NSColor colorWithWhite:0.13 alpha:0.97] : [NSColor colorWithRed:0.82 green:0.83 blue:0.86 alpha:0.98]) setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:radius yRadius:radius] fill];
-    if (!_pad) {
-        [[self ink:0.3] setFill];                                         // 拖动条
-        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(NSMidX(self.bounds) - 22, BAR / 2 - 1, 44, 4)
-                                         xRadius:2 yRadius:2] fill];
-        [self symbol:@"textformat.size" in:[self sizeRect] size:13 color:[self ink:0.7]];
-        [self symbol:@"keyboard.chevron.compact.down" in:[self hideRect] size:14 color:[self ink:0.7]];
+- (id)imageFor:(const Key *)k on:(BOOL)on rect:(NSRect)rect {
+    CGFloat rows = builtPad ? 4 : 5, h = (builtSize.height - (builtPad ? PAD : BAR) - PAD) / rows;
+    CGFloat big = MIN(h * 0.48, 26);                // 按一行的高算：数字小键盘的换行键占三行，字不跟着变大
+    if (k->n) {
+        NSString *n = @(k->n);
+        if (k->code == kVK_Escape) return [self text:n size:big * 0.72 alpha:1];
+        if (k->code == kVK_Space) return [self text:gSourceName size:MAX(big * 0.5, 9) alpha:0.5];
+        return [self symbol:on && k->kind <= K_CAPS ? [n stringByAppendingString:@".fill"] : n
+                       size:big * (k->code >= kVK_LeftArrow ? 0.5 : 0.74) color:on ? NSColor.blackColor : [self ink:1]
+                        tag:on ? @"on" : @""];
     }
-    NSColor *keyFill = dark ? [NSColor colorWithWhite:0.42 alpha:1] : NSColor.whiteColor;
-    NSColor *fnFill = dark ? [NSColor colorWithWhite:0.27 alpha:1] : [NSColor colorWithRed:0.67 green:0.69 blue:0.74 alpha:1];
-    NSColor *shade = [NSColor colorWithWhite:0 alpha:dark ? 0.45 : 0.28];
-    CGFloat big = MIN([self rowHeight] * 0.48, 26), small = MAX(big * 0.58, 9);
-    UInt32 mods = [self mods];
-    [self eachKey:^(const Key *k, NSRect cell, BOOL *stop) {
-        NSRect rect = NSInsetRect(cell, GAP, GAP);
-        BOOL on = [self latched:k];
-        [shade setFill];                                                  // 键下沿一条细影
-        [[NSBezierPath bezierPathWithRoundedRect:NSOffsetRect(rect, 0, 1) xRadius:6 yRadius:6] fill];
-        [(on ? NSColor.whiteColor : !k->n || k->code == kVK_Space ? keyFill : fnFill) setFill];     // 按住的修饰键变白，同 iPadOS
-        [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:6 yRadius:6] fill];
-        if (k->n) {
-            NSColor *c = on ? NSColor.blackColor : [self ink:1];
-            NSString *n = [NSString stringWithUTF8String:k->n];
-            if (k->code == kVK_Escape) [self text:n in:rect size:big * 0.72 alpha:1];
-            else if (n.length) [self symbol:on && k->kind <= K_CAPS ? [n stringByAppendingString:@".fill"] : n in:rect
-                                       size:big * (k->code >= kVK_LeftArrow ? 0.5 : 0.74) color:c];
-            return;
-        }
-        NSString *main = charFor(k, mods), *up = charFor(k, shiftKey);
-        if (self->shift || self->opt || [self isLetter:k] || !up.length || [up isEqual:main]) {
-            [self text:main in:rect size:big alpha:1];
-            return;
-        }
-        NSRect top = rect, bottom = rect;                                 // 符号键像实体键盘一样标两行：上档字符在上
-        top.size.height = rect.size.height * 0.46;
-        bottom.origin.y += rect.size.height * 0.36;
-        bottom.size.height = rect.size.height * 0.64;
-        [self text:up in:top size:small alpha:0.55];
-        [self text:main in:bottom size:big * 0.86 alpha:1];
-    }];
+    NSString *main = charFor(k, [self mods]), *up = charFor(k, shiftKey);
+    if (shift || opt || [self isLetter:k] || !up.length || [up isEqual:main]) return [self text:main size:big alpha:1];
+    return [self text:main under:up size:big height:rect.size.height];
 }
-
-// 切到下一个已启用的输入源（系统设置里加的键盘），布局数据只留当前这一份
-- (void)nextInputSource {
-    NSDictionary *q = @{(__bridge id)kTISPropertyInputSourceCategory: (__bridge id)kTISCategoryKeyboardInputSource,
-                        (__bridge id)kTISPropertyInputSourceIsSelectCapable: @YES};
-    NSArray *all = CFBridgingRelease(TISCreateInputSourceList((__bridge CFDictionaryRef)q, false));
-    TISInputSourceRef cur = TISCopyCurrentKeyboardInputSource();
-    if (cur && all.count > 1) {
-        id curID = (__bridge id)TISGetInputSourceProperty(cur, kTISPropertyInputSourceID);
-        NSUInteger at = [all indexOfObjectPassingTest:^BOOL(id o, NSUInteger i, BOOL *stop) {
-            return [(__bridge id)TISGetInputSourceProperty((__bridge TISInputSourceRef)o, kTISPropertyInputSourceID) isEqual:curID];
-        }];
-        TISSelectInputSource((__bridge TISInputSourceRef)all[at == NSNotFound ? 0 : (at + 1) % all.count]);
+// 修饰键、布局变了：只换图层的 contents。chars：字符键的标签也可能变了
+- (void)refresh:(BOOL)chars {
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    for (int i = 0; i < count; i++) {
+        const Key *k = keys[i];
+        BOOL on = [self latched:k], character = !k->n || k->code == kVK_Space;
+        id cap = capImages[on ? CAP_ON : character ? CAP_KEY : CAP_FN];     // 按住的修饰键变白，同 iPadOS
+        if (capLayers[i].contents != cap) capLayers[i].contents = cap;
+        if (chars || !character) {
+            NSRect r = NSInsetRect(cells[i], GAP, GAP);
+            [self put:[self imageFor:k on:on rect:r] on:labelLayers[i] in:r];
+        }
     }
-    if (cur) CFRelease(cur);
-    [self layoutChanged];
+    [CATransaction commit];
 }
 
 // ---- 按键 ----
@@ -606,14 +875,12 @@ static BOOL firesOnPress(const Key *k) {
 // 删除、方向键连发，字母键由系统弹出重音字符选单。删除和方向键按下就发 keyDown。修饰键、🌐、收起在按下时生效。
 // 按下高亮、按住连发要靠触摸插件在键盘区域里按下即按左键（osk_regions.m）；区域外的长按是右键，也当左键处理（兜底）
 - (const Key *)hit:(NSPoint)p rect:(NSRect *)rect {
-    __block const Key *found = NULL;
-    [self eachKey:^(const Key *k, NSRect cell, BOOL *stop) {
-        if (!NSPointInRect(p, cell)) return;
-        found = k;
-        *rect = NSInsetRect(cell, GAP, GAP);
-        *stop = YES;
-    }];
-    return found;
+    for (int i = 0; i < count; i++) {
+        if (!NSPointInRect(p, cells[i])) continue;
+        *rect = NSInsetRect(cells[i], GAP, GAP);
+        return keys[i];
+    }
+    return NULL;
 }
 - (void)post:(int)code down:(BOOL)isDown repeat:(BOOL)again {
     CGEventFlags f = 0;
@@ -622,11 +889,14 @@ static BOOL firesOnPress(const Key *k) {
     if (ctrl) f |= kCGEventFlagMaskControl;
     if (opt) f |= kCGEventFlagMaskAlternate;
     if (cmd) f |= kCGEventFlagMaskCommand;
+    // 实体键盘的方向键总带这两位，系统快捷键（⌃← ⌃→ 切空间、⌃↑ 调度中心）连这两位一起比对，只带 ⌃ 会认不出
+    if (code >= kVK_LeftArrow && code <= kVK_UpArrow) f |= kCGEventFlagMaskSecondaryFn | kCGEventFlagMaskNumericPad;
     // 不预先建 CGEventSource：开机早期建的源在会话建好后失效，再用时 SkyLight 清理旧源死锁在自己的锁上（风火轮）
     CGEventRef e = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)code, isDown);
     if (!e) return;
     CGEventSetFlags(e, f);
     if (again) CGEventSetIntegerValueField(e, kCGKeyboardEventAutorepeat, 1);
+    if (isDown && !again) OSKInputNoteKey((CGKeyCode)code, f);      // 切输入法时要知道是不是正在组字
     CGEventPost(kCGHIDEventTap, e);
     CFRelease(e);
 }
@@ -634,20 +904,21 @@ static BOOL firesOnPress(const Key *k) {
     [CATransaction begin];
     CATransaction.disableActions = YES;
     [flash removeAllAnimations];
-    flash.frame = r;
+    flash.frame = [self layerRect:r];
     flash.opacity = 1;
     [CATransaction commit];
 }
 - (void)flashOut {
+    if (flash.opacity == 0) return;                 // 修饰键不闪：变白就是反馈
     CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
     a.fromValue = @1;
     a.toValue = @0;
-    a.duration = 0.22;
+    a.duration = 0.15;
     [CATransaction begin];
     CATransaction.disableActions = YES;
     flash.opacity = 0;
-    [CATransaction commit];
     [flash addAnimation:a forKey:@"fade"];
+    [CATransaction commit];
 }
 - (void)arm:(NSTimeInterval)after {
     [repeat invalidate];
@@ -660,8 +931,9 @@ static BOOL firesOnPress(const Key *k) {
 // 修饰键只管下一个键；大写锁定一直保持
 - (void)consumeModifiers {
     if (!(shift || ctrl || opt || cmd)) return;
+    BOOL chars = shift || opt;
     shift = ctrl = opt = cmd = NO;
-    [self setNeedsDisplay:YES];
+    [self refresh:chars];
 }
 // 转成按下：发 keyDown，next 秒后开始连发（带 ⌘、⌃ 的组合键不连发，但定时器照样跑，用来发现丢了的松开）
 - (void)holdDown:(NSTimeInterval)next {
@@ -679,7 +951,8 @@ static BOOL firesOnPress(const Key *k) {
     repeat = nil;
     if (!tracking || !down) return;
     BOOL pressed = (NSEvent.pressedMouseButtons & 3) != 0;
-    if (!held) {
+    BOOL character = down->kind == K_CHAR;
+    if (character && !held) {
         if (!pressed) [self finishTouch];
         else [self holdDown:REPEAT_INTERVAL];       // 按住不动：转成按下，马上开始重复（重音选单要靠重复事件）
         return;
@@ -688,10 +961,10 @@ static BOOL firesOnPress(const Key *k) {
         [self cancelTouch];
         return;
     }
-    if (!(cmd || ctrl)) [self post:heldCode down:YES repeat:YES];
-    [self arm:REPEAT_INTERVAL];
+    if (character && !(cmd || ctrl)) [self post:heldCode down:YES repeat:YES];
+    [self arm:character ? REPEAT_INTERVAL : REPEAT_DELAY];      // 修饰键、🌐 只为发现丢了的松开，把高亮收掉
 }
-// 抬起：已按下的发 keyUp；还没按下的发一次完整的按键
+// 抬起：已按下的发 keyUp；还没按下的发一次完整的按键。修饰键、🌐 按下时已经生效，只收高亮
 - (void)finishTouch {
     tracking = viaRight = NO;
     [self disarm];
@@ -700,10 +973,11 @@ static BOOL firesOnPress(const Key *k) {
     down = NULL;
     held = NO;
     if (!k) return;
+    [self flashOut];
+    if (k->kind != K_CHAR) return;
     int code = wasHeld ? heldCode : keyCode(k);
     if (!wasHeld) [self post:code down:YES repeat:NO];
     [self post:code down:NO repeat:NO];
-    [self flashOut];
     [self consumeModifiers];
 }
 // 作废：已经发了 keyDown 的必须配一个 keyUp，没按下的什么也不发
@@ -720,46 +994,73 @@ static BOOL firesOnPress(const Key *k) {
     held = tracking = viaRight = NO;
 }
 - (void)releaseKeys { [self cancelTouch]; }
+// 按下就生效的（修饰键、🌐、大小、收起、全键盘）一次点按不能算两次：手指接触面抖动、或一根手指被认成两个触点时，
+// 插件会在同一处紧接着松开再按下（press_rollover）；兜底的右键也可能跟在左键后面。只看事件自带的时间，主线程卡顿
+// 不影响判断；手指真的连点两下，中间抬起的时间比 BOUNCE 长，照算两次。字符键不管，免得吞掉很快的连击
+- (BOOL)bounced:(NSEvent *)e at:(NSPoint)p {
+    if (liftedAt < 0) return NO;
+    NSTimeInterval gap = e.timestamp - liftedAt;
+    if (e.type == NSEventTypeRightMouseDown) return gap < RIGHT_BOUNCE;
+    return gap < BOUNCE && hypot(p.x - liftedPoint.x, p.y - liftedPoint.y) < BOUNCE_RADIUS;
+}
+- (void)lifted:(NSEvent *)e {
+    liftedAt = e.timestamp;
+    liftedPoint = [self pointOf:e];
+}
 - (void)mouseDown:(NSEvent *)e {
-    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
+    NSPoint p = [self pointOf:e];
     [self cancelTouch];                             // 上一次触摸没收到抬起（不该发生）：先收尾
     if (!_open) return;
-    if (!_pad && p.y < BAR) {
-        if (NSPointInRect(p, [self hideRect])) [self dismiss];
-        else if (NSPointInRect(p, [self sizeRect])) [self applyScale:(self.scale + 1) % 3];
-        else if (e.type == NSEventTypeLeftMouseDown) [self.window performWindowDragWithEvent:e];
+    if (!builtPad && p.y < BAR) {
+        BOOL hide = NSPointInRect(p, [self hideRect]), size = NSPointInRect(p, [self sizeRect]);
+        if (hide || size) {
+            if ([self bounced:e at:p]) return;
+            if (hide) [self dismiss];
+            else [self applyScale:(self.scale + 1) % 3];
+        } else if (e.type == NSEventTypeLeftMouseDown && !animating) {  // 动画收尾要摆窗口，途中拖会打架
+            [self.window performWindowDragWithEvent:e];
+        }
         return;
     }
     NSRect r;
     const Key *k = [self hit:p rect:&r];
-    if (!k) return;
+    if (!k || (k->kind != K_CHAR && [self bounced:e at:p])) return;
+    if (k->kind == K_HIDE) { [self dismiss]; return; }
+    if (k->kind == K_FULL) { [self setPad:NO]; return; }
+    tracking = YES;
+    down = k;
+    heldSince = NSProcessInfo.processInfo.systemUptime;
+    if (k->kind == K_CHAR) {
+        [self flashIn:r];
+        if (firesOnPress(k)) [self holdDown:REPEAT_DELAY];
+        else [self arm:REPEAT_DELAY];
+        return;
+    }
+    [self arm:REPEAT_DELAY];
     switch (k->kind) {
     case K_SHIFT: shift = !shift; break;
     case K_CAPS: caps = !caps; break;
     case K_CTRL: ctrl = !ctrl; break;
     case K_OPT: opt = !opt; break;
     case K_CMD: cmd = !cmd; break;
-    case K_GLOBE: [self nextInputSource]; break;
-    case K_HIDE: [self dismiss]; return;
-    case K_FULL: [self setPad:NO]; return;
-    default:
-        tracking = YES;
-        down = k;
-        [self flashIn:r];
-        if (firesOnPress(k)) [self holdDown:REPEAT_DELAY];
-        else [self arm:REPEAT_DELAY];
+    case K_GLOBE: {
+        [self flashIn:r];                           // 先亮：切换要等系统，手指马上有反馈
+        __weak Board *weakSelf = self;
+        OSKInputNext(^{ [weakSelf layoutChanged]; });
         return;
     }
-    [self setNeedsDisplay:YES];
+    default: break;
+    }
+    [self refresh:k->kind == K_SHIFT || k->kind == K_CAPS || k->kind == K_OPT];
 }
 - (void)mouseDragged:(NSEvent *)e {
     if (!tracking) return;
-    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    if (!NSPointInRect(p, self.bounds)) {           // 滑出键盘：这次触摸作废
+    NSPoint p = [self pointOf:e];
+    if (!NSPointInRect(p, (NSRect){NSZeroPoint, builtSize})) {      // 滑出键盘：这次触摸作废
         [self cancelTouch];
         return;
     }
-    if (held) return;                               // 已经按下的键不跟着滑
+    if (held || (down && down->kind != K_CHAR)) return;     // 已经按下的键、已经生效的修饰键不跟着滑
     NSRect r;
     const Key *k = [self hit:p rect:&r];
     if (k && k->kind != K_CHAR) k = NULL;           // 滑到修饰键等上面：不高亮，抬起时什么也不发
@@ -774,6 +1075,7 @@ static BOOL firesOnPress(const Key *k) {
     [self arm:REPEAT_DELAY];                        // 换了键：重新计按住的时间
 }
 - (void)mouseUp:(NSEvent *)e {
+    [self lifted:e];
     if (tracking && !viaRight) [self finishTouch];
 }
 // 右键当左键用（兜底：插件没拿到区域、或在区域外长按时出的是右键单击，按下、抬起一起到）
@@ -786,6 +1088,7 @@ static BOOL firesOnPress(const Key *k) {
     if (viaRight) [self mouseDragged:e];
 }
 - (void)rightMouseUp:(NSEvent *)e {
+    [self lifted:e];
     if (!tracking || !viaRight) return;
     viaRight = NO;
     [self finishTouch];
@@ -794,8 +1097,7 @@ static BOOL firesOnPress(const Key *k) {
 
 // ---- 锁屏 ----
 // 手动锁屏：loginwindow 锁屏/解锁时发分布式通知 com.apple.screenIsLocked / screenIsUnlocked（日志里的
-// "Sending com.apple.screenIsLocked"）。会话字典的 CGSSessionScreenIsLocked 只在锁着时才有，
-// 启动时看它一次：锁屏期间本程序被重新拉起时，通知早就发过了，不看的话锁屏上没有键盘可用（上机遇到过）
+// "Sending com.apple.screenIsLocked"）。会话字典的 CGSSessionScreenIsLocked 见 lockedAtLaunch
 // 手动锁屏时 loginwindow 把锁屏窗口放在自己的无管理空间（绝对层级 kSLSSpaceAbsoluteLevelScreenLock=300），
 // WindowServer 此时只显示锁屏空间及更高层空间里的窗口，光把窗口层级调高没用（实测：加窗口标签、改窗口层级都不显示）。
 // 键盘窗口要放进自己建的 300 级无管理空间并显示（LoginUIKit 的 LUIUnmanagedSpaceManager 也是这么做；上机实测可见）。
@@ -860,45 +1162,305 @@ static BOOL onConsole(void) {
     return session != NULL;
 }
 
-static BOOL lockedAtLaunch(void) {
-    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
-    return [session[@"CGSSessionScreenIsLocked"] boolValue];
+// ---- 用户在不在操作 ----
+// PowerChime 决定要不要画充电提示、loginwindow 决定要不要建锁屏界面，看的都是它（见 osk_visibility.m）。
+// IOKit 导出但没有公开头文件，dlsym 取；取不到时按"亮屏一会儿之后算有人"处理（见 waitTimer）
+static bool (*gUserIsActive)(void);
+static BOOL watchUser(void (^changed)(BOOL active)) {
+    void *(*schedule)(dispatch_queue_t, void (^)(bool)) =
+        (void *(*)(dispatch_queue_t, void (^)(bool)))dlsym(RTLD_DEFAULT, "IOPMScheduleUserActiveChangedNotification");
+    gUserIsActive = (bool (*)(void))dlsym(RTLD_DEFAULT, "IOPMUserIsActive");
+    return schedule && gUserIsActive && schedule(dispatch_get_main_queue(), ^(bool active) { changed(active); });
 }
 
-// ---- 主控：显示状态、锁屏、启动按钮 ----
+// ---- 现在锁着没有 ----
+// loginwindow 除了发通知，还把锁屏状态写进 Darwin 通知的状态值（-[SessionAgentNotificationCenter
+// setNotifySharedSpace:key:toValue:]，1 / 0），后启动的进程也读得到。它说的是在控制台上的那个会话。
+// 返回 -1 = 读不到
+static int consoleState(const char *name) {
+    int token;
+    uint64_t value = 0;
+    if (notify_register_check(name, &token) != NOTIFY_STATUS_OK) return -1;
+    uint32_t r = notify_get_state(token, &value);
+    notify_cancel(token);
+    return r == NOTIFY_STATUS_OK ? value != 0 : -1;
+}
+static int screenLockedNow(void) { return consoleState("com.apple.sessionagent.screenIsLocked"); }
+// 启动时锁着没有：会话字典的 CGSSessionScreenIsLocked 只在锁着时才有（上游 #85 上机的结论，早先的实测记录是没有这个键），
+// 所以再看 loginwindow 的状态值，两个信号有一个说锁着就算
+static BOOL sessionOnConsole(void) {                // 快速用户切换后，后台会话不算
+    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    return [session[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue];
+}
+static BOOL lockedAtLaunch(void) {
+    if (!sessionOnConsole()) return NO;             // 状态值说的是控制台上的会话
+    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    return screenLockedNow() == 1 || [session[@"CGSSessionScreenIsLocked"] boolValue];
+}
+static int lockUIShownNow(void) { return consoleState("com.apple.sessionagent.screenLockUIIsShowing"); }
+
+// ---- 主控：把系统通知变成状态机的事件，按结果显示、收起 ----
+#define SETTLE_SECURE 0.35      // 秒：锁屏/登录界面自己还在淡入，等它显现再出键盘
+#define SETTLE 0.15             // 秒：其余场合，等亮屏、解锁的切换过去
+#define UI_TIMEOUT 6.0          // 秒：有人在操作却等不到"界面已显示"的通知，最多等这么久（A8X 上建锁屏界面可能要几秒）
+#define UI_TIMEOUT_LOGIN 4.0    // 登录窗口建得慢一些；也可能我们起来时它早显示过了
+#define USER_TIMEOUT 30.0       // 秒：亮屏后没人操作，过这么久再查一次（漏了通知时补上）
+#define USER_TIMEOUT_BLIND 5.0  // 取不到"用户在操作"的信号时：充电提示约 4 秒，过后就当有人
+#define KEEP_FRONT 2.0          // 秒：登录窗口、设置助理期间隔这么久提到最前一次
+
 @interface Controller : NSObject
 @end
 @implementation Controller {
-    BOOL _kiosk, _login, _locked, _shownBeforeLock, _lastOpen;
+    OSKVis _vis;
+    OSKVisPhase _phase;
+    BOOL _started, _revealed;   // _revealed：Show 阶段的等待也过了，键盘和按钮可以在屏幕上
+    BOOL _locked, _shielded;    // 已经按这个状态设好了窗口（状态机里的可能刚变）
+    BOOL _hasUserSignal, _heardUser;    // _heardUser：信号来过。之前 gUserIsActive 只是没初始化的缓存，说"没人"不能信
+    NSTimer *_wait, *_keepFront;
+    id _touchMonitor;
+    dispatch_source_t _setupWatch;
     NSPanel *_panel;
     Board *_board;
     OSKLauncher *_launcher;
 }
-// kiosk：登录窗口、设置助理，键盘默认显示、用屏蔽层；menuBar：有菜单栏按钮
-- (instancetype)initKiosk:(BOOL)kiosk login:(BOOL)login menuBar:(BOOL)menuBar {
+// setup：设置助理阶段；menuBar：普通用户的会话，有菜单栏按钮
+- (instancetype)initLogin:(BOOL)login setup:(BOOL)setup menuBar:(BOOL)menuBar {
     if ((self = [super init])) {
-        _kiosk = kiosk;
-        _login = login;
         _panel = OSKMakePanel();
-        _panel.hasShadow = YES;
+        _panel.hasShadow = NO;          // 阴影是面板外一大圈半透明混合；用一像素描边代替（见 rebuildIfNeeded）
         _board = [[Board alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
         _panel.contentView = _board;
         _board.passwordEntry = login;
-        if (login && OSKPasswordPad()) [_board setPad:YES];
+        if (login) [_board setPad:OSKPasswordPad()];
+        _shielded = login || setup;
         __weak Controller *weakSelf = self;
         __weak Board *weakBoard = _board;
         _launcher = [[OSKLauncher alloc] initWithMenuBar:menuBar action:^{ [weakBoard toggle]; }
                                                     menu:^NSMenu *{ return [weakSelf scaleMenu]; }];
         _launcher.onShowWhileLocked = ^(NSWindow *window) { raiseOverLockScreen(window); };
         _board.onChange = ^{ [weakSelf boardChanged]; };
+        _board.onUser = ^(BOOL open) { [weakSelf userOpened:open]; };
         [NSNotificationCenter.defaultCenter addObserver:_board selector:@selector(windowMoved:)
                                                    name:NSWindowDidMoveNotification object:_panel];
         [_board fit];
-        // 登录窗口、设置助理：一直先显示。桌面：照上次注销或关机时的样子（偏好 KeyboardVisible，默认收起）
-        if (kiosk || [OSKDefaults() boolForKey:@"KeyboardVisible"]) [_board setOpen:YES animated:NO];
-        else [self boardChanged];
+        // 登录窗口：默认要键盘。桌面：照上次注销或关机时的样子（偏好 KeyboardVisible，默认收起）。
+        // 设置助理：默认收起，等焦点
+        _vis = (OSKVis){.login = login, .setup = setup, .secureOpen = YES,
+                        .desktopOpen = [OSKDefaults() boolForKey:@"KeyboardVisible"],
+                        .awake = YES, .present = !CGDisplayIsAsleep(CGMainDisplayID())};
+        [self watchDisplayAndLock];
+        [self adoptLock];
+        if (setup) [self watchSetup:login || menuBar];
+        [self apply];
     }
     return self;
+}
+
+// ---- 事件来源 ----
+- (void)watchDisplayAndLock {
+    __weak Controller *weakSelf = self;
+    NSNotificationCenter *wc = NSWorkspace.sharedWorkspace.notificationCenter;
+    [wc addObserverForName:NSWorkspaceScreensDidSleepNotification object:nil queue:nil
+                usingBlock:^(NSNotification *n __unused) { [weakSelf on:OSKDisplayAsleep]; }];
+    [wc addObserverForName:NSWorkspaceScreensDidWakeNotification object:nil queue:nil
+                usingBlock:^(NSNotification *n __unused) { [weakSelf on:OSKDisplayAwake]; }];
+    _hasUserSignal = watchUser(^(BOOL active) { [weakSelf heardUser:active]; });
+    // 要求立即投递：NSApplication 不在前台时会挂起普通的分布式通知
+    for (NSString *name in @[@"com.apple.screenIsLocked", @"com.apple.screenIsUnlocked",
+                             @"com.apple.screenLockUIIsShown", @"com.apple.screenLockUIIsHidden",
+                             @"com.apple.SecurityAgent.consoleLogin.UIShown"])
+        [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(loginwindowNote:) name:name object:nil
+                                                suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+    if (_vis.login) {
+        int token;
+        notify_register_dispatch("com.apple.system.loginwindow.loginUIUp", &token, dispatch_get_main_queue(),
+                                 ^(int t __unused) { [weakSelf on:OSKUIShown]; });
+    }
+}
+- (void)heardUser:(BOOL)active {
+    _heardUser = YES;
+    [self on:active ? OSKUserActive : OSKUserInactive];
+}
+// 锁着的时候键盘进程崩溃重启：锁屏通知早发过了，不补上的话窗口留在桌面层，锁屏上没有键盘可用，密码也输不了
+- (void)adoptLock {
+    if (_vis.login || !lockedAtLaunch()) return;
+    BOOL present = _vis.present;
+    OSKVisStep(&_vis, OSKLocked, 0);
+    if (lockUIShownNow() == 1) OSKVisStep(&_vis, OSKUIShown, 0);
+    _vis.present = present;                         // 界面是以前显示的，不说明现在有人
+}
+- (void)loginwindowNote:(NSNotification *)n {
+    NSString *name = n.name;
+    if ([name isEqualToString:@"com.apple.screenIsLocked"]) [self on:OSKLocked];
+    else if ([name isEqualToString:@"com.apple.screenLockUIIsShown"]) {
+        if (_vis.locked || screenLockedNow() != 0) [self on:OSKUIShown];   // 解锁后才送到的不理，否则桌面被当成锁屏
+    }
+    else if ([name isEqualToString:@"com.apple.screenLockUIIsHidden"]) [self on:OSKUIHidden];
+    else if ([name isEqualToString:@"com.apple.screenIsUnlocked"]) {
+        notify_post("com.refract.unlocked");       // 告诉 kbtoken 看门狗：用户解锁了，Touch ID 锁定可以复位
+        [self on:OSKUnlocked];
+    } else if (_vis.login) [self on:OSKUIShown];    // 登录界面的通知，别的会话收到不算
+}
+// 设置助理：盯输入焦点；ends 时再盯"设置完成"的标记（目录的内容变化通知，不轮询），写下后这个会话换成桌面的行为。
+// _mbsetupuser 的会话整个就是设置助理，不用换
+- (void)watchSetup:(BOOL)ends {
+    __weak Controller *weakSelf = self;
+    if (!_vis.login) OSKFocusStart(^(NSUInteger field) { [weakSelf on:OSKFocus field:field]; });
+    int fd = ends ? open("/private/var/db", O_EVTONLY) : -1;
+    if (fd < 0) return;
+    _setupWatch = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)fd, DISPATCH_VNODE_WRITE,
+                                         dispatch_get_main_queue());
+    dispatch_source_set_event_handler(_setupWatch, ^{ [weakSelf checkSetup]; });
+    dispatch_source_set_cancel_handler(_setupWatch, ^{ close(fd); });
+    dispatch_resume(_setupWatch);
+    dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf checkSetup]; });     // 开始盯之前刚好写下的
+}
+- (void)checkSetup {
+    if (!_setupWatch || access(SETUP_DONE, F_OK) != 0) return;
+    dispatch_source_cancel(_setupWatch);
+    _setupWatch = nil;
+    OSKFocusStop();
+    [self on:OSKSetupEnded];
+}
+- (void)userOpened:(BOOL)open {
+    // 只记桌面上用户自己选的；锁屏、登录窗口、设置助理里的不算
+    if (OSKVisContext(&_vis) == OSKContextDesktop) [OSKDefaults() setBool:open forKey:@"KeyboardVisible"];
+    [self on:open ? OSKUserOpen : OSKUserClose];
+}
+
+// ---- 状态变了 ----
+- (void)on:(OSKVisEvent)event { [self on:event field:0]; }
+- (void)on:(OSKVisEvent)event field:(NSUInteger)field {
+    if (event == OSKUIShown) [self catchUp:NO];     // 可能比亮屏通知先到；屏幕真亮着才算有人
+    OSKVisStep(&_vis, event, field);
+    if (event != OSKDisplayAsleep) [self catchUp:event != OSKUserInactive];
+    [self apply];
+}
+// 漏掉的亮屏、有人操作的通知，借别的事件补上。只往"该显示"的方向补：查询结果万一不准，也不会把键盘弄没
+- (void)catchUp:(BOOL)user {
+    if (!_vis.awake && !CGDisplayIsAsleep(CGMainDisplayID())) OSKVisStep(&_vis, OSKDisplayAwake, 0);
+    if (user && _vis.awake && !_vis.present && _hasUserSignal && gUserIsActive()) OSKVisStep(&_vis, OSKUserActive, 0);
+}
+- (void)apply {
+    [self applyMode];
+    BOOL keyboard;
+    OSKVisPhase phase = OSKVisDecide(&_vis, &keyboard);
+    if (!_started || phase != _phase) {
+        _started = YES;
+        _phase = phase;
+        [self enterPhase];
+    }
+    if (_revealed) [self showKeyboard:keyboard];
+}
+- (void)enterPhase {
+    [_wait invalidate];
+    _wait = nil;
+    BOOL secure = OSKVisContext(&_vis) == OSKContextSecure;
+    if (_phase != OSKPhaseShow) [self conceal:_phase == OSKPhaseWaitUI];
+    [self watchTouches:_phase == OSKPhaseAsleep || _phase == OSKPhaseWaitUser];
+    switch (_phase) {
+    case OSKPhaseAsleep: break;                     // 熄屏：没有任何定时器
+    case OSKPhaseWaitUser: [self waitFor:_hasUserSignal && _heardUser ? USER_TIMEOUT : USER_TIMEOUT_BLIND]; break;
+    case OSKPhaseWaitUI: [self waitFor:_vis.login ? UI_TIMEOUT_LOGIN : UI_TIMEOUT]; break;
+    case OSKPhaseShow: [self waitFor:secure ? SETTLE_SECURE : SETTLE]; break;
+    }
+}
+- (void)waitFor:(NSTimeInterval)seconds {
+    __weak Controller *weakSelf = self;
+    _wait = [NSTimer timerWithTimeInterval:seconds repeats:NO block:^(NSTimer *t __unused) { [weakSelf waited]; }];
+    [NSRunLoop.mainRunLoop addTimer:_wait forMode:NSRunLoopCommonModes];
+}
+- (void)waited {
+    _wait = nil;
+    BOOL user = !_hasUserSignal || !_heardUser || gUserIsActive();
+    BOOL asleep = CGDisplayIsAsleep(CGMainDisplayID());
+    switch (_phase) {
+    case OSKPhaseAsleep: break;
+    case OSKPhaseWaitUser:                          // 信号说没人就继续藏着：loginwindow 此时也不会建锁屏界面
+        if (asleep) [self on:OSKDisplayAsleep];
+        else if (user) [self on:OSKUserActive];
+        break;
+    case OSKPhaseWaitUI:                            // 没人操作（锁着放屏保）时没有界面可等，等人来
+        if (asleep) [self on:OSKDisplayAsleep];     // 漏了熄屏通知：别在黑屏上显示
+        else [self on:user || _vis.login ? OSKUIOverdue : OSKUserInactive];
+        break;
+    case OSKPhaseShow:
+        if (asleep) [self on:OSKDisplayAsleep];     // 等的这一会儿熄屏了，通知还没到
+        else [self reveal];
+        break;
+    }
+}
+// 屏幕暗着或没人时的又一道保险：任何触摸都算有人（没有事件就没有开销）
+- (void)watchTouches:(BOOL)on {
+    if (on == (_touchMonitor != nil)) return;
+    if (!on) {
+        [NSEvent removeMonitor:_touchMonitor];
+        _touchMonitor = nil;
+        return;
+    }
+    __weak Controller *weakSelf = self;
+    _touchMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown
+                                                           handler:^(NSEvent *e __unused) {
+        [weakSelf on:OSKDisplayAwake];
+        [weakSelf on:OSKUserActive];
+    }];
+}
+- (void)reveal {
+    BOOL keyboard;
+    _revealed = YES;
+    OSKVisDecide(&_vis, &keyboard);
+    [self showKeyboard:keyboard];                   // 先键盘后按钮：键盘显示时不要按钮的场合，按钮不会先闪一下
+    [_launcher setSuppressed:NO animated:YES];
+    OSKRegionsRefresh(YES);
+    [self keepFront];
+}
+- (void)conceal:(BOOL)animated {
+    _revealed = NO;
+    [self keepFront];
+    [_launcher setSuppressed:YES animated:animated];
+    [_board setOpen:NO animated:animated];
+}
+- (void)showKeyboard:(BOOL)open {
+    if (open && !_board.open && _board.passwordEntry) [_board setPad:OSKPasswordPad()];
+    if (open != _board.open) [_board setOpen:open animated:YES];
+}
+// 登录窗口、设置助理会不断换自己的窗口：显示着的时候隔 2 秒提到最前、核对区域（两个会话交接时会互相清掉），
+// 会话没了就退出重来。桌面、锁屏和熄屏时没有这个定时器
+- (void)keepFront {
+    BOOL want = _revealed && (_vis.login || _vis.setup);
+    if (want == (_keepFront != nil)) return;
+    [_keepFront invalidate];
+    _keepFront = nil;
+    if (!want) return;
+    __weak Controller *weakSelf = self;
+    _keepFront = [NSTimer scheduledTimerWithTimeInterval:KEEP_FRONT repeats:YES block:^(NSTimer *t __unused) {
+        if (!onConsole()) exit(1);
+        [weakSelf fit];
+        [weakSelf raise];
+        OSKRegionsRefresh(YES);
+    }];
+    _keepFront.tolerance = 0.5;
+}
+// 锁屏、解锁、设置完成：窗口层级、锁屏空间、键盘样子跟着换。都在收起之后换，等 reveal 再出来
+- (void)applyMode {
+    BOOL locked = _vis.locked, shielded = _vis.login || _vis.setup || locked;
+    if (locked != _locked) {
+        _locked = locked;
+        [self conceal:locked];                      // 锁屏：跟着遮罩一起淡出；解锁：窗口要换空间，立刻收
+        _started = NO;                              // 重新走一遍等待
+        _board.passwordEntry = locked || _vis.login;
+        if (!locked) leaveLockScreen();
+        _launcher.locked = locked;
+        [_board setPad:_board.passwordEntry && OSKPasswordPad()];   // 数字小键盘不留到桌面
+        [self fit];
+    }
+    if (shielded != _shielded) {
+        _shielded = shielded;
+        OSKSetShielded(shielded);
+        _panel.level = OSKPanelLevel();
+        [_launcher applyLevel];
+    }
+    if (!_vis.setup) [self keepFront];
 }
 - (NSMenu *)scaleMenu {
     NSMenu *m = [NSMenu new];
@@ -930,10 +1492,13 @@ static BOOL lockedAtLaunch(void) {
                                                                userInfo:nil deliverImmediately:YES];
     [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:SETTINGS_APP] configuration:c completionHandler:nil];
 }
-- (void)toggle { [_board toggle]; }
+// 设置 App 的"现在显示键盘"：和点浮动按钮一样，经状态机走。通知是全局的：熄着屏、或不是控制台上的会话时不理
+- (void)toggle {
+    if (_vis.awake && !CGDisplayIsAsleep(CGMainDisplayID()) && sessionOnConsole()) [_board toggle];
+}
 - (void)reload {
     [OSKDefaults() synchronize];
-    CFPreferencesAppSynchronize(CFSTR("com.refract.osk"));
+    CFPreferencesAppSynchronize(CFSTR(OSK_DOMAIN));
     [_board reload];
     [_launcher reload];
 }
@@ -941,61 +1506,21 @@ static BOOL lockedAtLaunch(void) {
     NSRect frame = [_board regionFrame];
     OSKSetRegion(OSKRegionKeyboard, frame);
     _launcher.keyboardFrame = frame;                // 浮动按钮让开键盘（收起时回到原位）
-    _launcher.keyboardShown = _board.open;
-    if (_board.open == _lastOpen) return;
-    _lastOpen = _board.open;
-    // 记下桌面上用户自己选的状态；锁屏时的强制显示和登录窗口、设置助理阶段不算
-    if (!_kiosk && !_locked) [OSKDefaults() setBool:_board.open forKey:@"KeyboardVisible"];
+    if (_launcher.keyboardShown != _board.open) _launcher.keyboardShown = _board.open;
     if (_locked && _board.open) raiseOverLockScreen(_panel);
 }
 - (void)fit {
     [_board fit];
     [_launcher screenChanged];
 }
+- (void)screenChanged {
+    [self fit];
+    [self catchUp:YES];
+    [self apply];
+}
 - (void)raise {
     [_board raise];
     [_launcher raise];
-}
-- (void)applyLevel {
-    _panel.level = OSKPanelLevel();
-    [_launcher applyLevel];
-}
-// 锁屏：换到屏蔽层，弹出输密码的键盘（见 PasswordKeyboard）并抬到锁屏空间
-- (void)screenLocked {
-    BOOL again = _locked;           // 重复的锁屏通知：不动用户在锁屏上收起或换过的键盘
-    if (!_locked) _shownBeforeLock = _board.open;
-    _locked = YES;
-    OSKSetShielded(YES);
-    [self applyLevel];
-    _launcher.locked = YES;
-    [self fit];
-    if (again) return;
-    // 桌面上的全键盘先收掉（窗口还在用户空间），换成输密码的样子后重新显示：boardChanged 会把它抬到锁屏空间
-    [_board setOpen:NO animated:NO];
-    _board.passwordEntry = YES;
-    [_board setPad:OSKPasswordPad()];
-    [_board setOpen:YES animated:YES];
-}
-// 解锁：窗口移出锁屏空间、回到桌面层级，键盘恢复锁屏前的显示状态（锁屏时用户收起或弹出过都不算）
-- (void)screenUnlocked {
-    notify_post("com.refract.unlocked");           // 告诉 kbtoken 看门狗：用户解锁了，Touch ID 锁定可以复位
-    if (!_locked) return;
-    _locked = NO;
-    leaveLockScreen();
-    OSKSetShielded(_kiosk);
-    [self applyLevel];
-    _launcher.locked = NO;
-    // 数字小键盘不留到桌面（登录窗口会话除外，那里一直是输密码的场合）：先收起再换回全键盘，免得闪一下；
-    // 再恢复锁屏前的显示状态（设置助理期间保持当前的显示与否）
-    BOOL show = _kiosk ? _board.open : _shownBeforeLock;
-    if (!_login) {
-        [_board setOpen:NO animated:NO];
-        [_board setPad:NO];
-        _board.passwordEntry = NO;
-    }
-    [_board setOpen:show animated:NO];
-    [self raise];
-    OSKRegionsRefresh(YES);
 }
 // 退出（SIGTERM、exit）：按着的键补发 keyUp，清掉发给触摸插件的区域
 - (void)shutdown {
@@ -1026,13 +1551,14 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-        // 普通用户的桌面有菜单栏按钮；登录窗口（root）和设置助理（_mbsetupuser）没有。登录窗口和设置助理期间键盘常驻
+        // 普通用户的桌面有菜单栏按钮；登录窗口（root）和设置助理（_mbsetupuser）没有
         BOOL menuBar = !login && getuid() >= 500;
-        BOOL kiosk = !menuBar || access(SETUP_DONE, F_OK) != 0;
+        BOOL setup = (!menuBar && !login) || access(SETUP_DONE, F_OK) != 0;
         if (menuBar && menubar) seedMenuBarDefaults(kCFPreferencesCurrentUser);
-        OSKSetShielded(kiosk);          // 桌面用状态栏层，登录窗口、设置助理用屏蔽层（见 OSKPanelLevel）
+        OSKSetShielded(login || setup); // 桌面用状态栏层，登录窗口、设置助理用屏蔽层（见 OSKPanelLevel）
         OSKRegionsStart();
-        Controller *ctl = [[Controller alloc] initKiosk:kiosk login:login menuBar:menuBar];
+        OSKInputStart();
+        Controller *ctl = [[Controller alloc] initLogin:login setup:setup menuBar:menuBar];
         OSKRegionsRefresh(YES);         // 上一个实例被杀（SIGKILL）留下的区域：键盘没显示时也要清成 0
         // 退出时补发 keyUp、清区域：exit() 走 atexit；launchd 停止任务发 SIGTERM，在主线程收尾后按默认动作退出
         // （仍是被信号结束，launchd 的 KeepAlive 判断不变）
@@ -1050,48 +1576,29 @@ int main(int argc, char **argv) {
         // 开机时 agent 常比 WindowServer 配好屏幕早起来（没有屏幕、面板尺寸为 0），换分辨率、转屏后点数也会变：
         // 屏幕参数变了就重新铺
         [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification
-                                                        object:nil queue:nil usingBlock:^(NSNotification *n) {
-            [ctl fit];
+                                                        object:nil queue:nil usingBlock:^(NSNotification *n __unused) {
+            [ctl screenChanged];
             OSKRegionsRefresh(NO);      // 屏幕宽高跟上转屏后，fit 没变位置（180°）的区域也要重新判断
         }];
-        // 设置 App（或命令行）改了偏好、要开关键盘
-        int token;
-        notify_register_dispatch("com.refract.osk.config", &token, dispatch_get_main_queue(), ^(int t) { [ctl reload]; });
-        if (!login) notify_register_dispatch("com.refract.osk.toggle", &token, dispatch_get_main_queue(), ^(int t) { [ctl toggle]; });
         NSDistributedNotificationCenter *dnc = NSDistributedNotificationCenter.defaultCenter;
         [dnc addObserver:ctl selector:@selector(layoutChanged:)
                     name:(__bridge NSString *)kTISNotifySelectedKeyboardInputSourceChanged object:nil
       suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
-        [dnc addObserverForName:@"com.apple.screenIsLocked" object:nil queue:nil usingBlock:^(NSNotification *n) {
-            [ctl screenLocked];
-        }];
-        [dnc addObserverForName:@"com.apple.screenIsUnlocked" object:nil queue:nil usingBlock:^(NSNotification *n) {
-            [ctl screenUnlocked];
-        }];
-        if (!login && lockedAtLaunch()) [ctl screenLocked];
-        else if (!login) notify_post("com.refract.unlocked");   // Aqua 会话刚起来 = 刚登录
-        if (kiosk) {
-            // 登录窗口、设置助理会不断换自己的窗口，隔 0.5 秒把键盘（或浮动按钮）重新提到最前；会话没了就退出重来。
-            // 只在这两个阶段跑，桌面上没有定时器
-            __block int ticks = 0;
-            NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
-                if (!onConsole()) exit(1);
-                [ctl fit];
-                [ctl raise];
-                if (++ticks % 4 == 0) OSKRegionsRefresh(YES);    // 两个会话交接时互相清掉的区域补回来
-            }];
-            timer.tolerance = 0.1;
-        } else {
-            // 切换应用、切空间后仍保持在最前
-            NSNotificationCenter *wc = NSWorkspace.sharedWorkspace.notificationCenter;
-            for (NSNotificationName name in @[NSWorkspaceDidActivateApplicationNotification,
-                                              NSWorkspaceActiveSpaceDidChangeNotification])
-                [wc addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *n) { [ctl raise]; }];
-            // 刚登录时登录窗口的键盘可能晚于我们退出、清掉同样位置的区域：启动后核对两次
-            for (int64_t delay = 1; delay <= 3; delay += 2)
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * (int64_t)NSEC_PER_SEC), dispatch_get_main_queue(),
-                               ^{ OSKRegionsRefresh(YES); });
-        }
+        // 设置 App（或命令行）改了偏好、要开关键盘
+        int token;
+        notify_register_dispatch("com.refract.osk.config", &token, dispatch_get_main_queue(), ^(int t __unused) { [ctl reload]; });
+        if (!login)
+            notify_register_dispatch("com.refract.osk.toggle", &token, dispatch_get_main_queue(), ^(int t __unused) { [ctl toggle]; });
+        if (!login && sessionOnConsole() && !lockedAtLaunch()) notify_post("com.refract.unlocked");   // Aqua 会话刚起来 = 刚登录；锁屏时重启的不算
+        // 切换应用、切空间后仍保持在最前
+        NSNotificationCenter *wc = NSWorkspace.sharedWorkspace.notificationCenter;
+        for (NSNotificationName name in @[NSWorkspaceDidActivateApplicationNotification,
+                                          NSWorkspaceActiveSpaceDidChangeNotification])
+            [wc addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *n __unused) { [ctl raise]; }];
+        // 刚登录时登录窗口的键盘可能晚于我们退出、清掉同样位置的区域：启动后核对两次
+        for (int64_t delay = 1; delay <= 3; delay += 2)
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * (int64_t)NSEC_PER_SEC), dispatch_get_main_queue(),
+                           ^{ OSKRegionsRefresh(YES); });
         [NSApp run];
     }
     return 0;

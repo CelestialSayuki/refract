@@ -137,12 +137,12 @@ void OSKRegionsStart(void) {
         rotationChanged(token);         // 转屏代理已经发布过的状态
     NSNotificationCenter *wc = NSWorkspace.sharedWorkspace.notificationCenter;
     [wc addObserverForName:NSWorkspaceSessionDidResignActiveNotification object:nil queue:nil
-                usingBlock:^(NSNotification *n) {
+                usingBlock:^(NSNotification *n __unused) {
         for (int i = 0; i < OSKRegionCount; i++) clearRegionIfMine(i);
         gSessionInactive = YES;
     }];
     [wc addObserverForName:NSWorkspaceSessionDidBecomeActiveNotification object:nil queue:nil
-                usingBlock:^(NSNotification *n) {
+                usingBlock:^(NSNotification *n __unused) {
         gSessionInactive = NO;
         OSKRegionsRefresh(YES);
         // 让出控制台的会话可能晚一点才清"自己的"值（两边区域相同时会清掉我们的）：过一秒再核对一次

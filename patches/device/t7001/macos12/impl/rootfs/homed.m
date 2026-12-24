@@ -213,7 +213,7 @@ static BOOL dict_true(CFDictionaryRef d, CFStringRef key) {
 }
 
 // 本进程所在会话：不在控制台（快速用户切换到别人、会话还没建好）时什么都不做，避免两个会话的代理同时动作。
-// 21G115 的会话字典里没有 CGSSessionScreenIsLocked（refract-osk 实测），锁屏主要靠 loginwindow 的分布式通知；
+// 会话字典的 CGSSessionScreenIsLocked 平时没有，锁着时有没有上机记录不一致，不能只靠它，锁屏主要靠 loginwindow 的分布式通知；
 // 前台是 loginwindow 也按锁屏算（代理在锁屏期间重启、错过通知时的兜底）。
 static SessionKind session_state(void) {
     CFDictionaryRef s = CGSessionCopyCurrentDictionary();

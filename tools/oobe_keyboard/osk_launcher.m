@@ -2,7 +2,7 @@
 // 一个浮动圆按钮，两个都能显示/收起键盘。登录窗口、设置助理、锁屏没有菜单栏按钮，键盘收起后只留浮动圆按钮。
 // 浮动圆按钮：半透明、可拖动（移动超过 OSK_SLOP 才算拖，否则算点按）、松手吸到最近的屏幕边、位置记在偏好里，
 // 换屏幕/转屏后按记下的"哪条边 + 沿边比例"直接放回可见区内（转屏时在黑场下完成，不做位移动画）。
-// 键盘显示期间按钮让到键盘旁边或上方的可见区里（同一条边、同一比例），键盘弹出/收起/拖动后跟着平移，不挡键。
+// 键盘显示期间按钮让到键盘上方（数字小键盘是旁边）的可见区里（同一条边、同一比例），键盘弹出/收起/拖动后跟着平移，不挡键。
 // 菜单栏按钮看不见时（建不出来、登录窗口、锁屏）浮动按钮是唯一入口。auto 模式下按通知判断菜单栏是否可见
 // （状态栏窗口遮挡状态变化、切空间、切 App、屏幕参数变化），不轮询；转屏中和刚转完、屏幕参数刚变时先不判断，
 // 免得重配置途中的遮挡变化让按钮闪现。
@@ -11,13 +11,14 @@
 // 偏好（defaults write com.refract.osk …）：
 //   LauncherMode  both（默认：菜单栏按钮和浮动按钮都在）| auto（以前的默认：菜单栏按钮看不见时才出浮动按钮）
 //                 | button（只用浮动按钮）| menubar（有菜单栏按钮就不出浮动按钮）
-//   ButtonWhileKeyboardShown  键盘显示期间浮动按钮也留着（桌面默认 YES，按钮让到键盘旁边；登录窗口、设置助理默认 NO：
-//                 键盘一直在，上面有收起键，收起后才出按钮）
-//   ButtonDrag    move（默认：拖动即挪位置）| scroll（当摇杆用：按下拖动 = 滚动按钮下面那个 App 的窗口，离按下处越远越快；
+//   ButtonWhileKeyboardShown  键盘显示期间浮动按钮也留着（桌面默认 YES，按钮让到不挡键的地方；登录窗口、设置助理默认 NO：
+//                 键盘上有收起键，收起后才出按钮）
+//   ButtonDrag    move（默认：拖动即挪位置）| scroll（当摇杆用：按下拖动 = 滚动最前面那个窗口，离按下处越远越快；
 //                 按住不动 HOLD_TO_MOVE 秒后再拖 = 挪位置）
 //   ButtonScrollSpeed  摇杆滚动的倍率（默认 1，0.25–3）
 // 挪位置时屏幕下方出现一个 ✕，把按钮拖上去松手就藏起来（LauncherMode 改成 menubar），之后从菜单栏图标打开键盘；
 // 菜单栏图标的右键菜单里能把它叫回来。
+// 按钮和键盘一起淡入淡出；熄屏、充电提示、锁屏界面还没出来时都不显示（setSuppressed:，由主程序的状态机决定）
 // 改完执行 notifyutil -p com.refract.osk.config 立即生效
 #import "osk.h"
 #include <notify.h>
@@ -40,11 +41,14 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
 @property (copy) void (^onMoveBegan)(void);    // 开始挪位置（出"隐藏"目标）
 @property (copy) void (^onMoved)(void);        // 挪动中
 @property (copy) void (^onDragEnd)(void);      // 挪完松手
-@property BOOL scrolls;                        // 拖动当摇杆用（ButtonDrag = scroll）
+@property (nonatomic) BOOL scrolls;            // 拖动当摇杆用（ButtonDrag = scroll）
 @property (copy) BOOL (^onScrollBegan)(void);  // 返回 NO：下面没有能滚动的窗口
 @property (copy) void (^onScrollEnded)(void);
 @property (readonly) NSPoint push;             // 摇杆当前的偏移（点，y 向上）
 @property (copy) NSRect (^limit)(void);        // 拖动时限制在这个屏幕矩形里
+@property (copy) void (^onGrab)(void);         // 按下：平移途中先停在手指下
+@property (copy) void (^onRelease)(void);      // 点按、摇杆滚动结束：没挪过位置
+@property (readonly) CALayer *stage;           // 整个按钮：淡入淡出、平移动的是它（_disc 的变形留给按下效果）
 @property (readonly) BOOL tracking;            // 手指正按着（拖动中不从外面挪窗口）
 @end
 
@@ -56,6 +60,7 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
     NSTimer *_hold;
     CGRect _glyphFrame;
     BOOL _viaRight;             // 这次按下是右键（插件在区域外的长按会变成右键）
+    NSTimeInterval _liftedAt;       // 上一次抬起的事件时间戳
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -63,6 +68,11 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
         CALayer *root = [CALayer layer];
         self.layer = root;
         self.wantsLayer = YES;
+        _stage = [CALayer layer];
+        _stage.anchorPoint = CGPointZero;                          // position 就是左下角
+        _stage.bounds = CGRectMake(0, 0, BUTTON_SIZE, BUTTON_SIZE);
+        _stage.allowsGroupOpacity = YES;
+        [root addSublayer:_stage];
         _disc = [CALayer layer];
         _disc.frame = CGRectMake(0, 0, BUTTON_SIZE, BUTTON_SIZE);
         _disc.cornerRadius = BUTTON_SIZE / 2;
@@ -70,7 +80,7 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
         CGColorRef rim = CGColorCreateSRGB(1, 1, 1, 0.18);         // 一圈细亮边：深色背景上也看得出轮廓
         _disc.borderColor = rim;
         CGColorRelease(rim);
-        [root addSublayer:_disc];
+        [_stage addSublayer:_disc];
         _glyph = [CALayer layer];
         [_disc addSublayer:_glyph];
         [self setPressed:NO animated:NO];
@@ -96,7 +106,8 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
     _glyphFrame = _glyph.frame;
 }
 
-- (BOOL)tracking { return _tracking; }
+// 抬起事件可能丢：手指其实已经不在了就不算，否则按钮一直停在原处，不再给键盘让位、不跟着换屏幕
+- (BOOL)tracking { return _tracking && (NSEvent.pressedMouseButtons & 3); }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 
@@ -114,8 +125,12 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
 }
 
 - (void)mouseDown:(NSEvent *)e {
+    // 触点抖动（一根手指被认成两个触点）：刚抬起又按下不是第二次点按，否则键盘开了马上又关。同键盘里的 bounced:
+    if (_liftedAt > 0 && e.timestamp - _liftedAt < (e.type == NSEventTypeRightMouseDown ? 0.3 : 0.05)) return;
+    NSPoint at = OSKEventScreenLocation(e);
+    if (self.onGrab) self.onGrab();
     _viaRight = NO;
-    _start = OSKEventScreenLocation(e);
+    _start = at;
     _origin = self.window.frame.origin;
     _tracking = YES;
     _dragging = _scrolling = NO;
@@ -126,25 +141,21 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
     _hold = nil;
     if (self.scrolls) {
         __weak OSKFloatButton *weakSelf = self;
-        _hold = [NSTimer scheduledTimerWithTimeInterval:HOLD_TO_MOVE repeats:NO block:^(NSTimer *t) { [weakSelf holdFired]; }];
+        _hold = [NSTimer scheduledTimerWithTimeInterval:HOLD_TO_MOVE repeats:NO
+                                                  block:^(NSTimer *t __unused) { [weakSelf holdFired]; }];
     }
 }
 
 // 摇杆方式下按住不动够久：放大一点表示"拿起来了"，之后拖动是挪位置
 - (void)holdFired {
     _hold = nil;
-    if (!_tracking || _scrolling || _moving) return;
-    if (!(NSEvent.pressedMouseButtons & 3)) return;
+    if (!self.tracking || _scrolling || _moving) return;
     _moving = YES;
-    [self scaleTo:1.12];
-    if (self.onMoveBegan) self.onMoveBegan();
-}
-
-- (void)scaleTo:(CGFloat)k {
     [CATransaction begin];
     [CATransaction setAnimationDuration:0.15];
-    _disc.transform = CATransform3DMakeScale(k, k, 1);
+    _disc.transform = CATransform3DMakeScale(1.12, 1.12, 1);    // 松手时 setPressed 还原
     [CATransaction commit];
+    if (self.onMoveBegan) self.onMoveBegan();
 }
 
 // 图标跟着手指偏一点，像推摇杆
@@ -181,6 +192,14 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
         self.onMoveBegan();
     }
     _dragging = YES;
+    // 主线程卡过一阵：手指抬起后按钮已开始平移，积压的拖动这时才送到。先停住平移，再从停下的位置算起
+    NSRect was = self.window.frame;
+    if (self.onGrab) self.onGrab();
+    if (!NSEqualRects(was, self.window.frame)) {
+        _origin = self.window.frame.origin;
+        _start = p;
+        dx = dy = 0;
+    }
     NSRect limit = self.limit ? self.limit() : NSZeroRect;
     NSPoint o = NSMakePoint(_origin.x + dx, _origin.y + dy);
     if (!NSIsEmptyRect(limit)) {
@@ -193,6 +212,7 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
 
 - (void)mouseUp:(NSEvent *)e {
     if (!_tracking || _viaRight) return;
+    _liftedAt = e.timestamp;
     [self finishPress];
 }
 
@@ -206,12 +226,25 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
         _push = NSZeroPoint;
         [self leanGlyph:NSZeroPoint animated:YES];
         if (self.onScrollEnded) self.onScrollEnded();
+        if (self.onRelease) self.onRelease();
     } else if (_dragging || (self.scrolls && _moving)) {
         if (self.onDragEnd) self.onDragEnd();
     } else if (self.onTap) {
         self.onTap();
+        if (self.onRelease) self.onRelease();
     }
     _dragging = NO;
+}
+
+// 按压作废（熄屏、锁屏打断）：不算点按也不算拖完，之后迟到的松手不再理会
+- (void)abandonPress {
+    [_hold invalidate];
+    _hold = nil;
+    if (!_tracking) return;
+    _tracking = _dragging = _moving = _scrolling = _viaRight = NO;
+    _push = NSZeroPoint;
+    [self setPressed:NO animated:NO];
+    [self leanGlyph:NSZeroPoint animated:NO];
 }
 
 // 松开事件丢了（滚动的定时器发现手指已经不按着）：照常收尾
@@ -225,7 +258,7 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
 - (void)rightMouseDown:(NSEvent *)e {
     if (_tracking) return;
     [self mouseDown:e];
-    _viaRight = YES;
+    _viaRight = _tracking;
 }
 - (void)rightMouseDragged:(NSEvent *)e {
     if (_viaRight) [self mouseDragged:e];
@@ -233,6 +266,7 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
 - (void)rightMouseUp:(NSEvent *)e {
     if (!_tracking || !_viaRight) return;
     _viaRight = NO;
+    _liftedAt = e.timestamp;
     [self finishPress];
 }
 
@@ -248,39 +282,80 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
 }
 @end
 
-// ---- "拖到这里隐藏"：屏幕下方的 ✕ ----
+// ---- "拖到这里隐藏"：屏幕下方的 ✕。同键盘、按钮一样只动图层，窗口透明度一直是 1 ----
 @interface OSKHideTarget : NSView
-@property (nonatomic) BOOL hot;
+@property (nonatomic) BOOL hot;                // 按钮拖到上面了：变大变红
+- (void)conceal;
+- (void)appear;
 @end
-@implementation OSKHideTarget
+@implementation OSKHideTarget {
+    CAShapeLayer *_disc, *_cross;
+}
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.layer = [CALayer layer];
+        self.wantsLayer = YES;
+        _disc = [CAShapeLayer layer];
+        _cross = [CAShapeLayer layer];
+        CGColorRef white = CGColorCreateSRGB(1, 1, 1, 1), rim = CGColorCreateSRGB(1, 1, 1, 0.22);
+        _disc.strokeColor = rim;
+        _cross.strokeColor = white;
+        CGColorRelease(white);
+        CGColorRelease(rim);
+        _cross.lineWidth = 3;
+        _cross.lineCap = kCALineCapRound;
+        [_disc addSublayer:_cross];
+        [self.layer addSublayer:_disc];
+        [self pose];
+    }
+    return self;
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    _disc.contentsScale = _cross.contentsScale = self.window.backingScaleFactor ?: 2;
+}
+- (void)pose {
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    CGRect r = CGRectInset(CGRectMake(0, 0, TARGET_SIZE, TARGET_SIZE), _hot ? 1 : 7, _hot ? 1 : 7);
+    CGPathRef disc = CGPathCreateWithEllipseInRect(r, NULL);
+    _disc.path = disc;
+    CGPathRelease(disc);
+    CGColorRef fill = _hot ? CGColorCreateSRGB(1, 0.23, 0.19, 0.92) : CGColorCreateSRGB(0.11, 0.11, 0.11, 0.72);
+    _disc.fillColor = fill;
+    CGColorRelease(fill);
+    CGFloat a = _hot ? 11 : 9, c = TARGET_SIZE / 2;
+    CGMutablePathRef x = CGPathCreateMutable();
+    CGPathMoveToPoint(x, NULL, c - a, c - a);
+    CGPathAddLineToPoint(x, NULL, c + a, c + a);
+    CGPathMoveToPoint(x, NULL, c - a, c + a);
+    CGPathAddLineToPoint(x, NULL, c + a, c - a);
+    _cross.path = x;
+    CGPathRelease(x);
+    [CATransaction commit];
+}
 - (void)setHot:(BOOL)hot {
     if (hot == _hot) return;
     _hot = hot;
-    [self setNeedsDisplay:YES];
+    [self pose];
 }
-- (void)drawRect:(NSRect)dirty {
-    NSRect r = NSInsetRect(self.bounds, _hot ? 1 : 7, _hot ? 1 : 7);
-    [(_hot ? [NSColor.systemRedColor colorWithAlphaComponent:0.92] : [NSColor colorWithWhite:0.11 alpha:0.72]) setFill];
-    NSBezierPath *disc = [NSBezierPath bezierPathWithOvalInRect:r];
-    [disc fill];
-    [[NSColor colorWithWhite:1 alpha:0.22] setStroke];
-    [disc stroke];
-    NSBezierPath *x = [NSBezierPath bezierPath];
-    CGFloat a = _hot ? 11 : 9, cx = NSMidX(r), cy = NSMidY(r);
-    [x moveToPoint:NSMakePoint(cx - a, cy - a)];
-    [x lineToPoint:NSMakePoint(cx + a, cy + a)];
-    [x moveToPoint:NSMakePoint(cx - a, cy + a)];
-    [x lineToPoint:NSMakePoint(cx + a, cy - a)];
-    x.lineWidth = 3;
-    x.lineCapStyle = NSLineCapStyleRound;
-    [NSColor.whiteColor setStroke];
-    [x stroke];
+- (void)conceal {                               // 上次留下的不透明度是 1：先提交成 0 再上屏，不闪
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    [_disc removeAllAnimations];
+    _disc.opacity = 0;
+    [CATransaction commit];
+}
+- (void)appear {
+    CALayer *l = _disc;
+    OSKMotion(0.15, ^{ OSKLayerAnimate(l, @"opacity", @0, @1, 0.15, kCAMediaTimingFunctionEaseOut); }, ^{});
 }
 @end
 
 typedef NS_ENUM(int, OSKLauncherMode) { OSKModeBoth, OSKModeAuto, OSKModeButton, OSKModeMenuBar };
 #define SCREEN_QUIET 0.5        // 秒：屏幕参数变了之后这么久内不判断菜单栏是否可见（auto 模式）
 #define MOVE_DURATION 0.22      // 秒：吸边、给键盘让位的平移
+#define FADE_DURATION 0.22      // 秒：浮动按钮淡入淡出，与键盘同一节奏
 
 @implementation OSKLauncher {
     void (^_action)(void);
@@ -292,6 +367,10 @@ typedef NS_ENUM(int, OSKLauncherMode) { OSKModeBoth, OSKModeAuto, OSKModeButton,
     OSKLauncherMode _mode;
     BOOL _menuBarVisible;       // 最近一次判断：菜单栏按钮看得见（只有 auto 模式用）
     BOOL _keepWhileShown;
+    BOOL _suppressed;           // 熄屏、充电提示、锁屏界面还没出来：不许显示
+    BOOL _shown;                // 按钮该显示着（淡出途中已经是 NO，窗口还在）
+    int _fade, _move;           // 淡入淡出、平移每开始一次加一：被顶掉的不再收尾
+    BOOL _flying;               // 平移途中：窗口临时放大到盖住整段路程，按钮的位置看 stage
     NSRect _buttonFrame;        // 浮动按钮的停放位置（平移动画的终点），发给触摸插件的就是它
     NSRect _placedIn;           // 上次摆放时的屏幕可见区：变了说明换了屏幕/转了屏，直接放不做动画
     CFAbsoluteTime _quietUntil; // 屏幕参数刚变：到这时之前不判断菜单栏是否可见
@@ -317,6 +396,7 @@ static OSKLauncherMode modeFromDefaults(void) {
         _action = [action copy];
         _menu = [menu copy];
         _menuBar = menuBar;
+        _suppressed = YES;
         [self readDefaults];
         // auto 模式刚登录时菜单栏可能还没画出来，给它一秒，免得浮动按钮先闪一下；其余推迟到下一轮，
         // 等主程序设好键盘的初始显示状态再决定要不要出浮动按钮
@@ -328,7 +408,7 @@ static OSKLauncherMode modeFromDefaults(void) {
 - (void)readDefaults {
     NSUserDefaults *d = OSKDefaults();
     _mode = modeFromDefaults();
-    // 没设时：桌面（有菜单栏）默认留着；登录窗口、设置助理键盘常驻、上面有收起键，默认不留
+    // 没设时：桌面（有菜单栏）默认留着；登录窗口、设置助理的键盘上有收起键，默认不留
     _keepWhileShown = [d objectForKey:@"ButtonWhileKeyboardShown"] ? [d boolForKey:@"ButtonWhileKeyboardShown"] : _menuBar;
     _button.scrolls = [self dragScrolls];
     if (_menuBar && _mode != OSKModeButton && !_item) [self makeStatusItem];
@@ -356,7 +436,7 @@ static OSKLauncherMode modeFromDefaults(void) {
 
 - (void)reload {
     [self readDefaults];
-    [self setKeyboardShown:_keyboardShown];     // 新建的菜单栏图标也画对样子
+    [self setKeyboardShown:_keyboardShown];     // 新建的菜单栏图标也画对样子；浮动按钮的去留经 update
     if ([self tracksMenuBar]) [self evaluateSoon];
 }
 
@@ -414,12 +494,13 @@ static OSKLauncherMode modeFromDefaults(void) {
 - (void)setKeyboardFrame:(NSRect)frame {
     if (NSEqualRects(frame, _keyboardFrame)) return;
     _keyboardFrame = frame;
-    if (_panel.isVisible && !_button.tracking) [self placeAllowingAnimation:YES];
+    if (_shown && !_button.tracking) [self placeAllowingAnimation:YES];
 }
 
 - (void)setLocked:(BOOL)locked {
     _locked = locked;
     _button.scrolls = [self dragScrolls];
+    [self interrupt];
     [self update];
 }
 
@@ -452,6 +533,7 @@ static OSKLauncherMode modeFromDefaults(void) {
 }
 
 - (BOOL)wantButton {
+    if (_suppressed) return NO;
     if (_keyboardShown && !_keepWhileShown) return NO;
     if (_locked || !_item) return YES;      // 锁屏、没有菜单栏按钮（登录窗口、设置助理、建不出来）：只能靠浮动按钮
     switch (_mode) {
@@ -461,23 +543,68 @@ static OSKLauncherMode modeFromDefaults(void) {
     }
 }
 
-- (void)update {
-    if (![self wantButton]) {
-        [_panel orderOut:nil];
-        OSKSetRegion(OSKRegionButton, NSZeroRect);
+- (void)setSuppressed:(BOOL)suppressed animated:(BOOL)animated {
+    _suppressed = suppressed;
+    if (suppressed) [self interrupt];
+    [self update];
+    if (!animated && !_shown && _panel.isVisible) [self fadeTo:0 animated:NO];     // 熄屏：不留半截淡出
+}
+
+// 熄屏、锁屏打断了按压，松手事件可能再也不来，来了也不该再开关键盘
+- (void)interrupt {
+    [_button abandonPress];
+    [_targetPanel orderOut:nil];
+    [self stopScrolling];
+}
+
+- (void)poseOpacity:(CGFloat)alpha {        // 不带动画，进行中的淡入淡出作废
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    [_button.stage removeAnimationForKey:@"opacity"];
+    _button.stage.opacity = (float)alpha;
+    [CATransaction commit];
+}
+
+- (void)fadeTo:(CGFloat)alpha animated:(BOOL)animated {
+    int mine = ++_fade;
+    if (!animated) {
+        [self poseOpacity:alpha];
+        if (!alpha) [_panel orderOut:nil];
         return;
     }
-    BOOL wasVisible = _panel.isVisible;
+    CALayer *l = _button.stage;
+    OSKMotion(FADE_DURATION, ^{
+        OSKLayerAnimate(l, @"opacity", OSKLayerNow(l, @"opacity"), @(alpha), FADE_DURATION, kCAMediaTimingFunctionEaseOut);
+    }, ^{
+        if (mine == self->_fade && !alpha) [self->_panel orderOut:nil];
+    });
+}
+
+- (void)update {
+    BOOL want = [self wantButton], changed = want != _shown, appeared = NO;
+    _shown = want;
+    if (!want) {
+        OSKSetRegion(OSKRegionButton, NSZeroRect);
+        if (changed) [self fadeTo:0 animated:YES];
+        return;
+    }
     [self ensurePanel];
-    if (!wasVisible) [self placeAllowingAnimation:NO];
+    if (!_panel.isVisible) {
+        appeared = YES;
+        [self poseOpacity:0];
+        [self placeAllowingAnimation:NO];
+    } else if (changed) {
+        [self placeAllowingAnimation:YES];      // 淡出到一半又要显示：从现在的样子接着走
+    }
     [_panel orderFrontRegardless];
     if (_locked && self.onShowWhileLocked) self.onShowWhileLocked(_panel);
     OSKSetRegion(OSKRegionButton, _buttonFrame);
+    if (changed || appeared) [self fadeTo:1 animated:YES];
 }
 
 - (void)setButtonFrame:(NSRect)frame {
     _buttonFrame = frame;
-    if (_panel.isVisible) OSKSetRegion(OSKRegionButton, frame);
+    if (_shown) OSKSetRegion(OSKRegionButton, frame);
 }
 
 - (void)applyLevel {
@@ -500,6 +627,8 @@ static OSKLauncherMode modeFromDefaults(void) {
     _button.onDragEnd = ^{ [weakSelf dropped]; };
     _button.onScrollBegan = ^BOOL { return [weakSelf startScrolling]; };
     _button.onScrollEnded = ^{ [weakSelf stopScrolling]; };
+    _button.onGrab = ^{ [weakSelf grabbed]; };
+    _button.onRelease = ^{ [weakSelf released]; };
     _button.limit = ^NSRect { return [weakSelf visibleFrame]; };   // 拖动时哪都能去，松手再避开键盘
     _panel.contentView = _button;
     [_panel setFrame:NSMakeRect(0, 0, BUTTON_SIZE, BUTTON_SIZE) display:NO];
@@ -513,7 +642,7 @@ static OSKLauncherMode modeFromDefaults(void) {
 
 // 按钮能停的区域：屏幕可见区；键盘显示（且按钮留着）时去掉键盘占的部分。数字小键盘（不到半个屏宽）用它旁边整屏高
 // 的一条（取宽的一边）：按钮在底边时仍贴底边，不会被抬到屏幕中部、靠近居中的密码框。全键盘用上方的整块（小、中两档
-// 旁边只剩窄窄一条，按钮会只能上下动），上方放不下（键盘被拖得很高）就用下方，都放不下才和键盘重叠
+// 旁边只剩窄窄一条，按钮会只能上下动，还可能换到另一边），上方放不下（键盘被拖得很高）就用下方，都放不下才和键盘重叠
 - (NSRect)usableFrame {
     NSRect vf = [self visibleFrame], kb = _keyboardFrame;  // 收起时主程序已设成 NSZeroRect
     if (NSIsEmptyRect(vf) || NSIsEmptyRect(kb) || !NSIntersectsRect(vf, kb)) return vf;
@@ -551,17 +680,64 @@ static OSKLauncherMode modeFromDefaults(void) {
     return NSMakeRect(round(x), round(y), BUTTON_SIZE, BUTTON_SIZE);
 }
 
-// 挪到 target：先把终点发给触摸插件（动画途中手指落在终点照样按住）。不做动画时用零时长的动画组顶掉进行中的
-// 平移，免得它跑完又把窗口拉回旧终点
+// 按钮此刻在屏幕上的位置（平移途中取插值）
+- (NSRect)currentRect {
+    if (!_flying) return _panel.frame;
+    NSPoint p = [OSKLayerNow(_button.stage, @"position") pointValue];
+    return NSMakeRect(NSMinX(_panel.frame) + p.x, NSMinY(_panel.frame) + p.y, BUTTON_SIZE, BUTTON_SIZE);
+}
+
+// 窗口收回按钮大小、放在 frame；进行中的平移作废
+- (void)landAt:(NSRect)frame {
+    _move++;
+    _flying = NO;
+    CALayer *l = _button.stage;
+    OSKAtomically(^{
+        [l removeAnimationForKey:@"position"];
+        l.position = CGPointZero;
+        [self->_panel setFrame:frame display:YES];
+    });
+}
+
+// 挪到 target：先把终点发给触摸插件（动画途中手指落在终点照样按住）。平移期间窗口盖住起点到终点的整块，只有按钮
+// 本身不透明，其余地方的点击照常落到后面的窗口；到了就收回，不留大块透明表面
 - (void)moveTo:(NSRect)target animated:(BOOL)animated {
-    if (NSEqualRects(target, _buttonFrame) && NSEqualRects(_panel.frame, target)) return;
+    if (NSEqualRects(target, _buttonFrame) && (_flying ? animated : NSEqualRects(_panel.frame, target))) return;
     [self setButtonFrame:target];
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-        ctx.duration = animated ? MOVE_DURATION : 0;
-        ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        [self->_panel.animator setFrame:target display:YES];
-    } completionHandler:nil];
-    if (!animated) [_panel setFrame:target display:YES];
+    if (!animated) {
+        [self landAt:target];
+        return;
+    }
+    NSRect from = [self currentRect], path = NSIntegralRect(NSUnionRect(from, target));
+    NSValue *start = [NSValue valueWithPoint:NSMakePoint(NSMinX(from) - NSMinX(path), NSMinY(from) - NSMinY(path))];
+    NSValue *end = [NSValue valueWithPoint:NSMakePoint(NSMinX(target) - NSMinX(path), NSMinY(target) - NSMinY(path))];
+    int mine = ++_move;
+    _flying = YES;
+    CALayer *l = _button.stage;
+    OSKAtomically(^{
+        [l removeAnimationForKey:@"position"];
+        l.position = start.pointValue;
+        [self->_panel setFrame:path display:YES];
+    });
+    OSKMotion(MOVE_DURATION, ^{
+        OSKLayerAnimate(l, @"position", start, end, MOVE_DURATION, kCAMediaTimingFunctionEaseOut);
+    }, ^{
+        if (mine == self->_move) [self landAt:target];
+    });
+}
+
+// 不用再核对手指在不在按钮上：WindowServer 按图层命中（21G115 的 CARenderContextHitTest），窗口透明处的点击到不了这里；
+// 事件送到时按钮又飞出去一段，按现在的位置核对反而会吞掉按中的那一下
+- (void)grabbed {
+    if (!_flying) return;
+    NSRect now = [self currentRect];
+    [self landAt:NSMakeRect(round(NSMinX(now)), round(NSMinY(now)), BUTTON_SIZE, BUTTON_SIZE)];
+}
+
+// 平移途中被按住、又没拖走：接着去该去的地方
+- (void)released {
+    [_targetPanel orderOut:nil];                // 上一次拖动丢了松手事件时留下的
+    if (_shown) [self placeAllowingAnimation:YES];
 }
 
 // 按记下的边和比例摆到可停区域里。allowAnimation 时（键盘弹出/收起）平移过去；屏幕可见区变了（换屏幕、转屏，
@@ -579,8 +755,8 @@ static OSKLauncherMode modeFromDefaults(void) {
 }
 
 // ---- 拖到 ✕ 上隐藏 ----
-// 藏起来以后得有别的入口：只有能建菜单栏图标的桌面才提供
-- (BOOL)canHide { return _menuBar && !_locked; }
+// 藏起来以后得有别的入口：只有能建菜单栏图标的桌面才提供（设置助理用屏蔽层，盖住了菜单栏）
+- (BOOL)canHide { return _menuBar && !_locked && !_suppressed && OSKPanelLevel() == NSStatusWindowLevel; }
 
 - (void)showTarget {
     if (![self canHide]) return;
@@ -590,22 +766,20 @@ static OSKLauncherMode modeFromDefaults(void) {
         _target = [[OSKHideTarget alloc] initWithFrame:NSMakeRect(0, 0, TARGET_SIZE, TARGET_SIZE)];
         _targetPanel.contentView = _target;
     }
+    _targetPanel.level = OSKPanelLevel();
     NSRect area = [self usableFrame];
     NSRect f = NSMakeRect(round(NSMidX(area) - TARGET_SIZE / 2), NSMinY(area) + 20, TARGET_SIZE, TARGET_SIZE);
     _target.hot = NO;
-    _targetPanel.alphaValue = 0;
     [_targetPanel setFrame:f display:YES];
+    [_target conceal];
     [_targetPanel orderFrontRegardless];
+    [_target appear];
     [_panel orderFrontRegardless];              // 按钮在 ✕ 上面
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
-        c.duration = animationsOn() ? 0.15 : 0;
-        self->_targetPanel.animator.alphaValue = 1;
-    } completionHandler:nil];
 }
 
 - (void)trackTarget {
     if (!_targetPanel.isVisible) return;
-    NSRect a = _panel.frame, b = _targetPanel.frame;
+    NSRect a = [self currentRect], b = _targetPanel.frame;
     _target.hot = hypot(NSMidX(a) - NSMidX(b), NSMidY(a) - NSMidY(b)) <= TARGET_REACH;
 }
 
@@ -713,7 +887,7 @@ static double scrollRate(double d, double gain) {      // 偏移（点）→ 速
 }
 
 - (void)snap {
-    NSRect area = [self usableFrame], f = _panel.frame;
+    NSRect area = [self usableFrame], f = [self currentRect];
     if (NSIsEmptyRect(area)) return;
     NSPoint c = NSMakePoint(NSMidX(f), NSMidY(f));
     CGFloat dist[4] = {c.x - NSMinX(area), NSMaxX(area) - c.x, c.y - NSMinY(area), NSMaxY(area) - c.y};
@@ -735,11 +909,11 @@ static double scrollRate(double d, double gain) {      // 偏移（点）→ 速
 // 屏幕参数变了（转屏、换分辨率）：按钮一直留着，只按新屏幕直接摆好（转屏时还在黑场下）；auto 模式等安定了再判断菜单栏
 - (void)screenChanged {
     _quietUntil = CFAbsoluteTimeGetCurrent() + SCREEN_QUIET;
-    if (_panel.isVisible && !_button.tracking) [self placeAllowingAnimation:NO];
+    if (_shown && !_button.tracking) [self placeAllowingAnimation:NO];
     if ([self tracksMenuBar]) [self evaluateSoon];
 }
 
 - (void)raise {
-    if (_panel.isVisible) [_panel orderFrontRegardless];
+    if (_shown) [_panel orderFrontRegardless];
 }
 @end
