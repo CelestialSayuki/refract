@@ -60,7 +60,7 @@ from core.patch import Patch
 from patches.lib.userland import arm64e
 from patches.system.macos12.impl.rootfs import ios_binary, userland
 
-from patches.device.t7001.macos12.impl.rootfs import camera, kernelmanagerd, powerchime, sysinfo
+from patches.device.t7001.macos12.impl.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
 
 IOS_CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 MAC_CACHE = "System/Library/dyld/dyld_shared_cache_arm64e"
@@ -845,8 +845,8 @@ def _patch_gl_renderer(data):
 
 
 def _gl_window_digest(ctx):
-    return _digest(_HERE / "gl_window_shim.m", GL_WINDOW_SHIM, "整包取系统盘", CLANG_A8, _gl_renderer_binary(ctx), repr(GL_RENDERER_EDITS),
-                   *_source(_gl_window, _patch_gl_renderer))
+    return _digest(_HERE / "gl_window_shim.m", Path(lse_macho.__file__), Path(lse_macho.L.__file__), GL_WINDOW_SHIM, "整包取系统盘",
+                   CLANG_A8, _gl_renderer_binary(ctx), repr(GL_RENDERER_EDITS), *_source(_gl_window, _patch_gl_renderer))
 
 
 def _trackpadd_digest():
@@ -987,7 +987,9 @@ def _gl_window(ctx, root, mac):
     data = bytearray(binary.read_bytes())
     _patch_gl_renderer(data)
     binary.unlink()
-    binary.write_bytes(ios_binary.relink(data, _SamePath(), (GL_WINDOW_SHIM,)))
+    data, changed, left = lse_macho.convert(ios_binary.relink(data, _SamePath(), (GL_WINDOW_SHIM,)))
+    log.log(f"GL 渲染器：{changed} 条 LSE 指令改成原生" + (f"，{left} 条没法改" if left else ""))
+    binary.write_bytes(data)
     binary.chmod(0o755)
     shim = root / GL_WINDOW_SHIM.lstrip("/")
     shim.unlink(missing_ok=True)
