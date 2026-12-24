@@ -5,7 +5,7 @@
 DAL 插件（camera_plugin.c）；插件跑在用摄像头的 App 里，App 沙盒只放行 com.apple.appleh13camerad 这个服务名，
 守护进程借用它，苹果的 appleh13camerad 的 launchd 项（等 H13 硬件的 IOKit 事件才起）整个换成我们的。
 守护进程权限 = appleh13camerad 的权限 + AppleH6CamInUserClient。
-两份源码与 build 自身的源码都计入 ipados._camera_digest，改了就会增量重编。
+两份程序的源码（SOURCES）与 build 自身的源码都计入 ipados._camera_digest，改了就会增量重编。
 守护进程空闲 30 秒自行退出（launchd 按 MachServices 按需再拉起），所以 launchd 项不设 KeepAlive。
 """
 import plistlib
@@ -37,6 +37,7 @@ PLUGIN_INFO = dict(
     # 只在有 A8X ISP 的机器上加载
     CMIOHardwarePlugInLazyLoadingInfo=[dict(IONameMatch="isp,s5l8960x", IOProviderClass="AppleARMIODevice")],
 )
+SOURCES = ("appleh6camerad.m", "camera_plugin.c")
 # 与 ipados.CLANG_A8 相同（不能 import：ipados 顶层就 import 本模块，循环导入）。A8X 没有 LSE 等 v8.1+ 指令，按 A8 生成代码
 CLANG = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2"]
 
