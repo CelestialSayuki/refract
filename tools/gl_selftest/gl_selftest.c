@@ -40,6 +40,7 @@ struct result {
 };
 
 void trace_install(void);                                      /* trace.m */
+void relay_install(void);                                      /* relay.m */
 
 static struct result out;
 static const char *out_path;
@@ -540,7 +541,7 @@ static void case_ffp_fog(void)
     immediate_quad(-1.2f, -1.2f, 1.2f, 1.2f, 0);
 }
 
-/* --- 靠 pluginData 传给插件的状态：中继目前丢弃，预期可能不过 --- */
+/* --- 靠 pluginData 传给插件的状态：alpha test 和裁剪面由中继写进着色器（glvm_state.h），点大小、线框仍然不行 --- */
 static void case_state_alpha_test(void)
 {
     static GLuint t;
@@ -553,6 +554,22 @@ static void case_state_alpha_test(void)
     immediate_quad(-0.9f, -0.9f, 0.9f, 0.9f, 0);
 }
 
+/* 8 种比较函数各画三块：alpha 小于、等于、大于参考值。平面着色，免得插值误差影响“等于” */
+static void case_state_alpha_funcs(void)
+{
+    static const GLfloat alpha[3] = {0.25f, 0.5f, 1};
+    glEnable(GL_ALPHA_TEST);
+    glShadeModel(GL_FLAT);
+    for (int f = 0; f < 8; f++) {
+        glAlphaFunc((GLenum)(GL_NEVER + f), 0.5f);
+        for (int i = 0; i < 3; i++) {
+            float x = -0.9f + 0.45f * (float)(f % 4), y = (f < 4 ? 0.0f : -0.9f) + 0.28f * (float)i;
+            glColor4f(0.3f + 0.3f * (float)i, 0.8f, 0.1f * (float)f, alpha[i]);
+            immediate_quad(x, y, x + 0.4f, y + 0.25f, 0);
+        }
+    }
+}
+
 static void case_state_clip_plane(void)
 {
     static const GLdouble plane[4] = {1, 0.5, 0, 0};
@@ -560,6 +577,50 @@ static void case_state_clip_plane(void)
     glEnable(GL_CLIP_PLANE0);
     glColor3f(0.3f, 0.8f, 0.5f);
     immediate_quad(-0.9f, -0.9f, 0.9f, 0.9f, 0);
+}
+
+/* 平面按设置时的模型视图矩阵变到眼坐标；画的时候换一个矩阵、再加投影，平面在哪个坐标系里算错都看得出来 */
+static void case_state_clip_matrix(void)
+{
+    static const GLdouble left[4] = {1, 0.3, 0, 0.4}, top[4] = {0, -1, 0, 0.5};
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glFrustum(-0.6, 0.6, -0.6, 0.6, 1, 10);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glTranslatef(0.2f, 0, -2);
+    glClipPlane(GL_CLIP_PLANE1, left);
+    glClipPlane(GL_CLIP_PLANE4, top);                         /* 编号不连续：数据里只放开着的，按编号从小到大 */
+    glEnable(GL_CLIP_PLANE1);
+    glEnable(GL_CLIP_PLANE4);
+    glRotatef(35, 0, 1, 0);
+    glRotatef(20, 0, 0, 1);
+    glColor3f(0.9f, 0.5f, 0.2f);
+    immediate_quad(-1, -1, 1, 1, 0);
+}
+
+/* 同样两项状态，着色器换成 GLSL */
+static void case_state_glsl(void)
+{
+    static GLuint p;
+    static const GLdouble plane[4] = {1, 0.5, 0, 0.3};
+    if (!p)
+        p = program("#version 120\nvarying vec2 at; void main() { at = gl_Vertex.xy; gl_ClipVertex = gl_ModelViewMatrix * gl_Vertex;\n"
+                    "gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex; }",
+                    "#version 120\nvarying vec2 at; void main() { gl_FragColor = vec4(0.2, 0.6, 0.9, 0.5 + at.y * 0.5); }");
+    glUseProgram(p);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(-1.5, 1.5, -1.2, 1.2, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glClipPlane(GL_CLIP_PLANE0, plane);
+    glEnable(GL_CLIP_PLANE0);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_LESS, 0.7f);
+    glRotatef(15, 0, 0, 1);
+    immediate_quad(-1, -1, 1, 1, 0);
+    glUseProgram(0);
 }
 
 static void case_state_flat_shade(void)
@@ -1111,9 +1172,12 @@ static const struct test {
     {"multisample_depth", case_multisample_depth, 0, 3, "多重采样颜色 + 深度，中途解析后接着画"},
     {"readback", case_readback, 0, 1, "三种格式读回互相核对"},
     {"state_alpha_test", case_state_alpha_test, KNOWN, 1, "alpha test（pluginData）"},
+    {"state_alpha_funcs", case_state_alpha_funcs, KNOWN, 1, "alpha test 的 8 种比较（pluginData）"},
     {"state_clip_plane", case_state_clip_plane, KNOWN, 1, "用户裁剪面（pluginData）"},
-    {"state_flat_shade", case_state_flat_shade, KNOWN, 1, "flat shading（pluginData）"},
-    {"state_two_side", case_state_two_side, KNOWN, 1, "双面光照（pluginData）"},
+    {"state_clip_matrix", case_state_clip_matrix, KNOWN, 1, "两个裁剪面 + 矩阵（pluginData）"},
+    {"state_glsl", case_state_glsl, KNOWN, 1, "GLSL + alpha test + 裁剪面（pluginData）"},
+    {"state_flat_shade", case_state_flat_shade, 0, 1, "flat shading"},
+    {"state_two_side", case_state_two_side, 0, 1, "双面光照"},
     {"state_points", case_state_points, KNOWN, 1, "点大小"},
     {"state_points_smooth", case_state_points_smooth, KNOWN, 5, "平滑点"},
     {"state_lines", case_state_lines, 0, 7, "线宽、折线"},
@@ -1141,6 +1205,8 @@ static void run_child(const struct test *test, int gpu, int frames)
     alarm(CHILD_TIMEOUT);
     if (gpu && getenv("GL_SELFTEST_TRACE"))
         trace_install();                                     /* 要赶在 OpenGL 建设备和队列之前 */
+    if (gpu && getenv("GL_SELFTEST_RELAY"))
+        relay_install();
     attributes[n++] = kCGLPFAColorSize;
     attributes[n++] = (CGLPixelFormatAttribute)24;
     attributes[n++] = kCGLPFAAlphaSize;
@@ -1307,6 +1373,7 @@ static void usage(void)
          "  --keep-going  GPU 进程崩溃或超时后继续（默认停下）\n"
          "  --trace       打印 GPU 那次发给 Metal 的调用、管线参数和命令缓冲错误（只画 1 帧）\n"
          "  --out 目录    图片存放处（默认 /tmp/refract-gl-selftest）\n"
+         "环境变量 GL_SELFTEST_RELAY=<dylib>：GPU 那次改用这份新编的 glvm_relay（build.sh 会一起编出来），不用重装系统\n"
          "退出码：0 全部通过（已知限制不算），1 有不通过，2 用法或环境错误");
 }
 
