@@ -170,9 +170,11 @@ H264_EXPORTS = ("_H264H6Register", "_" + H264_FACTORY)
 # VTDecoderXPCService 的沙盒（按 Info.plist 的 _SandboxProfile 读 Resources/VTDecoderSandboxProfile.sb）只放行 AVD、ProRes、
 # JPEG 等 Mac 的用户客户端；不放行 AppleVXD393UserClient 时 IOServiceOpen 返回 kIOReturnNotPermitted（0xe00002be），
 # 解码器建不起来，VideoToolbox 回退到软解。内核侧没有额外的 entitlement 限制（实测放行沙盒后即可打开）。
-H264_SANDBOXES = tuple(
+# Safari 不用这个服务：网页视频在 WebKit 的 GPU 进程里直接解码，它的沙盒同样只放行 Mac 的 AVD，也要加。
+H264_SANDBOXES = (*(
     f"System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/{n}.xpc/Contents/Resources/VTDecoderSandboxProfile.sb"
-    for n in ("VTDecoderXPCService", "VTDecoderXPCServiceZonto"))
+    for n in ("VTDecoderXPCService", "VTDecoderXPCServiceZonto")),
+    "System/Library/Frameworks/WebKit.framework/Versions/A/Resources/com.apple.WebKit.GPUProcess.sb")
 H264_SANDBOX_RULE = (';; refract: A8X 的 H.264 硬解码（VXD393）\n(allow iokit-open-service\n\t\t(iokit-registry-entry-class "AppleVXD393"))\n'
                      '(allow iokit-open\n\t\t(iokit-user-client-class "AppleVXD393UserClient"))\n')
 H264_SHIMS = {
@@ -502,9 +504,23 @@ def _add_ws_sandbox(ctx, work, info):
 
 
 def _h264_sandboxes(root, mac):
+    """H264_SANDBOXES 各沙盒：原版末尾加 H264_SANDBOX_RULE。每次从系统盘原版重写，可重复执行。"""
     for rel in H264_SANDBOXES:
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text((mac / rel).read_text().rstrip("\n") + "\n\n" + H264_SANDBOX_RULE)
+
+
+def _h264_sandbox_digest():
+    return _digest(H264_SANDBOXES, H264_SANDBOX_RULE, *_source(_h264_sandboxes))
+
+
+def _add_h264_sandboxes(ctx, work, info):
+    """早先生成的层：放行硬解码的沙盒清单或规则有变（如新加的 WebKit GPU 进程），从原版重写（文本配置，不进信任缓存）。"""
+    log.log("ipados 层：更新 H.264 硬解码的沙盒规则…")
+    _h264_sandboxes(work / "root", Path(ctx.mount_userland()))
+    info = {**info, "h264_sandbox": _h264_sandbox_digest()}
+    (work / "ipados.json").write_text(json.dumps(info, indent=1) + "\n")
+    return info
 
 
 def _h264_bundle_files(root):
@@ -975,6 +991,8 @@ def build(ctx):
             info = _add_bluetooth(ctx, work, info)
         if info.get("ws_sandbox") != _ws_sandbox_digest():   # WindowServer 沙盒规则有变（旧层没有这个标记）
             info = _add_ws_sandbox(ctx, work, info)
+        if info.get("h264_sandbox") != _h264_sandbox_digest():   # 硬解码的沙盒清单或规则有变（旧层没有这个标记）
+            info = _add_h264_sandboxes(ctx, work, info)
         return work / "root", info["cdhashes"]
     from patches.lib.dsc_derive.toolchain import setup
     setup()
@@ -1100,7 +1118,8 @@ def build(ctx):
                                   "userland": _userland_digest(ctx), "gl": _gl_digest(),
                                   "metal_rt": True, "gl_window": _gl_window_digest(ctx),
                                   "gpu_analysis_off": _gpu_analysis_off(ctx), "gpu_analysis": _gpu_analysis_digest(ctx),
-                                  "bt": _bt_digest(), "ws_sandbox": _ws_sandbox_digest()},
+                                  "bt": _bt_digest(), "ws_sandbox": _ws_sandbox_digest(),
+                                  "h264_sandbox": _h264_sandbox_digest()},
                                  indent=1) + "\n")
     return root, hashes
 
