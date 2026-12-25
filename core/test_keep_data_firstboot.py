@@ -15,18 +15,23 @@ CP_TEMPLATE = "cp -Rpn /mnt6/System/Library/Templates/Data/. /mnt6/"
 
 
 class FakeSsh:
-    def __init__(self, stat_pair=("", ""), firmlinks="", tool_out=b"0 failed\n"):
+    def __init__(self, stat_pair=("", ""), firmlinks="", tool_out=b"0 failed\n",
+                 keep_paths=()):
         self.calls = []
         self.deployed = []
         self.stat_pair = stat_pair
         self.firmlinks = firmlinks
         self.tool_out = tool_out
+        self.keep_paths = set(keep_paths)
 
     def sh(self, cmd, data=None, check=True, timeout=120):
         self.calls.append((cmd, dict(data=data, check=check, timeout=timeout)))
         if "stat -f %d:%i" in cmd:
             a, b = self.stat_pair
             return b"yes\n" if a and a == b else b""
+        for path in self.keep_paths:
+            if cmd == f'test -e "/mnt7/{path}" && echo yes || true':
+                return b"yes\n"
         if cmd.startswith("cat /mnt6/usr/share/firmlinks"):
             return self.firmlinks.encode()
         if "/bin/ls -A" in cmd:
@@ -37,6 +42,13 @@ class FakeSsh:
 
     def deploy_path(self, source, dest, uid=None, gid=None, skip=()):
         self.deployed.append((source, dest, uid, gid))
+
+    def read_tar(self, remote_path_expr):
+        self.calls.append((f"read_tar {remote_path_expr}", {}))
+        return b"SUDOERS-TAR"
+
+    def deploy_tar_bytes(self, tar_bytes, dest_mnt):
+        self.calls.append((f"deploy_tar_bytes {dest_mnt}", dict(data=tar_bytes)))
 
     def sync(self):
         self.calls.append(("sync", {}))
@@ -95,12 +107,14 @@ class KeepDataFirstbootTests(unittest.TestCase):
 
 
 class MacosDataSameDirTests(unittest.TestCase):
-    def _apply(self, stat_pair):
+    def _apply(self, stat_pair, keep_data=False, keep_paths=()):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "userland" / "private").mkdir(parents=True)
-            ssh = FakeSsh(stat_pair=stat_pair, firmlinks="/private\tprivate\n")
-            ctx = mock.Mock(dry_run=False, ssh=ssh, installation=FakeInstallation())
+            ssh = FakeSsh(stat_pair=stat_pair, firmlinks="/private\tprivate\n",
+                          keep_paths=keep_paths)
+            ctx = mock.Mock(dry_run=False, keep_data=keep_data, ssh=ssh,
+                            installation=FakeInstallation())
             ctx.mount_userland.return_value = str(root / "userland")
             with mock.patch("patches.lib.systembag.ensure_systembag"), \
                     mock.patch("patches.system.macos12.impl.rootfs.data_volume.build_firmlinks",
@@ -118,6 +132,30 @@ class MacosDataSameDirTests(unittest.TestCase):
         ssh = self._apply(("1:10", "1:11"))
         self.assertTrue(any("/bin/cp -Rp" in cmd for cmd, _ in ssh.calls))
         self.assertTrue(any("/bin/rm -rf" in cmd for cmd, _ in ssh.calls))
+
+    def test_keep_data_restores_sudoers_after_move(self):
+        paths = ("private/etc/sudoers", "private/etc/sudoers.d")
+        ssh = self._apply(("1:10", "1:11"), keep_data=True, keep_paths=paths)
+        cmds = [cmd for cmd, _ in ssh.calls]
+        read_at = cmds.index("read_tar -C /mnt7 " + " ".join(paths))
+        restore_at = next(i for i, c in enumerate(cmds) if c.startswith("deploy_tar_bytes /mnt7"))
+        copy_at = next(i for i, c in enumerate(cmds) if "/bin/cp -Rp" in c)
+        wipe_at = next(i for i, c in enumerate(cmds) if "/bin/rm -rf" in c)
+        self.assertLess(read_at, copy_at)
+        self.assertGreater(restore_at, wipe_at)
+        restore_kw = ssh.calls[restore_at][1]
+        self.assertEqual(restore_kw["data"], b"SUDOERS-TAR")
+
+    def test_skip_move_does_not_rewrite_sudoers(self):
+        ssh = self._apply(("1:10", "1:10"), keep_data=True,
+                          keep_paths=("private/etc/sudoers",))
+        self.assertTrue(any("read_tar" in cmd for cmd, _ in ssh.calls))
+        self.assertFalse(any("deploy_tar_bytes" in cmd for cmd, _ in ssh.calls))
+
+    def test_fresh_install_does_not_touch_sudoers_backup(self):
+        ssh = self._apply(("1:10", "1:11"), keep_data=False,
+                          keep_paths=("private/etc/sudoers",))
+        self.assertFalse(any("read_tar" in cmd or "deploy_tar_bytes" in cmd for cmd, _ in ssh.calls))
 
 
 class CloseAsyncUnmountTests(unittest.TestCase):

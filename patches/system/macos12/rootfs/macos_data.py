@@ -39,7 +39,22 @@ class MacosData(Patch):
         installation.mount_data()
         session = ctx.ssh
         ensure_systembag(ctx)
+        # --keep-data：/private/etc/sudoers（含 sudoers.d）是用户配置，必须随 Data 原样留住。
+        # firmlink 生效时设备上的 stat 未必把 /mnt6/private 与 /mnt7/private 认成同一目录，
+        # 下面的搬移会 cp -Rp 覆盖甚至 rm -rf 清掉 Data 上的内容；先读回，搬完原样写回。
+        backup = b""
+        if getattr(ctx, "keep_data", False):
+            paths = [p for p in ("private/etc/sudoers", "private/etc/sudoers.d")
+                     if session.sh(f'test -e "/mnt7/{p}" && echo yes || true',
+                                   check=False).strip() == b"yes"]
+            if paths:
+                try:
+                    backup = session.read_tar("-C /mnt7 " + " ".join(paths))
+                except Exception as exc:
+                    log.die(f"--keep-data：读不出 Data 上的 sudoers 配置，中止以免覆盖用户配置：{exc}")
+                log.log("--keep-data：已读出 Data 上的 sudoers 配置，搬移后恢复")
         moved = 0
+        private_moved = False
         for line in session.sh(f"cat {FIRMLINKS}").decode(errors="replace").splitlines():
             if not line.startswith("/") or "\t" not in line:
                 continue
@@ -68,6 +83,8 @@ class MacosData(Patch):
                 continue
             # cp -Rp 保留属主与权限；ramdisk 写不了 SIP 属性会让 cp 返回非零（由开机时 rootless-init 补），不当失败
             session.sh(f'mkdir -p "{dst}" && /bin/cp -Rp "{src}/." "{dst}/" 2>/dev/null; true', timeout=3600)
+            if source == "/private":
+                private_moved = True
             missing = session.sh(f'cd "{src}" && for p in * .[!.]* ..?*; do '
                                  f'{{ [ -e "$p" ] || [ -L "$p" ]; }} || continue; '
                                  f'[ -e "{dst}/$p" ] || [ -L "{dst}/$p" ] || echo "$p"; done', check=False).strip()
@@ -77,6 +94,10 @@ class MacosData(Patch):
                        f'/bin/rm -rf "$p"; done', check=False, timeout=3600)
             moved += 1
             log.log(f"{source} → Data/{target.strip()}")
+        if backup and private_moved:
+            session.sh("umask 022; mkdir -p /mnt7/private/etc")
+            session.deploy_tar_bytes(backup, "/mnt7")
+            log.log("--keep-data：Data 上的 sudoers 配置已恢复")
         log.log(f"Data 卷：systembag 已建，{moved} 个 firmlink 目录的内容已搬入")
 
         session.deploy_path(str(data_volume.build_firmlinks(ctx)), TOOL)
