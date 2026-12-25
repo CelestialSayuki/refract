@@ -830,6 +830,15 @@ class Ramdisk:
         self.sh(f"umask 022; COPYFILE_DISABLE=1 /usr/bin/tar --numeric-owner -xpf - -C {dest_mnt}",
                 data=tar_bytes)
 
+    def read_tar(self, remote_path_expr):
+        """在设备上把 remote_path_expr（如 '-C /mnt7 private/etc/sudoers'）tar 成字节流返回。
+
+        与 deploy_tar_bytes 配对：--keep-data 时先把 Data 上的 sudoers/dslocal/.AppleSetupDone
+        读回，搬移完后再原样写回。用 check=False：ramdisk 内核对受限文件可能返回 EPERM，
+        单个文件不可读时跳过该文件而不中止整个安装；可读的文件仍会被备份恢复。
+        """
+        return self.sh(f"/usr/bin/tar {remote_path_expr} -cf -", check=False)
+
     def deploy_path(self, source, dest, uid=None, gid=None, skip=()):
         """流式写入本地文件或目录，不生成中间 tar；镜像里的透明压缩文件保持压缩（见 core/decmpfs）。
         skip：目录里不写的文件（相对 source），由后续补丁整文件替换或删除的（core.patch.stream_skip）。"""
