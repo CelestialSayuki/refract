@@ -70,7 +70,9 @@ Python 依赖不入库：`tools/bin/pydeps/` 由 `tools/setup.py` 按当前系�
 
 ### 2. 下载 IPSW
 
-按设备文档的清单从 Apple 下载 IPSW，文件名不变，放入 `ipsw/`。首次需要 rootfs 时，流程会把 DMG 提取到 `ipsw/cache/`，之后直接复用。
+不用手动下载：`refract.py init`（`all` 会自动先跑）和构建用到 `ipsw/` 里没有的 IPSW 时，会从 Apple 官方地址下载，核对 sha256 之后才放进 `ipsw/`；中断后重跑会接着下（没下完的是 `.part`）。每个文件 3～14 GB，请先留好空间。
+
+也可以按设备文档的清单自己下载，文件名不变，放入 `ipsw/`；已有的文件不会被覆盖。地址和 sha256 见 [ports/ipsw_sources.py](ports/ipsw_sources.py)。首次需要 rootfs 时，流程会把 DMG 提取到 `ipsw/cache/`，之后直接复用。
 
 ### 3. 安装与启动
 
@@ -106,7 +108,7 @@ flowchart LR
 
 | 目录 | 内容 |
 | --- | --- |
-| `ipsw/` | 自行下载的 IPSW；派生输入由构建自动生成到 `ipsw/cache/derived/` |
+| `ipsw/` | 自动或自行下载的 IPSW；派生输入由构建自动生成到 `ipsw/cache/derived/` |
 | `donors/` | `tools/setup.py` 生成的固件输入 |
 | `state/<设备>/<ECID>/<标记>/` | 这台设备这一次刷机后的状态：IM4M、系统与分区记录、donor 快照、LLB 备份 |
 | `build/` | 生成结果 |
