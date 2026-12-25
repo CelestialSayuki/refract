@@ -45,14 +45,24 @@ class MacosData(Patch):
                 continue
             source, target = line.split("\t", 1)
             src, dst = f"/mnt6{source}", f"/mnt7/{target.strip()}"
+            # --keep-data 且 System 上的 firmlink 已生效时，/mnt6<source> 就是 /mnt7/<target>；
+            # 按设备上的设备号/节点号认出后跳过，否则 cp 复制到自己身上、紧接着 rm -rf 会清空保留的 Data。
+            same = session.sh(f'a=$(/usr/bin/stat -f %d:%i "{src}" 2>/dev/null); '
+                              f'b=$(/usr/bin/stat -f %d:%i "{dst}" 2>/dev/null); '
+                              f'[ -n "$a" ] && [ "$a" = "$b" ] && echo yes || true',
+                              check=False).strip() == b"yes"
+            if same:
+                log.log(f"{source} 已指向 Data（firmlink 已生效），跳过搬移")
+                continue
             # 目标目录不存在时 APFS 缝 firmlink 查不到（vnode_lookupat ENOENT），空的源目录（如 /Volumes）也要建；
             # ramdisk 的 umask 是 0，属主和权限照 macOS 原版的源目录（/Users、/Applications 是 root:admin，/cores 1775）
             origin = os.path.join(ctx.mount_userland(), source.lstrip("/"))
             if not os.path.isdir(origin):           # 原版系统卷上没有落点（如 /AppleInternal），不设 firmlink
                 continue
             st = os.stat(origin)
-            session.sh(f'umask 022; mkdir -p "{dst}" && /usr/sbin/chown {st.st_uid}:{st.st_gid} "{dst}" '
-                       f'&& /bin/chmod {stat.S_IMODE(st.st_mode):o} "{dst}"')
+            session.sh(f'umask 022; mkdir -p "{dst}" && '
+                       f'(/usr/sbin/chown {st.st_uid}:{st.st_gid} "{dst}" 2>/dev/null || true) && '
+                       f'/bin/chmod {stat.S_IMODE(st.st_mode):o} "{dst}"')
             if session.sh(f'test -d "{src}" && [ -n "$(/bin/ls -A "{src}" 2>/dev/null)" ] && echo yes || true',
                           check=False).strip() != b"yes":
                 continue

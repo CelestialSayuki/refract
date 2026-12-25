@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import time
 
 from . import log
 from .apfs import Apfs
@@ -99,6 +100,27 @@ class IndependentInstallation:
 
     def close(self):
         while self.mounted:
-            mountpoint = self.mounted[-1]
-            self.session.sh(f"/sbin/umount {mountpoint}")
-            self.mounted.pop()
+            mountpoint = self.mounted.pop()
+            # firmlink 生效后，Data 卸载时 System 仍可能因 firmlink 引用而 busy，同步 umount
+            # 会在设备上刷 firmlink 日志并阻塞到 120s 超时；后台卸载，只短暂等待，不挡住流程。
+            try:
+                self.session.sh("sync", check=False, timeout=10)
+            except Exception:
+                pass
+            try:
+                self.session.sh(f"(setsid /sbin/umount -f {mountpoint} 2>/dev/null || "
+                                f"/sbin/umount -f {mountpoint}) </dev/null >/dev/null 2>&1 &",
+                                check=False, timeout=5)
+            except Exception:
+                continue
+            for _ in range(3):
+                try:
+                    busy = self.session.sh(f"/sbin/mount | grep -q ' on {mountpoint} ' && echo yes || true",
+                                           check=False, timeout=5).strip()
+                except Exception:
+                    break
+                if busy != b"yes":
+                    break
+                time.sleep(1)
+            else:
+                log.warn(f"{mountpoint} 卸载仍在进行（可能被 firmlink 占用），已交由后台完成")
