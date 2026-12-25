@@ -778,7 +778,7 @@ def _source(*functions):
 
 
 def _gl_digest(ctx):
-    return _digest(*(_HERE / name for name in ("agx_shim.c", "agx_base_draw.c", "agx_bc.c")), _HERE / "glvm_relay.c", MTLCOMPILER_WORDS, CLANG_A8,
+    return _digest(*(_HERE / name for name in ("agx_shim.c", "agx_base_draw.c", "agx_bc.c")), _HERE / "glvm_relay.c", _HERE / "glvm_state.h", MTLCOMPILER_WORDS, CLANG_A8,
                    userland.out_dir(ctx) / GLVM_DESKTOP_SOURCE, GLVM_DESKTOP, GLVM_DESKTOP_LLVM,
                    *_source(_agx_shim, _glvm_relay, _glvm_desktop, _add_gl))
 
