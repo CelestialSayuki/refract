@@ -23,6 +23,7 @@ class AmfiXmlEntitlements(Patch):
     layer = "kc"
     feature = "macos"
     requires = ("kc.j81_clean",)
+    after = ("kc.macos_kextport",)          # MESSAGE 是扩区之后的地址，扩区前读不到
     note = "AMFI：只有 XML 权限的旧签名（没有 DER）按没有权限放行，旧版 Mac 程序才能启动"
 
     def apply(self, ctx, art):
