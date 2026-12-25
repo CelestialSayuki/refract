@@ -20,38 +20,26 @@ static void *(*new_context)(void);
 static void (*free_context)(void *), (*free_module)(void *);
 static char *(*module_text)(void *);
 static void (*free_text)(char *);
-/* libLLVM 的 C 接口里不一定有写位码的，用插件自己写位码的办法（它的 writeByteCode）：C++ 的 WriteBitcodeToFile + raw_svector_ostream */
-static void (*write_bitcode)(const void *, void *, int, const void *, int, void *);
-static void (*set_unbuffered)(void *), (*end_stream)(void *);
-static char *stream_vtable;
+static void *(*write_bitcode)(void *);                        /* 模块 → LLVMMemoryBuffer */
+static const char *(*buffer_start)(void *);
+static size_t (*buffer_size)(void *);
+static void (*free_buffer)(void *);
 
 static pthread_mutex_t turn = PTHREAD_MUTEX_INITIALIZER;
 static const char SOURCE, INPUTS;                             /* 关联对象的键：函数是从哪份 GL 程序建的 */
 static id<MTLDevice> gpu;
 static __thread int own;                                      /* 正在建替换用的函数，不再套一层 */
 
-struct small_vector { char *data; uint32_t size, capacity; }; /* llvm::SmallVectorImpl<char> */
-struct stream {                                               /* llvm::raw_svector_ostream */
-    void *vtable;
-    char *start, *end, *at;
-    uint32_t mode;
-    struct small_vector *out;
-    char spare[64];
-};
-
 /* 首字 0（位码）+ 位码，与渲染器交给编译器的格式相同 */
 static NSData *bitcode(void *module)
 {
-    enum { ROOM = 4 << 20 };
-    struct small_vector out = {malloc(ROOM), 4, ROOM};
-    struct stream s = {.vtable = stream_vtable + 16, .mode = 1, .out = &out};
-    if (!out.data)
+    void *buffer = write_bitcode(module);
+    if (!buffer)
         return nil;
-    memset(out.data, 0, 4);
-    set_unbuffered(&s);
-    write_bitcode(module, &s, 0, NULL, 0, NULL);
-    end_stream(&s);
-    return [NSData dataWithBytesNoCopy:out.data length:out.size freeWhenDone:YES];
+    NSMutableData *data = [NSMutableData dataWithLength:4];
+    [data appendBytes:buffer_start(buffer) length:buffer_size(buffer)];
+    free_buffer(buffer);
+    return data;
 }
 
 static NSData *convert(NSData *source, NSData *state)
@@ -134,10 +122,10 @@ void relay_install(void)
     free_module = need(plugin, "LLVMDisposeModule");
     module_text = dlsym(plugin, "LLVMPrintModuleToString");
     free_text = dlsym(plugin, "LLVMDisposeMessage");
-    write_bitcode = need(plugin, "_ZN4llvm18WriteBitcodeToFileERKNS_6ModuleERNS_11raw_ostreamEbPKNS_18ModuleSummaryIndexEbPNSt3__15arrayIjLm5EEE");
-    set_unbuffered = need(plugin, "_ZN4llvm11raw_ostream13SetUnbufferedEv");
-    end_stream = need(plugin, "_ZN4llvm11raw_ostreamD2Ev");
-    stream_vtable = need(plugin, "_ZTVN4llvm19raw_svector_ostreamE");
+    write_bitcode = need(plugin, "LLVMWriteBitcodeToMemoryBuffer");
+    buffer_start = need(plugin, "LLVMGetBufferStart");
+    buffer_size = need(plugin, "LLVMGetBufferSize");
+    free_buffer = need(plugin, "LLVMDisposeMemoryBuffer");
     start();
 
     gpu = MTLCreateSystemDefaultDevice();

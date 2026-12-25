@@ -10,7 +10,7 @@
  * 追加项说明渲染器在 uniform 缓冲（0 号）里、程序自己的常量之后又放了什么：1 = 启用的裁剪面方程（按编号从小到大，各 16 字节），
  * 3 = alpha 参考值（一个 float）；0 = glPointSize 的值，还没有用上。Apple Silicon 上由显卡驱动的编译器后端读这份数据；A8X 的后端来自 iPadOS，没有这一段。
  *
- * 做法：原入口改名为 refract_body，另写一个 __main 调用它，再对返回值加工。只认得出的形状才改；认不出就返回 NULL，
+ * 做法：原入口改名为 refract_body，另写一个同名的入口调用它，再对返回值加工。只认得出的形状才改；认不出就返回 NULL，
  * 调用方照旧用没改过的模块（画面缺这项效果，与从前一样）。 */
 #include <stdarg.h>
 
@@ -201,6 +201,7 @@ static int number_after(const span *items, int n, const char *name, long *value,
 
 typedef struct {
     const char *text;
+    span name;                                             /* 入口名，连同前面的空格和 @：固定管线是 @vertexShader / @fragmentShader，GLSL 是 @__main */
     span define, ret, tail, function, outputs, inputs;     /* 定义行、返回类型、参数表之后到 { 之前、函数节点、两个列表节点 */
     span args[MAX_ARGS], elements[MAX_ARGS], out[MAX_ARGS], in[MAX_ARGS];
     int arg_count, element_count, out_count, in_count;     /* element_count 为 0：返回值不是结构 */
@@ -216,27 +217,41 @@ static int parse_module(module_text *m, const char *text, int fragment)
     long id;
     memset(m, 0, sizeof *m);
     m->text = text;
-    for (const char *p = text; (p = strstr(p, "define ")); p += 7) {
-        size_t n = strcspn(p, "\n");
-        if ((p == text || p[-1] == '\n') && memmem(p, n, " @__main(", 9)) {
-            m->define = (span){p, n};
-            break;
-        }
-    }
-    if (!m->define.p || m->define.p[m->define.n - 1] != '{')
+    span root = line_of(text, fragment ? "!air.fragment = " : "!air.vertex = ");
+    if (items_of(root, items, MAX_ARGS) != 1 || (id = id_of(items[0])) < 0)
         return 0;
-    const char *end = m->define.p + m->define.n, *name = memmem(m->define.p, m->define.n, " @__main(", 9);
+    m->function = node_of(text, id);
+    int n = items_of(m->function, items, MAX_ARGS);
+    if (n < 3 || id_of(items[1]) < 0 || id_of(items[2]) < 0)
+        return 0;
+    for (size_t k = items[0].n; k-- > 1 && !m->name.p;)
+        if (items[0].p[k] == '@' && items[0].p[k - 1] == ' ')
+            m->name = (span){items[0].p + k - 1, items[0].n - k + 1};
+    if (!m->name.p)
+        return 0;
+    const char *name = NULL;
+    for (const char *p = text; !name && (p = strstr(p, "define ")); p += 7) {
+        size_t length = strcspn(p, "\n");
+        name = p == text || p[-1] == '\n' ? memmem(p, length, m->name.p, m->name.n) : NULL;
+        if (name && name[m->name.n] == '(')
+            m->define = (span){p, length};
+        else
+            name = NULL;
+    }
+    if (!name || m->define.p[m->define.n - 1] != '{')
+        return 0;
+    const char *end = m->define.p + m->define.n, *open = name + m->name.n;
     const char *ret = m->define.p + 7;
     while (ret < name && !strchr("<{[", *ret)) {            /* 跳过 dso_local 之类；返回类型是向量或结构 */
         ret += strcspn(ret, " ");
         ret += *ret == ' ';
     }
-    const char *close = ret < name ? closing(name + 8, end) : NULL;
+    const char *close = ret < name ? closing(open, end) : NULL;
     if (!close)
         return 0;
     m->ret = (span){ret, (size_t)(name - ret)};
     m->tail = (span){close + 1, (size_t)(end - 1 - close - 1)};
-    m->arg_count = split(name + 9, close, m->args, MAX_ARGS);
+    m->arg_count = split(open + 1, close, m->args, MAX_ARGS);
     int bracket = m->ret.p[0] == '{' ? 1 : m->ret.n > 1 && m->ret.p[0] == '<' && m->ret.p[1] == '{' ? 2 : 0;
     if (bracket) {
         memcpy(m->open, m->ret.p, (size_t)bracket);
@@ -244,13 +259,6 @@ static int parse_module(module_text *m, const char *text, int fragment)
         m->element_count = split(m->ret.p + bracket, m->ret.p + m->ret.n - bracket, m->elements, MAX_ARGS);
     }
 
-    span root = line_of(text, fragment ? "!air.fragment = " : "!air.vertex = ");
-    if (items_of(root, items, MAX_ARGS) != 1 || (id = id_of(items[0])) < 0)
-        return 0;
-    m->function = node_of(text, id);
-    int n = items_of(m->function, items, MAX_ARGS);
-    if (n < 3 || !memmem(items[0].p, items[0].n, " @__main", 8) || id_of(items[1]) < 0 || id_of(items[2]) < 0)
-        return 0;
     m->outputs = node_of(text, id_of(items[1]));
     m->inputs = node_of(text, id_of(items[2]));
     m->out_count = items_of(m->outputs, m->out, MAX_ARGS);
@@ -269,14 +277,15 @@ static void replace(module_text *m, const char *at, size_t cut, char *with)
     m->edit_count++;
 }
 
-/* 0 号缓冲（uniform）：有就取它是第几个参数，并把声明的大小放宽到 need 字节；没有返回 arg_count（由调用方补一个） */
+/* 0 号缓冲（uniform；固定管线插件标的是 air.default_uniform，没有位置号）：有就取它是第几个参数，并把声明的大小放宽到 need 字节；没有返回 arg_count（由调用方补一个） */
 static int uniform_argument(module_text *m, unsigned need)
 {
     for (int i = 0; i < m->in_count; i++) {
         span items[MAX_ARGS], where;
         long index, size;
         int n = items_of(node_of(m->text, id_of(m->in[i])), items, MAX_ARGS);
-        if (n < 2 || has(items, n, "air.buffer") != 1 || !number_after(items, n, "air.location_index", &index, NULL) || index)
+        if (n < 2 || (has(items, n, "air.default_uniform") != 1 &&
+                      (has(items, n, "air.buffer") != 1 || !number_after(items, n, "air.location_index", &index, NULL) || index)))
             continue;
         const char *end = items[0].p + items[0].n, *p = eat(items[0].p, end, "i32 ");
         long argument;
@@ -301,7 +310,7 @@ static int open_wrapper(module_text *m, text_buffer *b, const char *ret, int uni
     if (type.n < 2 || type.p[type.n - 1] != '*' || !memmem(type.p, type.n, "addrspace(2)", 12))
         return 0;
 
-    add(b, "define %s @__main(", ret);
+    add(b, "define %s%.*s(", ret, SPAN(m->name));
     for (int i = 0; i < m->arg_count; i++) {
         /* 去掉原来的参数名，属性留着；这里统一叫 %a0、%a1… */
         size_t n = m->args[i].n;
@@ -320,7 +329,7 @@ static int open_wrapper(module_text *m, text_buffer *b, const char *ret, int uni
 
     /* 原入口改名、改成内部函数 */
     text_buffer define = {0};
-    const char *args = (const char *)memmem(m->define.p, m->define.n, " @__main(", 9) + 9;
+    const char *args = (const char *)memmem(m->define.p, m->define.n, m->name.p, m->name.n) + m->name.n + 1;
     add(&define, "define internal %.*s @refract_body(%.*s)%.*salwaysinline {", SPAN(m->ret), (int)(m->tail.p - 1 - args), args, SPAN(m->tail));
     replace(m, m->define.p, m->define.n, define.s);
 
@@ -333,7 +342,7 @@ static int open_wrapper(module_text *m, text_buffer *b, const char *ret, int uni
     if (added)
         add(&signature, "%s%s", m->arg_count ? ", " : "", ADDED);
     add(&signature, ")*");
-    replace(m, old, (size_t)((const char *)memmem(old, m->function.n, " @__main", 8) - old), signature.s);
+    replace(m, old, (size_t)(m->name.p - old), signature.s);
     int failed = define.failed || signature.failed;
     if (added) {
         text_buffer list = {0}, node = {0};
