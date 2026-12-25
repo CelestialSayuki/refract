@@ -176,7 +176,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
 
 ## 开关（端口默认值与每个系统的覆盖）
 
-上面各节的开关（`ssh_usb_only`：SSH 只听回环、要插 USB，默认关，Wi-Fi 也能用密钥连；`trim_*`、`disable_background_gpu_analysis`、`visual_defaults`、`reduce_transparency`、`ios_thermalmonitord`、`brightness_floor`、`auto_brightness`、`hardware_buttons`、`window_button_targets`）的默认值写在 `ports/j81.py` 或补丁里；每个系统的记录还可以单独覆盖（`volumes.json` 里系统的 `config.settings`），构建、patch-rootfs 时合到目标清单上（`core/target.apply_settings`）。能改哪些键由补丁声明（各补丁叶子的 `settings`，`core/patch.declared_settings`），拼错或类型不对（开关只认 true/false）直接报错。
+上面各节的开关（`ssh_usb_only`：SSH 只听回环、要插 USB，默认关，Wi-Fi 也能用密钥连；`trim_*`、`disable_background_gpu_analysis`、`visual_defaults`、`reduce_transparency`、`ios_thermalmonitord`、`brightness_floor`、`auto_brightness`、`hardware_buttons`、`window_button_targets`、`speaker_protection`）的默认值写在 `ports/j81.py` 或补丁里；每个系统的记录还可以单独覆盖（`volumes.json` 里系统的 `config.settings`），构建、patch-rootfs 时合到目标清单上（`core/target.apply_settings`）。能改哪些键由补丁声明（各补丁叶子的 `settings`，`core/patch.declared_settings`），拼错或类型不对（开关只认 true/false）直接报错。
 
 ```sh
 .venv/bin/python refract.py --device j81 slots settings macos12-1            # 列出能改的开关：端口默认值 → 实际值，* 为覆盖
@@ -244,7 +244,27 @@ ioreg -lw0 -r -n Speaker | grep "is private"           # Yes
 log show --last 10m --predicate 'process == "coreaudiod" AND senderImagePath CONTAINS "MacAudio"'   # 不应有 "DSP configuration failed"
 ```
 
-**安全**：iPadOS 用功放回采的电压/电流做扬声器保护（调音 EQ、限幅、振膜行程与温度模型）；macOS 下这套保护**不运行**。为降低损坏喇叭的风险：功放增益固定在 **0x10**（出厂 0x16，约低 6 dB），DSP 再降 3 dB，并切掉 200 Hz 以下。功放驱动每次上电都直接按设备树的 `speaker-config` 写增益，所以在设备树里改（`dt/speaker_safety.py`），第一次上电就是 0x10；内核代码不再改增益。数据和 J81 出厂值不符时 `build` 报错停下，不会做出增益是 0x16 的启动包。**改过后要重新 `build`**。上机核对：`ioreg -l -w0 | grep speaker-config` 应是 `d110…d110…`（两颗功放的第 2 字节都是 `10`），音量怎么调都不变。外放时避免长时间满音量播放重低音。真正的保护守护进程（类似 Asahi 的 speakersafetyd）还没有做。
+**安全**：iPadOS 用功放回采的电压/电流做扬声器保护（调音 EQ、限幅、振膜行程与温度模型）；macOS 下回采没有接，只跑不看回采的那一半（见下面的“扬声器保护插件”）。为降低损坏喇叭的风险：功放增益固定在 **0x10**（出厂 0x16，约低 6 dB），DSP 再降 3 dB，并切掉 200 Hz 以下。功放驱动每次上电都直接按设备树的 `speaker-config` 写增益，所以在设备树里改（`dt/speaker_safety.py`），第一次上电就是 0x10；内核代码不再改增益。数据和 J81 出厂值不符时 `build` 报错停下，不会做出增益是 0x16 的启动包。**改过后要重新 `build`**。上机核对：`ioreg -l -w0 | grep speaker-config` 应是 `d110…d110…`（两颗功放的第 2 字节都是 `10`），音量怎么调都不变。外放时避免长时间满音量播放重低音。
+
+**扬声器保护插件**（开关 `speaker_protection`，默认开；已上机：左右都出声，满音量不破音，日志里没有参数报错，限幅效果只凭听感，没有单独量过）：在 DSP 图的最后接上 macOS 自带的 `aufx spp3`（Apple Silicon Mac 也用它），参数用 iPadOS 15.8.8 里 J81 自己的 `j81-aufx-spp3-appl.plist`，构建时从用户自己的 IPSW 读，sha256 对不上就报错停下。插件按模型估算振膜位移（上限 0.35 mm）和音圈温度，超了就压低音量。只做开环：没有真实的电压、电流，喇叭个体差异、环境温度高时估不准。它不代替上面三项，功放增益、-3 dB、200 Hz 高通都保留。
+
+- 参数缺失或版本不对时插件固定衰减 20 dB；插件找不到或图建不起来时没有声音。都不会直通。
+- 参数里的 `ag`（10.3，满幅对应的喇叭峰值电压）看起来是按出厂增益 0x16 定的，这一点是推断。现在增益是 0x10，实际电压更低，插件会压得偏早。
+- **更新已装的系统**：先 `sudo refract.py patch-rootfs --system <编号>`，再 `build`、`boot`，不用重装、不清数据。新加的都是数据文件，但启动包的指纹里带着开关值，所以要再 `build` 一次。
+- **退回没有插件的调音**：`refract.py slots set <编号> --setting speaker_protection=false`，同样 `patch-rootfs`、`build`、`boot`。图、均衡和数据库恢复成接插件之前的内容，新加的两个文件会删掉。
+
+不出声的试算（`tools/spp3_check`，`build.sh` 在 Mac 上编译）：
+
+- `spp3_check` 只试插件：限幅曲线、参数出错时的衰减、温度模型、耗时、日志，和 Mac 上的对照表比；
+- `graph_check` 试整张图：用 `graph_files.py` 从原版文件生成的目录。12.6 上没有离线渲染的接口，只核对图能不能建起来、参数设没设上；渲染结果在 Mac 上用同一份 12.6 插件看。
+
+两个都通过之后才外放，从小音量开始。上机核对：
+
+```sh
+log show --last 10m --info --predicate 'senderImagePath CONTAINS "AudioDSP" AND eventMessage CONTAINS "Essential plist parsing"'   # 应为空；有就是参数没设上，正在固定衰减 20 dB
+log show --last 10m --info --predicate 'senderImagePath CONTAINS "AudioDSP" AND eventMessage CONTAINS "plist"'                     # 其他参数报错
+```
+
 ## 内存（2 GB）
 
 内核是 iPadOS 的，带 jetsam：可用内存低于水位线时按档位从低到高杀进程（Mac 的内核没有这一步，所以 macOS 自带的表放在这里不合适）。

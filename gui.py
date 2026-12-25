@@ -1104,6 +1104,7 @@ const SETTINGS_I18N={
   hardware_buttons:["Home 键与电源键", "Home 键显示桌面、调度中心、启动台；电源键锁屏睡眠、长按关机"],
   window_button_targets:["放大窗口按钮触摸范围", "更容易点中关闭、最小化和缩放按钮"],
   disable_background_gpu_analysis:["停用照片后台分析", "避免后台分析卡死 GPU；照片的人物、场景识别不可用"],
+  speaker_protection:["扬声器保护", "用系统自带的保护插件限制喇叭的振幅和温度，大音量时会自动压低"],
   ios_thermalmonitord:["使用 iPadOS 温控", "目前缺少依赖，打开也不会安装"],
  },
  "en":{
@@ -1122,6 +1123,7 @@ const SETTINGS_I18N={
   hardware_buttons:["Home and power buttons", "Home: desktop, Mission Control, Launchpad. Power: lock and sleep, hold to shut down"],
   window_button_targets:["Larger touch targets for window buttons", "Makes close, minimize and zoom easier to tap"],
   disable_background_gpu_analysis:["Disable background photo analysis", "Avoids GPU hangs; people and scene recognition in Photos will not work"],
+  speaker_protection:["Speaker protection", "Uses the built-in plug-in to limit speaker travel and temperature; loud sound is turned down automatically"],
   ios_thermalmonitord:["Use iPadOS thermal control", "Currently has no effect: required frameworks are missing"],
  },
  "zh-TW":{
@@ -1140,6 +1142,7 @@ const SETTINGS_I18N={
   hardware_buttons:["主畫面按鈕與電源按鈕", "主畫面按鈕：顯示桌面、指揮中心、啟動台；電源按鈕：鎖定並睡眠，長按關機"],
   window_button_targets:["放大視窗按鈕觸控範圍", "更容易點中關閉、縮到最小與縮放按鈕"],
   disable_background_gpu_analysis:["停用照片背景分析", "避免背景分析造成 GPU 當機；照片的人物、場景辨識無法使用"],
+  speaker_protection:["揚聲器保護", "用系統內建的保護外掛限制揚聲器的振幅與溫度，大音量時會自動壓低"],
   ios_thermalmonitord:["使用 iPadOS 溫控", "目前缺少相依元件，開啟也不會安裝"],
  },
  "ja":{
@@ -1158,6 +1161,7 @@ const SETTINGS_I18N={
   hardware_buttons:["ホームボタンと電源ボタン", "ホーム：デスクトップ、Mission Control、Launchpad。電源：ロックとスリープ、長押しでシステム終了"],
   window_button_targets:["ウインドウボタンのタッチ範囲を拡大", "閉じる、しまう、拡大のボタンを押しやすくします"],
   disable_background_gpu_analysis:["写真のバックグラウンド解析を無効化", "GPU の停止を防ぎます。写真の人物・シーン認識は使えません"],
+  speaker_protection:["スピーカー保護", "内蔵プラグインでスピーカーの振幅と温度を制限します。大音量時は自動的に音量を抑えます"],
   ios_thermalmonitord:["iPadOS の温度制御を使う", "必要なフレームワークがないため、現在は効果がありません"],
  },
 };
