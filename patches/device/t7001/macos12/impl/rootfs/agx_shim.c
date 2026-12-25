@@ -48,7 +48,8 @@
  *
  * 没有计算管线时跳过 dispatchThreadgroups:threadsPerThreadgroup:：A8X 编不了读写立方体纹理的核函数（AGXMetalA8X Code=3），
  * SceneKit 建管线失败后不检查，照样派发，驱动读空管线崩溃（“Hello”屏幕保护程序、系统设置里它的预览）。跳过的那次计算没有结果，
- * 画面可能缺环境光照，但程序不退出；每次跳过记一条系统日志（每个进程最多 8 条）。见 dispatch_groups()。
+ * 画面可能缺环境光照，但程序不退出；每次跳过记一条系统日志（每个进程最多 8 条），写明这个进程里建失败的是哪些管线。
+ * 见 dispatch_groups() 与 note_failed()。
  *
  * blit 编码器补 synchronizeResource:/synchronizeTexture:slice:level: 空实现：A8X 驱动照样建出 managed 纹理，
  * CoreImage 渲染完对 managed 纹理调 synchronizeResource:，iOS 驱动没覆盖它，落到 MTLIOAccelBlitCommandEncoder 的
@@ -217,26 +218,109 @@ static const uint32_t LOAD_PIPELINE[] = {0xF941E26A, 0xF940014A};   /* ldr x10, 
 static void (*dispatch_groups_orig)(id, SEL, mtl_size, mtl_size);
 static ptrdiff_t compute_impl;
 
-/* 这时没有管线，说不出是哪个核函数，只能记编码器的标签和谁派发的 */
+/* 派发时编码器上没有管线，看不出缺的是哪个。能说出名字的时机是建管线失败的那一刻，所以挂住驱动建计算管线的四个方法，
+ * 失败就记下核函数名、管线标签和错误码；跳过派发时把最近几个连同总数一起写进日志。
+ * 成功的不记，也不改返回值和错误。 */
+typedef struct { char text[160]; } pipeline_name;
+#define FAILED_KEEP 4
+static struct { os_unfair_lock lock; unsigned count; pipeline_name last[FAILED_KEEP]; } failed = {.lock = OS_UNFAIR_LOCK_INIT};
+
+static id get(id object, const char *name) { return ((id (*)(id, SEL))objc_msgSend)(object, sel_registerName(name)); }
+
+static const char *utf8(id string)
+{
+    const char *text = string ? ((const char *(*)(id, SEL))objc_msgSend)(string, sel_registerName("UTF8String")) : 0;
+    return text ? text : "";
+}
+
+static pipeline_name name_of(id desc)
+{
+    pipeline_name name;
+    snprintf(name.text, sizeof name.text - 24, "%s [%s]", utf8(get(get(desc, "computeFunction"), "name")), utf8(get(desc, "label")));
+    return name;                                          /* 末尾留 24 字节给错误码 */
+}
+
+static void note_failed(pipeline_name name, id error)
+{
+    size_t used = strlen(name.text);
+    long code = error ? ((long (*)(id, SEL))objc_msgSend)(error, sel_registerName("code")) : 0;
+    snprintf(name.text + used, sizeof name.text - used, " code=%ld", code);
+    os_unfair_lock_lock(&failed.lock);
+    failed.last[failed.count++ % FAILED_KEEP] = name;
+    os_unfair_lock_unlock(&failed.lock);
+}
+
+static IMP compute_error, compute_reflection, compute_async, compute_async_reflection;
+
+static id new_compute(id self, SEL cmd, id desc, id *error)
+{
+    id mine = 0, state = ((id (*)(id, SEL, id, id *))compute_error)(self, cmd, desc, &mine);
+    if (!state)
+        note_failed(name_of(desc), mine);
+    if (error && (mine || !state))
+        *error = mine;
+    return state;
+}
+
+static id new_compute_reflection(id self, SEL cmd, id desc, uint64_t options, id *reflection, id *error)
+{
+    id mine = 0, state = ((id (*)(id, SEL, id, uint64_t, id *, id *))compute_reflection)(self, cmd, desc, options, reflection, &mine);
+    if (!state)
+        note_failed(name_of(desc), mine);
+    if (error && (mine || !state))
+        *error = mine;
+    return state;
+}
+
+/* 异步：描述符在回调时可能已被改过，名字先取出来 */
+static void new_compute_async(id self, SEL cmd, id desc, void (^handler)(id, id))
+{
+    pipeline_name name = name_of(desc);
+    ((void (*)(id, SEL, id, void (^)(id, id)))compute_async)(self, cmd, desc, handler ? ^(id state, id error) {
+        if (!state)
+            note_failed(name, error);
+        handler(state, error);
+    } : handler);
+}
+
+static void new_compute_async_reflection(id self, SEL cmd, id desc, uint64_t options, void (^handler)(id, id, id))
+{
+    pipeline_name name = name_of(desc);
+    ((void (*)(id, SEL, id, uint64_t, void (^)(id, id, id)))compute_async_reflection)(self, cmd, desc, options,
+                                                                                     handler ? ^(id state, id reflection, id error) {
+        if (!state)
+            note_failed(name, error);
+        handler(state, reflection, error);
+    } : handler);
+}
+
 #define SKIP_LOGS 8
-static void log_skip(id self, const void *caller)
+static void log_skip(id self, mtl_size groups, mtl_size group, const void *caller)
 {
     static atomic_uint logged;
     if (atomic_load(&logged) >= SKIP_LOGS || atomic_fetch_add(&logged, 1) >= SKIP_LOGS)
         return;
+    char names[FAILED_KEEP * (sizeof(pipeline_name) + 2)] = "";
+    size_t used = 0;
+    os_unfair_lock_lock(&failed.lock);
+    unsigned count = failed.count, keep = count < FAILED_KEEP ? count : FAILED_KEEP;
+    for (unsigned i = 1; i <= keep; i++)                  /* 最近失败的排前面 */
+        used += (size_t)snprintf(names + used, sizeof names - used, "%s%s", i > 1 ? "; " : "", failed.last[(count - i) % FAILED_KEEP].text);
+    os_unfair_lock_unlock(&failed.lock);
     Dl_info from = {0};
     dladdr(caller, &from);
-    id label = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("label"));
-    const char *text = label ? ((const char *(*)(id, SEL))objc_msgSend)(label, sel_registerName("UTF8String")) : 0;
-    syslog(LOG_ERR, "refract agx_shim: skipped compute dispatch without a pipeline, encoder \"%s\", from %s (%s)",
-           text ? text : "", from.dli_sname ? from.dli_sname : "?", from.dli_fname ? from.dli_fname : "?");
+    syslog(LOG_ERR, "refract agx_shim: %s skipped compute dispatch without a pipeline, %u failed to build: %s", getprogname(), count,
+           count ? names : "none recorded");
+    syslog(LOG_ERR, "refract agx_shim: skipped dispatch was encoder \"%s\", groups %llux%llux%llu of %llux%llux%llu, from %s (%s)",
+           utf8(get(self, "label")), groups.width, groups.height, groups.depth, group.width, group.height, group.depth,
+           from.dli_sname ? from.dli_sname : "?", from.dli_fname ? from.dli_fname : "?");
 }
 
 static void dispatch_groups(id self, SEL cmd, mtl_size groups, mtl_size group)
 {
     const char *impl = *(const char *const *)((const char *)self + compute_impl);
     if (impl && !*(void *const *)(impl + PIPELINE_OFFSET)) {
-        log_skip(self, __builtin_return_address(0));
+        log_skip(self, groups, group, __builtin_return_address(0));
         return;
     }
     dispatch_groups_orig(self, cmd, groups, group);
@@ -572,6 +656,11 @@ __attribute__((constructor)) static void refract_agx_shim(void)
     if (bc_enabled)                                       /* gl_window_shim.m 据此才告诉 GL 渲染器 BC 的块大小 */
         class_addMethod(cls, sel_registerName("refractDecodesBC"), (IMP)bc_decodes, "B16@0:8");
     hook_method(cls, "newRenderPipelineStateWithDescriptor:options:reflection:error:", (IMP)pipeline_reflection, &pipeline_reflection_orig);
+    hook_method(cls, "newComputePipelineStateWithDescriptor:error:", (IMP)new_compute, &compute_error);
+    hook_method(cls, "newComputePipelineStateWithDescriptor:options:reflection:error:", (IMP)new_compute_reflection, &compute_reflection);
+    hook_method(cls, "newComputePipelineStateWithDescriptor:completionHandler:", (IMP)new_compute_async, &compute_async);
+    hook_method(cls, "newComputePipelineStateWithDescriptor:options:completionHandler:", (IMP)new_compute_async_reflection,
+                &compute_async_reflection);
     for (unsigned i = 0; i < sizeof METHODS / sizeof *METHODS; i++) {
         SEL sel = sel_registerName(METHODS[i].sel);
         if (!class_respondsToSelector(cls, sel))
