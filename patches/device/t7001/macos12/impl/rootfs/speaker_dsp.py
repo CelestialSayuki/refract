@@ -11,8 +11,19 @@ Apple Silicon Mac 的内置扬声器不由 HAL 直接用：内核设备标 "is p
   扬声器保护，少给小喇叭推低频；
 - 初始音量：Generic 是 0 dB（满音量），改 -20 dB。
 
+开关 speaker_protection（默认开）再在图的最后、音量和均衡之后接上 macOS 自带的扬声器保护插件（aufx spp3，Apple Silicon Mac 也用它）：
+按振膜位移和音圈温度的模型限幅，参数用 iPadOS 15.8.8 里 J81 自己的那份（PARAMS，读出来核对 sha256，原样写进系统卷）。
+
+- 只做开环：功放的电压、电流回采没有接进来（接的是静音），插件只按模型估算；
+- 插件固定按 512 帧一块处理，前后各接一个重分块盒子，接法和 Apple Silicon Mac 的图相同；
+- 失败时不直通：参数缺失、版本不对时插件自己固定衰减 20 dB；找不到插件或接线不对时整张图建不起来，喇叭没有声音；
+- Generic 里所有走这张图的模式都带上参数。Diagnostic 模式原来走一张什么处理都没有的直通图，改成和 General 一样；
+- 功放增益、-3 dB、200 Hz 高通都不因为有了它而放开。
+
 不带 Apple 的原文件：构建时从用户自己的 IPSW 里读出来改。原文件与预期不符就报错停下（换了 macOS 版本要重新核对）。
 """
+import copy
+import hashlib
 import plistlib
 import shutil
 import struct
@@ -25,6 +36,15 @@ GRAPH = f"{TUNINGS}/Generic/DSP/Graphs/builtin_speaker_out.dspg"
 STRIP = f"{TUNINGS}/Generic/DSP/Strips/builtin_speaker_out_2ch.austrip"
 SPEAKER = "Built-in Speaker"
 
+SETTING = "speaker_protection"
+IPAD_PARAMS = "System/Library/Audio/Tunings/J81/AU/j81-aufx-spp3-appl.plist"      # iPadOS 15.8.8（19H422）
+PARAMS_SHA256 = "8660eea8393268b1b95e873d9c923f0e418c4ef1e573f432e17ea7912126821b"
+PARAMS = f"{TUNINGS}/Generic/DSP/Strips/j81-aufx-spp3-appl.plist"
+PROPERTIES = f"{TUNINGS}/Generic/DSP/Strips/builtin_speaker_out.propstrip"
+PROTECTION_FILES = (PARAMS, PROPERTIES)
+# 插件的属性号：参数文件、是否闭环
+SPP3_PLIST, SPP3_CLOSED_LOOP = 64003, 64004
+
 INITIAL_VOLUME = -20.0               # dB
 EQ_GLOBAL_GAIN = (0, -12.0, -3.0)    # AUNBandEQ 参数号、原值、新值（dB）
 EQ_BAND0_FREQ = (3000, 120.0, 200.0)  # 第 0 段是高通，Hz
@@ -35,9 +55,22 @@ MONO_WIRES = ("wire NBandEQ split ([fs] [numChansIn])\n",
               "wire (split 0) (Sum 0) ([fs] 1)\n", "wire (split 1) (Sum 1) ([fs] 1)\n",
               "wire Sum ChannelCopier ([fs] 1)\n", "wire ChannelCopier out ([fs] [numChansOut])\n")
 STEREO_WIRE = "wire NBandEQ out ([fs] [numChansOut])\n"
+# 接上保护插件时换成这几行。插件必须有两路输入，图也不许留空：第 1 路（回采）接一个一直静音的增益盒子。
+# 开环时插件不看这一路（离线试算里接静音和接音频结果相同）；mtel 是新加的图参数，MacAudio.driver 不认识，值一直是 1
+PROTECTION_LINES = ("box PreSpp3Reblocker reblocker 1 1\n"
+                    "box SpeakerProtect (aufx spp3) 2 1\n"
+                    "box PostSpp3Reblocker reblocker 1 1\n"
+                    "box SilentTelemetry dbgn 1 1\n"
+                    "wire NBandEQ PreSpp3Reblocker ([fs] [numChansOut])\n"
+                    "wire PreSpp3Reblocker (SpeakerProtect 0) ([fs] [numChansOut] 512)\n"
+                    "wire PreSpp3Reblocker SilentTelemetry ([fs] [numChansOut] 512)\n"
+                    "wire SilentTelemetry (SpeakerProtect 1) ([fs] [numChansOut] 512)\n"
+                    "wire SpeakerProtect PostSpp3Reblocker ([fs] [numChansOut] 512)\n"
+                    "wire PostSpp3Reblocker out ([fs] [numChansOut])\n")
+PROTECTION_PARAMETERS = "\nparam mtel 1\nwireGraphParam mtel (SilentTelemetry 1)\n"
 
 
-def database(data):
+def database(data, protect=False):
     data = plistlib.loads(data)
     speaker = data["Generic"][SPEAKER]
     general = [k for k in speaker if " - General - " in k]
@@ -52,10 +85,32 @@ def database(data):
     if len(kept) != len(entry["DSPDeviceProperties"]) - 1:
         raise ValueError(f"{DATABASE}：{stereo[0]} 里没有 hwch 条件")
     entry["DSPDeviceProperties"] = kept
+    if protect:
+        _protect_modes(speaker, entry)
     return plistlib.dumps(data)
 
 
-def config(data):
+def _protect_modes(speaker, general):
+    """每个模式都走带保护的图，并带上插件的参数；不认识的图报错停下，不留没有保护的出口。"""
+    raw = GRAPH.replace(".dspg", "_raw.dspg")
+    for name, entry in speaker.items():
+        if [i["Path"] for o in entry["Output"] for i in o["Hardware"]] == [_relative(raw)]:
+            entry["Output"] = copy.deepcopy(general["Output"])
+    for name, entry in speaker.items():
+        for output in entry["Output"]:
+            items = output["Hardware"]
+            graphs = [i for i in items if i["Type"] == "DSPGraph"]
+            if [i["Path"] for i in graphs] != [_relative(GRAPH)] or graphs[0]["Substitutions"].get("numChansOut") != "2":
+                raise ValueError(f"{DATABASE}：{name} 用的 DSP 图不认识：{[i['Path'] for i in graphs]}")
+            if not any(i["Path"] == _relative(PROPERTIES) for i in items):
+                items.append({"Path": _relative(PROPERTIES), "Type": "PropertyStrip"})
+
+
+def _relative(path):
+    return path.removeprefix(f"{TUNINGS}/")
+
+
+def config(data, protect=False):
     data = plistlib.loads(data)
     parameters = data["DSP Devices"][SPEAKER]["Parameters"]
     if "OutputVolumeInitial" not in parameters:
@@ -64,16 +119,18 @@ def config(data):
     return plistlib.dumps(data)
 
 
-def graph(data):
+def graph(data, protect=False):
     text = data.decode()
     for line in MONO_BOXES + MONO_WIRES:
         if text.count(line) != 1:
             raise ValueError(f"{GRAPH}：应有一行 {line.strip()!r}")
-        text = text.replace(line, STEREO_WIRE if line == MONO_WIRES[-1] else "")
+        text = text.replace(line, "" if line != MONO_WIRES[-1] else PROTECTION_LINES if protect else STEREO_WIRE)
+    if protect:
+        text += PROTECTION_PARAMETERS
     return text.encode()
 
 
-def strip(data):
+def strip(data, protect=False):
     """AUNBandEQ 的 aupreset：data = 大端 (scope, element, 参数个数) + 个数 ×(参数号 u32, 值 f32)。"""
     data = plistlib.loads(data)
     presets = [e["aupreset"] for s in data["strips"] for e in s["effects"] if e.get("displayname") == "NBandEQ"]
@@ -97,12 +154,36 @@ def strip(data):
 FILES = {DATABASE: database, CONFIG: config, GRAPH: graph, STRIP: strip}
 
 
+def parameters(data):
+    """J81 的插件参数：必须和核对过的那份一字不差，原样使用。"""
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != PARAMS_SHA256:
+        raise ValueError(f"{IPAD_PARAMS}：sha256 是 {actual}，与 15.8.8（19H422）的不符")
+    return data
+
+
+def properties():
+    """图里 SpeakerProtect 盒子初始化前要设的属性：开环，参数文件的路径。"""
+    return plistlib.dumps({"Boxes": [{"Name": "SpeakerProtect", "Properties": [
+        {"Number": SPP3_CLOSED_LOOP, "UInt32": 0},
+        {"Number": SPP3_PLIST, "Path": f"/{PARAMS}"}]}]})
+
+
+def enabled(ctx):
+    return bool(ctx.t.get(SETTING, True))
+
+
 def build(ctx):
     """返回覆盖层根目录。都是数据文件，不进信任缓存。"""
     root = Path(ctx.wk("macos-speaker-dsp")) / "root"
     shutil.rmtree(root, ignore_errors=True)
-    mac = Path(ctx.mount_userland())
-    for rel, change in FILES.items():
+    mac, protect = Path(ctx.mount_userland()), enabled(ctx)
+    files = {rel: change((mac / rel).read_bytes(), protect) for rel, change in FILES.items()}
+    if protect:
+        ipad = Path(ctx.mount_rootfs(ctx.t["gpu_source"]))
+        files[PARAMS] = parameters((ipad / IPAD_PARAMS).read_bytes())
+        files[PROPERTIES] = properties()
+    for rel, data in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_bytes(change((mac / rel).read_bytes()))
+        (root / rel).write_bytes(data)
     return root
