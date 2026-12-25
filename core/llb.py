@@ -191,12 +191,15 @@ class Llb:
 
 def main(argv):
     import argparse
+    from . import keep_awake
     from .context import Context
     from .ramdisk import Ramdisk
     p = argparse.ArgumentParser(prog="refract.py llb",
                                 description="LLB 位置：status 查看；dfu 换成 logo，开机默认进 DFU；restore 写回原版")
     p.add_argument("action", choices=["status", "dfu", "restore"])
     args = p.parse_args(argv)
+    if args.action != "status":
+        keep_awake.start()
     ctx = Context(target.native(), workdir=os.path.join(REPO, "build", "llb"))
     rd = Ramdisk(ctx)
     try:

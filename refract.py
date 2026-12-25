@@ -359,6 +359,9 @@ def main(argv=None):
             log.log(f"palera1n jailbreak mode={selected_mode(ctx.t)}")
         print(patchmod.summary(selection))
         return 0
+    if args.stage != "status" and not args.dry_run:
+        from core import keep_awake
+        keep_awake.start()
 
     dispatch = {
         "init": flow.init,
