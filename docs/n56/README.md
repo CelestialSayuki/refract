@@ -175,7 +175,7 @@ python3 refract.py boot --system 13-1
 
 默认 Data 启用加密内容保护，安装流程会自动创建 systembag。Cydia 随 `checkra1n` 功能安装，需要联网下载，首次开机约 30 秒后自动完成配置。
 
-IPSW 不在 `ipsw/` 时可显式传入路径：
+IPSW 已经在别处、不想自动下载到 `ipsw/` 时，可显式传入路径：
 
 ```sh
 sudo python3 refract.py install --system 13-1 \

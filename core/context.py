@@ -21,6 +21,7 @@ import time
 import zipfile
 from pathlib import Path
 
+from ports.ipsw_sources import SOURCES
 from . import log, target
 from .codesign import ensure_path as ensure_codesign_path
 from .host import tool_issue
@@ -29,7 +30,7 @@ from .host import tool_issue
 ensure_codesign_path()
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 仓库根
-IPSW_DIR = os.path.join(REPO, "ipsw")     # 用户自行下载的 IPSW，不进 Git
+IPSW_DIR = os.path.join(REPO, "ipsw")     # 自动下载或用户自己放的 IPSW，不进 Git
 DERIVED_DIR = os.path.join(IPSW_DIR, "cache", "derived")   # 从 IPSW 生成的构建输入
 STATE_DIR = target.state_dir()   # 当前设备的目录（SSH 密钥、sshramdisk…）；随刷机作废的状态在 target.generation_dir()
 
@@ -195,13 +196,20 @@ class Context:
 
     def ipsw_input(self, kind):
         path = self.t.get("ipsw_inputs", {}).get(kind)
+        source = None
         if not path:
             name = self.t.get("source_profiles", {}).get(kind, {}).get("ipsw")
             if not name:
                 log.die(f"{kind} profile 未声明 ipsw 文件名")
             path = os.path.join(IPSW_DIR, name)
+            source = SOURCES.get(name)
+            if source and not os.path.exists(path) and not self.dry_run:
+                from . import ipsw_download      # 用到 fcntl，只看补丁清单的宿主不需要
+                if ipsw_download.confirmed(name, source["size"]):
+                    ipsw_download.fetch(path, **source)
         if not os.path.isfile(path):
-            log.die(f"找不到 {kind} IPSW: {path}")
+            hint = "（自己放进去，或设 REFRACT_DOWNLOAD_IPSW=1 让它下载）" if source else ""
+            log.die(f"找不到 {kind} IPSW: {path}{hint}")
         expected = self.t.get("source_profiles", {}).get(kind, {})
         with zipfile.ZipFile(path) as archive:
             try:
@@ -213,7 +221,9 @@ class Context:
             build = restore.get("BuildIdentities", [{}])[0].get("Info", {}).get("BuildNumber")
         if expected.get("build") and build != expected["build"]:
             log.die(f"{kind} IPSW build 为 {build}，当前 profile 需要 {expected['build']}")
-        self._record_input_hash(kind + "_ipsw", path)
+        digest = self._record_input_hash(kind + "_ipsw", path)
+        if source and digest != source["sha256"]:
+            log.warn(f"{path} 的 sha256 与官方文件不一致，可能没下完整：删掉它再运行会自动重新下载")
         return path
 
     def _record_input_hash(self, name, path):

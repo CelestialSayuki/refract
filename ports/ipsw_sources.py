@@ -1,0 +1,48 @@
+"""devices/、ports/ 用到的 IPSW 的官方下载地址、sha256 和大小（字节），按文件名查，所有设备共用。
+
+出处（2026-12-24 核对）：
+  - 地址：全部在 Apple 的 CDN（updates.cdn-apple.com）上，由 ipsw.me 的索引查到；
+  - sha256 与大小：对上面的地址发 HEAD 请求，取 Apple 回应里的 x-amz-meta-digest-sha256 和 Content-Length，
+    其中 iOS、tvOS 的和 ipsw.me 登记的一致；
+  - 13.7 的三个文件 Apple 没有回 sha256，用的是 ipsw.me 登记的值，只有大小和 Apple 的一致。
+核对命令：curl -sI <地址> | grep -iE 'digest-sha256|content-length'
+"""
+
+_BASE = "https://updates.cdn-apple.com/"
+
+_FILES = (
+    ("2026WinterFCS/fullrestores/047-28560/F34191C2-8CF5-4B8F-BCFB-2BDEEC68D668/iPhone_5.5_12.5.8_16H88_Restore.ipsw",
+     "2fffa7ea14ff3ebbac6db8e3589a31f387a45b9ef2f2387767a529f62c122b74", 3185161646),
+    ("2026WinterFCS/fullrestores/047-28352/B80B4A86-C206-4C4F-8D35-65579694AEE9/iPhone_4.7_12.5.8_16H88_Restore.ipsw",
+     "2f6f749bbfa9555cd0fa878258f34696863ebd661e0ecbf773cb37df1ac0862c", 3032495130),
+    ("2021FallFCS/fullrestores/071-98082/ACD0236B-A5B2-4BA2-B3A3-C7039AAD5B7B/iPhone_5.5_14.8_18H17_Restore.ipsw",
+     "34b2943496c5644e8693cbe997e195c17a8d22e3bcb4fe8e6e1fb76431dbcf95", 4953903327),
+    ("2021FallFCS/fullrestores/071-97932/2C2C8127-289D-44D6-93D6-2BA03D0D6E0D/iPhone_4.7_14.8_18H17_Restore.ipsw",
+     "64c16cfecb80802b55c1962cd609accfcd85437e3843b87851ac53a0d2ea9ef1", 4741257792),
+    ("2021FallFCS/fullrestores/071-97866/760EE24E-7B8E-4380-93BE-26628B1A7290/iPad_64bit_TouchID_14.8_18H17_Restore.ipsw",
+     "bda505ec28fd659f7069ee0edcea2aa03276a2b7ad06ae447812abb0c676e168", 4569797879),
+    ("2025FallFCS/fullrestores/122-77536/9EE30DC1-EC4B-47CE-A002-24CD6B18947D/iPhone_5.5_15.8.8_19H422_Restore.ipsw",
+     "bfa590392f10d4b4c7600921f8c3158e861bd2680d9e188351f478b54406332b", 5427724348),
+    ("2025FallFCS/fullrestores/122-77510/5D4563BF-445C-4D8D-AF56-0BAC336265F3/iPhone_4.7_15.8.8_19H422_Restore.ipsw",
+     "906751cb5d10ebe666b3873496e5bd1c3ede0cabd26f3a4e10812602855a6ffd", 5270350276),
+    ("2025FallFCS/fullrestores/122-77369/9704B32E-FACF-4595-93E4-E35EDD25E793/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw",
+     "4de5c8c453328205b1e741faae218ee0f7848993334ff77f690c5a64a765a623", 5046203202),
+    ("2023SummerFCS/fullrestores/042-18272/3CE91CB7-2332-42B7-AEF8-37478A767E90/AppleTV5,3_16.6_20M73_Restore.ipsw",
+     "dc1bac6533e61f92cf98a2b29507088d385d823e9764ab0bffc7a02b08b6cdc4", 3887550686),
+    ("2025FallFCS/fullrestores/122-76738/B6C604B4-548E-401F-BBFF-916E3FFDF235/iPhone_5.5_P3_16.7.16_20H392_Restore.ipsw",
+     "b3882291a92ecf8763239a026813b3bafae66b7e317dee67011d90c202ccafef", 6158048697),
+    ("2025FallFCS/fullrestores/122-77002/0281BFC6-38ED-485A-A8BE-8871861174B1/iPhone_4.7_P3_16.7.16_20H392_Restore.ipsw",
+     "601cb23e740dacf8b61271fe02ffd5b3c146b518abb5a6e6b286e5f0475fe43b", 6035280776),
+    ("2022FallFCS/fullrestores/012-40537/0EC7C669-13E9-49FB-BD64-9EECC1D174B2/UniversalMac_12.6_21G115_Restore.ipsw",
+     "5113f8d3c77fd725ea6357ced5764bc57183d2d388492c58c46ff2729d0658e5", 14081739387),
+    # 以下三个的 sha256 只有 ipsw.me 登记的值
+    ("2020SummerFCS/fullrestores/001-42162/0ACFD374-5041-458F-843F-1D07FEA9170D/iPhone_5.5_13.7_17H35_Restore.ipsw",
+     "6e01a87a88559ca4858e36b63befb677d4d6a7286ce6133bfd6a112deee16016", 3978714893),
+    ("2020SummerFCS/fullrestores/001-42024/73041E63-F21C-4688-8BF2-3F8FD1C4A34E/iPhone_4.7_13.7_17H35_Restore.ipsw",
+     "fda7542da3ad72e843bdb67835c10a3d6fcec7449d355b24c608b58367f4287e", 3793569556),
+    ("2020SummerFCS/fullrestores/001-42206/3E6BC243-4DF0-49DB-95C8-2ECAD2174796/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw",
+     "a99f42f2c99b599b3b9357b2d45813dfe909604a78d6fc66c3d8b5f478f4f9d1", 3694602857),
+)
+
+SOURCES = {path.rsplit("/", 1)[1]: {"url": _BASE + path, "sha256": sha256, "size": size}
+           for path, sha256, size in _FILES}
