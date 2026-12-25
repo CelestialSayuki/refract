@@ -134,7 +134,8 @@ class MacosDataSameDirTests(unittest.TestCase):
         self.assertTrue(any("/bin/rm -rf" in cmd for cmd, _ in ssh.calls))
 
     def test_keep_data_restores_sudoers_after_move(self):
-        paths = ("private/etc/sudoers", "private/etc/sudoers.d")
+        paths = ("private/etc/sudoers", "private/etc/sudoers.d",
+                 "private/var/db/dslocal/nodes/Default", "private/var/db/.AppleSetupDone")
         ssh = self._apply(("1:10", "1:11"), keep_data=True, keep_paths=paths)
         cmds = [cmd for cmd, _ in ssh.calls]
         read_at = cmds.index("read_tar -C /mnt7 " + " ".join(paths))

@@ -39,12 +39,13 @@ class MacosData(Patch):
         installation.mount_data()
         session = ctx.ssh
         ensure_systembag(ctx)
-        # --keep-data：/private/etc/sudoers（含 sudoers.d）是用户配置，必须随 Data 原样留住。
-        # firmlink 生效时设备上的 stat 未必把 /mnt6/private 与 /mnt7/private 认成同一目录，
-        # 下面的搬移会 cp -Rp 覆盖甚至 rm -rf 清掉 Data 上的内容；先读回，搬完原样写回。
+        # --keep-data：/private 下的这些文件是用户/设备配置，必须随 Data 原样留住。
+        # /private 的 firmlink 目录会被 cp -Rp 搬移（系统卷同名文件会覆盖 Data 上的内容），
+        # 设备上的 stat 未必把 /mnt6/private 与 /mnt7/private 认成同一目录；先读回，搬完原样写回。
         backup = b""
         if getattr(ctx, "keep_data", False):
-            paths = [p for p in ("private/etc/sudoers", "private/etc/sudoers.d")
+            paths = [p for p in ("private/etc/sudoers", "private/etc/sudoers.d",
+                                 "private/var/db/dslocal/nodes/Default", "private/var/db/.AppleSetupDone")
                      if session.sh(f'test -e "/mnt7/{p}" && echo yes || true',
                                    check=False).strip() == b"yes"]
             if paths:
