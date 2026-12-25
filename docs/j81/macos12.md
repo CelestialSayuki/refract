@@ -207,6 +207,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
   - 立方体贴图（天空盒、反射）：没开 `GL_TEXTURE_CUBE_MAP_SEAMLESS` 时六个面全错，改为一律无缝采样（`GLD_FORCE_SEAMLESS_CUBEMAP`）。
 - **仍然不行的**（软件渲染没有这些问题）：几何着色器（崩溃）；压缩纹理读回（`glGetCompressedTexImage` 得到全 0），以及用 GPU 写出来的缓冲当压缩数据上传；`glVertexAttribDivisor` 大于 1（画面丢失）；着色器不写 `gl_PointSize` 时 `glPointSize` 不起作用；变换反馈第一次编译失败三次才退回 CPU，要等约 30 秒。
 - 之前构建时打过 `gl_renderer` 的：增量构建只会在已打过的缓存上补打，不会撤掉已打的补丁。要去掉它，先删掉构建目录里的 `macos-userland.json`，让用户态改写层从原版整套重做，再重装 rootfs。
+- **没有计算管线时跳过派发**（驱动垫片 `agx_shim.c`，与 OpenGL 走不走 GPU 无关）：A8X 编不了读写立方体纹理的核函数，SceneKit 不检查就照样派发，驱动会读空指针崩溃（“Hello”屏幕保护程序和它在系统设置里的预览）。跳过后可能缺环境光照。每次跳过会在系统日志里记一次 `refract agx_shim: … skipped compute dispatch`：进程名、这个进程里建失败的计算管线（核函数名、标签、错误码，最近 4 个）、编码器、线程组大小和调用方（每个进程最多记 8 次）。上机用小程序核对过：不设管线派发不再崩溃，之后的正常派发结果正确。“Hello”屏幕保护程序上机后仍然崩溃，还有别的原因，没有查。
 
 ## 摄像头
 
