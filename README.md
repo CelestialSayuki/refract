@@ -70,7 +70,7 @@ Python 依赖不入库：`tools/bin/pydeps/` 由 `tools/setup.py` 按当前系�
 
 ### 2. 下载 IPSW
 
-不用手动下载：`refract.py init`（`all` 会自动先跑）和构建用到 `ipsw/` 里没有的 IPSW 时，会从 Apple 官方地址下载，核对 sha256 之后才放进 `ipsw/`；中断后重跑会接着下（没下完的是 `.part`）。每个文件 3～14 GB，请先留好空间。
+`refract.py init`（`all` 会自动先跑）和构建用到 `ipsw/` 里没有的 IPSW 时，会先问一句，同意后从 Apple 官方地址下载（网页界面等没有终端的场合要设 `REFRACT_DOWNLOAD_IPSW=1`），核对 sha256 之后才放进 `ipsw/`；中断后重跑会接着下（没下完的是 `.part`）。每个文件 3～14 GB，请先留好空间。
 
 也可以按设备文档的清单自己下载，文件名不变，放入 `ipsw/`；已有的文件不会被覆盖。地址和 sha256 见 [ports/ipsw_sources.py](ports/ipsw_sources.py)。首次需要 rootfs 时，流程会把 DMG 提取到 `ipsw/cache/`，之后直接复用。
 

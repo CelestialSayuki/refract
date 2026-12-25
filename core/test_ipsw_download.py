@@ -211,7 +211,8 @@ class ContextTests(unittest.TestCase):
         self.fetch = mock.Mock(side_effect=lambda path, **_: self.make(path))
         for patch in (mock.patch.object(context, "IPSW_DIR", self.dir),
                       mock.patch.dict(context.SOURCES, {self.NAME: {"url": "u", "sha256": "0" * 64, "size": 1}}),
-                      mock.patch.object(ipsw_download, "fetch", self.fetch)):
+                      mock.patch.object(ipsw_download, "fetch", self.fetch),
+                      mock.patch.dict(os.environ, {"REFRACT_DOWNLOAD_IPSW": "1"})):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -228,6 +229,11 @@ class ContextTests(unittest.TestCase):
         path = os.path.join(self.dir, self.NAME)
         self.assertEqual(self.context().ipsw_input("n66"), path)
         self.fetch.assert_called_once_with(path, url="u", sha256="0" * 64, size=1)
+
+    def test_not_confirmed_is_not_downloaded(self):
+        with mock.patch.object(ipsw_download, "confirmed", return_value=False), self.assertRaises(log.Die):
+            self.context().ipsw_input("n66")
+        self.fetch.assert_not_called()
 
     def test_existing_is_kept_with_warning(self):
         self.make(os.path.join(self.dir, self.NAME))

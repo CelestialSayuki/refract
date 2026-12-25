@@ -205,9 +205,11 @@ class Context:
             source = SOURCES.get(name)
             if source and not os.path.exists(path) and not self.dry_run:
                 from . import ipsw_download      # 用到 fcntl，只看补丁清单的宿主不需要
-                ipsw_download.fetch(path, **source)
+                if ipsw_download.confirmed(name, source["size"]):
+                    ipsw_download.fetch(path, **source)
         if not os.path.isfile(path):
-            log.die(f"找不到 {kind} IPSW: {path}")
+            hint = "（自己放进去，或设 REFRACT_DOWNLOAD_IPSW=1 让它下载）" if source else ""
+            log.die(f"找不到 {kind} IPSW: {path}{hint}")
         expected = self.t.get("source_profiles", {}).get(kind, {})
         with zipfile.ZipFile(path) as archive:
             try:

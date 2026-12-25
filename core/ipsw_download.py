@@ -48,6 +48,15 @@ def _opener():
     return urllib.request.build_opener(_Redirect, urllib.request.HTTPSHandler(context=ssl_context()))
 
 
+def confirmed(name, size):
+    """下载前先问；没有终端可问时（网页界面、脚本）要设 REFRACT_DOWNLOAD_IPSW=1 才下。"""
+    if os.environ.get("REFRACT_DOWNLOAD_IPSW") == "1":
+        return True
+    if not sys.stdin.isatty():
+        return False
+    return input(f"缺少 {name}，从 Apple 下载（{size / 1e9:.1f} GB）？[y/N] ").strip().lower() in ("y", "yes")
+
+
 def fetch(dest, url, sha256, size):
     """把 url 下载到 dest。dest 已存在时不动它；失败时 log.die，dest 不会出现。"""
     _check(url)
