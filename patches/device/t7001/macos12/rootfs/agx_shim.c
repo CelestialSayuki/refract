@@ -256,8 +256,54 @@ static id attachment(id desc, unsigned bit)
     return ((id (*)(id, SEL, uint64_t))objc_msgSend)(colors, sel_registerName("objectAtIndexedSubscript:"), bit);
 }
 
+/* 多重采样颜色附件的 StoreAndMultisampleResolve（一趟里既保留样本又解析）要 Apple3（A9）起才有。A8X 上照做，3D 引擎会随机锁死
+ * （Guilty DM 3D）：Safari 的 WebGL 一开抗锯齿加阴影就卡 5 秒。拆成两趟，结果相同：原来那趟只保留样本，结束后紧接一趟
+ * “载入样本、解析”、不画东西的。 */
+enum { LOAD_LOAD = 1, STORE_RESOLVE = 2, STORE_AND_RESOLVE = 3, COLORS = 8 };
+static char resolve_pass_key, resolve_buffer_key;
+
+static void copy_property(id from, id to, const char *get, const char *set)
+{
+    uint64_t value = ((uint64_t (*)(id, SEL))objc_msgSend)(from, sel_registerName(get));
+    ((void (*)(id, SEL, uint64_t))objc_msgSend)(to, sel_registerName(set), value);
+}
+
+/* 返回解析那一趟的描述（autorelease），没有要拆的返回 0；*desc 换成改过的副本（autorelease） */
+static id split_resolve(id *desc)
+{
+    id pass = 0, copy = 0;
+    for (uint64_t bit = 0; bit < COLORS; bit++) {
+        id from = attachment(*desc, bit);
+        id texture = ((id (*)(id, SEL))objc_msgSend)(from, sel_registerName("texture"));
+        if (!texture || ((uint64_t (*)(id, SEL))objc_msgSend)(from, sel_registerName("storeAction")) != STORE_AND_RESOLVE ||
+            ((uint64_t (*)(id, SEL))objc_msgSend)(texture, sel_registerName("sampleCount")) <= 1 ||
+            !((id (*)(id, SEL))objc_msgSend)(from, sel_registerName("resolveTexture")))
+            continue;
+        if (!copy) {
+            copy = ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)(*desc, sel_registerName("copy")), sel_registerName("autorelease"));
+            pass = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("MTLRenderPassDescriptor"), sel_registerName("renderPassDescriptor"));
+        }
+        id to = attachment(pass, bit);
+        static const char *const SAME[][2] = {
+            {"texture", "setTexture:"}, {"level", "setLevel:"}, {"slice", "setSlice:"}, {"depthPlane", "setDepthPlane:"},
+            {"resolveTexture", "setResolveTexture:"}, {"resolveLevel", "setResolveLevel:"},
+            {"resolveSlice", "setResolveSlice:"}, {"resolveDepthPlane", "setResolveDepthPlane:"}};
+        for (unsigned i = 0; i < sizeof SAME / sizeof *SAME; i++)
+            copy_property(from, to, SAME[i][0], SAME[i][1]);
+        ((void (*)(id, SEL, uint64_t))objc_msgSend)(to, sel_registerName("setLoadAction:"), LOAD_LOAD);
+        ((void (*)(id, SEL, uint64_t))objc_msgSend)(to, sel_registerName("setStoreAction:"), STORE_RESOLVE);
+        id kept = attachment(copy, bit);
+        ((void (*)(id, SEL, uint64_t))objc_msgSend)(kept, sel_registerName("setStoreAction:"), STORE_STORE);
+        ((void (*)(id, SEL, id))objc_msgSend)(kept, sel_registerName("setResolveTexture:"), 0);
+    }
+    if (copy)
+        *desc = copy;
+    return pass;
+}
+
 static id render_encoder(id self, SEL cmd, id desc)
 {
+    id resolve = desc ? split_resolve(&desc) : 0;
     id copy = 0;
     uintptr_t forced = 0;
     for (unsigned bit = 0; desc && bit <= STENCIL_BIT; bit++) {
@@ -276,6 +322,10 @@ static id render_encoder(id self, SEL cmd, id desc)
     id encoder = ((id (*)(id, SEL, id))render_encoder_orig)(self, cmd, copy ? copy : desc);
     if (copy)
         ((void (*)(id, SEL))objc_msgSend)(copy, sel_registerName("release"));
+    if (encoder && resolve) {
+        objc_setAssociatedObject(encoder, &resolve_pass_key, resolve, OBJC_ASSOCIATION_RETAIN);
+        objc_setAssociatedObject(encoder, &resolve_buffer_key, self, OBJC_ASSOCIATION_RETAIN);
+    }
     if (encoder && forced) {
         id mask = ((id (*)(id, SEL, uint64_t))objc_msgSend)((id)objc_getClass("NSNumber"),
                                                             sel_registerName("numberWithUnsignedLongLong:"), forced);
@@ -310,6 +360,27 @@ static void stencil_store_##N(id self, SEL cmd, uint64_t action) \
 }
 STORE_HOOKS(0)
 STORE_HOOKS(1)
+
+static IMP end_orig[2];
+static void end_encoding(id self, SEL cmd, IMP orig)
+{
+    id pass = objc_getAssociatedObject(self, &resolve_pass_key), buffer = pass ? objc_getAssociatedObject(self, &resolve_buffer_key) : 0;
+    if (pass) {                                   /* 先取下来：子类的 endEncoding 里再调父类的，不会重复 */
+        ((id (*)(id, SEL))objc_msgSend)(pass, sel_registerName("retain"));
+        ((id (*)(id, SEL))objc_msgSend)(buffer, sel_registerName("retain"));
+        objc_setAssociatedObject(self, &resolve_pass_key, 0, OBJC_ASSOCIATION_RETAIN);
+        objc_setAssociatedObject(self, &resolve_buffer_key, 0, OBJC_ASSOCIATION_RETAIN);
+    }
+    ((void (*)(id, SEL))orig)(self, cmd);
+    if (pass) {
+        id encoder = ((id (*)(id, SEL, id))render_encoder_orig)(buffer, sel_registerName("renderCommandEncoderWithDescriptor:"), pass);
+        ((void (*)(id, SEL))objc_msgSend)(encoder, sel_registerName("endEncoding"));
+        ((void (*)(id, SEL))objc_msgSend)(pass, sel_registerName("release"));
+        ((void (*)(id, SEL))objc_msgSend)(buffer, sel_registerName("release"));
+    }
+}
+static void end_encoding_0(id self, SEL cmd) { end_encoding(self, cmd, end_orig[0]); }
+static void end_encoding_1(id self, SEL cmd) { end_encoding(self, cmd, end_orig[1]); }
 
 /* 反射里没有名字的缓冲参数，对照同一程序在 Mac 上的反射得出：
  *   - GLSL 程序：普通 uniform 的缓冲有名字（vs_uniform_buffer / fs_uniform_buffer），没名字的是 uniform block，次序与渲染器的
@@ -386,7 +457,8 @@ static void hook_store_actions(void)
     SEL create = sel_registerName("renderCommandEncoderWithDescriptor:");
     /* 少一个就整体不启用：只改描述符而不拦后面的 set，等于没改 */
     if (!buffer || !base || !defines(buffer, create) || !defines(base, sel_registerName("setColorStoreAction:atIndex:")) ||
-        !defines(base, sel_registerName("setDepthStoreAction:")) || !defines(base, sel_registerName("setStencilStoreAction:")))
+        !defines(base, sel_registerName("setDepthStoreAction:")) || !defines(base, sel_registerName("setStencilStoreAction:")) ||
+        !defines(base, sel_registerName("endEncoding")))
         return;
     for (unsigned i = 0; i < 2; i++) {
         Class cls = objc_getClass(CLASSES[i]);
@@ -395,6 +467,7 @@ static void hook_store_actions(void)
         hook_method(cls, "setColorStoreAction:atIndex:", hooks[i][0], &store_orig[i].color);
         hook_method(cls, "setDepthStoreAction:", hooks[i][1], &store_orig[i].depth);
         hook_method(cls, "setStencilStoreAction:", hooks[i][2], &store_orig[i].stencil);
+        hook_method(cls, "endEncoding", i ? (IMP)end_encoding_1 : (IMP)end_encoding_0, &end_orig[i]);
     }
     hook_method(buffer, "renderCommandEncoderWithDescriptor:", (IMP)render_encoder, &render_encoder_orig);
 }
