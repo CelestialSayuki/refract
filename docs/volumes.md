@@ -125,4 +125,4 @@ python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
 
 ## 未在设备上验证
 
-`slots snapshot`、按记录的号建卷、`apfs_deletefs`、`identify` / `adopt` 的挂载与标记读写、ECID 读取格式、快照模式下的 SEP 加载、`--keep-data`。
+`slots snapshot`、按记录的号建卷、`apfs_deletefs`、`identify` / `adopt` 的挂载与标记读写、ECID 读取格式、快照模式下的 SEP 加载。

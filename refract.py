@@ -108,7 +108,7 @@ def build_parser():
                         "缺省如 iOS 15、macOS 12；已有系统改名用 slots rename")
     p.add_argument("--workdir", default=None, help="产物工作目录")
     p.add_argument("--keep-data", action="store_true",
-                   help="保留 Data：重装或升降级时只换 System，写不进旧 Data 就在动手前停下（还没上机）")
+                   help="保留 Data：重装或升降级时只换 System，写不进旧 Data 就在动手前停下")
     p.add_argument("--llb", choices=("dfu", "restore"), default=None,
                    help="all：装完、启动前设置开机方式：dfu=开机默认进 DFU（仅 agent 调试用，唤醒会掉 DFU），restore=写回原版 LLB（正常开机进 iOS 12）")
     p.add_argument("--allow-experimental", action="store_true",
