@@ -4,7 +4,7 @@ PAC 一律当成恒等：签名、认证、剥离都不改指针，改完后签�
 带认证的跳转/返回/加载改成普通版本，均为等长一对一替换。
 fjcvtzs 不改写：换成 fcvtzs 在 |x| >= 2^31 时会饱和而不是按 JS ToInt32 取模，JavaScriptCore 的 C++ 路径
 （LLInt/Baseline 的 toInt32）就会算错；内核已能按硬件语义陷入模拟（patches/lib/fp16_emul.c）。
-改不了的（LSE、FP16、fjcvtzs、写回或大负偏移的 ldraa 等）原样留着，计数交给内核陷入模拟或后续跳板。
+改不了的（LSE、FP16、fjcvtzs、大偏移的 ldraa 等）原样留着，计数交给内核陷入模拟或后续跳板。
 
 只改 S_ATTR_PURE/SOME_INSTRUCTIONS 段；签名按 4K 页重算，cdhash 交给 TrustCache。
 """
@@ -67,7 +67,11 @@ def rewrite(words):
     put("ldraa", pos, np.uint32(0xF9400000) | ((simm.astype(np.uint32) >> 3) << 10) | keep)
     neg = ldra & ~wb & (simm < 0) & (simm >= -256)
     put("ldraa", neg, np.uint32(0xF8400000) | ((simm.astype(np.uint32) & 0x1FF) << 12) | keep)
-    rest = int(np.count_nonzero(ldra & ~(pos | neg)))
+    # 写回形式 ldraa Xt, [Xn, #s]! 与前变址 ldr Xt, [Xn, #s]! 等价（指针未签名时）；imm9 只到 ±256。
+    # libc++abi 的 __dynamic_cast 走类型层次时每层一条，留给内核模拟就是每次 dynamic_cast 都陷入。
+    pre = ldra & wb & (simm >= -256) & (simm < 256)
+    put("ldraa", pre, np.uint32(0xF8400C00) | ((simm.astype(np.uint32) & 0x1FF) << 12) | keep)
+    rest = int(np.count_nonzero(ldra & ~(pos | neg | pre)))
     if rest:
         stats["left.ldraa"] = rest
 
