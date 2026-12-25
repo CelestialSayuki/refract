@@ -106,6 +106,8 @@ def _device_flow(workdir="device", rebind=False):
     from core.context import Context
     from core.flow import Flow
     from core import patch as patchmod
+    from core import keep_awake
+    keep_awake.start()
     ctx = Context(TARGET, workdir=os.path.join(DEVICE_WORK, workdir))
     flow = Flow(ctx, patchmod.select(ctx.t), identity_check=False)
     try:

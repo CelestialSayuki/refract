@@ -21,7 +21,7 @@ class ProxyCleanupTests(unittest.TestCase):
         flow = mock.Mock()
         flow.ramdisk.side_effect = KeyboardInterrupt
         with mock.patch("core.context.Context"), mock.patch("core.patch.select"), \
-                mock.patch("core.flow.Flow", return_value=flow):
+                mock.patch("core.flow.Flow", return_value=flow), mock.patch("core.keep_awake.start"):
             with self.assertRaises(KeyboardInterrupt):
                 slots_cli._device_flow()
         flow.close.assert_called_once_with()
