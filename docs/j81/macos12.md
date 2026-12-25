@@ -244,7 +244,7 @@ ioreg -lw0 -r -n Speaker | grep "is private"           # Yes
 log show --last 10m --predicate 'process == "coreaudiod" AND senderImagePath CONTAINS "MacAudio"'   # 不应有 "DSP configuration failed"
 ```
 
-**安全**：iPadOS 用功放回采的电压/电流做扬声器保护（调音 EQ、限幅、振膜行程与温度模型）；macOS 下这套保护**不运行**。为降低损坏喇叭的风险：功放增益固定在 **0x10**（出厂 0x16，约低 6 dB），DSP 再降 3 dB，并切掉 200 Hz 以下。开机时功放驱动往往比音频设备晚注册，所以把增益表压到上限会在几个时机尝试，以先找到功放的那次为准（只降不升，重复执行无副作用）：设备初始化、发布或重发布控件与流，以及给扬声器设控件时（每次开流先取消静音，走的就是这里，若真的改了表会立即重写功放寄存器）。这几处都不能严格保证早于功放第一次上电。外放时避免长时间满音量播放重低音。真正的保护守护进程（类似 Asahi 的 speakersafetyd）还没有做。
+**安全**：iPadOS 用功放回采的电压/电流做扬声器保护（调音 EQ、限幅、振膜行程与温度模型）；macOS 下这套保护**不运行**。为降低损坏喇叭的风险：功放增益固定在 **0x10**（出厂 0x16，约低 6 dB），DSP 再降 3 dB，并切掉 200 Hz 以下。功放驱动每次上电都直接按设备树的 `speaker-config` 写增益，所以在设备树里改（`dt/speaker_safety.py`），第一次上电就是 0x10；内核代码不再改增益。数据和 J81 出厂值不符时 `build` 报错停下，不会做出增益是 0x16 的启动包。**改过后要重新 `build`**。上机核对：`ioreg -l -w0 | grep speaker-config` 应是 `d110…d110…`（两颗功放的第 2 字节都是 `10`），音量怎么调都不变。外放时避免长时间满音量播放重低音。真正的保护守护进程（类似 Asahi 的 speakersafetyd）还没有做。
 ## 内存（2 GB）
 
 内核是 iPadOS 的，带 jetsam：可用内存低于水位线时按档位从低到高杀进程（Mac 的内核没有这一步，所以 macOS 自带的表放在这里不合适）。

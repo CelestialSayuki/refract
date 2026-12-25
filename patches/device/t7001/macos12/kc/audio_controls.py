@@ -19,8 +19,14 @@ class AudioControls(Patch):
     id = "kc.audio_controls"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.j81_clean", "dt.speaker_safety")     # 功放增益只在设备树里限制
     note = "音频控件：喇叭交给 MacAudio.driver 做数字音量、耳机音量去 NaN/挪主元素"
+
+    @property
+    def checkpoint_version(self):
+        """源码摘要，音量代码改了就不同。"""
+        from patches.device.t7001.macos12.impl.kc.audio_controls import source_digest
+        return source_digest()
 
     def apply(self, ctx, art):
         from patches.device.t7001.macos12.impl.kc.audio_controls import build
