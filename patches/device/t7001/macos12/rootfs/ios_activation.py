@@ -16,7 +16,9 @@ class IosActivation(Patch):
         return files_under(build(ctx)[0])
 
     def apply(self, ctx, art=None):
-        from patches.device.t7001.macos12.impl.rootfs.ios_activation import install
+        from patches.device.t7001.macos12.impl.rootfs.ios_activation import cdhashes, install
+        from patches.system.macos12.impl.rootfs import deployed
         ctx.installation.mount_system()
         install(ctx)
         ctx.ssh.sync()
+        deployed.record(ctx, self.id, cdhashes(ctx))

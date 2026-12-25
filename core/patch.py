@@ -25,6 +25,14 @@ from . import log
 LAYER_ORDER = ["ibss", "ibec", "dt", "kc", "rootfs"]
 ROLE_ORDER = {"base": 0, "transform": 1, "stream": 2, "overlay": 3, "finalize": 4}
 _REGISTRY = []
+# rootfs 整个写完后在断点目录里留的完成标记（不是补丁 id）；volumes / rootfs 开始时随断点一起清掉
+ROOTFS_DONE = "@rootfs-stream-complete"
+# 工作目录里的文件：上次新建 Data 卷的时间（修改时间）。早于它的记录里，跟 Data 卷内容有关的都不算数了
+DATA_CREATED = "data-created"
+
+
+class InputMissing(Exception):
+    """算断点内容（checkpoint_key）缺输入，如开关里写的安装包不在。"""
 
 
 class Patch:
@@ -44,6 +52,14 @@ class Patch:
     # （slots set --setting，见 declared_settings / core/target.apply_settings）；rootfs 补丁的断点
     # 与 TrustCache 的指纹都带上这些键的当前值，开关一变就重做（见 setting_values）
     settings = {}
+    # rootfs overlay/finalize 的断点版本（core/flow._marker_version）：固定值或属性写 checkpoint_version（基类不定义）；
+    # 要按构建输入（ctx 里的开关、主机上的文件）算的，实现方法 checkpoint_key(ctx) 返回字符串，优先于 checkpoint_version。
+    # 断点内容变了 patch-rootfs 就重跑这个补丁；声明了任一项的，TrustCache 的指纹也带上它（见 checkpoint_declared）
+    # 算 checkpoint_key 要用的主机文件不在时抛 InputMissing（不要 log.die）：由 flow 决定停下还是只提示（dry-run、警告）
+    checkpoint_key = None
+    # 重跑前先作废旧断点（core/flow._run_patches）：写到一半断了，再换回原来的代码或开关也会重写。
+    # 已装的系统上重跑注定失败的补丁设 True：旧断点留着，开关改回去就能照旧跳过，不至于每次都卡在它这里
+    keep_stale_checkpoint = False
 
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
@@ -55,6 +71,10 @@ class Patch:
 
     def prepare(self, ctx):
         """提前准备需要 DFU 的构建输入。"""
+        pass
+
+    def check_finalize(self, ctx):
+        """rootfs-finalize 清掉收尾补丁的断点之前调（System 已挂载）：这个系统不能重跑收尾就 log.die。"""
         pass
 
     def replaces(self, ctx):
@@ -92,6 +112,13 @@ def discover(target):
     _REGISTRY[:] = [cls for cls in _REGISTRY if latest[cls.id] is cls]
     _REGISTRY.sort(key=lambda cls: (cls.layer, cls.__module__.rsplit(".", 1)[-1]))
     return list(_REGISTRY)
+
+
+def checkpoint_declared(patch):
+    """补丁有没有声明断点版本（checkpoint_version 或 checkpoint_key）。只看声明，不求值：checkpoint_version
+    多是现算源码摘要的 property，出错时不能被当成"没声明"。"""
+    return (callable(getattr(patch, "checkpoint_key", None)) or hasattr(type(patch), "checkpoint_version")
+            or "checkpoint_version" in getattr(patch, "__dict__", {}))
 
 
 def setting_values(patch, target):

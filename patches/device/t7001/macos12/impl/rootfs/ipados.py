@@ -57,7 +57,7 @@ from pathlib import Path
 from core import log
 from core import target as targets
 from patches.lib import arm64e
-from patches.system.macos12.impl.rootfs import ios_binary, userland
+from patches.system.macos12.impl.rootfs import deployed, ios_binary, userland
 
 from patches.device.t7001.macos12.impl.rootfs import camera, kernelmanagerd, powerchime, sysinfo
 
@@ -793,6 +793,14 @@ def _helpers_digest():
                    *_source(_touch_plugin, _hevc_stubs, _h264_bundle_files, _gg_shim))
 
 
+def _base_digest():
+    """没有自己标记的部件（派生的驱动与编译器、选择子与 featureProfile 改写等）用到的参数和代码：变了只能整层重做。"""
+    derive = sorted((Path(arm64e.__file__).parent / "dsc_derive").glob("*.py"))
+    return _digest(LIBRARIES, PLACE, AGX_SELECTORS, SELECTOR_BIAS, FEATURE_PROFILE_AT, FEATURE_PROFILE_IOS, FEATURE_PROFILE_MAC,
+                   MTLCOMPILER_LIBDIR, H264_EXPORTS, Path(ios_binary.__file__), *derive,
+                   *_source(_bias_selectors, _patch_words))
+
+
 def _camera_digest():
     """摄像头守护进程与 DAL 插件（camera.build）：源码、编译参数、launchd 项与插件 Info.plist。
     H6ISP.mediacapture 走 LIBRARIES 派生，不归这里。"""
@@ -947,8 +955,13 @@ def build(ctx):
     sha256）只重做变了的那部分，被替换部件的旧 cdhash 从清单里删掉。"""
     work = work_dir(ctx)
     report = work / "ipados.json"
-    if report.exists():
-        info = json.loads(report.read_text())
+    info = json.loads(report.read_text()) if report.exists() else None
+    if info:
+        deployed.adopt(ctx, "rootfs.ipados", lambda: [(h, 2) for h in info["cdhashes"]])
+    if info and info.get("base") != _base_digest():      # 旧层没有这个标记时也重做一次
+        log.log("ipados 层：派生驱动的参数或代码有变，整层重做…")
+        info = None
+    if info:
         digest = _trackpadd_digest()
         if info.get("trackpadd") != digest:      # 源码或编译参数有变
             daemon = work / "root" / TRACKPAD_DAEMON
@@ -1095,7 +1108,7 @@ def build(ctx):
         hashes += _gl_window(ctx, root, mac)
         hashes.append(ios_binary.sign(root / HEVC_BUNDLE))          # 封住 Info.plist 与桩库
         hashes.append(ios_binary.sign(root / H264_BUNDLE))
-    report.write_text(json.dumps({"cdhashes": hashes, "trackpadd": _trackpadd_digest(), "h264": True,
+    report.write_text(json.dumps({"cdhashes": hashes, "base": _base_digest(), "trackpadd": _trackpadd_digest(), "h264": True,
                                   "helpers": _helpers_digest(), "camera": _camera_digest(),
                                   "userland": _userland_digest(ctx), "gl": _gl_digest(),
                                   "metal_rt": True, "gl_window": _gl_window_digest(ctx),

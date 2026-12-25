@@ -8,10 +8,10 @@ AuthKit 构造设备串（X-MMe-Client-Info）用 +[AKDevice _hardwareModel] 等
   1. refract-akid.dylib（tools/akd_identity/akid.m）：只在 akd 进程里换 AKDevice 的四个类方法，值读
      /private/var/db/refract-akd-identity.plist，文件不存在就什么都不改；
   2. akd 的 arm64e 切片插一条弱依赖指向 /usr/libexec/refract-akid.dylib（FIXUP，dylib 缺失时 akd 照常起）；
-  3. dylib 并入 TrustCache、随收尾装到系统卷 /usr/libexec；配置文件写系统卷 /private/var/db（随 firmlink 搬进 Data）。
+  3. dylib 并入 TrustCache、由 rootfs.macos_tools 装到系统卷 /usr/libexec（源码变了 patch-rootfs 会重装）；
+     配置文件由收尾写系统卷 /private/var/db（install_config，随 firmlink 搬进 Data）。
 纯 arm64 的 dylib（akd 经 as_arm64_process 按 arm64 进程跑）。相关：[[macos12-appleid-baa-mobileactivationd]]。
 """
-import hashlib
 import json
 import plistlib
 import shutil
@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 
 from core.context import REPO
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.impl.rootfs import build_inputs, ios_binary
 
 SRC = Path(REPO) / "tools/akd_identity/akid.m"
 DYLIB_PATH = "/usr/libexec/refract-akid.dylib"
@@ -36,12 +36,17 @@ def akd(data):
 FIXUPS = {AKD_REL: akd}
 
 
+def source_digest():
+    """构建缓存键（也是 rootfs.macos_tools 的断点）：源码、本文件、共用签名代码与工具链版本。"""
+    return build_inputs.digest(SRC, __file__)
+
+
 def build(ctx):
-    """返回 (覆盖系统卷的目录, [cdhash])；按源码和本文件的哈希缓存。"""
+    """返回 (覆盖系统卷的目录, [cdhash])；按 source_digest 缓存。"""
     from core import log
     root = Path(ctx.wk("macos-akd/layer"))
     report = root.parent / "layer.json"
-    digest = hashlib.sha256(SRC.read_bytes() + Path(__file__).read_bytes()).hexdigest()
+    digest = source_digest()
     if root.exists() and report.exists() and json.loads(report.read_text())["src"] == digest:
         return root, json.loads(report.read_text())["cdhashes"]
     if root.exists():
@@ -70,7 +75,12 @@ def cdhashes(ctx):
 
 
 def install(ctx):
+    """dylib 写到系统卷 /usr/libexec（rootfs.macos_tools 调用；装好的系统上也能重跑）。"""
     layer, _ = build(ctx)
     ctx.ssh.deploy_path(str(layer), "/mnt6", uid=0, gid=0)
+
+
+def install_config(ctx):
+    """配置写系统卷 /private/var/db（收尾 firstboot 调用：设 firmlink 之前才写得进）。"""
     ctx.ssh.sh(f"mkdir -p /mnt6/private/var/db && cat > {CONFIG} && /usr/sbin/chown 0:0 {CONFIG} && chmod 644 {CONFIG}",
                data=plistlib.dumps(IDENTITY))

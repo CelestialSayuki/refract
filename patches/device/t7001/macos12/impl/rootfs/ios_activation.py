@@ -23,7 +23,7 @@ from pathlib import Path
 
 from core.context import REPO
 from patches.device.t7001.macos12.impl.rootfs.ipados import MAC_CACHE, _mac_path
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.impl.rootfs import deployed, ios_binary
 
 SRC = Path(REPO) / "tools/ios_activation/stubs.m"
 ACTIVATE_SRC = Path(REPO) / "tools/ios_activation/activate.m"
@@ -152,8 +152,11 @@ def build(ctx):
     root, report = work / "layer", work / "layer.json"
     digest = hashlib.sha256(SRC.read_bytes() + ACTIVATE_SRC.read_bytes() + APSID_SRC.read_bytes() +
                             Path(__file__).read_bytes()).hexdigest()
-    if root.exists() and report.exists() and json.loads(report.read_text())["src"] == digest:
-        return root, json.loads(report.read_text())["cdhashes"]
+    cached = json.loads(report.read_text()) if root.exists() and report.exists() else {}
+    if cached:
+        deployed.adopt(ctx, "rootfs.ios_activation", lambda: [(h, 2) for h in cached["cdhashes"]])
+    if cached.get("src") == digest:
+        return root, cached["cdhashes"]
     shutil.rmtree(work, ignore_errors=True)
     ipad, mac = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(ctx.mount_userland())
     stubs = root / STUBS

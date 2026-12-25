@@ -16,10 +16,12 @@ class MacosUserland(Patch):
         return files_under(build(ctx))
 
     def apply(self, ctx, art=None):
-        from patches.system.macos12.impl.rootfs.userland import build, restore_special_modes, special_modes
+        from patches.system.macos12.impl.rootfs.userland import build, cdhashes, restore_special_modes, special_modes
+        from patches.system.macos12.impl.rootfs import deployed
         out = build(ctx)
         modes = special_modes(ctx.mount_userland(), out)
         ctx.installation.mount_system()
         ctx.ssh.deploy_path(str(out), "/mnt6", uid=0, gid=0)
         restore_special_modes(ctx.ssh, modes)
         ctx.ssh.sync()
+        deployed.record(ctx, self.id, cdhashes(out))

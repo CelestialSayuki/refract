@@ -16,7 +16,6 @@ import stat
 from core import log
 from core.patch import Patch
 
-FIRMLINKS = "/mnt6/usr/share/firmlinks"
 TOOL = "/mnt6/.refract-firmlinks"
 
 
@@ -29,9 +28,16 @@ class MacosData(Patch):
     after = ("rootfs.finish",)
     note = "加密 Data：建 systembag，系统卷 firmlink 目录的内容搬进 Data"
 
+    def check_finalize(self, ctx):
+        """装好的系统上不能重跑收尾：rootfs.finish 要写 /private、/Library，它们已是 firmlink 落点，ramdisk 写不进。"""
+        from patches.system.macos12.impl.rootfs import data_volume
+        sources = data_volume.firmlink_sources(data_volume.read_firmlinks(ctx, self.id))
+        if data_volume.firmlinks_set(ctx, sources):
+            log.die("这个系统的安装收尾已经做过（firmlink 已设），不能重跑 rootfs-finalize（什么都没改）。更新补丁用 patch-rootfs")
+
     def apply(self, ctx, art=None):
         from patches.lib.systembag import ensure_systembag
-        from patches.system.macos12.impl.rootfs import data_volume
+        from patches.system.macos12.impl.rootfs import data_volume, deployed
         if ctx.dry_run:
             return
         installation = ctx.installation
@@ -40,7 +46,7 @@ class MacosData(Patch):
         session = ctx.ssh
         ensure_systembag(ctx)
         moved = 0
-        for line in session.sh(f"cat {FIRMLINKS}").decode(errors="replace").splitlines():
+        for line in data_volume.read_firmlinks(ctx, self.id).splitlines():
             if not line.startswith("/") or "\t" not in line:
                 continue
             source, target = line.split("\t", 1)
@@ -76,9 +82,10 @@ class MacosData(Patch):
             log.die(f"设 firmlink 失败：\n{out}")
         log.log(out.strip().splitlines()[-1])
 
-        layer, _ = data_volume.build(ctx)
+        layer, hashes = data_volume.build(ctx)
         orig, util = f"/mnt6/{data_volume.BOOT_UTIL_ORIG}", f"/mnt6/{data_volume.BOOT_UTIL}"
         session.sh(f'[ -e "{orig}" ] || /bin/mv "{util}" "{orig}"')
         session.deploy_path(str(layer), "/mnt6", uid=0, gid=0)
         session.sync()
+        deployed.record(ctx, self.id, [(h, 2) for h in hashes])
         log.log("apfs_boot_util 已包装：挂上 Data 后加载 systembag")

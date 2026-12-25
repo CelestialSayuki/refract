@@ -23,7 +23,7 @@ from struct import error as struct_error
 
 from core import decmpfs, log
 from patches.lib import arm64e
-from patches.system.macos12.impl.rootfs import akd_identity, apsd, biometrickit, coremedia, diskarbitration, fips, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock, universal_control
+from patches.system.macos12.impl.rootfs import akd_identity, apsd, biometrickit, coremedia, deployed, diskarbitration, fips, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock, universal_control
 
 DYLD = "System/Library/dyld"
 DSC = "dyld_shared_cache_arm64e"
@@ -376,6 +376,7 @@ def build(ctx):
     report = out.parent / "macos-userland.json"
     src = Path(ctx.mount_userland())
     if report.exists():
+        deployed.adopt(ctx, "rootfs.macos_userland", lambda: cdhashes(out))
         _refresh(src, out, report, ctx.t.get("dsc_patches", ()))
         _lowercase_profiles(src, out)
         return out
@@ -408,6 +409,11 @@ def build(ctx):
     log.log(f"改写完成：DSC {dsc_stats['images']} 个镜像，Mach-O {total.get('files', 0)} 个，"
             f"无 arm64e 切片 {len(skipped)} 个，压缩类型与原文件不同 {len(mismatch)} 个")
     return out
+
+
+def cdhashes(out):
+    """改写层（build 的返回值）当前的清单：[(cdhash, 类型)]。"""
+    return [tuple(row.split()) for row in (out.parent / "macos-cdhashes.txt").read_text().splitlines() if row.strip()]
 
 
 def special_modes(src, out):

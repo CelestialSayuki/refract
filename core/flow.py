@@ -20,9 +20,7 @@ from .trustcache import TrustCache
 from .installation import IndependentInstallation, bind_volumes, restore_layout
 from .volume_inventory import inventory, print_inventory
 from .jailbreak_mode import ios_major, selected_mode, manifest_mode, require_backend
-
-# rootfs 整个写完后在断点目录里留的完成标记（不是补丁 id）；volumes / rootfs 开始时随断点一起清掉
-ROOTFS_DONE = "@rootfs-stream-complete"
+from .patch import DATA_CREATED, ROOTFS_DONE
 
 
 def rootfs_complete(ctx):
@@ -180,6 +178,9 @@ class Flow:
             mark(slot["data"])
         created = ensure_slot_volumes(self.ctx, self.rd)
         if created:
+            path = Path(self.ctx.wk(DATA_CREATED))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("")
             self.ctx.hook("data_created", *created)
         if slot["system"] in present:
             wipe_slice(self.ctx, self.rd, slot["system"], encrypted=False,
@@ -285,7 +286,10 @@ class Flow:
                 self.ctx.hook("before_system_write")
                 self.ctx.installation.mount_system()
             if finalize_only and not self.ctx.dry_run:
-                self._clear_checkpoints(only=[p.id for p in self.sel["rootfs"] if p.role == "finalize"])
+                finalize = [p for p in self.sel["rootfs"] if p.role == "finalize"]
+                for p in finalize:
+                    p.check_finalize(self.ctx)
+                self._clear_checkpoints(only=[p.id for p in finalize])
             roles = ["finalize"] if finalize_only else ["overlay", "finalize"]
             self._run_patches(roles)
             if self.ctx.slot and not self.ctx.dry_run:
@@ -337,7 +341,7 @@ class Flow:
         """
         ran = skipped = 0
         resumable = "stream" not in roles
-        if "stream" in roles:
+        if "stream" in roles and not self.ctx.dry_run:
             # 后面的 overlay/finalize 会整文件替换或删除的路径：写系统时跳过（Patch.replaces）
             self.ctx.stream_skip = set()
             for p in self.sel.get("rootfs", []):
@@ -354,31 +358,107 @@ class Flow:
             if p.manual and not self.allow_manual:
                 log.warn(f"跳过 manual patch {p.id}（加 --allow-manual 才执行）；{p.note}")
                 continue
-            marker = os.path.join(ckpt, p.id)
-            marker_version = self._marker_version(p)
-            if resumable and os.path.exists(marker) and not self.ctx.dry_run:
-                if Path(marker).read_text() == marker_version:
-                    log.log(f"✓ {p.id} 已完成（断点），跳过")
-                    skipped += 1
-                    continue
-            log.log(f"→ {p.id}  ({p.note})")
-            if self.ctx.dry_run:
+            if self.ctx.dry_run:                    # 只列出来：不算断点（要读主机上的输入，缺了会退出）
+                log.log(f"→ {p.id}  ({p.note})")
                 continue
+            marker = os.path.join(ckpt, p.id)
+            marker_version = self._marker_version(p) if resumable else ""
+            previous = Path(marker).read_text() if resumable and os.path.exists(marker) else None
+            if previous is not None and previous == marker_version:
+                log.log(f"✓ {p.id} 已完成（断点），跳过")
+                skipped += 1
+                continue
+            log.log(f"→ {p.id}  ({p.note})")
+            self.ctx.previous_checkpoint = previous         # 补丁要知道上次部署的是什么时用（没有为 None）
+            if previous is not None and not p.keep_stale_checkpoint:
+                os.remove(marker)                           # 从这里起设备上可能是半份，旧断点不能再算数
             p.apply(self.ctx)
             if resumable:
                 Path(marker).write_text(marker_version)
             ran += 1
         log.log(f"rootfs {roles} 完成，执行 {ran} 个 patch，断点跳过 {skipped} 个。")
 
-    def _marker_version(self, p):
-        """断点标记的内容：补丁的 checkpoint_version，声明了开关（Patch.settings）的再带上开关的当前值，
-        开关一变（slots set --setting 或改 ports）重跑 patch-rootfs 时这个补丁就不再按断点跳过。
-        没声明开关的补丁标记内容与以前相同，已有断点照常生效。"""
-        version = str(getattr(p, "checkpoint_version", ""))
+    def _marker_value(self, p):
+        """断点标记的内容：补丁的 checkpoint_key(ctx)（要按构建输入算的）或 checkpoint_version，声明了开关
+        （Patch.settings）的再带上开关的当前值，开关一变（slots set --setting 或改 ports）重跑 patch-rootfs 时
+        这个补丁就不再按断点跳过。格式不变（<版本>[|settings=<JSON>]），没声明这些的补丁标记内容与以前相同。
+        缺输入时抛 patch.InputMissing。"""
+        key = getattr(p, "checkpoint_key", None)
+        version = str(key(self.ctx) if callable(key) else getattr(p, "checkpoint_version", ""))
         if not getattr(p, "settings", None):
             return version
         from .patch import setting_values
         return version + "|settings=" + json.dumps(setting_values(p, self.ctx.t), sort_keys=True)
+
+    def _marker_version(self, p):
+        """_marker_value；缺输入就停下。dry-run 不因此失败：提示一行，用固定的占位内容（不写进任何记录）。"""
+        from .patch import InputMissing
+        try:
+            return self._marker_value(p)
+        except InputMissing as exc:
+            if not self.ctx.dry_run:
+                log.die(f"{p.id}：{exc}")
+            reason = str(exc)
+        except Exception as exc:
+            if not self.ctx.dry_run:
+                raise
+            reason = f"{type(exc).__name__}: {exc}"
+        log.warn(f"dry-run：算不出 {p.id} 的断点版本（{reason}），实际运行会停在这里")
+        return "dry-run"
+
+    def _rootfs_versions(self):
+        """声明了断点版本（checkpoint_version / checkpoint_key）的 rootfs 补丁 → 当前断点内容。补丁代码或输入一变，
+        TrustCache 的指纹跟着变（_component_inputs），boot 也会重建 TC，与 patch-rootfs 重装的文件对上。没有就是空。"""
+        return self._layer_versions("rootfs")
+
+    def _layer_versions(self, layer):
+        from .patch import checkpoint_declared
+        return {p.id: self._marker_version(p) for p in self.sel.get(layer, []) if checkpoint_declared(p)}
+
+    def _warn_rootfs_behind(self):
+        """build / boot 前：这个工作目录的断点（.checkpoints/<id>）与当前断点内容不一致、或还没跑过的 rootfs 补丁，
+        醒目警告"设备上还是旧的"。只警告不阻止；rootfs 没完整写完过的工作目录（还没装）不查。
+        没声明断点版本的补丁代码变了也看不出来，合成一行说明，每次运行只说一次。
+        比对本身出错（缺输入、断点读不了）不影响构建和启动，打印一行就继续。"""
+        if self.ctx.dry_run:
+            return
+        try:
+            if rootfs_complete(self.ctx):
+                self._report_rootfs_behind()
+        except (Exception, log.Die) as exc:
+            log.warn(f"没能比对设备上的 rootfs 补丁是不是旧的（{type(exc).__name__}: {exc}），继续")
+
+    def _report_rootfs_behind(self):
+        from .patch import checkpoint_declared
+        ckpt = self._checkpoint_dir()
+        behind, unknown = [], []
+        for p in self.sel.get("rootfs", []):
+            if p.role not in ("overlay", "finalize") or (p.manual and not self.allow_manual):
+                continue
+            marker = os.path.join(ckpt, p.id)
+            if not os.path.exists(marker):
+                behind.append(f"{p.id}（没跑过或没跑完）")
+                continue
+            try:
+                same = Path(marker).read_text() == self._marker_value(p)
+            except (Exception, log.Die) as exc:
+                unknown.append(f"{p.id}（{exc}）")
+                continue
+            if not same:
+                behind.append(p.id)
+            elif not checkpoint_declared(p):
+                unknown.append(p.id)
+        if behind:
+            log.warn("!" * 60)
+            log.warn(f"设备上还是旧的，请先 patch-rootfs：这些 rootfs 补丁的代码、输入或开关在上次 patch-rootfs 之后变了："
+                     f"{', '.join(behind)}")
+            log.warn("启动包（TrustCache）按现在的代码构建，系统卷上的文件却还是旧的，两边对不上时程序起不来。"
+                     "先 patch-rootfs，再 build / boot")
+            log.warn("!" * 60)
+        if unknown and not getattr(self, "_unknown_reported", False):
+            self._unknown_reported = True
+            log.log(f"这 {len(unknown)} 个 rootfs 补丁没有断点版本（或算不出来），代码改过也判断不了设备上是不是旧的，"
+                    f"patch-rootfs 也不会自动重跑：{', '.join(unknown)}")
 
     def _rootfs_settings(self):
         """选中的 rootfs 补丁声明的开关及当前值（TrustCache 收的 cdhash 随这些开关变）。没有就是空。"""
@@ -393,6 +473,7 @@ class Flow:
     def build(self, parts_ready=False):
         """构建五个启动组件 → workdir/boot_*.img4。parts_ready：除 TrustCache 外已由并行构建完成。"""
         self._jailbreak_guard("build")
+        self._warn_rootfs_behind()
         w = self.ctx.wk
         if not parts_ready:
             self._bind_build_volumes()
@@ -425,6 +506,15 @@ class Flow:
             # 开关决定层里装不装某些 Mach-O（温控、亮度代理…），TrustCache 要跟着重建；
             # 没有开关的目标不加这个键，指纹与以前相同
             raw["TC"]["settings"] = settings
+        versions = self._rootfs_versions()
+        if versions:
+            # rootfs 补丁的断点版本（代码摘要等）：补丁代码变了 TC 也重建；没有声明断点版本的目标不加这个键
+            raw["TC"]["rootfs_versions"] = versions
+        for name, layer in (("iBSS", "ibss"), ("iBEC", "ibec"), ("DT", "dt"), ("KC", "kc")):
+            # 声明了 checkpoint_version 的启动层补丁：代码变了 boot 也重建对应组件；没声明的不加这个键，指纹不变
+            versions = self._layer_versions(layer)
+            if versions:
+                raw[name]["versions"] = versions
         # 全部组件都用 -M IM4M 签名：ticket 换了（刷机后 extract-im4m）就得重签
         ticket = self._im4m_digest()
         return {name: hashlib.sha256(json.dumps(dict(value, im4m=ticket), sort_keys=True).encode()).hexdigest()[:16]
@@ -660,6 +750,7 @@ class Flow:
         self._jailbreak_guard("boot")
         w = self.ctx.wk
         imgs = {n: w(f"boot_{n}.img4") for n in ("iBSS", "iBEC", "DT", "TC", "KC")}
+        self._warn_rootfs_behind()
         if not self.ctx.dry_run:
             self._reboot_if_auto_dfu()      # 先让设备回 DFU，与构建重叠
         stale = self._stale_components()
