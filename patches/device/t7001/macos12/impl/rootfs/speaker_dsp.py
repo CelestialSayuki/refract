@@ -37,7 +37,7 @@ STRIP = f"{TUNINGS}/Generic/DSP/Strips/builtin_speaker_out_2ch.austrip"
 SPEAKER = "Built-in Speaker"
 
 SETTING = "speaker_protection"
-IPAD_PARAMS = "System/Library/Audio/Tunings/J81/AU/j81-aufx-spp3-appl.plist"      # iPadOS 15.8.8（19H422）
+IPAD_PARAMS = "Library/Audio/Tunings/J81/AU/j81-aufx-spp3-appl.plist"      # iPadOS 15.8.8（19H422）
 PARAMS_SHA256 = "8660eea8393268b1b95e873d9c923f0e418c4ef1e573f432e17ea7912126821b"
 PARAMS = f"{TUNINGS}/Generic/DSP/Strips/j81-aufx-spp3-appl.plist"
 PROPERTIES = f"{TUNINGS}/Generic/DSP/Strips/builtin_speaker_out.propstrip"
