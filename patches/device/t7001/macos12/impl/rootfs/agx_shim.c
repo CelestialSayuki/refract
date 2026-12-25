@@ -27,13 +27,12 @@
  *
  * 渲染编码器的 drawPrimitives:…baseInstance: 与 drawIndexedPrimitives:…baseVertex:baseInstance:：A8X（Apple2 级）没有
  * baseVertex/baseInstance，驱动一律抛 APINotSupported；macOS 的 OpenGL（AppleMetalOpenGLRenderer）不看
- * supportsBaseVertexInstanceDrawing，每次画都走这两个方法（参数为 0）。为 0 时改调不带这两个参数的同名方法，结果相同；
- * 非 0 时在第三方程序里平移顶点缓冲偏移来画（见 agx_base_draw.c；Chrome/Electron 的 Graphite 会用到），
- * 做不到等价的仍交给原实现（照旧抛异常，不静默画错）。
- *
- * macOS 的 OpenGL 渲染器按管线反射里的名字找 uniform 缓冲（vs_uniform_buffer、vs_ubo_N……），找不到就不绑。iPadOS 的编译器
- * 把 uniform block 和固定管线的 uniform 缓冲的名字留空，画的时候读到没绑的缓冲，整个命令缓冲以 Invalid Resource 失败、
- * 画面丢掉。见 name_buffers()。
+ * supportsBaseVertexInstanceDrawing，每次画都走这两个方法（参数为 0）。为 0 时改调不带这两个参数的同名方法，结果相同。
+ * 非 0 时按顺序试两种等价的画法，都不行才交给原实现（照旧抛异常，不静默画错）：
+ *   1. 平移顶点缓冲偏移（agx_base_draw.c；只在第三方程序里启用，Chrome/Electron 的 Graphite 会用到）；
+ *   2. 只有 baseVertex 时另建索引缓冲，把 baseVertex 加进每个索引（shift_indices）：不挑程序，着色器读 vertex_id 也对。
+ *      索引由 CPU 在编码时读：glBufferSubData 那种还没执行完的缓冲间拷贝会叠上去（bc_read_pending），
+ *      由着色器写出来的索引会读到旧值。
  *
  * canGenerateMipmapLevels 在 iPadOS 上对小纹理答 YES；渲染器随即走 CPU 生成 mipmap，而那条路在 21G115 里只有一句 abort()，
  * glGenerateMipmap 一调就崩。答 NO 后它用 GPU 生成。
@@ -41,6 +40,8 @@
  * 多重采样附件推迟决定 store action（描述符里写 MTLStoreActionUnknown，结束前再 setColorStoreAction:）会让 A8X 的 3D 引擎
  * 卡死（firmware-detected lockup，guilty DM 3D），进程被内核拉黑。macOS 的 OpenGL 渲染器总是这样写，所以 4x 抗锯齿的 GL
  * 窗口必卡：Photo Booth 拍照后飞入照片条的动画就是。见 render_encoder()。
+ *
+ * uniform 缓冲和 uniform block 的名字（渲染器按名字绑定）由 glvm_relay.c 写进 IR，这里不用再补反射。
  *
  * 计算编码器的 dispatchThreads:threadsPerThreadgroup:（非均匀线程组，Apple4 起才有）在 A8X 上同样抛 APINotSupported；
  * OpenGL 用它转换客户端顶点数组。改用 dispatchThreadgroups:threadsPerThreadgroup:，每一维的线程组大小取
@@ -54,7 +55,6 @@
 #include <objc/runtime.h>
 #include <os/lock.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -159,25 +159,87 @@ static void draw_base(id self, SEL cmd, uint64_t type, uint64_t start, uint64_t 
         CALL_ORIG(0, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t), self, cmd, type, start, count, instances, base);
 }
 
+static id send_id(id object, const char *name) { return ((id (*)(id, SEL))objc_msgSend)(object, sel_registerName(name)); }
+static uint64_t send_u64(id object, const char *name) { return ((uint64_t (*)(id, SEL))objc_msgSend)(object, sel_registerName(name)); }
+
+#define INDEX_16 0
+#define INDEX_32 1
+#define LINE_STRIP 2
+#define TRIANGLE_STRIP 4
+
+/* 新建一个索引缓冲，内容是原索引加 base（+1 引用，调用方负责放掉）。全 1 是条带的重启标记，保持不变；
+ * 16 位装不下就换成 32 位（改 *index_type）。做不到时返回 0。 */
+static id shift_indices(id device, uint64_t type, uint64_t count, uint64_t *index_type, id buffer, uint64_t offset, int64_t base)
+{
+    uint64_t size = *index_type == INDEX_16 ? 2 : 4;
+    int strip = type == LINE_STRIP || type == TRIANGLE_STRIP, wide = *index_type == INDEX_32;
+    if (!buffer || !count || *index_type > INDEX_32 || offset > send_u64(buffer, "length")
+        || count > (send_u64(buffer, "length") - offset) / size)
+        return 0;
+    uint8_t *data = bc_read_pending(buffer, offset, count * size);
+    if (!data)
+        return 0;
+    const uint16_t *in16 = (const uint16_t *)data;
+    const uint32_t *in32 = (const uint32_t *)data;
+    for (uint64_t i = 0; !wide && i < count; i++)
+        wide = !(strip && in16[i] == UINT16_MAX) && (in16[i] + base < 0 || in16[i] + base >= UINT16_MAX);
+    id fresh = ((id (*)(id, SEL, uint64_t, uint64_t))objc_msgSend)
+        (device, sel_registerName("newBufferWithLength:options:"), count * (wide ? 4 : 2), 0);     /* 共享内存 */
+    void *out = fresh ? ((void *(*)(id, SEL))objc_msgSend)(fresh, sel_registerName("contents")) : 0;
+    for (uint64_t i = 0; out && i < count; i++) {
+        uint32_t v = size == 2 ? in16[i] : in32[i];
+        int restart = strip && v == (size == 2 ? UINT16_MAX : UINT32_MAX);
+        if (wide)
+            ((uint32_t *)out)[i] = restart ? UINT32_MAX : (uint32_t)(v + base);
+        else
+            ((uint16_t *)out)[i] = restart ? UINT16_MAX : (uint16_t)(v + base);
+    }
+    free(data);
+    if (!out) {
+        if (fresh)
+            ((void (*)(id, SEL))objc_msgSend)(fresh, sel_registerName("release"));
+        return 0;
+    }
+    *index_type = wide ? INDEX_32 : INDEX_16;
+    return fresh;
+}
+
+static void draw_indexed(id self, uint64_t type, uint64_t count, uint64_t index_type, id buffer, uint64_t offset, uint64_t instances)
+{
+    ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
+        (self, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
+         type, count, index_type, buffer, offset, instances);
+}
+
 static void draw_indexed_base(id self, SEL cmd, uint64_t type, uint64_t count, uint64_t index_type, id buffer, uint64_t offset,
                               uint64_t instances, int64_t base_vertex, uint64_t base_instance)
 {
-    vb_state *shifted;
+    if (base_vertex == 0 && base_instance == 0) {
+        draw_indexed(self, type, count, index_type, buffer, offset, instances);
+        return;
+    }
+    vb_state *state;
     uint32_t moved;
-    if (base_vertex == 0 && base_instance == 0)
-        ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
-            (self, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
-             type, count, index_type, buffer, offset, instances);
-    else if (vb_shift(self, base_vertex, base_instance, &shifted, &moved)) {
-        ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
-            (self, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
-             type, count, index_type, buffer, offset, instances);
-        vb_restore(self, shifted, moved);
-    } else
-        CALL_ORIG(1, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t, int64_t, uint64_t),
-                  self, cmd, type, count, index_type, buffer, offset, instances, base_vertex, base_instance);
+    if (vb_shift(self, base_vertex, base_instance, &state, &moved)) {
+        draw_indexed(self, type, count, index_type, buffer, offset, instances);
+        vb_restore(self, state, moved);
+        return;
+    }
+    id commands = base_instance == 0 && class_respondsToSelector(object_getClass(self), sel_registerName("commandBuffer"))
+        ? send_id(self, "commandBuffer") : 0;
+    id shifted = commands ? shift_indices(send_id(self, "device"), type, count, &index_type, buffer, offset, base_vertex) : 0;
+    if (shifted) {
+        /* OpenGL 用不持有资源的命令缓冲，得等 GPU 用完再放 */
+        ((void (*)(id, SEL, void (^)(id)))objc_msgSend)(commands, sel_registerName("addCompletedHandler:"), ^(id done) {
+            (void)done;
+            ((void (*)(id, SEL))objc_msgSend)(shifted, sel_registerName("release"));
+        });
+        draw_indexed(self, type, count, index_type, shifted, 0, instances);
+        return;
+    }
+    CALL_ORIG(1, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t, int64_t, uint64_t),
+              self, cmd, type, count, index_type, buffer, offset, instances, base_vertex, base_instance);
 }
-
 
 /* 线程组取"网格大小不超过请求值的最大因数"：线程总数精确。质数网格会退化成每组 1 个线程（慢，但正确）：
  * 用 dispatchThreads 的核函数本来就要处理边缘的不满线程组，应按 [[threads_per_threadgroup]] 而不是写死的组大小做组内归约。 */
@@ -310,62 +372,6 @@ static void stencil_store_##N(id self, SEL cmd, uint64_t action) \
 }
 STORE_HOOKS(0)
 STORE_HOOKS(1)
-
-/* 反射里没有名字的缓冲参数，对照同一程序在 Mac 上的反射得出：
- *   - GLSL 程序：普通 uniform 的缓冲有名字（vs_uniform_buffer / fs_uniform_buffer），没名字的是 uniform block，次序与渲染器的
- *     编号一致。顶点从 18 起（前 2 个是渲染器自己的，再 16 个留给顶点属性），片元从 2 起；
- *   - 固定管线和 ARB 汇编程序：普通 uniform（矩阵、光照、程序参数）的缓冲本身没有名字，固定在 12。不补上的话，旧式 OpenGL 一用
- *     矩阵就什么都画不出来。
- * 只管 OpenGL 的管线：普通 Metal 程序的参数都有名字，也不按名字找。 */
-enum { VS_UBO_BASE = 18, FS_UBO_BASE = 2, LEGACY_UNIFORMS = 12, ARGUMENT_BUFFER = 0 };
-static IMP pipeline_reflection_orig;
-
-static const char *argument_name(id argument)
-{
-    id name = ((id (*)(id, SEL))objc_msgSend)(argument, sel_registerName("name"));
-    const char *text = name ? ((const char *(*)(id, SEL))objc_msgSend)(name, sel_registerName("UTF8String")) : 0;
-    return text ? text : "";
-}
-
-static void name_buffers(id arguments, uint64_t base, const char *stage)
-{
-    uint64_t count = arguments ? ((uint64_t (*)(id, SEL))objc_msgSend)(arguments, sel_registerName("count")) : 0;
-    char text[32];
-    int glsl = 0;
-    snprintf(text, sizeof text, "%s_uniform_buffer", stage);
-    for (uint64_t i = 0; i < count && !glsl; i++)
-        glsl = !strcmp(argument_name(((id (*)(id, SEL, uint64_t))objc_msgSend)(arguments, sel_registerName("objectAtIndex:"), i)), text);
-    for (uint64_t i = 0; i < count; i++) {
-        id argument = ((id (*)(id, SEL, uint64_t))objc_msgSend)(arguments, sel_registerName("objectAtIndex:"), i);
-        uint64_t index = ((uint64_t (*)(id, SEL))objc_msgSend)(argument, sel_registerName("index"));
-        if (((uint64_t (*)(id, SEL))objc_msgSend)(argument, sel_registerName("type")) != ARGUMENT_BUFFER ||
-            *argument_name(argument) || (glsl ? index < base : index != LEGACY_UNIFORMS))
-            continue;
-        Ivar ivar = class_getInstanceVariable(object_getClass(argument), "_name");
-        if (!ivar)
-            return;
-        if (glsl)
-            snprintf(text, sizeof text, "%s_ubo_%u", stage, (unsigned)(index - base));
-        id old = object_getIvar(argument, ivar);
-        id fixed = ((id (*)(id, SEL, const char *))objc_msgSend)
-            (((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("NSString"), sel_registerName("alloc")),
-             sel_registerName("initWithUTF8String:"), text);     /* +1 归这个 ivar，参数对象释放时一起放掉 */
-        object_setIvar(argument, ivar, fixed);
-        ((void (*)(id, SEL))objc_msgSend)(old, sel_registerName("release"));
-    }
-}
-
-static id pipeline_reflection(id self, SEL cmd, id desc, uint64_t options, id *reflection, id *error)
-{
-    id pipeline = ((id (*)(id, SEL, id, uint64_t, id *, id *))pipeline_reflection_orig)(self, cmd, desc, options, reflection, error);
-    SEL gl = sel_registerName("openGLModeEnabled");
-    if (pipeline && reflection && *reflection && class_respondsToSelector(object_getClass(desc), gl) &&
-        ((BOOL (*)(id, SEL))objc_msgSend)(desc, gl)) {
-        name_buffers(((id (*)(id, SEL))objc_msgSend)(*reflection, sel_registerName("vertexArguments")), VS_UBO_BASE, "vs");
-        name_buffers(((id (*)(id, SEL))objc_msgSend)(*reflection, sel_registerName("fragmentArguments")), FS_UBO_BASE, "fs");
-    }
-    return pipeline;
-}
 
 static void hook_method(Class cls, const char *name, IMP imp, IMP *orig)
 {
@@ -510,8 +516,7 @@ __attribute__((constructor)) static void refract_agx_shim(void)
         return;
     bc_install(blit, texture);
     if (bc_enabled)                                       /* gl_window_shim.m 据此才告诉 GL 渲染器 BC 的块大小 */
-        class_addMethod(cls, sel_registerName("refractDecodesBC"), (IMP)bc_decodes, "B16@0:8");
-    hook_method(cls, "newRenderPipelineStateWithDescriptor:options:reflection:error:", (IMP)pipeline_reflection, &pipeline_reflection_orig);
+        class_replaceMethod(cls, sel_registerName("refractDecodesBC"), (IMP)bc_decodes, "B16@0:8");
     for (unsigned i = 0; i < sizeof METHODS / sizeof *METHODS; i++) {
         SEL sel = sel_registerName(METHODS[i].sel);
         if (!class_respondsToSelector(cls, sel))

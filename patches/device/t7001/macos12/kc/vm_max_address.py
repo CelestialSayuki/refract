@@ -33,7 +33,7 @@ DSC 补丁 impl/rootfs/nanozone.py 让它默认不启用，不再预留、不再
 
 没确认：
   - 上限不再随内存缩小后，小内存下的 jetsam/VA 记账有无副作用（macOS 本来就没有这层限制）；
-  - A8X 的 AGX 驱动是否依赖 Carveout 之外的范围（静态看不出）；
+  - A8X 的 AGX 驱动静态看不依赖 Carveout 之外的范围（GPU 用自己的私有地址堆，查到的往用户 task 的映射都不指定地址），没专门上机验证；
   - 7 处里的 3 处 max(x, MAX) 钳制的用途只看了形状，和 macOS 对应站点一致；
   - 效果（Gigacage / nano 能否放下、有无图形异常）只能上机看。
 """

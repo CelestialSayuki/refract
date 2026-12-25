@@ -84,6 +84,11 @@ IOS_TOOLCHAIN = (  # 跨版本缓存：非导出地址（libc++abi 的 typeinfo 
     "/System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib",
 )
 GLVM_RELAY = "/System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib"
+# 桌面 GL 的着色器插件：macOS 自带的，取自用户态改写层（arm64e 已改写），LLVM 依赖换成上面 iPadOS 的那份（同为 31001.255，
+# 它要的符号都有）。固定管线与 ARB 程序由它生成 IR（iOS 版的缓冲号、参数编号是 GLES 的，见 glvm_relay.c）
+GLVM_DESKTOP_SOURCE = "System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLVMPlugin31001.dylib"
+GLVM_DESKTOP = f"{TOOLCHAIN_DIR}/libGLVMPlugin-desktop.dylib"
+GLVM_DESKTOP_LLVM = "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib"
 # Metal 源码编译要的头文件、预编译模块与运行库（lib/darwin/libmetal_rt_ios.a：vector fract 等 ___metal_* 函数在里面）。
 # MTLCompiler 在 TOOLCHAIN_DIR/lib/clang/<版本>/ 下找；必须用 iPadOS 自己这份（与其前端版本 31001.518 一致），
 # 用 macOS 的（31001.525）缺 iOS 运行库，fract(float2/3/4) 等链接失败（MoltenVK/PPSSPP 的着色器）。
@@ -91,6 +96,9 @@ METAL_CLANG = "System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries/
 # OpenGL 窗口：macOS 自己的 GL 渲染器（改写层里的）追加依赖 gl_window_shim.m，内核没有 GL drawable 时在用户态模拟（见该文件）
 GL_RENDERER = "System/Library/Extensions/AppleMetalOpenGLRenderer.bundle"
 GL_WINDOW_SHIM = f"/{GL_RENDERER}/Contents/MacOS/refract-gl-window.dylib"
+# 按进程选 GPU / 软件渲染的名单库（gl_policy.c）：gl_renderer 的跳板在 libGFXShared 里 dlopen 它（路径写死在跳板里）。
+# 放在渲染器包内：用 OpenGL 的程序（含沙盒程序）本来就要读这个包
+GL_POLICY = f"/{GL_RENDERER}/Contents/MacOS/refract-gl-policy.dylib"
 PLACE = {p: f"{TOOLCHAIN_DIR}/{p.rsplit('/', 1)[1]}" for p in IOS_TOOLCHAIN}
 PLACE["/System/Library/VideoCodecs/VCPHEVC.videocodec"] = (
     "/System/Library/Video/Plug-Ins/VCPHEVCDecoder.bundle/Contents/MacOS/VCPHEVCDecoder")
@@ -323,8 +331,8 @@ FEATURE_PROFILE_AT, FEATURE_PROFILE_IOS, FEATURE_PROFILE_MAC = 0x4cea8, 1, 6
 # v8.5 指令（CFINV/RMIF/FRINT32 等）直接 SIGILL。camera.py 有同样的一份（循环导入，不能 import）。
 CLANG_A8 = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2"]
 
-# 后台 GPU 分析：A8X 遇到 MMU 缺页（驱动按伪装的 A12 上限走到它不支持的路径时）会整块 GPU 卡死，没有恢复手段，
-# WindowServer 跟着冻住。mediaanalysisd（照片/视频的 Vision、Espresso、MPS 计算）与 photoanalysisd 在空闲时
+# 后台 GPU 分析：A8X 遇到 MMU 缺页（驱动按伪装的 A12 上限走到它不支持的路径时）会卡死整块 GPU，
+# WindowServer 可能跟着冻住（固件报 lockup 时内核会重启 GPU、只拉黑反复出错的进程；缺页时能不能恢复没验证）。mediaanalysisd（照片/视频的 Vision、Espresso、MPS 计算）与 photoanalysisd 在空闲时
 # 长时间跑 compute，是首次开机最可能撞上的（实测 mediaanalysisd 有 gpuEvent）。默认在系统卷上把它们的 launchd
 # 配置标成 Disabled（只是默认值：用户可 launchctl enable 打开）。代价：照片的场景/人物识别、实况文本等后台分析不可用。
 # 端口配置里写 "disable_background_gpu_analysis": False 可关掉这一项：重新构建、再装一次 rootfs 补丁，层里放的是
@@ -769,9 +777,10 @@ def _source(*functions):
     return [inspect.getsource(f) for f in functions]
 
 
-def _gl_digest():
-    return _digest(_HERE / "agx_shim.c", _HERE / "agx_base_draw.c", _HERE / "agx_bc.c", _HERE / "glvm_relay.c", MTLCOMPILER_WORDS, CLANG_A8,
-                   *_source(_agx_shim, _glvm_relay, _add_gl))
+def _gl_digest(ctx):
+    return _digest(*(_HERE / name for name in ("agx_shim.c", "agx_base_draw.c", "agx_bc.c")), _HERE / "glvm_relay.c", _HERE / "glvm_state.h", MTLCOMPILER_WORDS, CLANG_A8,
+                   userland.out_dir(ctx) / GLVM_DESKTOP_SOURCE, GLVM_DESKTOP, GLVM_DESKTOP_LLVM,
+                   *_source(_agx_shim, _glvm_relay, _glvm_desktop, _add_gl))
 
 
 def _gl_renderer_binary(ctx):
@@ -780,8 +789,8 @@ def _gl_renderer_binary(ctx):
 
 
 def _gl_window_digest(ctx):
-    return _digest(_HERE / "gl_window_shim.m", GL_WINDOW_SHIM, "整包取系统盘", CLANG_A8, _gl_renderer_binary(ctx),
-                   *_source(_gl_window))
+    return _digest(_HERE / "gl_window_shim.m", GL_WINDOW_SHIM, _HERE / "gl_policy.c", GL_POLICY, "整包取系统盘", CLANG_A8,
+                   _gl_renderer_binary(ctx), *_source(_gl_window))
 
 
 def _trackpadd_digest():
@@ -842,6 +851,21 @@ def _glvm_relay(root):
     return ios_binary.sign(relay)
 
 
+def _glvm_desktop(ctx, root):
+    """macOS 的桌面 GL 插件：换安装名与 LLVM 依赖，重签；返回 cdhash。"""
+    binary = root / GLVM_DESKTOP.lstrip("/")
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.unlink(missing_ok=True)
+    shutil.copyfile(userland.out_dir(ctx) / GLVM_DESKTOP_SOURCE, binary)
+    if ios_binary.loads(binary).count(GLVM_DESKTOP_LLVM) != 1:
+        raise ValueError(f"{GLVM_DESKTOP_SOURCE} 的 libLLVM 依赖不是预期的 {GLVM_DESKTOP_LLVM}")
+    subprocess.run(["codesign", "--remove-signature", str(binary)], check=True, capture_output=True)
+    mapping = _SamePath({GLVM_DESKTOP_LLVM: PLACE["/usr/lib/libLLVM.dylib"], f"/{GLVM_DESKTOP_SOURCE}": GLVM_DESKTOP})
+    binary.write_bytes(ios_binary.relink(bytearray(binary.read_bytes()), mapping))
+    binary.chmod(0o755)
+    return ios_binary.sign(binary)
+
+
 def _add_gl(ctx, work, info):
     """早先生成的层补 OpenGL 走 GPU 的部件：iPadOS 的 GL 插件、中继、MTLCompiler 一处、重编驱动垫片（agx_shim.c）并重签驱动包。"""
     from patches.lib.dsc_derive.toolchain import setup
@@ -852,11 +876,11 @@ def _add_gl(ctx, work, info):
     root = work / "root"
     ipad, mac = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(ctx.mount_userland())
     tool = derive.extractor(work)
-    log.log("ipados 层：补 OpenGL 走 GPU（GL 插件、中继、MTLCompiler、驱动垫片）…")
+    log.log("ipados 层：补 OpenGL 走 GPU（GL 插件（iOS 与桌面）、中继、MTLCompiler、驱动垫片）…")
     library = "/System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib"
     compiler = root / PLACE["/System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler"].lstrip("/")
     driver_bundle = (root / AGX_SHIM.lstrip("/")).parent
-    stale = [h for path in (root / PLACE[library].lstrip("/"), root / GLVM_RELAY.lstrip("/"), compiler,
+    stale = [h for path in (root / PLACE[library].lstrip("/"), root / GLVM_RELAY.lstrip("/"), root / GLVM_DESKTOP.lstrip("/"), compiler,
                             root / AGX_SHIM.lstrip("/"), driver_bundle) for h in _hashes_of(path)]
     with CacheIndex(ipad / IOS_CACHE) as source, CacheIndex(mac / MAC_CACHE) as target:
         own, real = set(LIBRARIES), set(target.images)
@@ -871,7 +895,7 @@ def _add_gl(ctx, work, info):
     shutil.copy2(work / "libraries" / library.lstrip("/"), binary)
     ios_binary.retarget(binary, {**mapping, library: PLACE[library]})
     binary.chmod(0o755)
-    hashes = [ios_binary.sign(binary), _glvm_relay(root)]
+    hashes = [ios_binary.sign(binary), _glvm_relay(root), _glvm_desktop(ctx, root)]
     data = compiler.read_bytes()
     compiler.unlink()
     compiler.write_bytes(data)
@@ -880,7 +904,7 @@ def _add_gl(ctx, work, info):
     hashes.append(ios_binary.sign(compiler))
     hashes.append(_agx_shim(root))
     hashes.append(ios_binary.sign(driver_bundle))   # 驱动包签名封住垫片
-    info = {**_swap_hashes(info, stale, hashes), "gl": _gl_digest()}
+    info = {**_swap_hashes(info, stale, hashes), "gl": _gl_digest(ctx)}
     (work / "ipados.json").write_text(json.dumps(info, indent=1) + "\n")
     return info
 
@@ -909,7 +933,7 @@ class _SamePath(dict):
 
 def _gl_window(ctx, root, mac):
     """GL 渲染器包：整包取 macOS 系统盘（Info.plist、Resources 里的 metallib；改写层只有 Mach-O），主程序换成改写层的，
-    追加窗口垫片依赖，编译垫片，重签渲染器包；返回 cdhash。"""
+    追加窗口垫片依赖，编译垫片与名单库（gl_policy.c），重签渲染器包；返回 cdhash。"""
     dst = root / GL_RENDERER
     shutil.rmtree(dst, ignore_errors=True)
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -928,14 +952,19 @@ def _gl_window(ctx, root, mac):
     subprocess.run([*CLANG_A8, "-fno-objc-arc", "-dynamiclib",
                     "-Wl,-no_warn_inits", "-install_name", GL_WINDOW_SHIM, "-framework", "Foundation", "-framework", "IOSurface",
                     "-framework", "QuartzCore", "-framework", "OpenGL", "-framework", "IOKit", "-framework", "Metal", str(_HERE / "gl_window_shim.m"), "-o", str(shim)], check=True)
-    return [ios_binary.sign(shim), ios_binary.sign(dst)]          # 包签名封住垫片，主程序 cdhash 随包
+    policy = root / GL_POLICY.lstrip("/")
+    policy.unlink(missing_ok=True)
+    subprocess.run([*CLANG_A8, "-dynamiclib", "-fvisibility=hidden", "-install_name", GL_POLICY,
+                    "-framework", "CoreFoundation", str(_HERE / "gl_policy.c"), "-o", str(policy)], check=True)
+    return [ios_binary.sign(shim), ios_binary.sign(policy), ios_binary.sign(dst)]   # 包签名封住垫片与名单库，主程序 cdhash 随包
 
 
 def _add_gl_window(ctx, work, info):
     """早先生成的层补 OpenGL 窗口垫片。"""
     log.log("ipados 层：补 OpenGL 窗口在 GPU 上显示（渲染器垫片）…")
     root = work / "root"
-    stale = [h for path in (root / GL_WINDOW_SHIM.lstrip("/"), root / GL_RENDERER) for h in _hashes_of(path)]
+    stale = [h for path in (root / GL_WINDOW_SHIM.lstrip("/"), root / GL_POLICY.lstrip("/"), root / GL_RENDERER)
+             for h in _hashes_of(path)]
     hashes = _gl_window(ctx, root, Path(ctx.mount_userland()))
     info = {**_swap_hashes(info, stale, hashes), "gl_window": _gl_window_digest(ctx)}
     (work / "ipados.json").write_text(json.dumps(info, indent=1) + "\n")
@@ -963,7 +992,7 @@ def build(ctx):
             info = _add_camera(ctx, work, info)
         if info.get("userland") != _userland_digest(ctx):   # 改写层里的 WindowServer、MTLCompilerService 等有变
             info = _add_userland(ctx, work, info)
-        if info.get("gl") != _gl_digest():       # 没有 OpenGL 走 GPU 的部件，或驱动垫片/中继/MTLCompiler/编译参数改动后要重做
+        if info.get("gl") != _gl_digest(ctx):       # 没有 OpenGL 走 GPU 的部件，或驱动垫片/中继/MTLCompiler/编译参数改动后要重做
             info = _add_gl(ctx, work, info)
         if not info.get("metal_rt"):             # 早先生成的层没有 iPadOS 的 Metal 头文件与运行库
             info = _add_metal_headers(ctx, work, info)
@@ -1065,6 +1094,7 @@ def build(ctx):
         hashes += _hevc_stubs(root)
         hashes += _h264_bundle_files(root)
         hashes.append(_glvm_relay(root))
+        hashes.append(_glvm_desktop(ctx, root))
         hashes += _gg_shim(root)
         hashes += camera.build(ipad, mac, root, ios_binary.sign, ios_binary.entitlements)
         for library in LIBRARIES:
@@ -1097,7 +1127,7 @@ def build(ctx):
         hashes.append(ios_binary.sign(root / H264_BUNDLE))
     report.write_text(json.dumps({"cdhashes": hashes, "trackpadd": _trackpadd_digest(), "h264": True,
                                   "helpers": _helpers_digest(), "camera": _camera_digest(),
-                                  "userland": _userland_digest(ctx), "gl": _gl_digest(),
+                                  "userland": _userland_digest(ctx), "gl": _gl_digest(ctx),
                                   "metal_rt": True, "gl_window": _gl_window_digest(ctx),
                                   "gpu_analysis_off": _gpu_analysis_off(ctx), "gpu_analysis": _gpu_analysis_digest(ctx),
                                   "bt": _bt_digest(), "ws_sandbox": _ws_sandbox_digest()},

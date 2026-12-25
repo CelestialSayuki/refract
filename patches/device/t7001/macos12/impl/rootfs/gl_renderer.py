@@ -3,26 +3,36 @@
 macOS 的 OpenGL（libGFXShared）枚举 IOAccelerator 时读 IOGLBundleName，按它加载 /System/Library/Extensions/<名>.bundle；
 Apple Silicon 上是 "AppleMetalOpenGLRenderer"（OpenGL 跑在 Metal 上）。iOS 版 AGX 驱动只声明 IOGLESBundleName，属性也不让
 用户态补（IORegistryEntrySetCFProperty 返回 kIOReturnUnsupported）。这里在 libGFXShared 读完属性后的分支处接一个跳板：
-读到了就照旧；读不到就用 CFStringCreateWithCString 造 "AppleMetalOpenGLRenderer"（与 IORegistryEntryCreateCFProperty
-一样是 +1 引用，后面的 CFRelease 不变），再走原来的路径。
+读到了就照旧；读不到就 dlopen 名单库（gl_policy.c，放在渲染器包里），调它的 refract_gl_renderer()：按本进程在不在
+白名单/黑名单里，返回 "AppleMetalOpenGLRenderer"（+1 引用，与 IORegistryEntryCreateCFProperty 一样，后面的 CFRelease
+不变）就走原来的路径（GPU）；返回 NULL、库加载失败或找不到符号，都按读不到属性跳过这块显卡（软件渲染，与不打本补丁相同）。
 
 0x1E1ABCBE4  bl  IORegistryEntryCreateCFProperty(entry, CFSTR("IOGLBundleName"), …)
 0x1E1ABCBE8  cbz x0, 0x1E1ABCDC4          ← 换成 b 跳板（读不到属性就跳过这块显卡）
 跳板放在代码映射里的全零区（与 lse_tramp 同一套找法，排在它前面）。调用返回点之后 x1–x17 本来就是可破坏的，
-blr 改掉的 x30 函数尾声会从栈上恢复。
+blr 改掉的 x30 函数尾声会从栈上恢复；去 0x1E1ABCDC4 的各条路径上 x0 都是 0（与原 cbz 一致）。
 
 配套（ipados.py、agx_shim.c）：iPadOS 的 GLVM 插件与中继、MTLCompiler 片元输入格式一处、baseInstance 与 dispatchThreads。
 """
 import struct
 
 from patches.device.t7001.macos12.impl.rootfs import lse_tramp as L
+from patches.device.t7001.macos12.impl.rootfs.ipados import GL_POLICY
 
 SITE = 0x1E1ABCBE8
 SITE_WORD = 0xB4000EE0                   # cbz x0, 0x1E1ABCDC4
 SKIP = 0x1E1ABCDC4
-CF_STRING_CREATE = 0x180376FF0           # CFStringCreateWithCString（21G115）
-NAME = b"AppleMetalOpenGLRenderer\0"
-UTF8 = 0x08000100                        # kCFStringEncodingUTF8
+DLOPEN = 0x18033329C                     # libdyld dlopen（21G115）
+DLSYM = 0x1803332D0                      # libdyld dlsym（21G115）
+RTLD_NOW_LOCAL = 0x2 | 0x4
+PATH = GL_POLICY.encode() + b"\0"
+SYMBOL = b"refract_gl_renderer\0"        # 跳板最后一个串：重打时按它找旧跳板的结尾
+OLD_NAME = b"AppleMetalOpenGLRenderer\0"  # 早先版本（不分进程，直接造串）的跳板以它结尾
+CODE_WORDS = 19
+
+
+def _pad(data):
+    return data + b"\0" * (-len(data) % 4)
 
 
 def _adrp(pc, target, rd):
@@ -43,24 +53,32 @@ def _cbz_x0(pc, target):
 
 
 def block(at):
-    """跳板各字（含末尾的字符串，按 4 字节补零）。"""
+    """跳板各字（含末尾的两个串，各按 4 字节补零）。"""
     back = SITE + 4
-    w = [0] * 13
+    path = at + 4 * CODE_WORDS
+    symbol = path + len(_pad(PATH))
+    none = at + 4 * 18                                 # x0 == 0 时到这里：b SKIP
+    w = [0] * CODE_WORDS
     w[0] = _cbz_x0(at, at + 8)                         # 读到属性 → 回原处
     w[1] = L.enc_b(at + 4, back)
-    w[2] = 0xD2800000                                  # movz x0, #0（kCFAllocatorDefault）
-    s = at + 4 * len(w)
-    w[3] = _adrp(at + 12, s, 1)
-    w[4] = _add_lo12(s, 1, 1)
-    w[5] = 0x52800002 | (UTF8 & 0xFFFF) << 5           # movz w2, #0x100
-    w[6] = 0x72A00002 | (UTF8 >> 16) << 5              # movk w2, #0x800, lsl #16
-    w[7] = _adrp(at + 28, CF_STRING_CREATE, 16)
-    w[8] = _add_lo12(CF_STRING_CREATE, 16, 16)
-    w[9] = 0xD63F0200                                  # blr x16
-    w[10] = _cbz_x0(at + 40, at + 48)
-    w[11] = L.enc_b(at + 44, back)
-    w[12] = L.enc_b(at + 48, SKIP)
-    data = NAME + b"\0" * (-len(NAME) % 4)
+    w[2] = _adrp(at + 8, path, 0)                      # dlopen(GL_POLICY, RTLD_NOW | RTLD_LOCAL)
+    w[3] = _add_lo12(path, 0, 0)
+    w[4] = 0x52800001 | RTLD_NOW_LOCAL << 5            # movz w1, #6
+    w[5] = _adrp(at + 20, DLOPEN, 16)
+    w[6] = _add_lo12(DLOPEN, 16, 16)
+    w[7] = 0xD63F0200                                  # blr x16
+    w[8] = _cbz_x0(at + 32, none)
+    w[9] = _adrp(at + 36, symbol, 1)                   # dlsym(handle, "refract_gl_renderer")
+    w[10] = _add_lo12(symbol, 1, 1)
+    w[11] = _adrp(at + 44, DLSYM, 16)
+    w[12] = _add_lo12(DLSYM, 16, 16)
+    w[13] = 0xD63F0200                                 # blr x16
+    w[14] = _cbz_x0(at + 56, none)
+    w[15] = 0xD63F0000                                 # blr x0：refract_gl_renderer()
+    w[16] = _cbz_x0(at + 64, none)                     # NULL → 软件渲染
+    w[17] = L.enc_b(at + 68, back)                     # 渲染器名 → 原路径
+    w[18] = L.enc_b(none, SKIP)
+    data = _pad(PATH) + _pad(SYMBOL)
     return w + list(struct.unpack(f"<{len(data) // 4}I", data))
 
 
@@ -80,19 +98,23 @@ def _write(cache, at, words, allow):
         if cur == x:
             continue
         if not allow(i, cur):
-            raise ValueError(f"{at + 4 * i:#x} 不是空闲区，也不是本跳板")
+            raise ValueError(f"{at + 4 * i:#x} 不是空闲区，也不是本跳板（新跳板比旧的长、后面已被占用时："
+                             "删掉构建目录里的 macos-userland.json，从原版缓存重做）")
         struct.pack_into("<I", bf, bo, x)
         changed.append((cache.paths[cache.f.index(bf)], bo))
     return changed
 
 
 def _old_length(cache, at):
-    """已写入的跳板有多少字：以 NAME 结尾（按 4 字节补零）。找不到说明 at 处不是本跳板。"""
-    data = cache.read(at, 4 * 32)
-    end = bytes(data).find(NAME) if data is not None else -1
-    if end < 0 or (struct.unpack_from("<I", data, 0)[0] & 0xFF00001F) != 0xB4000000:   # 开头是 cbz x0
-        raise ValueError(f"{at:#x} 处不是 gl_renderer 的跳板（找不到 {NAME!r}）")
-    return (end + len(NAME) + 3) // 4
+    """已写入的跳板有多少字：以 SYMBOL（早先版本是 OLD_NAME）结尾（按 4 字节补零）。找不到说明 at 处不是本跳板。"""
+    data = cache.read(at, 4 * 96)
+    if data is None or (struct.unpack_from("<I", data, 0)[0] & 0xFF00001F) != 0xB4000000:   # 开头是 cbz x0
+        raise ValueError(f"{at:#x} 处不是 gl_renderer 的跳板")
+    for tail in (SYMBOL, OLD_NAME):
+        end = bytes(data).find(tail)
+        if end >= 0:
+            return (end + len(tail) + 3) // 4
+    raise ValueError(f"{at:#x} 处不是 gl_renderer 的跳板（找不到 {SYMBOL!r}）")
 
 
 def apply(paths):
@@ -111,7 +133,7 @@ def apply(paths):
         if len(words) < old:                           # 新跳板变短：清掉旧的尾巴
             changed += _write(cache, at + 4 * len(words), [0] * (old - len(words)), lambda i, cur: True)
     else:
-        zone = min((z for z in L.free_zones(cache) if abs(z[0] - SITE) < 100 << 20 and z[1] - z[0] >= 0x30 + 4 * 20),
+        zone = min((z for z in L.free_zones(cache) if abs(z[0] - SITE) < 100 << 20 and z[1] - z[0] >= 0x30 + 4 * len(block(z[0] + 0x20))),
                    key=lambda z: abs(z[0] - SITE))
         at = zone[0] + 0x20
         changed = _write(cache, at, block(at), lambda i, cur: cur == 0)
