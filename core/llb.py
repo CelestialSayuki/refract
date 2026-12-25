@@ -129,6 +129,8 @@ class Llb:
 
     # ---- 写入 ----
     def _write(self, img4, expect):
+        from . import state_backup
+        state_backup.before()
         self._tool()
         staged = f"{TOOL_MOUNT}/llb-new.img4"
         with tempfile.NamedTemporaryFile(suffix=".img4") as f:
