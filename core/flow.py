@@ -198,7 +198,7 @@ class Flow:
         if change:
             Apfs(self.ctx).update_superblocks({slot["system"]: change}, write=True)
         if keep:
-            log.warn(f"--keep-data：保留 s{slot['data']} 的原数据（实验性，未在设备上验证）")
+            log.warn(f"--keep-data：保留 s{slot['data']} 的原数据")
 
     def status(self):
         if self.ctx.dry_run:

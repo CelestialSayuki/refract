@@ -1126,7 +1126,7 @@ class Ramdisk:
             "处理办法（任选其一）：",
             f"  1. 干净重装（推荐）：删卷重建 s{system}（System）后重写，旧文件和标志随卷一起清掉。",
             f"       sudo {python} {cli} slots install {sid}",
-            "     注意：这会连 Data 一起重建（用户数据清空）；要保留 Data 可加 --keep-data（实验性，未在设备上验证）。",
+            "     注意：这会连 Data 一起重建（用户数据清空）；要保留 Data 可加 --keep-data。",
             "  2. 在 ramdisk 里清掉这个文件的标志并删掉它，再重跑本阶段。ramdisk 内核没放行 rootless 时 chflags 也会被拒"
             "（Operation not permitted），那就只能用办法 1。",
             f"     设备要在 ramdisk 里（不在就先跑 sudo {python} {cli} ramdisk）；本机另开终端执行 "

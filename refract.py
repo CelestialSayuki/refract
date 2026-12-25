@@ -107,7 +107,7 @@ def build_parser():
                         "缺省如 iOS 15、macOS 12；已有系统改名用 slots rename")
     p.add_argument("--workdir", default=None, help="产物工作目录")
     p.add_argument("--keep-data", action="store_true",
-                   help="实验性：安装时不重建 Data 卷（未在设备上验证）")
+                   help="安装时不重建 Data 卷（保留原数据）")
     p.add_argument("--recreate-data-b", action="store_true",
                    help="iOS 13 的 s5/DataB 清理失败时，允许清空并重建该卷")
     p.add_argument("--llb", choices=("dfu", "restore"), default=None,
