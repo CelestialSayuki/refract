@@ -776,6 +776,31 @@ static unsigned rebind(const struct mach_header_64 *mh, const char *section, voi
     }
     return n;
 }
+/* ---- GL_BGRA + GL_UNSIGNED_INT_8_8_8_8（内存里依次 A、R、G、B）----
+ * 渲染器的格式表给它配了 Metal 的 84 号格式（没公开的 ARGB8Unorm），A8X 的驱动不认，纹理建不出来，画成不透明的黑
+ * （ImageKit 的按钮图就是这样传的：照片亭缩略图上的删除叉）。把表里这一行换成 BGRA8 那行，渲染器发现上传的字节顺序不同，
+ * 会照它对别的格式的做法在上传时转换；采样、改写、读回、画进这张纹理都和 Mac 一致。
+ * 没有改成 RGBA8 加换通道视图：那样上传不用转换，但往纹理里画时通道是乱的。
+ * 每行 40 字节：…、GL 格式、GL 类型、两个标志、Metal 格式、0、通道顺序、能力。按内容找，不写死偏移；对不上就不动。 */
+static void fix_argb(const struct mach_header_64 *mh)
+{
+    static const uint32_t ARGB[7] = {0x80E1, 0x8035, 0, 0, 84, 0, 0x05040302}, BGRA[7] = {0x80E1, 0x1401, 0, 0, 80, 0, 0x05040302};
+    unsigned long size = 0;
+    uint32_t *words = (uint32_t *)getsectiondata(mh, "__DATA_CONST", "__const", &size), *row = NULL, *model = NULL;
+    for (unsigned long i = 0; words && i + 8 <= size / 4; i++) {
+        uint32_t **found = !memcmp(words + i, ARGB, sizeof ARGB) ? &row : !memcmp(words + i, BGRA, sizeof BGRA) ? &model : NULL;
+        if (!found) continue;
+        if (*found) return;                              /* 不止一行：不是认识的那张表 */
+        *found = words + i;
+    }
+    if (!row || !model) return;
+    vm_address_t page = (vm_address_t)row & ~(vm_address_t)(vm_page_size - 1);
+    vm_size_t length = (((vm_address_t)(row + 8) - page) + vm_page_size - 1) & ~(vm_size_t)(vm_page_size - 1);
+    if (vm_protect(mach_task_self(), page, length, NO, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) return;
+    memcpy(row, model, 8 * sizeof *row);
+    vm_protect(mach_task_self(), page, length, NO, VM_PROT_READ);
+}
+
 /* 立方体贴图：没开 GL_TEXTURE_CUBE_MAP_SEAMLESS 时，渲染器把它换成 2D 数组视图绑给 texturecube 的着色器，靠较新 GPU 的采样器
  * （forceSeamsOnCubemapFiltering）按面取。A8X 没有这个功能，方向的 xy 被当成 2D 坐标，六个面全错（天空盒、反射）。让渲染器一律按
  * 无缝处理（它自己的开关），差别只在面与面交界处的过滤。渲染器第一次用采样器时才读这个变量，这里已经够早。 */
@@ -802,6 +827,7 @@ static void install_a8x_fixes(void)
             rebind(mh, sections[s], (void *)o_level_info, (void *)bc_level_info);
             rebind(mh, sections[s], (void *)o_format_info, (void *)bc_format_info);
         }
+        fix_argb(mh);
         return;
     }
 }
