@@ -265,7 +265,7 @@ log show --last 10m --predicate 'process == "coreaudiod" AND senderImagePath CON
   系统设置的面板和各种 ViewService 是单独的 XPC 服务，把画面嵌进主程序窗口。原表只给它们 15 MB 软上限，一打开就超，内存紧张时最先被杀，面板变成一片白（“桌面与屏幕保护程序”用到 160 MB）；改成 300 MB，与系统设置主程序相同。新表已在设备上核对过；那次面板仍然变白，但同时有另一个崩溃（着色器编译服务共享的代码被代码签名检查拦下），单看这一处的效果还没有上机验证。
   上机核对：`launchctl print system/com.apple.WindowServer | grep -i jetsam`（应为 `jetsam priority = 19` 和 `jetsam memory limit (active, soft) = 1536 MB`，没有 `hard`）、`launchctl print gui/501/com.refract.osk | grep -i jetsam`、`launchctl print system/com.apple.watchdogd | grep -i jetsam`；被杀的记录看 `log show --last 1h --predicate 'eventMessage CONTAINS "memorystatus"'`。
 - **交换文件**（`vm_compressor=4` + `com.refract.swapfile-prefix`）：iOS 内核默认把交换文件建在 `/private/var/vm`（Data 卷），开机任务等 VM 卷挂上后把 `vm.swapfileprefix` 改成 `/System/Volumes/VM/swapfile`。VM 卷 2 分钟内没挂上就以非零退出，launchd 60 秒后重跑，直到设成功；本次开机还没用过交换（`vm.swapusage` 的 total 为 0）时顺手清掉上次残留的 swapfile。结果写统一日志和 `/private/var/log/refract-swap.log`。
-  上机核对：`sysctl vm.swapfileprefix vm.swapusage`、`ls -l /System/Volumes/VM`、`log show --last boot --predicate 'senderImagePath CONTAINS "logger" AND eventMessage CONTAINS "swapfileprefix"'`。交换文件每个 1 GB，数量由内核限制；16 GB 机型要留意剩余空间（`df -h /System/Volumes/VM`），APFS 容器满了内核不再建新的交换文件，接着就是 jetsam 杀进程。
+  上机核对：`sysctl vm.swapfileprefix vm.swapusage`、`ls -l /System/Volumes/VM`、`log show --last boot --predicate 'senderImagePath CONTAINS "logger" AND eventMessage CONTAINS "swapfileprefix"'`。交换文件每个 128 MB，上限 32 个（`kc.swap_files`）；16 GB 机型要留意剩余空间（`df -h /System/Volumes/VM`），APFS 容器满了内核不再建新的交换文件，接着就是 jetsam 杀进程。
 - **Hardware 卷**：`com.refract.hardware-volume` 改为常驻的 `refract-hwvol`，阻塞在 kqueue 的文件系统挂载/卸载事件上，diskarbitrationd 卸掉 Hardware 卷就重挂；不再每 3 秒跑一次 `mount | grep`。上机核对：`mount | grep Hardware`、`log show --predicate 'subsystem == "com.refract.hwvol"'`。
 
 ## 温控
@@ -400,6 +400,35 @@ amfi_get_out_of_my_way=1 cs_enforcement_disable=1 max_task_pmem=1024 IOUSBDevice
 - 上机核对：`sysctl kern.bootargs`。
 
 SSH ramdisk（安装、删除系统时用）：生成镜像时 dropbear 换成包装脚本（`-E`，日志写 stderr 再丢进 `/dev/null`），`-v` 控制台不再每秒刷 `failed lookup … requestor = dropbear`；只有确认 dropbear 支持 `-E` 才换。代价是 dropbear 自己的报错也看不到：SSH 连不上要排查时，把 `state/j81/sshramdisk` 改名挪开，设 `REFRACT_RAMDISK_QUIET=0` 再引导一次 ramdisk（按原样重新生成，日志照旧走 syslog/控制台）。
+
+## 首次启动后检查
+
+装完第一次进到桌面后按顺序过一遍，每项几分钟。命令在 iPad 的“终端”里跑，结果不对时看对应小节。
+
+1. **NVRAM，第一次睡眠之前做**：短按电源键就会睡眠，先别碰。common 分区只有约 2 KB，写满后睡眠会 panic（见“Wi-Fi 与蓝牙”的 NVRAM 一条）。
+
+   ```sh
+   sudo nvram -p | cut -f1 | grep -E '(^|:)(Bluetooth|bluetooth|preferred-|fmm-|efi-|LocationServicesEnabled|prev-lang|lca_has_keyboard|IAS)'   # 应没有输出
+   sudo nvram -p | awk -F'\t' '{print length($2), $1}' | sort -rn | head       # 不应有几百字节以上的陌生变量
+   ```
+
+   列出了东西就用 `sudo nvram -d <名字>` 逐个删；不要用 `sudo nvram -c`，会连 `boot-args`、`auto-boot` 一起清。
+2. **启动参数**：`sysctl kern.bootargs` 应与“构建”一节的默认值（或自己存的值）一致。
+3. **内存**：见“内存”一节。
+
+   ```sh
+   launchctl print system/com.apple.WindowServer | grep -i jetsam   # priority = 19，(active, soft) = 1536 MB，没有 hard
+   sysctl vm.swapfileprefix vm.swapusage
+   df -h /System/Volumes/VM                                         # 留意剩余空间，交换文件每个 128 MB
+   ```
+4. **蓝牙**：`ls -l /dev/uart.bluetooth /dev/cu.BLTH`，前者应为 `crw-------`、属主 root，后者是指向它的软链接。
+5. **扬声器，放声音之前做**：`ioreg -lw0 -r -n Speaker | grep "is private"` 应为 `Yes`；再从小音量开始放（见“扬声器：音量与安全”）。
+6. **触摸、键盘、按键**：点按、双指滚动、长按右键；屏幕键盘能弹出和收起；单击 Home 显示桌面；按住电源键 2 秒弹出关机对话框（点取消）。
+7. **亮度**：滑块拉到最低，应自动回到很暗但看得见的程度，不黑屏。
+8. **Touch ID**：先在“系统偏好设置 → 触控 ID”录一个指纹，没录之前拿不到解锁令牌。之后看 `sudo /usr/libexec/refract-kbtoken --status`：单系统应已开启，锁屏后可以用指纹解锁；双系统默认不开，锁屏只能用密码，属于预期，不要为了指纹解锁随手打开（见“风险与默认值”）。
+9. **睡眠与唤醒**：以上都没问题再试。先保存手上的东西，短按电源键睡眠，过 1 分钟再按一次唤醒。
+
+目前没有持续温控（见“温控”），不要长时间满载。关机或重新启动后要从 Mac 重新连线引导才能回到 macOS。
 
 ## 补丁要点
 
