@@ -71,6 +71,18 @@ sudo python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootfu
 - 写盘前核对身份。
 - 覆盖 s1 之前必须有 donor 快照（写盘时自动抓，也可手动 `slots snapshot`，存 `state/donors/<ECID>/`，白名单见 `patches/device/n56/donor_whitelist.py`）。12.5.8 rootfs 里没有 `Mav10` 基带固件、`factorydata`、`sep-firmware.img4`，只能从设备拿。
 
+## state 的自动备份
+
+IM4M、系统与分区记录、donor 快照和原版 LLB 只在 `state/` 里有一份，覆盖 s1 之后 donor 快照也抓不回来。所以写设备的操作（`volumes`、`rootfs`、`patch-rootfs`、`rootfs-finalize`、`install`、`all`，`slots` 的 `rename`、`delete`、`adopt`、`format`，`llb dfu|restore`）会自动备份 `state/<设备>/`：
+
+- 第一次写之前一次，成功结束后再一次；`all` 装完但后面构建或启动失败时也会备份。内容和最近一个包相同时不重复打包。
+- 存成 `backup/state/<设备>/state-<时间>-before|after.tar.gz`，权限 0600，不进 Git。`REFRACT_STATE_BACKUP_DIR=<目录>` 可以改到另一块盘（用 sudo 时写在 sudo 后面：`sudo REFRACT_STATE_BACKUP_DIR=… .venv/bin/python refract.py …`）。
+- 打完包重读一遍，逐个文件核对 sha256。写之前的备份失败（空间不足、权限不对、核对不上）就停下，不写设备；写完之后的备份失败只警告。
+- 保留最近 10 个；它们都不带 donor 快照时，另外留着最近一个带的。
+- `sshramdisk/` 能重新生成，不在包里。包里有本机的 IM4M、SSH 密钥和 keybags，不要发给别人。
+
+恢复要手动做：先把现在的 `state/<设备>/` 改名留着，再解包，把里面的 `state/` 改名成 `state/<设备>/`。原机刷过之后，旧包里的 IM4M 和 donor 快照就不能再用了。
+
 ## 分区识别
 
 都用 `core/volume_identify.py`：

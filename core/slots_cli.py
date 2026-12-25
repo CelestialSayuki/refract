@@ -29,7 +29,7 @@ import os
 import shutil
 import sys
 
-from . import device_identity, donors, slots, target
+from . import device_identity, donors, slots, state_backup, target
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def state_path():
@@ -101,8 +101,8 @@ def bind_identity(rd, rebind=False):
     return ecid
 
 
-def _device_flow(workdir="device", rebind=False):
-    """建立 ramdisk 会话并绑定设备身份。返回 (ctx, flow)。"""
+def _device_flow(workdir="device", rebind=False, writes=False):
+    """建立 ramdisk 会话并绑定设备身份。返回 (ctx, flow)。writes：接下来要写设备，先备份 state/。"""
     from core.context import Context
     from core.flow import Flow
     from core import patch as patchmod
@@ -117,6 +117,8 @@ def _device_flow(workdir="device", rebind=False):
         state = _state()
         if donor_ready(state):
             ctx.donor_dir = _donor_dir(state)
+        if writes:
+            state_backup.before()
     except BaseException:
         flow.close()
         raise
@@ -233,7 +235,7 @@ def cmd_rename(args):
     new_state = slots.set_name(state, args.id, args.name)
     names = new_state["systems"][args.id]["names"]
     if slots.may_be_on_device(state, args.id):
-        ctx, flow = _device_flow("device")
+        ctx, flow = _device_flow("device", writes=True)
         try:
             for index in slots_device.rename_volumes(ctx, record, names):
                 print(f"s{index} 已改名")
@@ -407,7 +409,7 @@ def cmd_format(args):
     state = _state()
     slice_no = _parse_slice(args.slice)
     slots.check_format(state, slice_no, donor_ready(state))
-    ctx, flow = _device_flow("format")
+    ctx, flow = _device_flow("format", writes=True)
     try:
         left = slots_device.wipe_slice(ctx, flow.rd, slice_no, encrypted=_encrypted(state, slice_no),
                                        on_deleted=lambda: _update(lambda s: slots.mark_formatted(s, slice_no)))
@@ -454,7 +456,7 @@ def cmd_delete(args):
     # 原机 s1/s2 只有记录内容已不是原机内容时才动（没装过的系统不会清空原机 Data）
     candidates = slots.slices_on_device(state, args.id)
     if candidates:
-        ctx, flow = _device_flow("device")
+        ctx, flow = _device_flow("device", writes=True)
         try:
             present = {v[0]: v for v in Apfs(ctx).volumes()}
             plan = [(index, kind) for index, kind in ((record["data"], "data"), (record["system"], "system"))
@@ -510,7 +512,7 @@ def cmd_adopt(args):
     config = slots.default_config(version)
     sid = slots.next_id(state, version)
     slots.new_system(state, version, system, data, config)      # 只做分区检查
-    ctx, flow = _device_flow("adopt")
+    ctx, flow = _device_flow("adopt", writes=True)
     try:
         present = {v[0]: v for v in Apfs(ctx).volumes()}
         missing = [n for n in (system, data) if n not in present]

@@ -112,6 +112,7 @@ flowchart LR
 | `ipsw/` | 自动或自行下载的 IPSW；派生输入由构建自动生成到 `ipsw/cache/derived/` |
 | `donors/` | `tools/setup.py` 生成的固件输入 |
 | `state/<设备>/<ECID>/<标记>/` | 这台设备这一次刷机后的状态：IM4M、系统与分区记录、donor 快照、LLB 备份 |
+| `backup/state/<设备>/` | 写设备前后自动打的 `state/<设备>/` 备份，见 [docs/volumes.md](docs/volumes.md#state-的自动备份) |
 | `build/` | 生成结果 |
 
 ## 参与开发
