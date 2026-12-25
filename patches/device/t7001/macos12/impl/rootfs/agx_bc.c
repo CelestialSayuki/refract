@@ -172,20 +172,35 @@ static void bc_release(id object) { ((void (*)(id, SEL))objc_msgSend)(object, se
 static const uint8_t *bc_contents(id buffer) { return ((const uint8_t *(*)(id, SEL))objc_msgSend)(buffer, sel_registerName("contents")); }
 static int bc_done(unsigned i) { return bc_get(bc_pending[i].buffer, "status") >= 4; }        /* Completed / Error */
 
+/* 取下队首已执行完的（full 时至少腾出一格），放到 drop 里，返回条数。持锁调用；释放可能回到驱动里，由调用方在锁外做 */
+static unsigned bc_sweep(id drop[BC_PENDING][3], int full)
+{
+    unsigned n = 0;
+    while (bc_count && ((full && bc_count == BC_PENDING) || bc_done(bc_first))) {
+        drop[n][0] = bc_pending[bc_first].buffer;
+        drop[n][1] = bc_pending[bc_first].target;
+        drop[n++][2] = bc_pending[bc_first].from;
+        bc_first = (bc_first + 1) % BC_PENDING;
+        bc_count--;
+    }
+    return n;
+}
+
+static void bc_drop(id drop[BC_PENDING][3], unsigned n)
+{
+    for (unsigned i = 0; i < n; i++)
+        for (int k = 0; k < 3; k++)
+            bc_release(drop[i][k]);
+}
+
 static void bc_buffer_copy(id self, SEL cmd, id from, uint64_t from_offset, id target, uint64_t offset, uint64_t length)
 {
     if (bc_tracking && from && target && length) {
         id drop[BC_PENDING][3];
-        unsigned dropped = 0;
         id buffer = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("commandBuffer"));
         os_unfair_lock_lock(&bc_lock);
-        while (bc_count && (bc_count == BC_PENDING || bc_done(bc_first))) {
-            drop[dropped][0] = bc_pending[bc_first].buffer;
-            drop[dropped][1] = bc_pending[bc_first].target;
-            drop[dropped++][2] = bc_pending[bc_first].from;
-            bc_first = (bc_first + 1) % BC_PENDING;
-            bc_count--;
-        }
+        unsigned dropped = bc_sweep(drop, 1);
+        int fresh = buffer && (!bc_count || bc_pending[(bc_first + bc_count - 1) % BC_PENDING].buffer != buffer);
         if (buffer) {
             unsigned i = (bc_first + bc_count++) % BC_PENDING;
             bc_pending[i].buffer = bc_retain(buffer);
@@ -196,9 +211,16 @@ static void bc_buffer_copy(id self, SEL cmd, id from, uint64_t from_offset, id t
             bc_pending[i].length = length;
         }
         os_unfair_lock_unlock(&bc_lock);
-        for (unsigned i = 0; i < dropped; i++)            /* 释放可能回到驱动里，放在锁外 */
-            for (int k = 0; k < 3; k++)
-                bc_release(drop[i][k]);
+        bc_drop(drop, dropped);
+        if (fresh)                                        /* 之后不再有拷贝时也要放掉，否则删了的缓冲一直占着内存 */
+            ((void (*)(id, SEL, void (^)(id)))objc_msgSend)(buffer, sel_registerName("addCompletedHandler:"), ^(id done) {
+                (void)done;
+                id old[BC_PENDING][3];
+                os_unfair_lock_lock(&bc_lock);
+                unsigned n = bc_sweep(old, 0);
+                os_unfair_lock_unlock(&bc_lock);
+                bc_drop(old, n);
+            });
     }
     ((void (*)(id, SEL, id, uint64_t, id, uint64_t, uint64_t))bc_buffer_copy_orig)(self, cmd, from, from_offset, target, offset, length);
 }
@@ -212,12 +234,16 @@ static int bc_resolve(id buffer, uint64_t offset, uint64_t length, uint8_t *out,
     int known = now != 0;
     for (unsigned n = 0; n < limit; n++) {
         unsigned i = (bc_first + n) % BC_PENDING;
-        if (bc_pending[i].target != buffer || (now && bc_done(i)))
+        if (bc_pending[i].target != buffer)
             continue;
         uint64_t a = bc_pending[i].offset > offset ? bc_pending[i].offset : offset;
         uint64_t end = bc_pending[i].offset + bc_pending[i].length, b = end < offset + length ? end : offset + length;
         if (a >= b)
             continue;
+        if (now && bc_done(i)) {                          /* 可能是上面 memcpy 之后才执行完的：这一段重读 */
+            memcpy(out + (a - offset), now + a, b - a);
+            continue;
+        }
         if (depth > 8 || !bc_resolve(bc_pending[i].from, bc_pending[i].from_offset + (a - bc_pending[i].offset), b - a, out + (a - offset),
                                      n, depth + 1))
             return 0;

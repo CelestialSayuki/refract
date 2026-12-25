@@ -27,6 +27,8 @@
  *      改用 blit 拷进表面、或在别的线程编码）退回计数：第 1 帧画在 0 号，之后每次 flushBuffer 交替；每次
  *      setDrawableSurface（建缓冲、resize、重新 attach）与 NSCGLSurface 重新 attach 时归零；认出时计数随之校正。
  *      单缓冲的像素格式始终是 0 号。
+ *    - 单缓冲的程序（系统屏保 Flurry）只调 glFlush，不调 flushBuffer：命令缓冲在 flushBuffer 之外提交、又画在当前 context
+ *      的 0 号表面上时，同样等它排上 GPU 就显示（single_frame）。边画边显示，可能看到画了一半的一帧，单缓冲本来如此。
  *    - 这一帧的绘制排上 GPU 之后才交给 Core Animation（不撕裂），但不阻塞渲染线程（glFinish 会让 PPSSPP 从 60 帧掉到 37 帧）：
  *      flushBuffer 期间提交的 Metal 命令缓冲挂上 scheduled 回调（同 presentDrawable），这一帧的命令缓冲都已排上 GPU
  *      且 flush 已返回时，在最后一个回调的线程上换上这一帧（帧号只增不减）。不能等主线程，也不能换上旧帧：见 Frame 前的说明。
@@ -58,7 +60,6 @@
 #include <stdatomic.h>
 #include <os/lock.h>
 #include <mach-o/dyld.h>
-#include <mach/mach.h>
 #include <mach-o/getsect.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
@@ -115,7 +116,8 @@ static const void *kState = &kState;         /* drawable → RefractGLDrawableSt
 static const void *kViewState = &kViewState; /* 视图 → RefractGLViewState */
 static ptrdiff_t g_config;
 static NSMapTable *g_surfaces;               /* 表面号 → NSCGLSurface（弱） */
-static NSMapTable *g_contexts;               /* CGLContextObj → 表面号（C 接口，键是裸指针，不每帧建 NSValue） */
+static NSMapTable *g_contexts;               /* CGLContextObj → 表面号，单缓冲的再加 SINGLE（C 接口，键是裸指针，不每帧建 NSValue） */
+#define SINGLE (1ul << 32)
 static NSMapTable *g_drawables;              /* 表面号 → 模拟 drawable（弱） */
 
 /* 关联对象一律 nonatomic：取的时候不 retain/autorelease（渲染线程不一定有 autorelease pool） */
@@ -132,11 +134,12 @@ static RefractGLViewState *view_state(id view, BOOL create)   /* 调用方持有
     return vs;
 }
 
-static BOOL context_sid(void *ctx, unsigned *sid)  /* 调用方持有 @synchronized(g_surfaces) */
+static BOOL context_sid(void *ctx, unsigned *sid, BOOL *single)  /* 调用方持有 @synchronized(g_surfaces) */
 {
     void *key = NULL, *value = NULL;
     if (!ctx || !NSMapMember(g_contexts, ctx, &key, &value)) return NO;
     *sid = (unsigned)(uintptr_t)value;
+    *single = ((uintptr_t)value & SINGLE) != 0;
     return YES;
 }
 
@@ -568,11 +571,49 @@ static __thread Frame *flushing;
 static IMP o_commit;
 static atomic_ulong g_numbers;               /* 全进程递增的帧号 */
 
+/* flushBuffer 之外提交的命令缓冲：当前 context 是单缓冲、这次画在它的 0 号表面上，就返回要显示的一帧（计数 1，归
+ * 命令缓冲的回调），否则返回 NULL。画的目标在 buffer_encoder 里按线程记下，双缓冲的留给 flushBuffer 用，不能清。 */
+static Frame *single_frame(void)
+{
+    if (!t_target_count) return NULL;
+    Frame *f = NULL;
+    @autoreleasepool {
+        void *ctx = CGLGetCurrentContext();
+        unsigned sid;
+        BOOL single = NO;
+        id drawable = nil, surface = nil;
+        @synchronized(g_surfaces) {
+            if (context_sid(ctx, &sid, &single) && single) drawable = [[g_drawables objectForKey:@(sid)] retain];
+        }
+        RefractGLDrawableState *st = drawable ? state_of(drawable) : nil;
+        if (st) @synchronized(st) {
+            if (rendered_index(st->bufs) == 0) surface = [[st->bufs objectAtIndex:0] retain];
+        }
+        [drawable release];
+        id context = surface ? ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("NSOpenGLContext"), sel_registerName("currentContext")) : nil;
+        id view = context && ((void *(*)(id, SEL))objc_msgSend)(context, sel_registerName("CGLContextObj")) == ctx
+                      ? ((id (*)(id, SEL))objc_msgSend)(context, sel_registerName("view")) : nil;
+        if (view && (f = calloc(1, sizeof *f))) {
+            atomic_init(&f->pending, 1);
+            f->view = [view retain];
+            f->surface = [surface retain];
+            f->gen = view_generation(view);
+            f->number = atomic_fetch_add(&g_numbers, 1) + 1;
+            t_target_count = 0;
+        }
+        [surface release];
+    }
+    return f;
+}
+
 static void buffer_commit(id self, SEL cmd)
 {
     Frame *f = flushing;
-    if (f) {
+    if (f)
         atomic_fetch_add(&f->pending, 1);
+    else
+        f = single_frame();
+    if (f) {
         ((void (*)(id, SEL, void (^)(id)))objc_msgSend)(self, sel_registerName("addScheduledHandler:"), ^(id buffer) {
             frame_release(f);
         });
@@ -595,9 +636,12 @@ static BOOL surface_attach(id self, SEL cmd, void *ctx)
     @autoreleasepool {
         unsigned sid = ((unsigned (*)(id, SEL))objc_msgSend)(self, sel_registerName("surfaceID"));
         id drawable = nil;
+        CGLPixelFormatObj format = ctx ? CGLGetPixelFormat(ctx) : NULL;
+        GLint twin = 1;                      /* 问不出来就当双缓冲，只在 flushBuffer 时显示 */
+        if (format && CGLDescribePixelFormat(format, 0, kCGLPFADoubleBuffer, &twin)) twin = 1;
         @synchronized(g_surfaces) {
             [g_surfaces setObject:self forKey:@(sid)];
-            if (ctx) NSMapInsert(g_contexts, ctx, (void *)(uintptr_t)sid);
+            if (ctx) NSMapInsert(g_contexts, ctx, (void *)(sid | (twin ? 0 : SINGLE)));
             drawable = [[g_drawables objectForKey:@(sid)] retain];
         }
         RefractGLDrawableState *st = drawable ? state_of(drawable) : nil;
@@ -662,7 +706,8 @@ static void context_flush(id self, SEL cmd)
         id drawable = nil;
         @synchronized(g_surfaces) {
             unsigned sid;
-            if (context_sid(ctx, &sid)) drawable = [[g_drawables objectForKey:@(sid)] retain];
+            BOOL unused;
+            if (context_sid(ctx, &sid, &unused)) drawable = [[g_drawables objectForKey:@(sid)] retain];
         }
         RefractGLDrawableState *st = drawable ? state_of(drawable) : nil;
         BOOL ready = NO;
