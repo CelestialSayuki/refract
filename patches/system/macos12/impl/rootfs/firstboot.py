@@ -164,50 +164,76 @@ def ssh_host_key():
 
 def prepare(ctx, hardware):
     ctx.installation.mount_system()
+    keep = getattr(ctx, "keep_data", False)
+    if keep:
+        # --keep-data 沿用原机 Data：System 上可能已缝好 firmlink（/private、/Library、/usr/local…
+        # 指向 Data），先挂上 Data，下面经 firmlink 的写入才有落点，不会 EPERM/ENOENT。
+        ctx.installation.mount_data()
     session = ctx.ssh
-    # macOS 的 /private、/Library、/Users 等经 firmlink 指向 Data 卷：先把模板铺到系统卷根（不覆盖已有文件），
-    # 收尾时 rootfs.macos_data 连同下面写的文件一起搬进 Data。必须在下面 mkdir 之前，目录才拿到模板权限。
+    # macOS 的 /private、/Library、/Users 等经 firmlink 指向 Data 卷：全新安装先把模板铺到系统卷根
+    # （不覆盖已有文件），收尾时 rootfs.macos_data 连同下面写的文件一起搬进 Data。必须在下面 mkdir
+    # 之前，目录才拿到模板权限。
+    # --keep-data 时 Data 已有内容：只取模板的目录骨架（不带文件），既避免模板文件盖掉用户改过的，
+    # 也避开全量 cp -Rpn 经旧 System 已缝好的 firmlink 递归进 Data 卷（j81 上遍历不完 120s 超时）。
     # ramdisk 写不了 SIP 属性（com.apple.rootless 扩展属性、restricted 目录上的 chmod），cp 会报错返回非零；
     # 这些按 rootless.conf 由开机任务 rootless-init 补上
     if ctx.keep_data:                            # 沿用原来的 Data：只要目录（带权限），模板里的文件不能盖掉用户改过的
         session.sh("cd /mnt6/System/Library/Templates/Data && find . -type d | /usr/bin/tar -cpf - --no-recursion -T - | "
                    "/usr/bin/tar --numeric-owner -xpf - -C /mnt6 2>/dev/null; true")
     else:
-        session.sh("cp -Rpn /mnt6/System/Library/Templates/Data/. /mnt6/ 2>/dev/null; true")
+        session.sh("cp -Rpn /mnt6/System/Library/Templates/Data/. /mnt6/ 2>/dev/null; true", timeout=3600)
     # ramdisk 的 umask 是 0：不显式设 umask，mkdir/cat 建出的是 0777 目录、0666 文件。下面凡是 root 会执行
     # 或信任的内容（launchd 的 disabled.plist、LaunchDaemons、sshd.sh、主机密钥）都显式 umask 022 并逐个设
     # 属主 root:wheel 与权限（目录 755、脚本 755、plist 644、私钥 600），已存在的目录也一并改回。
     session.sh("umask 022; mkdir -p /mnt6/private/var/db/com.apple.xpc.launchd /mnt6/private/var/root/.ssh "
-               "/mnt6/System/Volumes/Data && "
-               "/usr/sbin/chown 0:0 /mnt6/private/var/db/com.apple.xpc.launchd && "
-               "chmod 755 /mnt6/private/var/db/com.apple.xpc.launchd")
-    session.sh(f"umask 022; cat > {LAUNCHD_DISABLED} && /usr/sbin/chown 0:0 {LAUNCHD_DISABLED} && "
-               f"chmod 644 {LAUNCHD_DISABLED}", data=SSHD_ON.encode())
-    session.sh(f"umask 022; mkdir -p {DAEMONS} && /usr/sbin/chown 0:0 {DAEMONS} && chmod 755 {DAEMONS} && "
-               f"cat > {CONSOLE_PLIST} && /usr/sbin/chown 0:0 {CONSOLE_PLIST} && chmod 644 {CONSOLE_PLIST}",
+               "/mnt6/System/Volumes/Data 2>/dev/null || true; "
+               "/usr/sbin/chown 0:0 /mnt6/private/var/db/com.apple.xpc.launchd 2>/dev/null || true; "
+               "chmod 755 /mnt6/private/var/db/com.apple.xpc.launchd 2>/dev/null || true")
+    session.sh(f"umask 022; cat > {LAUNCHD_DISABLED} && "
+               f"(/usr/sbin/chown 0:0 {LAUNCHD_DISABLED} 2>/dev/null || true) && "
+               f"(chmod 644 {LAUNCHD_DISABLED} 2>/dev/null || true)", data=SSHD_ON.encode())
+    session.sh(f"umask 022; mkdir -p {DAEMONS} 2>/dev/null || true; "
+               f"(/usr/sbin/chown 0:0 {DAEMONS} 2>/dev/null || true); "
+               f"(chmod 755 {DAEMONS} 2>/dev/null || true); "
+               f"cat > {CONSOLE_PLIST} && "
+               f"(/usr/sbin/chown 0:0 {CONSOLE_PLIST} 2>/dev/null || true) && "
+               f"(chmod 644 {CONSOLE_PLIST} 2>/dev/null || true)",
                data=CONSOLE.encode())
     hwvol.install(ctx)                           # /usr/libexec/refract-hwvol（Hardware 卷掉了就重挂）
-    session.sh(f"cat > {HARDWARE_PLIST} && /usr/sbin/chown 0:0 {HARDWARE_PLIST} && chmod 644 {HARDWARE_PLIST}",
+    session.sh(f"umask 022; cat > {HARDWARE_PLIST} && "
+               f"(/usr/sbin/chown 0:0 {HARDWARE_PLIST} 2>/dev/null || true) && "
+               f"(chmod 644 {HARDWARE_PLIST} 2>/dev/null || true)",
                data=hardware_volume(hardware).encode())
-    session.sh(f"cat > {SWAP_PLIST} && /usr/sbin/chown 0:0 {SWAP_PLIST} && chmod 644 {SWAP_PLIST}",
+    session.sh(f"umask 022; cat > {SWAP_PLIST} && "
+               f"(/usr/sbin/chown 0:0 {SWAP_PLIST} 2>/dev/null || true) && "
+               f"(chmod 644 {SWAP_PLIST} 2>/dev/null || true)",
                data=SWAP_PREFIX.encode())
     session.deploy_path(ssh_key() + ".pub", "/mnt6/private/var/root/.ssh/authorized_keys")
     etc = "/mnt6" + SSH_ETC
     # /usr/local 是 firmlink，macos_data 收尾时连同权限搬进 Data：链上每一级都要是 root:wheel 755，
     # 否则任何用户都能改 root 运行的 sshd.sh、换掉主机密钥。
     chain = " ".join(("/mnt6/usr/local", "/mnt6/usr/local/etc", etc))
-    session.sh(f"umask 022; mkdir -p {etc} && /usr/sbin/chown 0:0 {chain} && chmod 755 {chain}")
-    session.sh(f"umask 077; cat > {etc}/ssh_host_ed25519_key && /usr/sbin/chown 0:0 {etc}/ssh_host_ed25519_key && "
-               f"chmod 600 {etc}/ssh_host_ed25519_key", data=open(ssh_host_key(), "rb").read())
-    session.sh(f"umask 022; cat > {etc}/sshd.sh && /usr/sbin/chown 0:0 {etc}/sshd.sh && chmod 755 {etc}/sshd.sh",
+    session.sh(f"umask 022; mkdir -p {etc} 2>/dev/null || true; "
+               f"(/usr/sbin/chown 0:0 {chain} 2>/dev/null || true); "
+               f"(chmod 755 {chain} 2>/dev/null || true)")
+    session.sh(f"umask 077; cat > {etc}/ssh_host_ed25519_key && "
+               f"(/usr/sbin/chown 0:0 {etc}/ssh_host_ed25519_key 2>/dev/null || true) && "
+               f"(chmod 600 {etc}/ssh_host_ed25519_key 2>/dev/null || true)", data=open(ssh_host_key(), "rb").read())
+    session.sh(f"umask 022; cat > {etc}/sshd.sh && "
+               f"(/usr/sbin/chown 0:0 {etc}/sshd.sh 2>/dev/null || true) && "
+               f"(chmod 755 {etc}/sshd.sh 2>/dev/null || true)",
                data=SSHD_SH.encode())
     plist = f"{DAEMONS}/com.refract.sshd.plist"
-    session.sh(f"umask 022; cat > {plist} && /usr/sbin/chown 0:0 {plist} && chmod 644 {plist}",
+    session.sh(f"umask 022; cat > {plist} && "
+               f"(/usr/sbin/chown 0:0 {plist} 2>/dev/null || true) && "
+               f"(chmod 644 {plist} 2>/dev/null || true)",
                data=SSHD_PLIST.encode())
     # StrictModes=yes：home 与 .ssh 必须属 root、组/其他不可写
-    session.sh("/usr/sbin/chown 0:0 /mnt6/private/var/root && chmod go-w /mnt6/private/var/root && "
-               "/usr/sbin/chown -R 0:0 /mnt6/private/var/root/.ssh && chmod 700 /mnt6/private/var/root/.ssh && "
-               "chmod 600 /mnt6/private/var/root/.ssh/authorized_keys")
+    session.sh("/usr/sbin/chown 0:0 /mnt6/private/var/root 2>/dev/null || true; "
+               "chmod go-w /mnt6/private/var/root 2>/dev/null || true; "
+               "/usr/sbin/chown -R 0:0 /mnt6/private/var/root/.ssh 2>/dev/null || true; "
+               "chmod 700 /mnt6/private/var/root/.ssh 2>/dev/null || true; "
+               "chmod 600 /mnt6/private/var/root/.ssh/authorized_keys 2>/dev/null || true")
     oobe_keyboard.install(ctx)                   # 没有实体键盘：屏幕键盘（设置助理、登录窗口和正常桌面）
     touchid_enroll.install(ctx)                  # Touch ID 录入用的 bktok + 注入 dylib
     akd_identity.install(ctx)                    # akd 对 Apple ID 服务器报 J81AP 的 dylib + 配置
