@@ -34,6 +34,8 @@ class Flow:
     def __init__(self, ctx, selection, allow_manual=False, identity_check=True):
         self.ctx = ctx
         self.sel = selection
+        # 各层按同一份已展开的依赖选择输入，避免补丁自行按 feature 推断。
+        ctx.patch_plan = selection
         self.t = ctx.tools = Tools(ctx)
         self.rd = Ramdisk(ctx)
         self.allow_manual = allow_manual
@@ -55,10 +57,14 @@ class Flow:
             log.die(str(exc))
 
     def close(self):
-        if self.ctx.installation and self.ctx.installation.mounted:
-            self.ctx.installation.close()
-        self.ctx.close_source_mounts()
-        self.rd.close()
+        try:
+            if self.ctx.installation and self.ctx.installation.mounted:
+                self.ctx.installation.close()
+        finally:
+            try:
+                self.ctx.close_source_mounts()
+            finally:
+                self.rd.close()
 
     # ============================ init ===============================
     def init(self):
@@ -175,6 +181,8 @@ class Flow:
         present = {v[0]: v for v in Apfs(self.ctx).volumes()}
         validate_slot_volume_names(self.ctx, present.values())
         keep = getattr(self.ctx, "keep_data", False)
+        self.ctx.hook("before_volume_changes", present, keep)
+        self._clear_checkpoints()  # 预检通过后才让旧 System 的断点失效
         if slot["data"] in present and not keep:
             delete_slice(self.ctx, self.rd, slot["data"])
             mark(slot["data"])
@@ -209,7 +217,7 @@ class Flow:
 
     # ============================ extract-im4m =======================
     def extract_im4m(self):
-        """刷机后重提本机 IM4M（APTicket）：从 LLB 位置（/dev/disk2）里的 img4 取出 → <这一代>/IM4M.bin，
+        """刷机后重提本机 IM4M（APTicket）：从 N66 Preboot 卷或 ASP 设备的 LLB 提取 → <这一代>/IM4M.bin，
         读到原版 LLB 时顺带更新 <这一代>/llb/<ECID>/llb.img4 备份。
 
         ⚠ 刷机后 onboard APTicket 变化；所有启动组件用 -M 签名，必须先跑本步产出本地新件，
@@ -229,7 +237,6 @@ class Flow:
             log.log("dry-run：跳过创建卷。")
             return
         self._need_ramdisk()
-        self._clear_checkpoints()      # System 会被清空，之前的断点全部作废
         try:
             self._slot_prepare_volumes()
             self.ctx.installation.prepare(create=True)
@@ -294,11 +301,11 @@ class Flow:
                 # 标记只在 volumes 重建 Data 后缺失，那时是新卷，可以写。
                 from .slots import DATA_MARKER
                 from .slots_device import write_data_marker
-                self.ctx.installation.mount_data()
-                if self.rd.sh(f"test -e /mnt7{DATA_MARKER} && echo yes || true").strip() == b"yes":
+                point = self.ctx.installation.mount_data()
+                if self.rd.sh(f"test -e {point}{DATA_MARKER} && echo yes || true").strip() == b"yes":
                     log.log("Data 上已有系统标记，保留")
                 else:
-                    write_data_marker(self.rd, self.ctx.slot["id"])
+                    write_data_marker(self.rd, self.ctx.slot["id"], point)
         finally:
             if self.ctx.installation:
                 self.ctx.installation.close()
@@ -358,6 +365,8 @@ class Flow:
             marker_version = self._marker_version(p)
             if resumable and os.path.exists(marker) and not self.ctx.dry_run:
                 if Path(marker).read_text() == marker_version:
+                    if validate := getattr(p, "validate_checkpoint", None):
+                        validate(self.ctx)
                     log.log(f"✓ {p.id} 已完成（断点），跳过")
                     skipped += 1
                     continue
@@ -420,6 +429,18 @@ class Flow:
                "iBEC": dict(target=t["name"], bootargs=t["bootargs"], root_part=t.get("root_part"), ibec=ids("ibec")),
                "DT": dict(common, dt=ids("dt")), "KC": dict(common, kc=ids("kc")),
                "TC": dict(common, rootfs=ids("rootfs"))}
+        if t.get("bind_root_name"):
+            raw["iBEC"]["root_device"] = t["root_device"]
+        revisions = {p.id: p.build_revision for p in self.sel.get("kc", []) if hasattr(p, "build_revision")}
+        if revisions:
+            raw["KC"]["revisions"] = revisions
+        # 同一补丁 ID 的插件升级也会改变 CDHash。只在新版已写入后刷新 TC，
+        # 避免单纯更新代码就给仍装着旧插件的系统换启动包。
+        for p in self.sel.get("rootfs", []):
+            if getattr(p, "tc_tracks_checkpoint", False):
+                marker = Path(self._checkpoint_dir(), p.id)
+                if marker.is_file() and marker.read_text() == self._marker_version(p):
+                    raw["TC"].setdefault("revisions", {})[p.id] = self._marker_version(p)
         settings = self._rootfs_settings()
         if settings:
             # 开关决定层里装不装某些 Mach-O（温控、亮度代理…），TrustCache 要跟着重建；
@@ -450,15 +471,34 @@ class Flow:
         return [n for n in self.COMPONENTS
                 if not os.path.exists(self._component_file(n)) or recorded.get(n) != current[n]]
 
-    def _write_manifest(self):
+    def _write_manifest(self, refreshed=None):
         path = Path(self.ctx.wk("boot.json"))
         old = json.loads(path.read_text()) if path.is_file() else {}
+        selection = {layer: [p.id for p in patches] for layer, patches in self.sel.items()}
+        reports = old.get("patches", {}).copy()
+        # 只清理重建层的旧报告。复用的组件保留构建时实际选用的补丁。
+        for component in ("DT", "KC", "iBEC"):
+            layer = component.lower()
+            if refreshed is not None and component not in refreshed:
+                if layer in old.get("selection", {}):
+                    selection[layer] = old["selection"][layer]
+                continue
+            # 有些机型按驱动名记录移植结果，名称不带 kc. 前缀。
+            extra = self.ctx.t.get(layer + "_report_keys", ())
+            for key in list(reports):
+                if key.startswith(layer + ".") or key in extra:
+                    del reports[key]
         manifest = dict(target=self.ctx.t["name"], version=self.ctx.t.get("os_version", "13.7"),
                         mounts=self.ctx.t["mounts"], bootargs=self.ctx.t["bootargs"],
                         data_protection=self.ctx.t.get("data_protection", "encrypted"),
-                        patches={**old.get("patches", {}), **self.ctx.patch_reports},
-                        selection={layer: [p.id for p in patches] for layer, patches in self.sel.items()},
+                        patches={**reports, **self.ctx.patch_reports}, selection=selection,
                         inputs=self._component_inputs())
+        if refreshed is not None:
+            # 单独部署 KC 时，未重建的 iBEC 等组件必须保留旧指纹。
+            previous = old.get("inputs") or {}
+            for name in self.COMPONENTS:
+                if name not in refreshed:
+                    manifest["inputs"][name] = previous.get(name)
         if ios_major(self.ctx.t) >= 15:
             manifest["jailbreak_mode"] = selected_mode(self.ctx.t)
         path.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -474,7 +514,7 @@ class Flow:
         for name in self.COMPONENTS:
             if name in stale:
                 builders[name](self._component_file(name))
-        self._write_manifest()
+        self._write_manifest(refreshed=stale)
         self.ctx.close_source_mounts()
 
     def _bind_build_volumes(self):
@@ -541,6 +581,8 @@ class Flow:
             source = patch.apply(self.ctx, source)
         self.t.iboot_patch(source, patched, self.ctx.t["bootargs"])
         self.t.kairos(patched, kaired, self.ctx.t["root_part"])
+        if self.ctx.t.get("bind_root_name"):
+            self.ctx.hook("bind_root_name", kaired)
         self.t.img4_sign(kaired, out, "ibec")
         self._prune([patched, kaired])
 
@@ -593,8 +635,8 @@ class Flow:
                 log.log(f"  kc transform: {p.id}")
                 raw = p.apply(self.ctx, raw)
                 arts.append(raw)
-        self._pack_kc(raw, out)
         self.ctx.hook("kernel_built", raw)
+        self._pack_kc(raw, out)
         w = self.ctx.wk
         self._prune(arts + [w("kc.full.lzss"), w("kc.roundtrip.raw"), w("kc.stamped.raw"), w("mkcomplzss")])
 
@@ -643,7 +685,9 @@ class Flow:
         lzss = self.ctx.wk("kc.lzss")
         full = self.ctx.wk("kc.full.lzss")
         stamped = self.ctx.wk("kc.stamped.raw")
-        log.log("  内核版本串：" + kcversion.stamp(raw, stamped, self.ctx.t["device"].get("kernel_chip")))
+        version = kcversion.stamp(raw, stamped, self.ctx.t["device"].get("kernel_chip"))
+        if self.ctx.t["device"].get("id") != "n66":
+            log.log("  内核版本串：" + version)
         raw = stamped
         run([mklzss, raw, lzss])
         run([sys.executable, append_wt, ref, lzss, full])
@@ -678,6 +722,7 @@ class Flow:
         q = run([self.ctx.tool("irecovery"), "-q"], check=False, timeout=10).stdout or b""
         if b"MODE: DFU" in q or not self.rd.ready():
             return
+        self.ctx.hook("before_ramdisk_boot", self.rd)
         from .llb import Llb
         kind, _ = Llb(self.ctx, self.rd).current()
         if kind != "logo":

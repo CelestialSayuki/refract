@@ -1,7 +1,27 @@
 """设备身份：ECID 的解析与绑定规则。不需要设备。"""
 import unittest
+from unittest.mock import patch
 
 from core import device_identity as d
+
+
+class HostUsbTests(unittest.TestCase):
+    @patch.object(d.sys, "platform", "darwin")
+    @patch.object(d.subprocess, "check_output")
+    def test_port_snapshot_ignores_other_devices_and_distinguishes_errors(self, read):
+        tree = (b"+-o Root  <class IORegistryEntry, id 0x1, retain 1>\n"
+                b"  +-o Mouse@14500000  <class IOUSBHostDevice, id 0x2, active>\n")
+        phone = b"  +-o iPhone@14300000  <class IOUSBHostDevice, id 0x3, active>\n"
+        read.side_effect = [tree + phone, tree, tree + phone.replace(b"0x3", b"0x4"),
+                            b"", OSError("unavailable")]
+        before = d.iphone_usb_snapshot()
+        self.assertEqual(before, {"14300000": "0x3"})
+        self.assertIn("仍在", d.describe_iphone_usb(before, before))
+        self.assertIn("看不到", d.describe_iphone_usb(before, d.iphone_usb_snapshot()))
+        self.assertIn("已更换", d.describe_iphone_usb(before, d.iphone_usb_snapshot()))
+        for _ in range(2):
+            self.assertIn("不可用", d.describe_iphone_usb(before, d.iphone_usb_snapshot()))
+        self.assertIn("未能唯一", d.describe_iphone_usb({"a": "x", "b": "y"}, {}))
 
 
 class ParseTests(unittest.TestCase):

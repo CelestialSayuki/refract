@@ -92,6 +92,17 @@ class ChangeTests(unittest.TestCase):
         with self.assertRaises(slots.SlotError):
             slots.set_config(state, sid, {"data_protection": "none"})
 
+    def test_pending_boot_cannot_confirm_a_later_driver_selection(self):
+        state, sid = with_system()
+        before = state["systems"][sid]
+        state = slots.set_config(state, sid, {"features": ["core", "pmu", "charging"]})
+        after = state["systems"][sid]
+        old = slots.record_boot(state, sid, "old", built_for=before)
+        self.assertTrue(old["systems"][sid]["boot"]["stale"])
+        self.assertEqual(old["systems"][sid]["config"], after["config"])
+        current = slots.record_boot(old, sid, "new", built_for=after)
+        self.assertFalse(current["systems"][sid]["boot"]["stale"])
+
     def test_install_and_format_bookkeeping(self):
         state, sid = with_system()
         state = slots.record_installed(state, sid)

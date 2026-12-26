@@ -41,9 +41,11 @@ Refract 把为新机型发布的系统移植到老设备上：iPhone 上的新�
 | --- | --- | --- | --- | --- |
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md) |
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md) |
-| iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) |
+| iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) || iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) |
+| iPhone 6s Plus（`n66`） | A9 (Samsung) | iOS 15.8.8 | 16.7.16 | [docs/n66](docs/n66/README.md) |
 
 N61 只有 16.7.16 在实机验证过，13.7、14.8、15.8.8 已接入补丁链，尚未构建和上机，选这三个目标构建时会打印实验性警告。J81 的 macOS 12.6 已在实机运行，可用与不可用的功能见它的文档。
+N66 为 Samaung A9，不支持 TSMC A9 的 N66m 。16.7.16 仅部分功能可用，尚不完善，详细请见文档。
 
 每台设备各系统所需的 IPSW、可用功能和技术结论都在它的文档里。
 

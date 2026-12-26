@@ -5,7 +5,7 @@
 阶段：
   init          补齐 donor 与 IPSW 派生输入（已有则跳过；all 会自动先跑）
   ramdisk       引导 SSH ramdisk（已在运行时直接沿用）
-  extract-im4m  从 LLB 位置重提本机 IM4M，顺带备份原版 LLB（刷机后必做）
+  extract-im4m  重提本机 IM4M（N66 读 Preboot 卷，ASP 设备读 LLB）
   volumes       建 System / Data 卷
   rootfs        清空目标 System 卷并写入系统镜像（需要 root）
   patch-rootfs  写入 overlay 补丁、初始化 Data、设置卷 role
@@ -268,7 +268,7 @@ def make_flow(args):
     if record:
         config = record["config"]
         ctx.slot = {"id": sid, "version": record["version"], "system": record["system"],
-                    "data": record["data"], "names": dict(record["names"])}
+                    "data": record["data"], "names": dict(record["names"]), "config": config}
         ctx.donor_dir, ctx.donor_auto = system_binding(sid, record, state, args.stage)
         ctx.keep_data = bool(getattr(args, "keep_data", False))
         ctx.llb_mode = getattr(args, "llb", None)
@@ -328,6 +328,7 @@ def make_flow(args):
         require_backend(ctx.t, args.stage, dry_run=args.dry_run)
     except ValueError as exc:
         log.die(str(exc))
+    ctx.hook("before_patch_selection")
     selection = patchmod.select(ctx.t)
     try:
         require_backend(ctx.t, args.stage, dry_run=args.dry_run,
@@ -418,7 +419,7 @@ def record_stage(ctx, stage):
     if stage in ("build", "boot", "all") and os.path.isfile(boot_json):
         with open(boot_json, encoding="utf-8") as stream:
             sha = boot_sha(json.load(stream))
-        slots.mutate(state_path(), lambda st: slots.record_boot(st, sid, sha))
+        slots.mutate(state_path(), lambda st: slots.record_boot(st, sid, sha, built_for=ctx.slot))
 
 
 def _terminate_as_interrupt(signum, frame):

@@ -75,7 +75,7 @@ def _adr(pc, target, rd):
     return 0x10000000 | ((off & 3) << 29) | (((off >> 2) & 0x7ffff) << 5) | rd
 
 
-def hid_devirtualize(path, cache):
+def hid_devirtualize(path, cache, *, sites=HID_SITES, legacy=FROM_15):
     """HID_SITES 改成直接取基类实现；先核对没有 16 类覆写这些新槽。"""
     from patches.device.t7000.impl.kc.j96 import audio_support
     k = Kernel(path)
@@ -87,11 +87,15 @@ def hid_devirtualize(path, cache):
             continue
         if bundle != "com.apple.iokit.IOHIDFamily" and "com.apple.iokit.IOHIDFamily" not in info.get("OSBundleLibraries", {}):
             continue
-        audio_support.NATIVE_BUNDLE = bundle
-        for r in audio_support.classes(k, syms, bundles=(bundle,)):
-            if r["bundle"] == bundle:
-                rows[r["metaclass"]] = r
-    legacy = set(FROM_15)
+        saved = audio_support.NATIVE_BUNDLE
+        try:
+            audio_support.NATIVE_BUNDLE = bundle
+            for r in audio_support.classes(k, syms, bundles=(bundle,)):
+                if r["bundle"] == bundle:
+                    rows[r["metaclass"]] = r
+        finally:
+            audio_support.NATIVE_BUNDLE = saved
+    legacy = set(legacy)
     impl, descendants = {}, {}
     for name, (count, slots) in HID_NEW.items():
         base = next(r for r in rows.values() if r["name"] == name)
@@ -110,14 +114,14 @@ def hid_devirtualize(path, cache):
                       and any(r["slots"][n] != a for n, a in impl[name].items())]
         if overriders:
             raise ValueError(f"有 16 类覆写了 {name} 新槽，不能去虚化: {overriders}")
-    for pc, word, name, slot in HID_SITES:
+    for pc, word, name, slot in sites:
         off = k.offset(pc, 4)
         if struct.unpack_from("<I", data, off)[0] != word:
             raise ValueError(f"IOHIDFamily {pc:#x} 指令变了")
         struct.pack_into("<I", data, off, _adr(pc, impl[name][slot], word & 31))
     Path(path).write_bytes(data)
     return dict(impl={f"{c}.{n}": hex(a) for c, m in impl.items() for n, a in m.items()},
-                sites=[hex(p) for p, *_ in HID_SITES], descendants=descendants)
+                sites=[hex(p) for p, *_ in sites], descendants=descendants)
 
 
 def build(input_path, output_dir):

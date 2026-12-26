@@ -42,11 +42,17 @@ INPUT_DETECTION = (
 )
 
 
-def patch_data(source):
+def compact_services(source):
+    """跳过没有包装器的 HID 服务，保持触控硬件的检测模式不变。"""
     data = bytearray(source)
     if struct.unpack_from("<I", data, SITE)[0] != _bl(SITE, BS_MAP):
         raise ValueError("backboardd bs_map: 调用点变化")
     struct.pack_into("<I", data, SITE, _bl(SITE, BS_COMPACT_MAP))
+    return data
+
+
+def patch_data(source):
+    data = compact_services(source)
     for offset, old, new in INPUT_DETECTION:
         if struct.unpack_from("<I", data, offset)[0] != old:
             raise ValueError(f"backboardd applyUIMode: {offset:#x} 不是 {old:#x}")

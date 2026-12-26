@@ -1474,7 +1474,8 @@ function renderAlloc(busy){
   $('allocNameLab').textContent=t('alloc.name');$('allocName').title=t('alloc.nameHint');
   $('allocName').value=r?r.names.system:info.default_name;
   $('allocPlaceLab').textContent=t('alloc.place');
-  $('allocPlace').replaceChildren(h('option',{value:'new'},t('alloc.placeNew')),
+  $('allocPlace').replaceChildren(h('option',{value:'new'},t('alloc.placeNew')));
+  if(!info.preserve_native)$('allocPlace').append(
    h('option',taken?{value:'overwrite',disabled:''}:{value:'overwrite'},t('alloc.placeOverwrite')+(taken?' '+t('alloc.placeTaken',{id:taken}):'')));
   $('allocPlace').value=r?(r.system===1&&r.data===2?'overwrite':'new'):(info.placement==='overwrite'&&!taken?'overwrite':'new');
   $('allocSysLab').textContent=t('alloc.sys');$('allocDataLab').textContent=t('alloc.data');$('allocDpLab').textContent=t('alloc.dp');
@@ -2353,6 +2354,7 @@ def systems_payload():
         versions[version] = {"target": name, "os_version": t.get("os_version", ""),
                              "label": slots.os_label(version), "default_name": slots.default_name(state, version),
                              "placement": slots.default_placement(version),
+                             "preserve_native": t["device"].get("preserve_native", False),
                              "dp": t.get("data_protection", "encrypted"),
                              "dp_modes": t.get("data_protection_modes", ["encrypted"]),
                              "bootargs": t.get("bootargs", "")}

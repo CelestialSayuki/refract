@@ -60,7 +60,7 @@ class FakeRamdisk:
         self.deleted = []
         self.commands = []
 
-    def require_sep(self):
+    def require_data_sep(self):
         return None
 
     def mount(self, slice_no, mnt, ro=False):
@@ -192,7 +192,7 @@ class DeleteTests(unittest.TestCase):
         order = []
 
         class Tracking(FakeRamdisk):
-            def require_sep(self):
+            def require_data_sep(self):
                 order.append("sep")
 
             def sh(self, cmd, data=None, check=True, timeout=120):
@@ -223,7 +223,7 @@ class VolumeCreationTests(unittest.TestCase):
             def append_volume(self, name, encrypted=False, index=None):
                 created.append((name, encrypted, index))
 
-        rd = SimpleNamespace(require_sep=lambda: created.append("sep"))
+        rd = SimpleNamespace(require_data_sep=lambda: created.append("sep"))
         ctx = SimpleNamespace(hook=lambda *a: None, slot={"id": "13-1", "version": "13", "system": 4, "data": 5, "names": {"system": "System13-1", "data": "Data13-1"}},
                               t={"data_protection": "encrypted"})
         with mock.patch.object(slots_device, "Apfs", FakeApfs):

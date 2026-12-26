@@ -8,12 +8,15 @@ SecureROM 只认 LLB 位置上类型为 illb 的 img4；换成 logo（同一张 
 备份放 <这一代>/llb/<ECID>/llb.img4（target.generation_dir）：每次读到原版 LLB 都更新（刷机后 ticket 会变），读到 logo 时不动。
 """
 import os
+import re
+import shlex
 import subprocess
 import tempfile
 
 from . import log, target
 from .context import REPO
 from .tools import run
+from .preboot import preboot_roots
 
 LLB_CLASS = "IOLLBFirmwareDevice"
 FIRMWARE_CLASS = "IOFirmwareDevice"
@@ -99,17 +102,66 @@ class Llb:
             log.die("读不到设备 ECID，无法定位 LLB 备份")
         return os.path.join(target.generation_dir(), "llb", ecid, "llb.img4")
 
-    def _im4m(self, img4):
+    def _im4m(self, img4, *, optional=False):
         with tempfile.TemporaryDirectory() as tmp:
             src, out = os.path.join(tmp, "in.img4"), os.path.join(tmp, "IM4M")
             with open(src, "wb") as f:
                 f.write(img4)
-            run([self.ctx.tool("img4"), "-i", src, "-m", out])
+            result = run([self.ctx.tool("img4"), "-i", src, "-m", out], check=not optional)
+            if optional and (result.returncode or not os.path.isfile(out)):
+                return None
             with open(out, "rb") as f:
                 return f.read()
 
+    def _native_ticket(self):
+        """N66 的票据和个性化 SEP 固件位于 Preboot 的活动目录。"""
+        self.rd.ensure()
+        ecid = self.rd.device_ecid or self.rd.read_ecid_ramdisk()
+        if not ecid:
+            log.die("读不到设备 ECID，无法核对原机 IM4M")
+        index = self.ctx.t["slices"]["preboot"]
+        matches = {}
+        with preboot_roots(self.rd, index) as roots:
+            for root in roots:
+                for filename in ("System/Library/Caches/apticket.der",
+                                 "usr/standalone/firmware/apticket.der",
+                                 "usr/standalone/firmware/sep-firmware.img4"):
+                    path = f"{root}/{filename}"
+                    data = self.rd.sh(f"cat {shlex.quote(path)}", check=False)
+                    if not data:
+                        continue
+                    ticket = data if filename.endswith("/apticket.der") else self._im4m(data, optional=True)
+                    if ticket and self._matches_ticket(ticket, ecid):
+                        matches[ticket] = path
+                        break
+                    log.warn(f"{path} 无完整匹配票据，继续查找")
+        if not matches:
+            log.die(f"Preboot disk0s1s{index} 检查了 {len(roots)} 个目录，"
+                    "未能从 System/Library/Caches 或 usr/standalone/firmware 中的 apticket.der 或 sep-firmware.img4 "
+                    "取得符合本机 ECID、CHIP、BORD 的 IM4M")
+        if len(matches) > 1:
+            log.die("多个 Preboot 目录含不同的本机票据，无法唯一确定，未覆盖 IM4M")
+        ticket, path = next(iter(matches.items()))
+        log.log(f"已从 Preboot {path} 取得 IM4M，未读取或备份 LLB")
+        return ticket
+
+    def _matches_ticket(self, ticket, ecid):
+        # DER SEQUENCE 的长度须覆盖整个文件，排除截断的 SSH 输出。
+        if (len(ticket) < 10 or ticket[:2] != b"\x30\x82" or
+                int.from_bytes(ticket[2:4], "big") != len(ticket) - 4 or
+                ticket[4:10] != b"\x16\x04IM4M"):
+            return False
+        device = self.ctx.t["device"]
+        for key, expected in ((b"ECID", int(ecid, 16)), (b"CHIP", device["chip"]), (b"BORD", device["board"])):
+            field = re.search(b"\x16\x04" + key + b"\x02([\x01-\x09])", ticket)
+            if not field or int.from_bytes(ticket[field.end():field.end() + field[1][0]], "big") != expected:
+                return False
+        return True
+
     def extract_im4m(self):
-        """读 LLB 位置：原版就更新备份；取出 ticket 写到 <这一代>/IM4M.bin。"""
+        """原机 N66 从 Preboot 读取，其他设备从 LLB 读取，写入当前代目录。"""
+        if self.ctx.t["device"]["id"] == "n66":
+            return self._save_ticket(self._native_ticket())
         kind, img4 = self.current()
         if kind not in ("illb", "logo"):
             log.die(f"LLB 位置是未知类型 {kind}，不提取")
@@ -122,7 +174,12 @@ class Llb:
             log.log(f"LLB 为原版，已备份 → {path}")
         else:
             log.log("LLB 位置当前是 logo（默认进 DFU），ticket 相同，照常提取")
-        out = os.path.join(target.generation_dir(), "IM4M.bin")
+        return self._save_ticket(im4m)
+
+    def _save_ticket(self, im4m):
+        directory = target.generation_dir()
+        os.makedirs(directory, exist_ok=True)
+        out = os.path.join(directory, "IM4M.bin")
         _write_atomic(out, im4m)
         log.log(f"新 IM4M: {out} ({os.path.getsize(out)} 字节)")
         return out
@@ -137,7 +194,7 @@ class Llb:
             self.rd._deploy_file(f.name, staged)
         log.log(self.rd.sh(f"{TOOL} write {staged}", timeout=120).decode().strip())
         kind, now = self.current()
-        if kind != expect or now != img4:
+        if kind != expect or now[:len(img4)] != img4:
             log.die(f"写入后重新读取不符（类型 {kind}），请勿重启，先排查")
 
     def _backup_for(self, img4):

@@ -34,13 +34,14 @@ CODE_TIERS = (0x100, 0x80, 0x40, 0x20, 0x10)
 def open_kernel(path, cache_dir=None):
     """Kernel() that accepts a one-arch fat wrapper (writes a thin copy once)."""
     path = Path(path)
-    head = path.read_bytes()[:0x20]
+    with path.open("rb") as stream:
+        head = stream.read(0x20)
     if head[:4] != b"\xca\xfe\xba\xbe":
         return Kernel(path)
     arches = struct.unpack(">I", head[4:8])[0]
     if arches != 1:
         raise ValueError("fat KC with several architectures")
-    cputype, _, offset, size, _ = struct.unpack(">iiIII", path.read_bytes()[8:28])
+    cputype, _, offset, size, _ = struct.unpack(">iiIII", head[8:28])
     cache = Path(cache_dir or tempfile.gettempdir())
     cache.mkdir(parents=True, exist_ok=True)
     thin = cache / (path.stem + ".thin")
@@ -53,7 +54,7 @@ class KC:
     """A Kernel plus symbol identity and an address -> owner map."""
 
     def __init__(self, path, cache_dir=None):
-        self.k = open_kernel(path, cache_dir)
+        self.k = path if isinstance(path, Kernel) else open_kernel(path, cache_dir)
         self.name_to_addr, self.addr_to_names = self._symtab()
         self._sorted_syms = sorted(self.addr_to_names)
         self._owners = self._owner_map()

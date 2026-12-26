@@ -137,7 +137,7 @@ def _ldr_imm(word):
     return ((word >> 10) & 0xfff) * 8
 
 
-def _plan_got(extracted, cache):
+def _plan_got(extracted, cache, *, aliases_by_export=None):
     """dyld4 cache 把各库的 GOT 合并到镜像外（dylddata 子缓存），跳转岛放在 __TEXT_STUBS 子缓存。
     提取出来的代码里，__text 的 `adrp+ldr`、__stubs、__objc_stubs 里 objc_msgSend 那半段都读合并 GOT，
     __text 里少量 `bl` 直接跳跳转岛。本库自己的 __got 在 cache 里被腾空，但间接符号表还记着每个槽的导入名。
@@ -177,6 +177,8 @@ def _plan_got(extracted, cache):
 
     def slot_for(value, name=None):
         candidates = ([name] if name else []) + names_at(value)
+        if aliases_by_export:
+            candidates += [aliases_by_export[n] for n in candidates if n in aliases_by_export]
         found = next((index[n] for n in candidates if n in index), None)
         if found is None:
             # re-export 出来的名字没有自己的地址（___chkstk_darwin → libsystem_pthread 的 ____chkstk_darwin）

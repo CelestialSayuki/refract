@@ -12,6 +12,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -105,14 +106,81 @@ def attach(dmg, mountpoint, owners=True, verify=False):
     return mountpoint
 
 
-def detach(mountpoint):
+# 只读源镜像上，这些 Spotlight 守护进程只会读取。强制卸载只会让它们失去访问，不会损坏数据；
+# -nobrowse 的卷它们照样会打开，mdutil 也关不掉（unknown indexing state）。
+SPOTLIGHT_READERS = frozenset({"mds", "mds_stores", "mdworker", "mdworker_shared", "mdbulkimport"})
+
+
+def _lsof_commands(output):
+    """解析 lsof -Fc 的输出（p<pid> / c<命令名> / f<fd>），返回有打开文件的命令名集合；格式不对返回空集合。"""
+    commands = set()
+    pending = False
+    for line in output.splitlines():
+        if line.startswith("p") and line[1:].isdigit() and not pending:
+            pending = True
+        elif pending and line.startswith("c") and len(line) > 1:
+            commands.add(line[1:])
+            pending = False
+        elif pending or not commands or not line.startswith("f"):
+            return set()
+    return set() if pending else commands
+
+
+def _check_idle_readonly_image(mountpoint, source):
+    """只允许回收唯一挂载且空闲或仅由 Spotlight 读取的只读来源。"""
+    info = subprocess.run(["hdiutil", "info", "-plist"], check=True, capture_output=True)
+    images = [im for im in plistlib.loads(info.stdout).get("images", [])
+              if _same(im.get("image-path", ""), source)]
+    if len(images) != 1 or images[0].get("writeable") is not False:
+        raise RuntimeError("无法确认唯一的只读镜像，拒绝强制卸载")
+    points = [e["mount-point"] for e in images[0].get("system-entities", []) if "mount-point" in e]
+    if len(points) != 1 or not _same(points[0], mountpoint):
+        raise RuntimeError("挂载点与源镜像不匹配或有其他挂载，拒绝强制卸载")
+    opened = subprocess.run(["/usr/sbin/lsof", "-nP", "+c", "0", "-Fc", "+f", "--", mountpoint],
+                            capture_output=True, timeout=10)
+    if opened.returncode == 1 and not opened.stdout and not opened.stderr:
+        return
+    if opened.returncode == 0 and not opened.stderr:
+        holders = _lsof_commands(opened.stdout.decode(errors="replace"))
+        if holders and holders <= SPOTLIGHT_READERS:
+            print(f"[*] 只有 Spotlight（{', '.join(sorted(holders))}）在读取 {mountpoint}，可以强制卸载", flush=True)
+            return
+    reason = (opened.stderr or opened.stdout).decode(errors="replace").strip()[:240]
+    raise RuntimeError(f"镜像仍被占用或无法确认空闲，拒绝强制卸载：{reason or opened.returncode}")
+
+
+def _verify_detached(mountpoint, source):
+    # APFS 卷消失后，磁盘映像设备有时仍在回收中。
+    for delay in (0, 0.2, 0.5, 1):
+        if delay:
+            time.sleep(delay)
+        if not os.path.ismount(mountpoint) and (not source or not attachments(source)):
+            return
+    raise RuntimeError(f"仍有挂载或映像设备残留：{source or mountpoint}")
+
+
+def detach(mountpoint, *, source=None, retry_busy=False):
     mountpoint = str(mountpoint)
     if not LINUX:
-        subprocess.run(["hdiutil", "detach", mountpoint], check=True, capture_output=True)
+        # mobileassetd 可能暂时占用 Cryptex。不要依赖 hdiutil 特定语言的输出。
+        for delay in (0, 1, 2):
+            if delay:
+                time.sleep(delay)
+            try:
+                subprocess.run(["hdiutil", "detach", mountpoint], check=True, capture_output=True)
+                break
+            except subprocess.CalledProcessError as exc:
+                if not retry_busy or not source or exc.returncode != 2:
+                    raise
+        else:
+            _check_idle_readonly_image(mountpoint, source)
+            subprocess.run(["hdiutil", "detach", "-force", mountpoint], check=True, capture_output=True)
+        _verify_detached(mountpoint, source)
         return
     commands = [["umount"]] if os.geteuid() == 0 else []
     commands += [["fusermount3", "-u"], ["fusermount", "-u"], ["umount"]]
     for command in commands:
         if shutil.which(command[0]) and subprocess.run([*command, mountpoint], capture_output=True).returncode == 0:
+            _verify_detached(mountpoint, source)
             return
     raise RuntimeError(f"无法卸载 {mountpoint}；可手动运行 fusermount -u")

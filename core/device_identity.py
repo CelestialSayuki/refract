@@ -18,6 +18,42 @@ class IdentityError(RuntimeError):
     pass
 
 
+def iphone_usb_snapshot():
+    """仅用于故障诊断。按 Mac USB 端口记录枚举实例，不读取序列号，也不用于设备绑定。"""
+    if sys.platform != "darwin":
+        return None
+    try:
+        tree = subprocess.check_output(
+            ["/usr/sbin/ioreg", "-p", "IOUSB", "-w0"], stderr=subprocess.DEVNULL,
+            timeout=2).decode(errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if "<class IORegistryEntry," not in tree:
+        return None
+    phones = {}
+    for line in tree.splitlines():
+        if not re.search(r"\+-o (?:iPhone|Apple Mobile Device)\b", line):
+            continue
+        match = re.search(r"@([0-9a-fA-F]+)\s+<class [^,]+, id (0x[0-9a-fA-F]+),", line)
+        if not match:
+            return None
+        phones[match[1]] = match[2]
+    return phones
+
+
+def describe_iphone_usb(before, after):
+    if before is None or after is None:
+        return "USB 枚举信息不可用"
+    if len(before) != 1:
+        return "操作前未能唯一识别 iPhone，无法比较 USB 枚举"
+    port, instance = next(iter(before.items()))
+    if port not in after:
+        return "原 USB 端口已看不到 iPhone"
+    if after[port] != instance:
+        return "原 USB 端口的枚举实例已更换"
+    return "原 USB 枚举实例仍在，不能据此确认设备有响应"
+
+
 def usb_connection():
     """本机 USB 上 Apple 设备的枚举标识，断开重连后会变。无需访问设备。"""
     if sys.platform == "darwin":
