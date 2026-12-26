@@ -463,6 +463,8 @@ static ULONG Release(void *self) { return refs ? --refs : 0; }
 // ---- 初始化 ----
 static OSStatus Initialize(CMIOHardwarePlugInRef self) { return kCMIOHardwareIllegalOperationError; }
 
+void KeepMovieFramesInOrder(CFStringRef app);    // movie_order.c
+
 static OSStatus InitializeWithObjectID(CMIOHardwarePlugInRef self, CMIOObjectID obj)
 {
     pluginID = obj;
@@ -473,6 +475,7 @@ static OSStatus InitializeWithObjectID(CMIOHardwarePlugInRef self, CMIOObjectID 
     // 在调用线程上加载并发布（同原来，CMIO 的对象在初始化调用里建好）；守护进程不可达时 ctl 上按退避重试。
     // 这时 ctl 上还没有任何任务，reconnected 只在重试放弃后才调 loadAndPublish，不会与这里并发
     loadAndPublish();
+    KeepMovieFramesInOrder(CFSTR("com.apple.PhotoBooth"));
     return 0;
 }
 
