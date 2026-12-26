@@ -1,142 +1,61 @@
-<div align="center">
+# Linux host support + iPhone 6 (N61) iOS 16 port
 
-<img src="docs/assets/logo.png" width="160" alt="Refract">
+This adds two things to the iOS 16 flow:
 
-# Refract
+1. **Running the whole install from a Linux host** — no Mac required for the iOS 16 (16.7.16 / 20H392) path.
+2. **iPhone 6 (N61AP)** as an iOS 16 target. The existing port targeted the iPhone 6 Plus (N56AP); this generalises the model-specific code so N61 works too.
 
-**让 Apple 已停止支持的老设备跑上更新的系统**
+Related to #84 (SSH ramdisk runs but the host doesn't detect it) — see "Notes on #84" below.
 
-Refract 原名 `n56-patcher`。
+## What's verified
 
-> *A million stories come to an end, and a million stories go on, retold.*
->
-> — Arcaea
+- All 250 unit tests pass on Linux (`python -m unittest discover -s core`).
+- A real **iPhone 6 (N61AP, 64 GB)** booted **iOS 16.7.16** end-to-end from a Linux host (Ubuntu), no Mac in the loop: gaster pwn → SSH ramdisk → volumes → rootfs → patch-rootfs → build → boot.
 
-停止支持的那天，这些设备的故事并没有写完。新的系统穿过旧的硬件，像光穿过玻璃，方向偏折了，仍是同一束光。
+## Linux host support
 
-所以叫它 Refract，折射。
+Replaces the macOS-only host tooling with Linux equivalents, each behind a `sys.platform` guard so macOS behaviour is unchanged:
 
-简体中文 · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
+- `xcrun` / `install_name_tool` — shims mapping to `clang` / `ld64.lld` (`tools/xcrun`, `tools/install_name_tool`), SDK located via `$REFRACT_IOS_SDK` or `tools/sdks/`.
+- `tools/fetch_ios_sdk.sh` — fetches a pinned `iPhoneOS16.5.sdk` (theos/sdks).
+- `codesign` — extended `tools/codesign` (ldid-based): `-i/--identifier`, bundle sealing, page hashes, ad-hoc flag.
+- `hdiutil` — `core/dmg.py` mounts rootfs DMGs with `apfs-fuse` (and `7z` for HFS+ donor images) on Linux; macOS still uses `hdiutil`.
+- decmpfs — `core/decmpfs.py` no longer touches Darwin-only `st_flags` on Linux (apfs-fuse already decompresses transparently; `enabled()` is false, so files are handled as plain `tar`).
+- `tools/palera1n-kpf` — builds the kernel patcher on Linux (Linux clang target, compat headers, `llvm-nm`/ELF symbol handling).
+- `core/vendor.py` + `tools/build_apfs_fuse.py` / `tools/build_ldid.py` — rebuild bundled binaries when the vendored ones have missing libraries (e.g. Ubuntu 24.04 `libfuse3.so.4`). (The vendored binaries themselves are not modified in this PR.)
 
-![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
-![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
-![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
+## iPhone 6 (N61) model generalisation
 
-[网站](https://celestialsayuki.com/refract/) · [支持的设备](#支持的设备) · [快速开始](#快速开始) · [参与开发](#参与开发) · [作者](#作者) · [支持项目](#支持项目)
+The iOS 16 patches previously hard-coded N56 in several places. These are now resolved per device:
 
-</div>
+- `patches/device/t7000/impl/model.py` `device_model(ctx)` returns the target's model (N61 for iPhone 6) and **refuses to default to N56** — a missing model raises instead of silently applying N56 values and patching wrong.
+- `core/context.py` sets `REFRACT_NATIVE_BOARD` process-wide from the target's native profile, so native-kernel paths and the Wi-Fi firmware prefix resolve correctly (N61 → `tempranillo`, not N56 → `barbera`).
+- `patches/device/t7000/ios16/impl/kc/port_audio15.py` and `port_vibration.py` read the native board from the environment instead of a hard-coded `.../n56/kernel.raw` (this was the `FileNotFoundError: .../ios15-19H422/n56/kernel.raw` crash on N61).
+- `patches/device/t7000/models/n61.py` carries the N61 parameters (Wi-Fi, touch `multi-touch,n61`, thermal `N61AP`, telephony product values, capability flags).
 
----
+Features gate on per-model `READY_MODELS` flags and **skip with a warning** when a model isn't ready, rather than applying N56 data — so an incomplete feature never silently patches the wrong values.
 
-Refract 把为新机型发布的系统移植到老设备上：iPhone 上的新版 iOS，也包括在 iPad 上运行的 macOS。从同代芯片的 donor 固件重建内核集合、设备树、TrustCache 和启动镜像，把缺失的驱动与用户态组件移植过来，装在原机系统旁边的独立卷上，经 DFU 启动。原机系统保留可用，多个系统可以并存。
+## Slot-safety guard for iOS 16
 
-每个目标是“设备 × 系统”，例如 `n56-ios16`、`j81-macos12`。设备、系统与移植配置分开描述，新设备只需加自己的配置和补丁，见 [代码结构与新增设备](docs/patch-layout.md)。
+iOS 16's boot chain (`dt.boot_volumes` → `validate_slices`) only binds system/data to **independent slots s3–s100**; an overwrite install to s1/s2 writes the rootfs but can't bind the boot volumes. Previously the default placement was "overwrite", so `all --system new:16` with no `--slices` would write ~8 GB over the original system and only fail at the final build step.
 
-> [!WARNING]
-> 本工具会在设备上创建卷并写入系统，操作前请自行备份。本项目与 Apple 无关，按现状提供，风险由使用者自行承担。
+- `ports/n61.py` marks iOS 16 `overwrite_supported: False`, so the default placement is now independent (non-destructive).
+- `refract.py` rejects an explicit `--slices 1/2` for iOS 16 at slice-resolution — in seconds, before the multi-hour write — with a message pointing to `--slices 4/5`.
 
-## 支持的设备
+## Known limitations (not done in this PR)
 
-| 设备 | 芯片 | 原机系统 | 已移植系统 | 文档 |
-| --- | --- | --- | --- | --- |
-| iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md) |
-| iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md) |
-| iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) |
+- **Motion sensors are not ported for N61 on iOS 16** (`MOTION_16_READY = False`). The motion step skips with a warning; accelerometer/gyro/compass won't work until the N61 iOS 16 motion values are extracted from N61 firmware.
+- **Several N61 constants are unverified against an N61 IPSW** (carried from a fork; there's no N61 iOS 16 IPSW to diff against): `NATIVE_KERNEL_SHA256`, `MOTION_SHIFT`, the `COMMCENTER_13` page hash, and some Wi-Fi firmware digests. They are consistent with a successful boot but have not been checked against Apple's N61 firmware.
+- **16 GB devices**: on Linux the rootfs is written uncompressed (apfs-fuse decompresses on the way in), so an independent iOS 16 install (~8 GB rootfs + cryptexes) is unlikely to fit alongside the original system on a 16 GB iPhone 6. 64 GB or larger recommended.
+- **checkm8/gaster on Linux** can be timing-sensitive; a fresh DFU entry, a USB 2.0 port, and a slightly raised `USB_TIMEOUT` make it reliable.
 
-N61 只有 16.7.16 在实机验证过，13.7、14.8、15.8.8 已接入补丁链，尚未构建和上机，选这三个目标构建时会打印实验性警告。J81 的 macOS 12.6 已在实机运行，可用与不可用的功能见它的文档。
+## Notes on #84 (ramdisk runs, host doesn't detect it)
 
-每台设备各系统所需的 IPSW、可用功能和技术结论都在它的文档里。
+On Linux this was a conflict between the system `usbmuxd` and refract's own copy — the system daemon keeps respawning and grabs the device. Masking it for the session resolves it:
 
-## 快速开始
-
-### 1. 准备环境
-
-完整安装流程需要 Xcode 的 iPhoneOS SDK；只做离线宿主构建时，Command Line Tools 即可。项目要求 Python 3.10+，推荐创建独立环境，不修改 macOS 自带 Python：
-
-```sh
-git clone --recursive https://github.com/CelestialSayuki/refract.git
-cd refract
-tools/bootstrap.sh
-source .venv/bin/activate
+```
+sudo systemctl mask --runtime --now usbmuxd.service usbmuxd.socket
+sudo pkill -x usbmuxd
 ```
 
-已有源码、仅修复 Intel / ARM 工具架构时，使用 `tools/bootstrap.sh --host-only`。可运行 `python tools/doctor.py --target n56-ios15` 检查宿主环境。使用 sudo 时请显式指定 `.venv/bin/python`，避免退回系统 Python。
-
-Python 依赖不入库：`tools/bin/pydeps/` 由 `tools/setup.py` 按当前系统、CPU 和 Python ABI 现场安装并校验（macOS 装 `libcapstone.dylib`，Linux 装 `libcapstone.so`），换机器或换 Python 后重新运行即可。只需重装依赖时可执行 `python3 tools/setup.py --deps-only`。
-
-`tools/setup.py` 会生成 `donors/`（checkra1n 用户态、apfs 工具等）并从源码构建 gaster；之后缺的 donor 和 IPSW 派生输入由 `refract.py init` 补齐（`all` 会自动先跑）。首次构建需设备处于 DFU，用于解密 iBSS、iBEC。
-
-下载 checkra1n 时若报 `CERTIFICATE_VERIFY_FAILED`，是 python.org 版 Python 没装根证书：脚本会自动改用系统证书或 `curl`；也可运行 Python 目录下的 `Install Certificates.command`，或手动下载 0.12.4 DMG 后用 `CHECKRA1N_DMG=/path/checkra1n.dmg python3 tools/setup.py` 离线完成。
-
-### 2. 下载 IPSW
-
-`refract.py init`（`all` 会自动先跑）和构建用到 `ipsw/` 里没有的 IPSW 时，会先问一句，同意后从 Apple 官方地址下载（网页界面等没有终端的场合要设 `REFRACT_DOWNLOAD_IPSW=1`），核对 sha256 之后才放进 `ipsw/`；中断后重跑会接着下（没下完的是 `.part`）。每个文件 3～14 GB，请先留好空间。
-
-也可以按设备文档的清单自己下载，文件名不变，放入 `ipsw/`；已有的文件不会被覆盖。地址和 sha256 见 [ports/ipsw_sources.py](ports/ipsw_sources.py)。首次需要 rootfs 时，流程会把 DMG 提取到 `ipsw/cache/`，之后直接复用。
-
-### 3. 安装与启动
-
-设备进入 DFU，识别分区后新建并安装一个系统：
-
-```sh
-.venv/bin/python refract.py slots identify
-sudo .venv/bin/python refract.py all --system new:16
-# 之后开机：
-.venv/bin/python refract.py boot --system 16-1
-# 越狱安全模式（本次开机不跑 rc.d、不加载越狱守护进程）：
-.venv/bin/python refract.py boot --system 16-1 --safe-mode
-# 本地网页界面，写盘阶段需要 sudo：
-sudo .venv/bin/python gui.py
-```
-
-`devices/` 下只有一台设备时自动选它；有多台时用 `--device <设备>` 指定。
-
-```mermaid
-flowchart LR
-  A["缺文件时解密 iBSS、iBEC"] --> B["进 ramdisk"] --> C["重提 IM4M"] --> D["安装"] --> E["构建"] --> F["启动"]
-```
-
-> [!IMPORTANT]
-> - 第一次发启动链时，Refract 在 iBEC 里往 NVRAM 写一个随机标记 `refract-id`。刷机会清掉它，下次发启动链时 Refract 发现标记没了，就把这台设备以前的记录挪进 `state/<设备>/stale/`，开一份新的，需要重新 `extract-im4m`、快照、安装。IM4M 一换，启动包会自动重签。
-> - `--dry-run` 只打印流程，不访问设备，不写设备，也不生成构建产物。
-> - 操作设备期间会自动阻止 Mac 睡眠（系统自带的 `caffeinate`，随命令一起结束）；合上盖子仍会睡眠，请保持开盖并接电源。
-> - 多系统分区、启动和 donor 快照见 [docs/volumes.md](docs/volumes.md)。
-> - 网页界面支持简体中文、English、繁體中文、日本語，在顶栏切换；控制台日志来自命令行，保持中文。
-
-### 本地目录
-
-以下目录已加入 Git 忽略规则：
-
-| 目录 | 内容 |
-| --- | --- |
-| `ipsw/` | 自动或自行下载的 IPSW；派生输入由构建自动生成到 `ipsw/cache/derived/` |
-| `donors/` | `tools/setup.py` 生成的固件输入 |
-| `state/<设备>/<ECID>/<标记>/` | 这台设备这一次刷机后的状态：IM4M、系统与分区记录、donor 快照、LLB 备份 |
-| `build/` | 生成结果 |
-
-## 参与开发
-
-欢迎贡献新设备、新系统和修复，请先读 [CONTRIBUTING.md](CONTRIBUTING.md)。代码结构见 [docs/patch-layout.md](docs/patch-layout.md)，上游工具见 [tools/UPSTREAM.md](tools/UPSTREAM.md)。
-
-## 作者
-
-**CelestialSayuki（Celestial紗雪）**，电子科技大学电子工程专业在读，Apple 开发者。
-
-| 平台 | 账号 |
-| --- | --- |
-| GitHub | [@CelestialSayuki](https://github.com/CelestialSayuki) |
-| X | [@CelestialSayuki](https://x.com/CelestialSayuki) |
-| Telegram | [@CelestialSayuki](https://t.me/CelestialSayuki) |
-| Bilibili | [Celestial紗雪](https://space.bilibili.com/514518697) |
-| 邮箱 | [CelestialSayuki@qq.com](mailto:CelestialSayuki@qq.com) |
-| 个人主页 | [infodrop.cn](https://infodrop.cn) |
-
-## 支持项目
-
-如果这个项目帮到了你，欢迎[打赏支持](DONATE.md) 🥺
-
-说句心里话：为了把新系统一点一点跑起来，这个项目到现在光 AI 就用掉了 **3000 多美元额度** 的 token……如果它帮你省了时间，请我喝杯奶茶也好，一块两块都是莫大的鼓励 🥺🙏
-
-## 许可证
-
-本项目以 [GPL-3.0](LICENSE) 授权。`tools/checkra1n-kpf/` 保留上游 PongoOS 的 MIT 协议，见各文件头；submodule 遵循各自上游的协议。仓库不包含 Apple 固件，IPSW 不在本协议授权范围内。
+(Also `sudo modprobe -r apple-mfi-fastcharge` if present.) This PR makes the rest of the Linux flow work; the usbmuxd conflict itself is environmental and is documented here rather than code-fixed

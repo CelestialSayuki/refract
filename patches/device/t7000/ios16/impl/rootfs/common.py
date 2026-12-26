@@ -20,7 +20,7 @@ PRESERVE_METADATA = "--preserve-metadata=identifier,entitlements,requirements,fl
 
 
 def image(name):
-    """D21 16.7.16 的系统镜像 / cryptex 只读挂载点（owners 模式；已挂就复用）。"""
+    """D21 16.7.16 的系统镜像 / cryptex 只读挂载后的根目录（owners 模式；已挂就复用）。"""
     dmg = CACHE / IMAGES[name]
     if not dmg.exists():
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -28,10 +28,10 @@ def image(name):
             shutil.copyfileobj(s, d, 1 << 24)
         dmg.with_suffix(".part").replace(dmg)
     mnt = CACHE / "mnt" / name
-    dmgs.attach(dmg, mnt)
+    root = Path(dmgs.attach(dmg, mnt))        # Linux 上是 mnt/root，不是 mnt
     if not dmgs.owners_on(mnt):
         raise RuntimeError(f"{name} 未以 owners 模式挂载（{mnt}）")
-    return mnt
+    return root
 
 
 def os_root():

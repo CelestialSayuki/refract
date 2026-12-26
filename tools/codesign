@@ -12,6 +12,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import shutil
 import struct
@@ -65,6 +66,7 @@ def parse_args(argv):
         "sign": None, "force": False, "preserve": set(), "entitlements": None,
         "digests": None, "pagesize": 4096, "detached": None, "verify": False,
         "strict": False, "remove": False, "display": False, "verbose": 0,
+        "identifier": None,
         "paths": [],
     }
     i = 0
@@ -87,6 +89,10 @@ def parse_args(argv):
         elif arg.startswith("--preserve-metadata="):
             opt["preserve"].update(
                 part.strip() for part in arg.split("=", 1)[1].split(",") if part.strip())
+        elif arg in ("-i", "--identifier"):
+            opt["identifier"] = next_value(arg)
+        elif arg.startswith("--identifier="):
+            opt["identifier"] = arg.split("=", 1)[1]
         elif arg in ("--entitlements",):
             opt["entitlements"] = next_value(arg)
         elif arg.startswith("--entitlements="):
@@ -217,12 +223,81 @@ def dyld_directories(path):
     return directories
 
 
+def bundle_executable(path):
+    """Main executable of a flat (iOS) bundle; `path` itself for a plain file."""
+    path = Path(path)
+    if not path.is_dir():
+        return path
+    info = path / "Info.plist"
+    if not info.is_file():
+        die(f"unsupported bundle (no Info.plist): {path}")
+    name = plistlib.loads(info.read_bytes()).get("CFBundleExecutable")
+    if not name or not (path / name).is_file():
+        die(f"bundle has no main executable: {path}")
+    return path / name
+
+
+def embedded_signature(path):
+    """The thin 64-bit Mach-O embedded signature SuperBlob, or None when unsigned/other."""
+    data = Path(path).read_bytes()
+    if len(data) < 32 or struct.unpack_from("<I", data)[0] != 0xfeedfacf:
+        return None
+    count, = struct.unpack_from("<I", data, 16)
+    at = 32
+    for _ in range(count):
+        command, size = struct.unpack_from("<II", data, at)
+        if command == 0x1d:                                   # LC_CODE_SIGNATURE
+            start, length = struct.unpack_from("<II", data, at + 8)
+            blob_length, = struct.unpack_from(">I", data, start + 4)
+            if blob_length > length or start + blob_length > len(data):
+                die(f"truncated signature: {path}")
+            return data, data[start:start + blob_length]
+        at += size
+    return None
+
+
+def is_signed(path):
+    """False only for a thin Mach-O without LC_CODE_SIGNATURE."""
+    with open(path, "rb") as stream:
+        magic = stream.read(4)
+    return magic != b"\xcf\xfa\xed\xfe" or embedded_signature(path) is not None
+
+
+def verify_pages(path):
+    """Recompute every page hash of a thin Mach-O, as `codesign --verify` does."""
+    found = embedded_signature(path)
+    if not found:
+        return
+    data, signature = found
+    slots = superblob_slots(signature)
+    for slot in (CSSLOT_CODEDIRECTORY, CSSLOT_ALTERNATE_CODEDIRECTORIES):
+        if slot not in slots:
+            continue
+        directory = parse_code_directory(signature, slots[slot])
+        size, limit = directory["page_size"], directory["code_limit"]
+        starts = range(0, limit, size)
+        if len(starts) != directory["n_code"]:
+            die(f"{path}: signature page count mismatch")
+        for start, expected in zip(starts, iter_bytes(directory["hashes"], directory["digest_size"])):
+            if hashlib.new(directory["algorithm"], data[start:min(start + size, limit)]).digest() != expected:
+                die(f"{path}: invalid signature (code or signature have been modified)")
+
+
+def page_size_line(path):
+    found = embedded_signature(path)
+    if not found:
+        return ""
+    slots = superblob_slots(found[1])
+    return f"Page size={parse_code_directory(found[1], slots[CSSLOT_CODEDIRECTORY])['page_size']}\n"
+
+
 def signature_info(path):
+    path = bundle_executable(path)
     with open(path, "rb") as stream:
         magic = stream.read(16)
     if magic.startswith(b"dyld_v"):
         return format_directories(path, dyld_directories(path), "embedded")
-    return ldid_info(path)
+    return ldid_info(path) + page_size_line(path)
 
 
 def ldid_entitlements(path):
@@ -253,12 +328,18 @@ def info_flags(info):
 
 
 def sign_macho(path, opt):
-    preserve = opt["preserve"]
-    info = ldid_info(path) if preserve & {"identifier", "flags"} else ""
-    identifier = info_value(info, "Identifier") if "identifier" in preserve else None
+    bundle = Path(path).is_dir()
+    executable = bundle_executable(path)
+    # Freshly linked or --remove-signature output: nothing to preserve (Apple's codesign accepts it too).
+    preserve = opt["preserve"] if is_signed(executable) else set()
+    if opt["pagesize"] != 4096:
+        die("ldid only makes 4096-byte page signatures")
+    info = ldid_info(executable) if preserve & {"identifier", "flags"} else ""
+    identifier = opt["identifier"] or (
+        info_value(info, "Identifier") if "identifier" in preserve else None)
     flags = info_flags(info) if "flags" in preserve else set()
-    entitlements = ldid_entitlements(path) if "entitlements" in preserve else None
-    requirements = ldid_requirements(path) if "requirements" in preserve else None
+    entitlements = ldid_entitlements(executable) if "entitlements" in preserve else None
+    requirements = ldid_requirements(executable) if "requirements" in preserve else None
 
     if opt["entitlements"]:
         source = Path(opt["entitlements"])
@@ -268,6 +349,8 @@ def sign_macho(path, opt):
 
     flags.discard("adhoc")
     args = ["-Cadhoc"]
+    if bundle:
+        args.append("-w")             # seal this bundle only; nested code keeps its own signature
     args += [f"-C{name}" for name in sorted(flags & LDID_FLAGS)]
     if identifier:
         args.append(f"-I{identifier}")
@@ -288,10 +371,36 @@ def sign_macho(path, opt):
         args.append(f"-S{entitlements_file}")
         args.append(path)
         run_ldid(args)
+    if bundle:
+        finish_bundle(executable, identifier)
+
+
+def finish_bundle(executable, identifier):
+    """ldid ignores -C and -I for bundles: set the ad-hoc flag, insist on the identifier.
+
+    The flags word is inside the CodeDirectory, past code_limit, so no page or
+    special-slot hash covers it; an ad-hoc signature has no CMS over it either.
+    """
+    found = embedded_signature(executable)
+    if not found:
+        die(f"bundle main executable is not a thin signed Mach-O: {executable}")
+    data, signature = bytearray(found[0]), found[1]
+    base = bytes(data).rfind(signature)
+    slots = superblob_slots(signature)
+    for slot in (CSSLOT_CODEDIRECTORY, CSSLOT_ALTERNATE_CODEDIRECTORIES):
+        if slot not in slots:
+            continue
+        directory = parse_code_directory(signature, slots[slot])
+        if identifier and directory["identifier"] != identifier:
+            die(f"bundle was sealed as {directory['identifier']}, not {identifier}")
+        struct.pack_into(">I", data, base + slots[slot] + 12, directory["flags"] | 0x2)
+    Path(executable).write_bytes(data)
 
 
 def verify_macho(path, strict):
+    path = bundle_executable(path)
     info = signature_info(path)
+    verify_pages(path)
     if strict and "CodeDirectory" not in info:
         die(f"no CodeDirectory in {path}")
 
@@ -303,7 +412,7 @@ def display_macho(path):
 
 def print_entitlements(path):
     """Match `codesign -d --entitlements :-` for the Linux ad-hoc shim."""
-    data = ldid_entitlements(path)
+    data = ldid_entitlements(bundle_executable(path))
     if data:
         sys.stdout.buffer.write(data if data.endswith(b"\n") else data + b"\n")
         sys.stdout.buffer.flush()
@@ -332,7 +441,7 @@ def code_directory(data, algorithm, identifier, page_size):
 
 
 def build_detached_signature(data, source, opt):
-    identifier = (Path(source).stem + "-" + hashlib.sha1(data).hexdigest()).encode()
+    identifier = opt["identifier"].encode() if opt["identifier"] else (Path(source).stem + "-" + hashlib.sha1(data).hexdigest()).encode()
     algorithms = opt["digests"] or ["sha1", "sha256"]
     directories = [code_directory(data, algorithm, identifier, opt["pagesize"])
                    for algorithm in algorithms]

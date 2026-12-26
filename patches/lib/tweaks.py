@@ -34,7 +34,8 @@ ELLEKIT = [
 def _iphoneos_sdk():
     sdk = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], capture_output=True, text=True)
     if sdk.returncode:
-        raise RuntimeError("refract-systemhook 需要 iPhoneOS SDK（依赖 CoreFoundation）；此补丁只在 macOS 构建主机构建")
+        raise RuntimeError("refract-systemhook 需要 iPhoneOS SDK（依赖 CoreFoundation）："
+                           "macOS 装 Xcode，Linux 运行 tools/fetch_ios_sdk.sh")
     return sdk.stdout.strip()
 
 
@@ -43,7 +44,7 @@ def build_systemhook(work, jb_prefix, sign):
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     out = work / "refract-systemhook.dylib"
-    subprocess.run(["clang", "-arch", "arm64", "-isysroot", _iphoneos_sdk(),
+    subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-isysroot", _iphoneos_sdk(),
                     "-miphoneos-version-min=14.0", "-dynamiclib", "-O2", "-Wall",
                     "-framework", "CoreFoundation", "-install_name", "/" + SYSTEMHOOK_SYS,
                     f'-DJB_PREFIX="{jb_prefix}"', "-Wl,-not_for_dyld_shared_cache",

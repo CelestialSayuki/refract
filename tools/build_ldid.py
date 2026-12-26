@@ -123,7 +123,8 @@ def build(force=False):
     expected = f"{COMMIT}:{PATCH_MARKER}\n"
     current = STAMP.read_text() if STAMP.is_file() else None
     # 仓库自带或本机构建过的：哈希也要对得上才沿用，否则从固定 commit 重建
-    if BIN.is_file() and current == expected and not force and vendor.trusted(BIN):
+    if BIN.is_file() and current == expected and not force and vendor.trusted(BIN) \
+            and not vendor.missing_libraries(BIN):
         print("ldid already built:", BIN)
         return BIN
 

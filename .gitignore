@@ -41,3 +41,4 @@ __pycache__/
 !/patches/device/t7000/ios15/rootfs/keybag_boot.py
 !/patches/device/t7000/ios15/impl/rootfs/keybag_boot.py
 !/patches/device/t7000/ios15/impl/kc/sep_data-keybag-16H88.json
+/tools/sdks/

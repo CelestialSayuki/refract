@@ -10,11 +10,27 @@ palera1n 的 KPF 把 xnu.S / shellcode.S 里的 arm64 指令流原样拷进内�
 """
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
 
 LC_SEGMENT_64 = 0x19
+LINUX = sys.platform.startswith('linux')
+
+
+def _nm():
+    """GNU nm 不认 Mach-O；Linux 上用 llvm-nm（或带版本号的安装目录）。"""
+    if not LINUX:
+        return ['nm', '-n', '-arch', 'arm64']
+    found = shutil.which('llvm-nm')
+    if not found:
+        folders = sorted(Path('/usr/lib').glob('llvm-*/bin/llvm-nm'),
+                         key=lambda p: int(p.parts[-3].split('-')[1]))
+        found = str(folders[-1]) if folders else None
+    if not found:
+        raise SystemExit('缺少 llvm-nm：请安装 llvm')
+    return [found, '-n']
 
 
 def sections(obj):
@@ -42,7 +58,7 @@ def sections(obj):
 
 def symbols(obj, base, size):
     """节内符号：[(offset_in_section, name)]，按偏移排序。"""
-    out = subprocess.run(['nm', '-n', '-arch', 'arm64', obj],
+    out = subprocess.run([*_nm(), str(obj)],
                          check=True, capture_output=True, text=True).stdout
     found = []
     for line in out.splitlines():
@@ -63,7 +79,8 @@ def main():
     includes = [a for a in sys.argv[4:] if a.startswith('-I')]
     work.mkdir(parents=True, exist_ok=True)
     obj = work / (Path(source).stem + '.arm64.o')
-    subprocess.run(['clang', '-arch', 'arm64', '-c', source, '-o', str(obj), *includes],
+    arch = ['-target', 'arm64-apple-macos11'] if LINUX else ['-arch', 'arm64']
+    subprocess.run(['clang', *arch, '-c', source, '-o', str(obj), *includes],
                    check=True)
     section, _ = sections(obj)
     addr, size, offset = section['__text']
@@ -92,11 +109,16 @@ def main():
 
     lines = [f'# 由 tools/palera1n-kpf/scripts/gen_blob.py 从 {Path(source).name} 生成，请勿手改。',
              '# arm64 指令流以字节数据嵌入，符号偏移与原汇编一致。',
-             '.section __TEXT,__const',
+             '.section .rodata' if LINUX else '.section __TEXT,__const',
              '.p2align 4']
     for i, (value, name) in enumerate(items):
         end = items[i + 1][0] if i + 1 < len(items) else size
-        lines.append(f'.globl {name}')
+        if LINUX:
+            # Mach-O 的 C 符号带前导下划线，ELF 不带。没有下划线的是汇编内部标签，C 看不到；
+            # 去掉前缀的差别后会与同名 C 变量撞上，改名留作局部符号。
+            name = name[1:] if name.startswith('_') else 'asm_label.' + name
+        if not name.startswith('asm_label.'):
+            lines.append(f'.globl {name}')
         lines.append(f'{name}:')
         if end > value:
             lines.append(f'.incbin "{blob}", {value}, {end - value}')
