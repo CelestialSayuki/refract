@@ -75,18 +75,22 @@ def _adapt(data):
 NO_COMPRESSION = (0x18367ba44, struct.pack("<I", 0x52800028), struct.pack("<I", 0x52800008))
 
 
+# MPS 按 GPU family 判断支持与否：改成让它把 A7 按 A8 一档用（mov w2, #1002 → #1001），Siri 小球的模糊贴图才有内容
+MPS_ACCEPTS_A7 = (0x1950d6880, struct.pack("<I", 0x52807d42), struct.pack("<I", 0x52807d22))
+
+
 def mps_returns_nil(address, cbz=0x34000180):
     """-[MPSKernel sharedInitWithDevice:] 发现 GPU 不支持时原来报错并 abort，改成总是走返回 nil 的分支（cbz w0 → b）。"""
     return address, struct.pack("<I", cbz), struct.pack("<I", 0x14000000 | cbz >> 5 & 0x7ffff)
 
 
 def _cache_edits(ctx, cache):
-    """关掉 IOSurface 压缩和空闲画面；MPS 不 abort；摄像头放开多路输出；CoreLocation、CoreMotion 认 J72；监管图不随卡片放大；baseband 开着时改基带。"""
+    """关掉 IOSurface 压缩和空闲画面；MPS 认 A7；摄像头放开多路输出；CoreLocation、CoreMotion 认 J72；监管图不随卡片放大；baseband 开着时改基带。"""
     from patches.device.s5l8960x.ios14.impl.rootfs import baseband, camera
     from patches.device.s5l8960x.ios14.rootfs import motion
     from patches.shared.impl.rootfs import j72_regulatory_image
     enabled = "baseband" in ctx.t.get("features", ())
-    return [NO_COMPRESSION, agx.no_idle_surface(0x183763f88), mps_returns_nil(0x1950d1280), *camera.cache_edits(cache), *motion.CACHE_EDITS, *j72_regulatory_image.cache_edits(14), *(baseband.cache_edits(cache, baseband.IOS14) if enabled else ())]
+    return [NO_COMPRESSION, agx.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7, *camera.cache_edits(cache), *motion.CACHE_EDITS, *j72_regulatory_image.cache_edits(14), *(baseband.cache_edits(cache, baseband.IOS14) if enabled else ())]
 
 
 IOS14 = agx.Release(DRIVER_EDITS, 0x11761c, _cache_edits, compiler_path=False, flags=("-DIOS14",), adapt=_adapt,
