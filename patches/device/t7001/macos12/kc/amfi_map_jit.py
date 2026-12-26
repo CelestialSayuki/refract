@@ -8,7 +8,7 @@ JavaScriptCore 都拿不到 JIT、只能解释执行：Apple ID 两步验证页�
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITE = 0xfffffff005ba90d8
 OLD, NEW = 0x2A090100, 0x52800000          # orr w0, w8, w9（出错或无授权 → 拒）→ mov w0, #0

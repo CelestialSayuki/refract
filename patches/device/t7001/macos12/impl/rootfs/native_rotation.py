@@ -16,8 +16,8 @@ WindowServer 里取值不稳定（实测为 0）；这里固定为 0，API 方�
 开机默认角度取 ipados.DISPLAY_ROTATION（与 iBEC 写的 DT display-rotation、触摸插件的开机换算同出一处），
 只允许横屏两向：E1/E2 的 ±90 按"横屏为原生"换算，竖屏开机会和对外角度对不上。
 """
-from patches.device.t7001.macos12.impl.rootfs.ipados import DISPLAY_ROTATION
-from patches.lib.dyld_cache import patch_words
+from patches.device.t7001.macos12.rootfs.ipados import DISPLAY_ROTATION
+from patches.lib.userland.dyld_cache import patch_words
 
 if DISPLAY_ROTATION not in (90, 270):
     raise ValueError(f"DISPLAY_ROTATION 只能是 90 或 270，现在是 {DISPLAY_ROTATION}")

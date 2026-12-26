@@ -6,7 +6,7 @@ UniversalControl.framework 里判断本机型号能不能用的函数：取 hw �
 iPad Air 2（iPad5,3）在名单里。改成恒返回 YES（两处：首个比对命中的 mov w20,#0，与循环结束的 cset w20,hi）。
 对端 Mac 那边的名单（"Ineligible Device Found Md ..."）不在本机，改不了。
 """
-from patches.lib.dyld_cache import patch_words
+from patches.lib.userland.dyld_cache import patch_words
 
 SITES = (
     # 第一个比对命中：mov w20, #0 → mov w20, #1

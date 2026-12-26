@@ -42,8 +42,9 @@ Refract は新しい機種向けにリリースされたシステムを古いデ
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md)（中国語） |
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md)（中国語） |
 | iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md)（中国語） |
+| iPad Air（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8 | [docs/j72](docs/j72/README.md)（中国語） |
 
-N61 で実機検証済みなのは iOS 16.7.16 のみです。13.7、14.8、15.8.8 はパッチチェーンに接続済みですが、まだビルドも起動もしていません。これらをビルドすると実験的ターゲットである旨の警告が表示されます。J81 の macOS 12.6 は実機で動作しており、使える機能と使えない機能はそのドキュメントにまとめています。
+検証済みとしているのは J72 の iPadOS 13.7、14.8、15.8.8 だけです。それ以外はすべて実験的ターゲットで、`list` 以外の各段階には `--allow-experimental` が必要です。使える機能と使えない機能は各ドキュメントを参照してください。
 
 各システムに必要な IPSW、動作する機能、技術的な結論は各デバイスのドキュメントにあります。
 
@@ -76,14 +77,16 @@ checkra1n のダウンロードで `CERTIFICATE_VERIFY_FAILED` が出る場合�
 
 ```sh
 .venv/bin/python refract.py slots identify
-sudo .venv/bin/python refract.py all --system new:16
+.venv/bin/python refract.py all --system new:16
 # 以降の起動：
-.venv/bin/python refract.py boot --system 16-1
+.venv/bin/python refract.py boot --system 16
 # 脱獄セーフモード（今回の起動では rc.d と脱獄 LaunchDaemons を読み込まない）：
-.venv/bin/python refract.py boot --system 16-1 --safe-mode
-# ローカル Web UI（書き込みを伴う段階には sudo が必要）：
-sudo .venv/bin/python gui.py
+.venv/bin/python refract.py boot --system 16 --safe-mode
+# ローカル Web UI：
+.venv/bin/python gui.py
 ```
+
+macOS では `sudo` は一切不要です。Linux でシステムを書き込む段階だけ、コマンドの前に `sudo` を付けてください。
 
 `devices/` にデバイスが 1 台だけならそれが自動で選ばれます。複数ある場合は `--device <デバイス>` で指定します。
 
@@ -94,7 +97,6 @@ flowchart LR
 
 > [!IMPORTANT]
 > - 初めて起動チェーンを送るとき、Refract は iBEC から NVRAM にランダムなマーカー `refract-id` を書き込みます。復元するとこれが消えるため、次に起動チェーンを送ったときにそのデバイスの以前の記録を `state/<デバイス>/stale/` に移して新しく始めます。`extract-im4m`、スナップショット、インストールをやり直してください。IM4M が変わると起動バンドルは自動で再署名されます。
-> - `--dry-run` は流れを表示するだけで、デバイスへのアクセスや書き込み、ビルド成果物の生成は行いません。
 > - 複数システムのパーティション、起動、donor スナップショットは [docs/volumes.md](docs/volumes.md)（中国語）を参照してください。
 > - Web UI は简体中文、English、繁體中文、日本語に対応し、上部バーで切り替えられます。コンソールのログはコマンドラインから来るため中国語のままです。
 

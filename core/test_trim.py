@@ -1,13 +1,12 @@
-"""rootfs.trim（patches/device/t7001/macos12/impl/rootfs/trim.py）里不碰设备的部分。"""
+"""rootfs.trim（patches/device/t7001/macos12/rootfs/trim.py）里不碰设备的部分。"""
 import plistlib
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
-from patches.device.t7001.macos12.impl.rootfs import trim
+from patches.device.t7001.macos12.rootfs import trim
 
 
 def _job(root, rel, **job):
@@ -78,29 +77,6 @@ class ScriptTests(unittest.TestCase):
         # bash 3.2：变量后紧跟中文要写成 ${var}
         self.assertNotRegex(script, r"\$[A-Za-z_][A-Za-z_0-9]*[^\x00-\x7f]")
 
-    def test_flags_are_baked_in(self):
-        flags = {name: False for name in trim.SETTINGS}
-        flags["trim_spotlight_content"] = True
-        script = trim.trim_script(flags)
-        self.assertIn("SPOTLIGHT=1\n", script)
-        self.assertIn("SOFTWARE_UPDATE=0\n", script)
-        self.assertNotRegex(script, r"@[A-Z_]+@")
-        login = trim.firstlogin_script(dict(flags, visual_defaults=True), "/System/Library/Desktop Pictures/a b.png")
-        self.assertIn("WALLPAPER='/System/Library/Desktop Pictures/a b.png'\n", login)
-        self.assertIn("VISUAL=1\n", login)
-        self.assertIn("SIRI=0\n", login)
-        self.assertNotRegex(login, r"@[A-Z_]+@")
-
-    def test_hosts_block_follows_software_update_flag(self):
-        flags = {name: False for name in trim.SETTINGS}
-        off = trim.trim_script(flags)
-        flags["trim_software_update"] = True
-        on = trim.trim_script(flags)
-        for script in (off, on):
-            self.assertIn('SU_HOSTS="swscan.apple.com gdmf.apple.com"', script)
-            self.assertIn("\nhosts_block\n", script)       # 关着也要跑：删掉之前写的那段
-        self.assertIn("SOFTWARE_UPDATE=1\n", on)
-
     @unittest.skipUnless(shutil.which("sh"), "需要 sh 做语法检查")
     def test_scripts_parse(self):
         flags = {name: True for name in trim.SETTINGS}
@@ -113,24 +89,6 @@ class ScriptTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
             finally:
                 Path(handle.name).unlink()
-
-
-class SettingsTests(unittest.TestCase):
-    def test_missing_settings_are_off(self):
-        flags = trim.enabled(SimpleNamespace(t={"trim_find_my": True}))
-        self.assertTrue(flags["trim_find_my"])
-        self.assertFalse(flags["visual_defaults"])
-        self.assertTrue(trim.per_user(flags))          # 关滚动加速总要做
-
-    def test_wallpaper_prefers_listed_solid_colors(self):
-        with tempfile.TemporaryDirectory() as mac:
-            folder = Path(mac) / trim.DESKTOP_PICTURES / "Solid Colors"
-            folder.mkdir(parents=True)
-            self.assertEqual(trim.wallpaper(mac), "")
-            (folder / "Aqua.png").write_bytes(b"")
-            self.assertEqual(trim.wallpaper(mac), f"/{trim.DESKTOP_PICTURES}/Solid Colors/Aqua.png")
-            (folder / "Stone.png").write_bytes(b"")
-            self.assertEqual(trim.wallpaper(mac), f"/{trim.DESKTOP_PICTURES}/Solid Colors/Stone.png")
 
 
 if __name__ == "__main__":

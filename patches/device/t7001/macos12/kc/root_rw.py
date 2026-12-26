@@ -8,7 +8,7 @@ iOS 内核拒绝（EPERM）。照 palera1n KPF 的 rootful 三处：
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITES = (
     (0xfffffff00731103c, 0x3941c508, 0xaa1f03e8),   # ldrb w8, [x8, #0x71] → mov x8, xzr

@@ -27,6 +27,11 @@ def find_node_by_path(items: list, parts: list):
     return None
 
 
+def props(node: list):
+    """节点自己的属性 {名字: 值}。"""
+    return {item["name"]: item.get("value") for item in node if isinstance(item, dict)}
+
+
 def find_top_node(items: list, name: str):
     for item in items:
         if isinstance(item, list) and node_name(item) == name:

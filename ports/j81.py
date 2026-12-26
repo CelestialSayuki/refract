@@ -3,13 +3,13 @@
 PORTS = {
     # 原机 iPadOS 15.8.8 内核 + macOS 12.6 用户态
     "macos12": {
+        "experimental": True,
         "patch_groups": ["shared", "system/macos12", "device/j81", "device/t7001/macos12"],
         "userland": "mac",
         "kernel_family": "ios15",
-        "input_builder": "patches.device.t7001.macos12.inputs",
-        "derived": {"j81_kernel": "extracted/j81ap_ios15/kernelcache.release.ipad5b",
-                    "j81_dt": "extracted/j81ap_ios15/DeviceTree.j81ap.im4p",
-                    "mac_kernel": "extracted/mac_21G115/kernelcache.release.mac13g.raw"},
+        "derived": {"j81_kernel": "j81-19H422/KernelCache",
+                    "j81_dt": "j81-19H422/DeviceTree",
+                    "mac_kernel": "j274-21G115/kernel.raw"},
         "kernel_ref": "j81_kernel",
         "source_profiles": {
             "mac": {"build": "21G115", "rootfs_entry": "078-70950-018.dmg",
@@ -17,21 +17,21 @@ PORTS = {
         },
         "xnu_sites": "patches.device.t7001.macos12.impl.kc.xnu_sites",
         "gpu_source": "j81",
-        "macos_extras": ["patches.device.t7001.macos12.impl.rootfs.ipados",
-                         "patches.device.t7001.macos12.impl.rootfs.oscar",
-                         "patches.device.t7001.macos12.impl.rootfs.ios_activation",
+        "macos_extras": ["patches.device.t7001.macos12.rootfs.ipados",
+                         "patches.device.t7001.macos12.rootfs.oscar",
+                         "patches.device.t7001.macos12.rootfs.ios_activation",
                          # 精简后台服务与外观默认值（下面的 trim_* / visual_defaults；层里没有 Mach-O，cdhashes 为空）
-                         "patches.device.t7001.macos12.impl.rootfs.trim",
+                         "patches.device.t7001.macos12.rootfs.trim",
                          # 温控：iPadOS 的 thermalmonitord（开关 ios_thermalmonitord，j81 已开启；关时或依赖不全时不产出，用 macOS 原版）
-                         "patches.device.t7001.macos12.impl.rootfs.thermal",
+                         "patches.device.t7001.macos12.rootfs.thermal",
                          # 亮度下限 / 自动亮度代理（开关 brightness_floor 默认开、auto_brightness 默认关）
-                         "patches.device.t7001.macos12.impl.rootfs.autobrightness",
+                         "patches.device.t7001.macos12.rootfs.autobrightness",
                          # Home 键与电源键代理（开关 hardware_buttons 默认开）
-                         "patches.device.t7001.macos12.impl.rootfs.homed",
+                         "patches.device.t7001.macos12.rootfs.homed",
                          # 窗口按钮触摸放大：前台窗口关闭/最小化/缩放按钮位置发给触摸插件（开关 window_button_targets，默认开）
-                         "patches.device.t7001.macos12.impl.rootfs.winbuttons",
+                         "patches.device.t7001.macos12.rootfs.winbuttons",
                          # Refract.app：在 iPad 上改上面这些代理的偏好（开关 settings_app，默认开）
-                         "patches.device.t7001.macos12.impl.rootfs.settings_app"],
+                         "patches.device.t7001.macos12.rootfs.settings_app"],
         "dsc_patches": ["patches.device.t7001.macos12.impl.rootfs.metal_compiler",
                         "patches.device.t7001.macos12.impl.rootfs.native_rotation",
                         "patches.device.t7001.macos12.impl.rootfs.nanozone",
@@ -44,8 +44,7 @@ PORTS = {
                         "patches.device.t7001.macos12.impl.rootfs.lse_tramp"],
         "bases": {"dt": "dt.base", "kc": "kc.j81_clean"},
         "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],
-        # 15.8.8 T7000 内核不建 commpage 文本页（pmap_create_sharedpages 文本出参恒 0），PFZ 无处可放
-        "exclude": ["kc.macos_pfz"],
+        "exclude": [],
         # 可选的精简后台服务与外观默认值（rootfs.trim）：默认全关，保留完整系统。按系统打开：网页「系统设置」或
         # slots set <编号> --setting trim_find_my=true；关回去时原版配置与偏好会恢复（见 docs/j81/macos12.md"精简后台服务"）
         "trim_software_update": False,          # 关自动检查/下载/安装更新（只支持 21G115），停更新通知代理
@@ -61,4 +60,6 @@ PORTS = {
         "ios_thermalmonitord": True,
         "features": ["macos"],
     },
+
+
 }

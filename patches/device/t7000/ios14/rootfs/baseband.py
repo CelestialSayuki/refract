@@ -1,19 +1,12 @@
-"""Install the N56 baseband firmware and iPhone carrier configuration."""
+"""原机的 Mav10 基带固件和本机基带票据。"""
 import hashlib
 from pathlib import Path
 
 from core import log
 from core.context import REPO
 from core.patch import Patch
-from patches.device.t7000.ios14.impl.rootfs.baseband_firmware import build_firmware_root
-
-
-FIRMWARE_PATHS = (
-    "usr/local/standalone/firmware/Baseband/Mav10",
-    "usr/standalone/firmware/Baseband/Mav10",
-)
-DEVICE_FIRMWARE = "usr/local/standalone/firmware/Baseband/Mav10"
-CARRIER_BUNDLES ="System/Library/Carrier Bundles/iPhone"
+from patches.device.t7000.impl.rootfs.baseband_firmware import (
+    DEVICE_FIRMWARE, FIRMWARE_PATHS, PERSONALIZED, build_firmware_root)
 
 
 class BasebandFirmware(Patch):
@@ -22,7 +15,7 @@ class BasebandFirmware(Patch):
     role = "overlay"
     feature = "baseband"
     requires = ("rootfs.base_stream",)
-    note = "N56 Mav10 固件与 iPhone Carrier Bundles"
+    note = "原机 Mav10 固件"
 
     @staticmethod
     def _ipsw(ctx):
@@ -35,20 +28,18 @@ class BasebandFirmware(Patch):
     def apply(self, ctx, art=None):
         root = build_firmware_root(
             self._ipsw(ctx), Path(ctx.wk("baseband-firmware")), ctx.t["device"]["model"])
-        n66 = Path(ctx.mount_rootfs("n66"))
         session = ctx.ssh
         session.mount(ctx.t["mounts"]["system_b"], "/mnt6")
 
         for relative in FIRMWARE_PATHS:
             session.deploy_path(str(root / relative), "/mnt6/" + relative)
-        session.deploy_path(str(n66 / CARRIER_BUNDLES), "/mnt6/" + CARRIER_BUNDLES)
 
         # 恢复时按设备个性化的两份文件只在本机 SystemA 上：bbticket.der（基带票据）和
         # 缝入票据的 sbl1.mbn，IPSW 里没有。13.7 是整目录取自 SystemA，这里覆盖同样的内容。
         # 有 donor 快照时从电脑上的快照取（iOS 12 删了也能装），否则读 s1。
         if ctx.donor_dir:
             device = Path(ctx.donor_dir) / DEVICE_FIRMWARE
-            for name in ("bbticket.der", "sbl1.mbn"):
+            for name in PERSONALIZED:
                 if not (device / name).is_file():
                     log.die(f"donor 快照缺少基带个性化文件 {name}")
             for relative in FIRMWARE_PATHS:
@@ -73,7 +64,7 @@ class BasebandFirmware(Patch):
                    f'cp -a "/mnt6/{DEVICE_FIRMWARE}/." "{preboot}/" && '
                    f'/usr/sbin/chown -R 0:0 "/mnt6/private/preboot/{manifest}/usr/local"')
 
-        for relative in (*FIRMWARE_PATHS, CARRIER_BUNDLES):
+        for relative in FIRMWARE_PATHS:
             destination = "/mnt6/" + relative
             session.sh(f'/usr/sbin/chown -R 0:0 "{destination}"')
         session.sync()

@@ -1,6 +1,6 @@
 """Patch 基类 + 注册表（A + feature 标签的核心）。
 
-一个 patch = 一层里的一件事，一个文件。requires 补齐依赖，after 安排已选补丁的顺序。
+一个 Patch 子类 = 一层里的一个步骤，一个文件；步骤按用途收成补丁见 patches/groups.py。requires 补齐依赖，after 安排已选补丁的顺序。
 
 layer  : ibss | ibec | kc | dt | rootfs   （TrustCache 是目标级固定组件）
 role   : base | transform | overlay | stream | finalize
@@ -17,14 +17,20 @@ apply() 签名随 role：
   transform : apply(ctx, art) -> 新二进制路径（art 为当前层产物）
   stream/overlay/finalize : apply(ctx) -> None（经 ctx.ssh 直接作用于设备）
 """
-import importlib.util
+import ast
+import hashlib
+import importlib
 import os
+import re
+import sys
+from pathlib import Path
 
 from . import log
 
 LAYER_ORDER = ["ibss", "ibec", "dt", "kc", "rootfs"]
 ROLE_ORDER = {"base": 0, "transform": 1, "stream": 2, "overlay": 3, "finalize": 4}
-_REGISTRY = []
+_DEFINED = []       # 已加载文件里定义的全部补丁
+_REGISTRY = []      # 当前目标用到的
 
 
 class Patch:
@@ -38,23 +44,27 @@ class Patch:
     last = False     # 排在同角色最后（等并行构建产物的补丁，尽量晚跑）
     donors = ()
     note = ""
-    manual = False   # True: 需人工/多步部署，flow 默认跳过并打印权威路径，除非显式允许
     versions = ()    # 共享补丁限定的系统版本（如 ("ios13", "ios14")）；空表示不限
     # 本补丁读的配置开关 {ctx.t 的键: 清单没写时的默认值}。声明了的键才能由系统记录覆盖
     # （slots set --setting，见 declared_settings / core/target.apply_settings）；rootfs 补丁的断点
     # 与 TrustCache 的指纹都带上这些键的当前值，开关一变就重做（见 setting_values）
     settings = {}
+    switch = None    # settings 里的一个键：它关着时不选这个补丁（只用于内核等启动链补丁，键名以 kernel_ 开头）
 
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
         if cls.id:
-            _REGISTRY.append(cls)
+            _DEFINED.append(cls)
 
     def apply(self, ctx, art=None):
         raise NotImplementedError(f"{self.id} 未实现 apply")
 
     def prepare(self, ctx):
         """提前准备需要 DFU 的构建输入。"""
+        pass
+
+    def fetch(self, ctx):
+        """init 时联网下好 apply 要用的包，免得写到一半才发现下不到。"""
         pass
 
     def replaces(self, ctx):
@@ -67,8 +77,14 @@ class Patch:
         return f"<{self.id} {self.layer}/{self.role} feat={self.feature}>"
 
 
+def _own(module):
+    """文件自己定义的补丁；没定义的，是用 import 复用别组的。"""
+    own = [cls for cls in _DEFINED if cls.__module__ == module.__name__]
+    return own or [x for x in vars(module).values() if isinstance(x, type) and issubclass(x, Patch) and x.id]
+
+
 def discover(target):
-    """加载目标用到的补丁组（清单的 patch_groups，即 patches/<组>/<层>/*.py）。"""
+    """加载目标用到的补丁组（清单的 patch_groups，即 patches/<组>/<层>/*.py）。补丁文件之间可以互相 import，不会因此选进来。"""
     _REGISTRY.clear()
     version = target.get("version", "ios13")
     patches_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "patches")
@@ -80,11 +96,7 @@ def discover(target):
             for fn in sorted(os.listdir(ldir)):
                 if not fn.endswith(".py") or fn.startswith("_"):
                     continue
-                path = os.path.join(ldir, fn)
-                name = f"patches.{group.replace('/', '.')}.{layer}.{fn[:-3]}"
-                spec = importlib.util.spec_from_file_location(name, path)
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
+                _REGISTRY.extend(_own(importlib.import_module(f"patches.{group.replace('/', '.')}.{layer}.{fn[:-3]}")))
     _REGISTRY[:] = [cls for cls in _REGISTRY if not cls.versions or version in cls.versions]
     # 同名补丁 id 以后加载的组为准：按加载顺序（patch_groups 次序）去重后再排序，
     # 不能靠排序后 _instances 里“最后一个”（那取决于文件名，和组的先后无关）
@@ -94,9 +106,36 @@ def discover(target):
     return list(_REGISTRY)
 
 
+def code_digest(patch):
+    """补丁自己的代码、它引用的 patches/ 里的代码和同目录资源（.S、.c 等）的指纹：改了就要重跑。patches/lib 是通用库，不算。"""
+    root, seen, todo = Path(__file__).resolve().parent.parent, {}, [Path(sys.modules[type(patch).__module__].__file__).resolve()]
+    while todo:
+        path = todo.pop()
+        name = str(path.relative_to(root))
+        if name in seen or not name.startswith("patches/") or name.startswith("patches/lib/"):
+            continue
+        seen[name] = path.read_bytes()
+        for node in ast.walk(ast.parse(seen[name])) if path.suffix == ".py" else ():
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module, *(f"{node.module}.{a.name}" for a in node.names)]
+            else:
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(r"[\w.-]+\.\w+", node.value):
+                    todo += [f for f in [path.parent / node.value] if f.is_file()]
+                continue
+            todo += [f for f in (root / (n.replace(".", "/") + ".py") for n in names) if f.is_file()]
+    return hashlib.sha256(repr(sorted(seen.items())).encode()).hexdigest()[:16]
+
+
 def setting_values(patch, target):
     """补丁声明的开关在目标里的当前值（清单或系统记录覆盖后的值；都没写取声明的默认值）。"""
     return {key: target.get(key, default) for key, default in sorted(patch.settings.items())}
+
+
+def switched_off(patch, target):
+    """补丁由开关控制，而且开关关着。"""
+    return bool(patch.switch) and not target.get(patch.switch, patch.settings[patch.switch])
 
 
 def declared_settings(target):
@@ -157,6 +196,15 @@ def stream_skip(ctx, prefix=""):
     return {p[len(prefix) + 1:] for p in paths if p.startswith(prefix + "/")}
 
 
+def _steps(target, ids, inst):
+    """补丁名换成它的步骤（patches/groups.py）；步骤名原样。"""
+    from patches.groups import table
+    groups, out = table(target), set()
+    for pid in ids:
+        out.update([pid] if pid in inst or pid not in groups else [s for s in groups[pid][1] if s in inst])
+    return out
+
+
 def select(target):
     """按目标清单挑选 patch，返回 {layer: [有序 patch 实例]}。
 
@@ -166,11 +214,13 @@ def select(target):
     discover(target)
     inst = _instances()
     features = set(target.get("features", []))
-    want_ids = set(target.get("patches", []))
+    want_ids = _steps(target, target.get("patches", []), inst)
     kc_picks = target.get("kc_patches")
     if kc_picks is not None:
+        kc_picks = _steps(target, kc_picks, inst)
+    if kc_picks is not None:
         want_ids.update(kc_picks)
-    exclude = set(target.get("exclude", []))
+    exclude = _steps(target, target.get("exclude", []), inst) | {p.id for p in inst.values() if switched_off(p, target)}
     bases = target.get("bases", {})
 
     unknown = (want_ids | exclude) - inst.keys()
@@ -233,9 +283,24 @@ def select(target):
     return result
 
 
-def summary(selection):
-    lines = []
+def grouped(selection, target):
+    """选中的步骤收成补丁：[(层, 补丁名, 说明, [步骤])]，按第一个步骤的位置排。"""
+    from patches.groups import table
+    groups = table(target)
+    owner = {step: name for name, (_, steps) in groups.items() for step in steps}
+    out = {}
     for layer in LAYER_ORDER:
         for p in selection.get(layer, []):
-            lines.append(f"  [{layer:6s}] {p.role:9s} {p.feature:9s} {p.id}")
+            name = owner.get(p.id, p.id)
+            out.setdefault(name, (layer, name, groups[name][0] if name in groups else p.note, []))[3].append(p)
+    return list(out.values())
+
+
+def summary(selection, target):
+    lines = []
+    for layer, name, note, steps in grouped(selection, target):
+        features = "+".join(dict.fromkeys(p.feature for p in steps))
+        lines.append(f"  [{layer:6s}] {features:17s} {name:20s} {note}")
+        if [p.id for p in steps] != [name]:
+            lines.append(f"{'':29s}{' '.join(p.id.split('.', 1)[1] for p in steps)}")
     return "\n".join(lines)

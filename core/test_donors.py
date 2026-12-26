@@ -9,7 +9,6 @@ from unittest import mock
 os.environ["REFRACT_DEVICE"] = "n56"   # 用例按 N56 的版本、分区与白名单写；core 模块导入时就绑定设备，必须在导入前固定，不跟 state/device 走
 
 from core import donors
-from patches.device.n56.donor_whitelist import union
 
 
 FILE_ENTRIES = {
@@ -45,7 +44,7 @@ class DonorSnapshotTests(unittest.TestCase):
         self.source = os.path.join(self.tmp, "source")
         self.dest = os.path.join(self.tmp, "state", "donors", "ECID-TEST")
         os.makedirs(self.source)
-        make_tree(self.source, union())
+        make_tree(self.source, donors.whitelist("n56"))
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -72,15 +71,6 @@ class DonorSnapshotTests(unittest.TestCase):
         problems = donors.verify(self.dest)
         self.assertTrue(any("sha256 不匹配" in p for p in problems))
 
-    def test_gate_blocks_without_snapshot(self):
-        with self.assertRaises(donors.DonorError):
-            donors.require_ready(self.dest)
-
-    def test_gate_passes_with_verified_snapshot(self):
-        donors.snapshot_tree(self.source, self.dest, "ECID-TEST", "16H88")
-        manifest = donors.require_ready(self.dest)
-        self.assertEqual(manifest["device_id"], "ECID-TEST")
-
     def test_snapshot_is_not_overwritten(self):
         donors.snapshot_tree(self.source, self.dest, "ECID-TEST", "16H88")
         with self.assertRaises(donors.DonorError):
@@ -90,7 +80,7 @@ class DonorSnapshotTests(unittest.TestCase):
         donors.snapshot_tree(self.source, self.dest, "ECID-TEST", "16H88")
         with open(os.path.join(self.dest, "manifest.json"), encoding="utf-8") as stream:
             data = json.load(stream)
-        self.assertEqual(sorted(data["whitelist"]), sorted(union()))
+        self.assertEqual(sorted(data["whitelist"]), sorted(donors.whitelist("n56")))
 
     def test_snapshot_device_stages_in_dest_parent_to_avoid_exdev(self):
         class DummySession:

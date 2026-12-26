@@ -1,10 +1,11 @@
 """Build and sign a thermal daemon with Apple's native N56 model."""
 from pathlib import Path
 import shutil
-import subprocess
 
-from .inline import embed
-from .macho import Image
+from patches.device.t7000.impl.rootfs.thermal.inline import embed
+from patches.device.t7000.impl.rootfs.thermal.macho import Image
+
+from patches.lib.userland import macho_patch
 
 DAEMON = "usr/libexec/thermalmonitord"
 SENSOR_WRITER = bytes.fromhex("f44fbea9fd7b01a9fd430091f30301aaf40300aae20301aa03008052")
@@ -13,7 +14,7 @@ FACTORY_PROLOGUE = bytes.fromhex("f44fbea9fd7b01a9fd430091f30300aa020400f9081040
 
 def prepare(ctx, profile):
     if not hasattr(ctx, "_thermal_platform"):
-        source = Path(ctx.mount_rootfs("j96")) / DAEMON
+        source = Path(ctx.mount_userland()) / DAEMON
         ctx._thermal_platform = build(source, ctx.wk("thermal-platform"), profile)
     return ctx._thermal_platform
 
@@ -35,8 +36,5 @@ def build(source, output, profile):
     daemon = output / "thermalmonitord"
     shutil.copy2(source, daemon)
     daemon.write_bytes(data)
-    subprocess.run(["codesign", "-f", "-s", "-",
-                    "--preserve-metadata=identifier,entitlements,requirements,flags",
-                    str(daemon)], check=True, capture_output=True)
-    daemon.chmod(0o755)
+    macho_patch.sign(daemon, macho_patch.PRESERVE)
     return {"daemon": str(daemon)}

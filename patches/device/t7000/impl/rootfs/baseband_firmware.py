@@ -21,7 +21,6 @@ FIRMWARE_PATHS = (
     "usr/standalone/firmware/Baseband/Mav10",
 )
 DEVICE_FIRMWARE = FIRMWARE_PATHS[0]
-CARRIER_BUNDLES = "System/Library/Carrier Bundles/iPhone"
 PERSONALIZED = ("bbticket.der", "sbl1.mbn")
 
 
@@ -68,20 +67,3 @@ def personalized_files(donor):
         result[name] = {"source": str(path), "size": path.stat().st_size,
                         "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
     return result
-
-
-def analyze_resources(n66, j96):
-    """N66 的整套 iPhone 运营商包（含 overrides_N66*.der.pri）原样使用，不做 PRI 改名。"""
-    root = Path(n66) / CARRIER_BUNDLES
-    files = symlinks = size = 0
-    for directory, dirs, names in os.walk(root):
-        for name in dirs + names:
-            path = Path(directory) / name
-            if path.is_symlink():
-                symlinks += 1
-            elif path.is_file():
-                files += 1
-                size += path.stat().st_size
-    return {"source": str(root), "destination": CARRIER_BUNDLES, "files": files, "symlinks": symlinks,
-            "bytes": size, "profile_plists": len(list(root.glob("*.bundle/overrides_N66_N71.plist"))),
-            "der_pri_profiles": len(list(root.glob("*.bundle/overrides_N66_N71.der.pri")))}

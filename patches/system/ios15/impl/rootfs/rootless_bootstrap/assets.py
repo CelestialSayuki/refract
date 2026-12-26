@@ -6,9 +6,9 @@ import re
 from pathlib import Path, PurePosixPath
 import shutil
 import tarfile
-from patches.lib.palera1n_upstream import macho
-from patches.lib.palera1n_upstream.dependencies import audit, paragraphs
-from patches.lib.palera1n_upstream.artifacts import (
+from patches.lib.jailbreak.palera1n_upstream import macho
+from patches.lib.jailbreak.palera1n_upstream.dependencies import audit, paragraphs
+from patches.lib.jailbreak.palera1n_upstream.artifacts import (
     DOWNLOADS, _archive, _zstd, ar_members, profile, relative, sha, write_json)
 
 
@@ -88,7 +88,7 @@ def package_assets(out, public_key=None, runtime=None):
             if sha(path) != rec['sha256']: raise ValueError('untrusted poststrap Debian package')
             source_sha256 = rec['sha256']
             if name == 'deb_sileo':
-                from patches.lib.palera1n_upstream import sileo
+                from patches.lib.jailbreak.palera1n_upstream import sileo
                 path, sealed = sileo.prepare(out, rec, zstd)
                 write_json(out / 'sileo-seal.json', sealed)
             ar = ar_members(path)

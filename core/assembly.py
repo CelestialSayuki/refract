@@ -2,6 +2,7 @@
 import shutil
 import struct
 import sys
+from pathlib import Path
 
 from . import log
 from .tools import run
@@ -42,3 +43,10 @@ def assemble(source, output, defines=None):
         if section == text_index:
             symbols[strings[name:].split(b"\0")[0].decode()] = value
     return code, symbols
+
+
+def assemble_labels(source, work, defines=None):
+    """汇编到 work 目录；符号去掉开头的下划线、丢掉 $x 之类的映射符号。"""
+    Path(work).mkdir(parents=True, exist_ok=True)
+    code, labels = assemble(Path(source), Path(work) / (Path(source).stem + ".o"), defines)
+    return code, {name.lstrip("_"): at for name, at in labels.items() if not name.startswith("$")}

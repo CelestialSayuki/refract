@@ -7,6 +7,7 @@ ECID 只能区分两台设备，区分不了同一台刷过机。刷机会清掉
 每次发启动链、iBEC 就绪后调用 ensure()：
 - 标记在、且这一代有记录：沿用。
 - 标记在、但没有记录（别处写的 / 手动写的）：开新一代。
+- 刷机不一定清掉标记：进 ramdisk 后再核对 APFS 容器的 UUID（slots_cli.bind_identity），变了就 retire_current()。
 - 标记不在：刷过机或第一次见到；写新标记开新一代。旧的平铺状态若属于这台设备（升级前装的），
   直接迁进新一代（升级前已刷过机的情况分辨不了，照旧沿用）。
 这台 ECID 以前的代、以及它们工作目录里的断点（.checkpoints、boot.json）挪进 state/<设备>/stale/，
@@ -116,13 +117,20 @@ def _retire(base, src, label):
     log.log(f"旧状态已挪到 {os.path.relpath(dst, base)}")
 
 
+def retire_current():
+    """当前这一代作废（容器变了，刷过机），原标记下从空记录开始。"""
+    base = target.state_dir()
+    current = target.current_generation()
+    src = os.path.join(base, *current) if current else base
+    _retire(base, src, "-".join(current) if current else "legacy")
+    target.generation_dir()
+
+
 def ensure(ctx, irecovery):
     """iBEC 已就绪（Recovery 模式）时调用。返回 True 表示这次开了新一代（旧状态已作废）。
 
     本进程在这之前读到的记录（系统、分区、donor…）属于原来那一代：只要当前代次变了（切到别的记录、
     或旧记录被作废），就置 ctx.generation_switched，调用方在 ramdisk 就绪后中止，要求重新运行。"""
-    if ctx.dry_run:
-        return False
     try:
         out = run([irecovery, "-q"], check=False, timeout=10).stdout or b""
     except subprocess.TimeoutExpired:                    # 设备不在了，irecovery 一直等

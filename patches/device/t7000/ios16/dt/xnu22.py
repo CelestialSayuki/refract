@@ -5,7 +5,7 @@ APFS 2142 先由 AppleAPFSContainerScheme 合成整盘 AppleAPFSMedia，卷名�
 """
 from core.patch import Patch
 from patches.lib.devicetree import add_prop, find_node_by_path
-from patches.device.t7000.ios16.dt._common import edit
+from patches.device.t7000.ios16.impl.dt.common import edit
 
 
 def configure(tree):

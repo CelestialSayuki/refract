@@ -1,7 +1,7 @@
 """macOS 12.6（21G115）用户态：与机型无关的部分。
 
 内核与启动链借 iOS（由 ports 的 kernel_family 指定）；用户态是 Apple Silicon 的 arm64e，
-在无 PAC 的核心上先经 patches/lib/arm64e 改写。
+在无 PAC 的核心上先经 patches/lib/userland/arm64e 改写。
 """
 
 SYSTEM = {

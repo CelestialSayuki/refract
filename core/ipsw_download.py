@@ -6,15 +6,17 @@ import errno
 import fcntl
 import hashlib
 import http.client
+import io
 import os
 import shutil
 import sys
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from urllib.parse import urlsplit
 
-from . import log
+from . import gui_ask, log
 
 CHUNK = 1024 * 1024
 RETRIES = 5          # 连续这么多次一个字节都没下到才放弃
@@ -49,9 +51,12 @@ def _opener():
 
 
 def confirmed(name, size):
-    """下载前先问；没有终端可问时（网页界面、脚本）要设 REFRACT_DOWNLOAD_IPSW=1 才下。"""
+    """下载前先问（网页界面弹窗）；没处可问时（脚本）要设 REFRACT_DOWNLOAD_IPSW=1 才下。"""
     if os.environ.get("REFRACT_DOWNLOAD_IPSW") == "1":
         return True
+    answer = gui_ask.ask("ipsw", name, f"{size / 1e9:.1f} GB")
+    if answer is not None:
+        return answer
     if not sys.stdin.isatty():
         return False
     return input(f"缺少 {name}，从 Apple 下载（{size / 1e9:.1f} GB）？[y/N] ").strip().lower() in ("y", "yes")
@@ -87,6 +92,51 @@ def fetch(dest, url, sha256, size):
             out.truncate(0)                   # 续传接不上好数据，下次从头来
             log.die(f"{os.path.basename(dest)} 的 sha256 与官方的不一致，已丢弃下载内容，请重跑")
         os.replace(part, dest)
+
+
+class _Remote(io.RawIOBase):
+    """只读的远程文件，用到哪段取哪段：给 zipfile 看目录、取单个文件。"""
+
+    def __init__(self, url, size):
+        self.url, self.size, self.at, self.opener = url, size, 0, _opener()
+
+    def readable(self):
+        return True
+
+    seekable = readable
+
+    def tell(self):
+        return self.at
+
+    def seek(self, offset, whence=os.SEEK_SET):
+        self.at = offset + {os.SEEK_SET: 0, os.SEEK_CUR: self.at, os.SEEK_END: self.size}[whence]
+        return self.at
+
+    def readinto(self, buffer):
+        want = min(len(buffer), self.size - self.at)
+        if want <= 0:
+            return 0
+        request = urllib.request.Request(self.url, headers={"Range": f"bytes={self.at}-{self.at + want - 1}"})
+        for left in reversed(range(RETRIES)):
+            try:
+                with self.opener.open(request, timeout=60) as response:
+                    if response.status != 206:
+                        raise OSError("服务器不支持只取一段")
+                    data = response.read(want)
+                break
+            except (OSError, http.client.HTTPException) as exc:
+                if not left:
+                    log.die(f"从 {os.path.basename(self.url)} 取文件失败：{exc}")
+                time.sleep(RETRY_DELAY)
+        buffer[:len(data)] = data
+        self.at += len(data)
+        return len(data)
+
+
+def open_remote(url, size):
+    """不下整包，直接打开 Apple 的 IPSW：读哪个文件就只取那一段（内容由 HTTPS 和 zip 的 CRC 保证）。"""
+    _check(url)
+    return zipfile.ZipFile(io.BufferedReader(_Remote(url, size), 4 * CHUNK))
 
 
 def _length(out):

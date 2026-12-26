@@ -1,17 +1,2 @@
-"""locationd + CLOscar（实现见 patches/device/t7000/ios16/impl/rootfs/motion.py）。"""
-from core.patch import Patch
-from patches.device.t7000.ios16.impl.rootfs import motion
-from patches.device.t7000.ios16.rootfs._common import system
-
-
-class Motion(Patch):
-    id = "rootfs.motion"
-    layer = "rootfs"
-    role = "overlay"
-    feature = "motion"
-    requires = ("rootfs.base_stream",)
-    note = "locationd + CLOscar"
-
-    def apply(self, ctx, art=None):
-        ctx.patch_reports[self.id] = motion.build()
-        motion.deploy(ctx.ssh, system(ctx))
+"""20H392 的 locationd、CoreLocation、CoreMotion 识别 N56 并启用原有 M8 能力。"""
+from patches.system.ios16.impl.rootfs.motion import Motion  # noqa: F401  登记

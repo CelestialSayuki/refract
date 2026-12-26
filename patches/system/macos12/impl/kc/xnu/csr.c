@@ -4,13 +4,14 @@
  * launchd 认定 SIP 开启、用 rootless_check_trusted 核验服务 plist，macOS Sandbox 却不做 rootless 保护，
  * 于是所有系统服务都被当成非系统服务（不能认领特殊端口/事件流，notifyd 起不来）。
  * 这里按 xnu bsd/kern/kern_csr.c 的 syscall_csrctl 实现，活动配置与 kext 桩同为 CSR_CONFIG：
- * 全部放开（含 APPLE_INTERNAL）：log config 的 private_data 模式要 APPLE_INTERNAL，抓 akd 等进程日志时不再被 <private> 遮蔽。
+ * 放开除 APPLE_INTERNAL（0x10）以外的全部：那一位让 mobileassetd、securityd、appstored 等把系统当成苹果内部版
+ * （mobileassetd 因此去内部服务器取资源目录）。
  */
 typedef unsigned int uint32_t;
 typedef unsigned long long user_addr_t;
 typedef struct proc *proc_t;
 
-#define CSR_CONFIG 0xfffu
+#define CSR_CONFIG 0xfefu
 #define CSR_SYSCALL_CHECK 0
 #define CSR_SYSCALL_GET_ACTIVE_CONFIG 1
 #define EPERM 1

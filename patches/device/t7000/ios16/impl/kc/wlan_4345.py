@@ -12,31 +12,20 @@
 withChip43452(0x10F9, arg)（init 记下芯片号 0x10F9），成功后把配置结构 [obj+0x18] 里 10 个表指针改成
 4345 表。init 只存指针不读表内容，改写后与 15 的 4345 init 结果一致。
 
-固件哈希：同 15（patches/device/t7000/impl/kc/j96/wifi.py）——16 的 Hashstore 与 15 J96 的同为 642 项、B1 三项摘要相同，
-把三项换成 N56 原生固件（barbera.trx/clmb/txcb）的摘要和长度，不绕过镜像校验。
+固件哈希表和 13～15 一样换成原机固件的（impl/kc/wifi.py）。
 """
-import json
 import struct
 from pathlib import Path
 
-from core.assembly import assemble
-from patches.device.t7000.impl.kc.j96 import wifi as wifi15
-from patches.lib.kernel import Kernel
-from patches.device.t7000.impl.kc.wifi import hashstore_patch as shared
-from .sep_support import allocate, branch
+from core import firmware
+from core.assembly import assemble_labels
+from patches.device.t7000.impl.kc import wifi
+from patches.shared.impl.model import hw
+from patches.lib.kernel.cave import allocate_prelink
+from patches.lib.kernel.image import Editor, Kernel, write_output
+from patches.lib.epitaxy import isa
 
-REPO = next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())
-IOS15 = REPO / "ipsw/cache/derived/ios15-19H422"
-J96 = IOS15 / "j96/kernel.raw"
-
-
-def _firmware(model):
-    """原机固件与 12.5.8 内核由 15 的输入构建器按机型放在 ios15-19H422/<机型>/ 下。"""
-    return IOS15 / model.lower() / "firmware"
-
-
-def _native_kernel(model):
-    return IOS15 / model.lower() / "kernel.raw"
+J96 = "j96-19H422/kernel.raw"
 
 
 UNSUPPORTED, OLD_WORD = 0xfffffff0065f900c, 0xd10083ff      # sub sp, sp, #0x20（工厂"不支持"出口）
@@ -100,11 +89,9 @@ _table:
 
 def _adrp_add(kernel, pc):
     adrp, add = struct.unpack("<II", kernel.read(pc, 8))
-    imm = (((adrp >> 5) & 0x7ffff) << 2) | ((adrp >> 29) & 3)
-    page = (pc & ~0xfff) + ((imm - (1 << 21) if imm >> 20 else imm) << 12)
     if (adrp & 0x9f000000) != 0x90000000 or (add & 0xffc00000) != 0x91000000:
         raise ValueError(f"{pc:#x} 不是 adrp+add")
-    return (page + ((add >> 10) & 0xfff)) & ((1 << 64) - 1), adrp & 31
+    return isa.adr_target(adrp, pc) + ((add >> 10) & 0xfff), adrp & 31
 
 
 def check_43452(kernel, j96):
@@ -121,58 +108,21 @@ def check_43452(kernel, j96):
         raise ValueError("16 与 15 的 43452 配置表不同")
 
 
-def hashstore(kernel, data, model):
-    """B1 三项换成设备原生固件摘要（与 15 相同的改法）。"""
-    approved, _lengths = wifi15.model_hashes(model)
-    files = wifi15.native_files(_firmware(model), approved)
-    wifi15.check_native(files, Kernel(_native_kernel(model)), approved)
-    const = next(s for s in kernel.ksegments(wifi15.BUNDLE) if s["name"] == "__DATA_CONST")
-    raw = kernel.read(const["vm"], const["vs"])
-    magic = struct.pack("<Q", 0x68617368)
-    hits = [const["vm"] + i - 0x10 for i in range(0, len(raw) - 7, 8) if raw[i:i + 8] == magic]
-    if len(hits) != 1:
-        raise ValueError(f"Hashstore 头不唯一: {hits}")
-    header = hits[0]
-    count = struct.unpack("<Q", kernel.read(header + 0x20, 8))[0]
-    storage, allocation = wifi15.allocate_tail(kernel)
-    view = Kernel.__new__(Kernel)
-    view.__dict__.update(kernel.__dict__)
-    view.data = bytes(data)
-    out, report = shared.adapt(view, files, storage, header=header, expected_count=count,
-                               approved=approved, resize_trx=True)
-    shared.add_slide_slots(view, out, report["new_slide_slots"])
-    return out, dict(header=hex(header), count=count, allocation=allocation,
-                     edits=[dict(name=e["name"], new_digest=e["new_digest"]) for e in report["edits"]],
-                     new_slide_slots=[hex(a) for a in report["new_slide_slots"]])
-
-
 def build(input_path, output_dir, model="N56"):
     work = Path(output_dir)
     work.mkdir(parents=True, exist_ok=True)
-    kernel, j96 = Kernel(input_path), Kernel(J96)
+    kernel, j96 = Kernel(input_path), Kernel(firmware.get(J96))
     check_43452(kernel, j96)
-    if struct.unpack("<I", kernel.read(UNSUPPORTED, 4))[0] != OLD_WORD:
-        raise ValueError("芯片管理器工厂出口指令变了")
-
     src = work / "wlan_4345.S"
     src.write_text(SOURCE)
-    code, labels = assemble(src, work / "wlan_4345.o")
-    labels = {k.lstrip("_"): v for k, v in labels.items()}
-    code = bytearray(code)
+    code, labels = assemble_labels(src, work)
     code[labels["table"]:labels["table"] + TABLE_SIZE] = j96.read(TABLE_15_4345, TABLE_SIZE)
-    base = allocate(kernel, len(code))
-    struct.pack_into("<I", code, labels["w_call"], branch(base + labels["w_call"], WITH_43452, link=True))
-    struct.pack_into("<I", code, labels["w_resume"], branch(base + labels["w_resume"], UNSUPPORTED + 4))
-
-    data = bytearray(kernel.data)
-    off = kernel.offset(base, len(code))
-    data[off:off + len(code)] = code
-    struct.pack_into("<I", data, kernel.offset(UNSUPPORTED, 4), branch(UNSUPPORTED, base + labels["w"]))
-    data, hs = hashstore(kernel, data, model)
-
-    out = work / "kc.wlan-4345.raw"
-    out.write_bytes(data)
-    report = dict(cave=hex(base), table=hex(base + labels["table"]), size=hex(len(code)), hashstore=hs,
-                  output_kernel=str(out))
-    (work / "wlan-4345.json").write_text(json.dumps(report, indent=2) + "\n")
-    return report
+    base = allocate_prelink(kernel, len(code))
+    isa.fix(code, labels, "w_call", base, WITH_43452)
+    isa.fix(code, labels, "w_resume", base, UNSUPPORTED + 4, isa.b)
+    ed = Editor(kernel)
+    ed.place(base, code)
+    ed.write(UNSUPPORTED, OLD_WORD, isa.b(UNSUPPORTED, base + labels["w"]))
+    out = write_output(work, "kc.wlan-4345.raw", ed.data)
+    data, files = wifi.adapt(Kernel(out), firmware.get(f"{model.lower()}-16H88/wifi"), hw(model).WIFI_PREFIX)
+    return dict(caves=ed.caves, firmware=files, output_kernel=write_output(work, "kc.wlan-4345.raw", data))

@@ -2,7 +2,7 @@
 OSMetaClass 注册（类名、gMetaClass、父类、大小、MetaClass vtable）与类 vtable。"""
 import struct
 
-from patches.system.macos12.impl.kc.kextport.fileset import adrp_target
+from patches.lib.epitaxy import isa
 
 
 class Prelinked:
@@ -19,7 +19,7 @@ class Prelinked:
             w0, w1, w2 = struct.unpack_from("<III", raw, i)
             if w0 & 0x9f00001f != 0x90000010 or w1 & 0xffc003ff != 0xf9400210 or w2 != 0xd61f0200:
                 raise ValueError(f"{bundle} stub {a + i:#x} 形态不认识")
-            got = adrp_target(a + i, w0) + ((w1 >> 10) & 0xfff) * 8
+            got = isa.adr_target(w0, a + i) + ((w1 >> 10) & 0xfff) * 8
             self.stubs[a + i] = struct.unpack("<Q", kernel.read(got, 8))[0]
         self.words = struct.unpack(f"<{self.text[1] // 4}I", kernel.read(*self.text))
 
@@ -39,7 +39,7 @@ class Prelinked:
         for va in range(start, end, 4):
             w = self.word(va)
             if w & 0xfc000000 == 0x94000000:
-                out.append(self.resolve(va + ((((w & 0x3ffffff) ^ 0x2000000) - 0x2000000) << 2)))
+                out.append(self.resolve(isa.branch_target(w, va)))
         return out
 
     def functions(self):
@@ -49,7 +49,7 @@ class Prelinked:
         for va in range(lo, lo + size, 4):
             w = self.word(va)
             if w & 0xfc000000 == 0x94000000:
-                t = va + ((((w & 0x3ffffff) ^ 0x2000000) - 0x2000000) << 2)
+                t = isa.branch_target(w, va)
                 if lo <= t < lo + size:
                     starts.add(t)
         for s in self.segs:
@@ -68,11 +68,8 @@ class Prelinked:
         for va in range(start, end, 4):
             w = self.word(va)
             rd = w & 31
-            if w & 0x9f000000 == 0x90000000:
-                regs[rd] = adrp_target(va, w)
-            elif w & 0x9f000000 == 0x10000000:
-                imm = ((w >> 29) & 3) | (((w >> 5) & 0x7ffff) << 2)
-                regs[rd] = va + ((imm ^ 0x100000) - 0x100000)
+            if w & 0x1f000000 == 0x10000000:                   # adrp / adr
+                regs[rd] = isa.adr_target(w, va)
             elif w & 0xff800000 == 0x91000000:                 # add xd, xn, #imm
                 rn = (w >> 5) & 31
                 sh = 12 if w & 0x400000 else 0
@@ -96,7 +93,7 @@ class Prelinked:
                 else:
                     regs.pop(rd, None)
             elif w & 0xfc000000 == 0x94000000:
-                t = self.resolve(va + ((((w & 0x3ffffff) ^ 0x2000000) - 0x2000000) << 2))
+                t = self.resolve(isa.branch_target(w, va))
                 ret = on_bl(va, t, dict(regs)) if on_bl else None
                 for r in range(19):
                     regs.pop(r, None)
@@ -129,9 +126,3 @@ class Prelinked:
                 out[pending.pop(base)]["meta_vt"] = val - 16
         self.track(lo, lo + size, on_bl, on_str)
         return out
-
-    def stored_vtables(self, start, end):
-        """函数里 str 到对象首字的常量（vtable 地址点），按顺序。"""
-        got = []
-        self.track(start, end, on_str=lambda pc, v, b: got.append(v) if v and b is None else None)
-        return got

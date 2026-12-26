@@ -21,7 +21,6 @@ swift_retain/swift_release、objc_retain/release、CFRetain/Release、os_unfair_
 同一"形状"（指令种类、宽度、内存序、寄存器、临时/保存寄存器）生成的跳板除回跳外逐字相同；tools/lse_tramp/ 按形状逐一
 对照真指令（Apple Silicon Mac）与内核模拟（A8X）、并发计数/锁、CASP 双计数，见 docs/j81/macos12.md。
 """
-import json
 import mmap
 import os
 import re
@@ -31,6 +30,7 @@ from multiprocessing import get_context
 import numpy as np
 
 from core import log
+from patches.lib.epitaxy import isa
 
 # ---------------------------------------------------------------- 处理范围
 FRAMEWORKS = set("""CoreFoundation Foundation AppKit CoreGraphics QuartzCore CoreText ImageIO IOSurface Metal CoreVideo CoreMedia MediaToolbox
@@ -237,11 +237,6 @@ def decode16(w):
     return None
 
 
-# ---------------------------------------------------------------- 编码与小汇编器
-def _r(r, sf):
-    return ("x" if sf else "w") + ("zr" if r == 31 else str(r))
-
-
 E = dict(
     ldx=lambda sz, acq, t, n: sz << 30 | 0x085F7C00 | (0x8000 if acq else 0) | n << 5 | t,
     stx=lambda sz, rel, s, t, n: sz << 30 | 0x08007C00 | (0x8000 if rel else 0) | s << 16 | n << 5 | t,
@@ -256,12 +251,6 @@ E = dict(
     sub=lambda sf, d, n, m: (0xCB000000 if sf else 0x4B000000) | m << 16 | n << 5 | d,
 )
 CLREX = 0xD5033F5F
-
-
-def enc_b(src, dst):
-    off = dst - src
-    assert off % 4 == 0 and -(1 << 27) <= off < (1 << 27)
-    return 0x14000000 | ((off >> 2) & 0x3FFFFFF)
 
 
 class Asm:
@@ -284,10 +273,9 @@ class Asm:
         out = []
         for i, w in enumerate(self.items):
             if isinstance(w, tuple) and w[0] == "cbnz":
-                off = 4 * (self.lab[w[3]] - i)
-                w = (0xB5000000 if w[1] else 0x35000000) | ((off >> 2) & 0x7FFFF) << 5 | w[2]
+                w = isa.cbz(4 * i, 4 * self.lab[w[3]], w[2], x=w[1], nonzero=True)
             elif isinstance(w, tuple):
-                w = enc_b(block_va + 4 * i, back_va)
+                w = isa.b(block_va + 4 * i, back_va)
             out.append(w)
         return out
 
@@ -695,7 +683,7 @@ def plan(paths, processes=None, stats=None):
             continue
         blk = z[0] + head + used.get(z[0], 0)
         used[z[0]] = used.get(z[0], 0) + (size + 15) // 16 * 16
-        out.append((va, w, enc_b(va, blk), blk, a.words(blk, va + 4), kind, d, x, sites[va]))
+        out.append((va, w, isa.b(va, blk), blk, a.words(blk, va + 4), kind, d, x, sites[va]))
     # 第二遍：CoreAudio 到 LaunchServices 一带的大空闲区已用完，剩下的放进不足 256 字节的对齐空隙（前留 8 字节，挑最小的）。
     # 空隙总共只有几 KB，先放没放下的条数少的镜像（CarbonCore、LaunchServices、IOKit……），放不下的才计入统计。
     left = {}
@@ -708,7 +696,7 @@ def plan(paths, processes=None, stats=None):
         z = min((z for z in small if abs(z[0] - va) < 120 << 20 and z[1] - z[0] >= size), key=lambda z: (z[1] - z[0], z[0]), default=None)
         if z is None:
             continue
-        out.append((va, w, enc_b(va, z[0]), z[0], a.words(z[0], va + 4), kind, d, x, sites[va]))
+        out.append((va, w, isa.b(va, z[0]), z[0], a.words(z[0], va + 4), kind, d, x, sites[va]))
         z[0] += size
     if stats is not None:
         stats.update(_stats(found, [(r[0], r[5]) for r in out], unsupported, sites))

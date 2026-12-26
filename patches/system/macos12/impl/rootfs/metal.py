@@ -11,7 +11,7 @@ metallib 平台检查：编译器产出的 metallib 头 +4 的 int16 最高位�
 Metal 解析器在严格模式下拒收："This library format is not supported on this platform"，CoreImage 渲染全黑。
 去掉 macOS 位检查（后面照常按 &0x7fff 校版本），已在机上置位验证渲染正确。
 """
-from patches.lib.dyld_cache import patch_words
+from patches.lib.userland.dyld_cache import patch_words
 
 SITES = (
     # Metal：-[_MTLDevice llvmVersion]：mov w0, #0xeda → mov w0, #0x7919

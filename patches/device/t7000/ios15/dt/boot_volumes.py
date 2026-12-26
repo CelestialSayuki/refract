@@ -4,7 +4,7 @@ from pathlib import Path
 
 from core.patch import Patch
 from core.tools import run
-from patches.device.t7000.impl.dt.boot_volumes import bind_tree
+from patches.shared.impl.dt.boot_volumes import bind_tree
 from patches.lib.devicetree import load_jsonc
 
 

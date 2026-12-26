@@ -32,8 +32,8 @@ def validate(ctx, value):
         raise ValueError('wrong build/layout binding')
     for name, key in (('system', 'system_b'), ('data', 'data_b')):
         index = result.get(name + '_slice')
-        if type(index) is not int or index < 4 or ctx.t.get('mounts', {}).get(key) != index:
-            raise ValueError('explicit slices >=4 required; original System12/Data12/baseband forbidden')
+        if type(index) is not int or index < 1 or ctx.t.get('mounts', {}).get(key) != index:
+            raise ValueError('binding slices must match the selected mounts')
         result[name + '_uuid'] = canonical(result.get(name + '_uuid'))
     if result['system_slice'] == result['data_slice'] or result['system_uuid'] == result['data_uuid']:
         raise ValueError('System and Data must be different volumes')

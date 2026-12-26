@@ -7,7 +7,7 @@ MAC 层的两个挂载检查（mpo_mount_check_mount 0x2b8、mpo_mount_check_mou
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITES = (
     (0xfffffff00779ffb4, bytes.fromhex("fc6fbaa9fa6701a9")),   # mac_mount_check_mount

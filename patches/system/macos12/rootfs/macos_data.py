@@ -5,7 +5,7 @@ macOS 12 开机时 launchd 的 mount-phase-2 调 apfs_boot_util，在根卷所�
 （清单在 usr/share/firmlinks）只是落点，内容在 Data 卷对应位置。之前各补丁（firstboot 铺的模板、
 SSH、LaunchDaemons…）都写在系统卷这些目录里，这里整体搬过去，系统卷上只留空目录，不必逐个改补丁。
 
-顺序和 iOS 一样：加密 Data 先建 systembag（保留 BAG1，不重置 effaceable 区，见 patches/lib/systembag），
+顺序和 iOS 一样：加密 Data 先建 systembag（保留 BAG1，不重置 effaceable 区，见 patches/lib/keys/systembag），
 再写文件。systembag 放在 Data 卷根下的 keybags/（iOS 的位置，macOS keybagd 不找这里），开机时由
 apfs_boot_util 的包装在挂上 Data 后加载（impl/rootfs/data_volume）。firmlink 的 fsctl 要求系统卷 role 已是
 System，建卷时就设了（flow._slot_prepare_volumes）；其余卷组字段由 rootfs.set_roles 最后写。
@@ -27,13 +27,12 @@ class MacosData(Patch):
     feature = "macos"
     requires = ("rootfs.macos_userland",)
     after = ("rootfs.finish",)
+    own_bag_key = True                       # 只用自己的密钥标签：macOS 的 keybagd 不换这把密钥，不用改它
     note = "加密 Data：建 systembag，系统卷 firmlink 目录的内容搬进 Data"
 
     def apply(self, ctx, art=None):
-        from patches.lib.systembag import ensure_systembag
+        from patches.lib.keys.systembag import ensure_systembag
         from patches.system.macos12.impl.rootfs import data_volume
-        if ctx.dry_run:
-            return
         installation = ctx.installation
         installation.mount_system()
         installation.mount_data()
@@ -53,6 +52,11 @@ class MacosData(Patch):
             st = os.stat(origin)
             session.sh(f'umask 022; mkdir -p "{dst}" && /usr/sbin/chown {st.st_uid}:{st.st_gid} "{dst}" '
                        f'&& /bin/chmod {stat.S_IMODE(st.st_mode):o} "{dst}"')
+            # firmlink 设过之后，ramdisk 里 src 可能就是 dst：再搬就是把 Data 上的内容删掉
+            where = session.sh(f'/usr/bin/stat -f %d:%i "{src}" "{dst}"', check=False).split()
+            if len(set(where)) == 1 and len(where) == 2:
+                log.log(f"{source} 已经在 Data 上")
+                continue
             if session.sh(f'test -d "{src}" && [ -n "$(/bin/ls -A "{src}" 2>/dev/null)" ] && echo yes || true',
                           check=False).strip() != b"yes":
                 continue

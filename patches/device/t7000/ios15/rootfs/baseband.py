@@ -1,14 +1,14 @@
-"""N56 Mav10 + unchanged 19H422 iPhone carriers, with device personalization."""
+"""原机的 Mav10 基带固件和本机基带票据。"""
 import hashlib
 from pathlib import Path
 import shlex
 
 from core.context import REPO
 from core.patch import Patch
-from patches.device.t7000.impl.model import device_model
+from patches.shared.impl.model import device_model
 from patches.device.t7000.impl.rootfs.baseband_firmware import (
-    CARRIER_BUNDLES, DEVICE_FIRMWARE, FIRMWARE_PATHS, PERSONALIZED,
-    analyze_resources, build_firmware_root, firmware_report, personalized_files, write_json,
+    DEVICE_FIRMWARE, FIRMWARE_PATHS, PERSONALIZED,
+    build_firmware_root, firmware_report, personalized_files, write_json,
 )
 
 
@@ -21,8 +21,7 @@ class BasebandFirmware(Patch):
     feature = "baseband"
     requires = ("rootfs.base_stream",)
     after = ("rootfs.finish",)
-    donors = ("n66", "j96")
-    note = "N56 16H88 Mav10/本机基带票据 + 19H422 iPhone carrier DER profiles"
+    note = "N56 16H88 Mav10/本机基带票据"
 
     @staticmethod
     def _ipsw(ctx):
@@ -42,15 +41,7 @@ class BasebandFirmware(Patch):
         # All offline inputs, ticket paths and source identity are checked before
         # writes to SystemB. A stock rootfs DMG never substitutes for the tickets.
         root = self.prepare(ctx)
-        n66 = Path(ctx.mount_rootfs("n66"))
-        j96 = Path(ctx.mount_rootfs("j96"))
-        resources = analyze_resources(n66, j96)
-        manifest = Path(ctx.wk("baseband/baseband-resources.json"))
-        write_json(manifest, resources)
         report = ctx.patch_reports[self.id]
-        report.update(resources_manifest=str(manifest), carrier_files=resources["files"],
-                      carrier_bytes=resources["bytes"], carrier_symlinks=resources["symlinks"],
-                      carrier_profiles=resources["profile_plists"], der_pri_profiles=resources["der_pri_profiles"])
         session = ctx.ssh
         donor = None
         if ctx.donor_dir:
@@ -83,14 +74,13 @@ class BasebandFirmware(Patch):
                 elif session.sh(f"cat {shlex.quote(source)}") != session.sh(f"cat {shlex.quote(destination)}"):
                     # ramdisk 没有 cmp：两端读回到主机上逐字节比较。
                     raise ValueError(f"baseband copy mismatch: {destination}")
-        session.deploy_path(str(n66 / CARRIER_BUNDLES), "/mnt6/" + CARRIER_BUNDLES, uid=0, gid=0)
         prefix = f"/mnt6/private/preboot/{manifest_hash}"
         preboot = prefix + "/" + DEVICE_FIRMWARE
         # Native 15 RadioMiscGetFirmwarePath uses the personalized Preboot root
         # plus /usr/local/standalone/firmware/Baseband/Mav10 (profile guards prove it).
         session.sh(f'mkdir -p "{preboot}" && cp -a "/mnt6/{DEVICE_FIRMWARE}/." "{preboot}/"')
         session.sh(f'rm -rf "{prefix}/usr/standalone/firmware/Baseband/Mav10"')
-        for relative in (*FIRMWARE_PATHS, CARRIER_BUNDLES):
+        for relative in FIRMWARE_PATHS:
             session.sh(f'/usr/sbin/chown -R 0:0 "/mnt6/{relative}"')
         session.sh(f'/usr/sbin/chown -R 0:0 "{prefix}/usr/local"')
         # ramdisk 没有 cmp：两端都读回到主机上逐字节比较。

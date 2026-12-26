@@ -35,6 +35,15 @@ _FILES = (
      "601cb23e740dacf8b61271fe02ffd5b3c146b518abb5a6e6b286e5f0475fe43b", 6035280776),
     ("2022FallFCS/fullrestores/012-40537/0EC7C669-13E9-49FB-BD64-9EECC1D174B2/UniversalMac_12.6_21G115_Restore.ipsw",
      "5113f8d3c77fd725ea6357ced5764bc57183d2d388492c58c46ff2729d0658e5", 14081739387),
+    # 以下四个 2026-12-25 补登，同样和本地文件核对过
+    ("2026WinterFCS/fullrestores/047-28446/9ED122D9-755C-403E-B95E-7C36998B9838/iPad_64bit_12.5.8_16H88_Restore.ipsw",
+     "8d0c6a232e720246d8b699bfe2240833560221e8a4bf10fcb707b73be412b5f3", 2963007018),
+    ("2024SummerFCS/fullrestores/062-52542/B6A7E948-76E4-4BD2-8A8C-77C80DADAB3C/AppleTV5,3_17.6.1_21M80_Restore.ipsw",
+     "70bbedb79fe5c61a4beacf6346131f4979944bf097143cb786246df847b3066d", 4424225091),
+    ("2025FallFCS/fullrestores/122-76992/9EE008D2-2E68-4D3D-8FAB-DB1DFA658F99/iPad_64bit_TouchID_ASTC_16.7.16_20H392_Restore.ipsw",
+     "bf9b558a13c77f0a9ff27198b5b2af5b9a39aed92149458bb1b712ccefd4593c", 5586732779),
+    ("2025SpringFCS/fullrestores/142-81490/56AE3A7E-FF33-449E-A895-28A179483909/iPad_64bit_TouchID_ASTC_17.7.12_21H472_Restore.ipsw",
+     "9fe2adcca605cebca352a469e6a29027329caa8a77f3c47064df5f6f6e333534", 6850502398),
     # 以下三个的 sha256 只有 ipsw.me 登记的值
     ("2020SummerFCS/fullrestores/001-42162/0ACFD374-5041-458F-843F-1D07FEA9170D/iPhone_5.5_13.7_17H35_Restore.ipsw",
      "6e01a87a88559ca4858e36b63befb677d4d6a7286ce6133bfd6a112deee16016", 3978714893),
@@ -46,3 +55,13 @@ _FILES = (
 
 SOURCES = {path.rsplit("/", 1)[1]: {"url": _BASE + path, "sha256": sha256, "size": size}
            for path, sha256, size in _FILES}
+
+# 机型 → 所在 IPSW 的文件名前缀（mac 的各机型共用一份，随便取一台 M1 的）
+FAMILY = {"n56": "iPhone_5.5", "n66": "iPhone_5.5", "n61": "iPhone_4.7", "n71": "iPhone_4.7", "d21": "iPhone_5.5_P3",
+          "j72": "iPad_64bit", **dict.fromkeys(("j81", "j96", "j97"), "iPad_64bit_TouchID"),
+          **dict.fromkeys(("j71s", "j71b"), "iPad_64bit_TouchID_ASTC"), "j42d": "AppleTV5,3", "j274": "UniversalMac"}
+
+
+def ipsw_for(board, build):
+    """某机型某版本的 IPSW 文件名。"""
+    return next(name for name in SOURCES if name.rsplit("_", 3)[0] == FAMILY[board] and name.rsplit("_", 3)[2] == build)

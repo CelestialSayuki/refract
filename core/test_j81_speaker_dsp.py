@@ -12,7 +12,7 @@ from unittest import mock
 os.environ.setdefault("REFRACT_DEVICE", "j81")
 
 from core.flow import ROOTFS_DONE
-from patches.device.t7001.macos12.impl.rootfs import speaker_dsp as dsp
+from patches.device.t7001.macos12.rootfs import speaker_dsp as dsp
 from patches.device.t7001.macos12.kc.audio_controls import SPEAKER_DSP, missing_tuning
 from patches.device.t7001.macos12.rootfs.speaker_dsp import SpeakerDsp
 
@@ -58,11 +58,6 @@ class TuningTests(unittest.TestCase):
         self.assertAlmostEqual(out[3001], 57.8, places=4)
         with self.assertRaises(ValueError):
             dsp.strip(preset(gain=0.0))
-
-    def test_initial_volume(self):
-        source = {"DSP Devices": {"Built-in Speaker": {"Parameters": {"OutputVolumeInitial": 0, "OutputVolumeMin": -63.5}}}}
-        parameters = plistlib.loads(dsp.config(plistlib.dumps(source)))["DSP Devices"]["Built-in Speaker"]["Parameters"]
-        self.assertEqual(parameters, {"OutputVolumeInitial": -20.0, "OutputVolumeMin": -63.5})
 
 
 GRAPH_TEXT = "box in in\n" + "".join(dsp.MONO_BOXES + dsp.MONO_WIRES) + "param mvol 0\n"

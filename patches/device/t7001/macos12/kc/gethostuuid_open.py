@@ -8,7 +8,7 @@ entitlement 检查之后的 cbz（没有 entitlement 才去问沙盒）改成 no
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITE = 0xfffffff0075b6ac4
 OLD = 0x34000180                     # cbz w0, 0xfffffff0075b6af4（mac_system_check_info "hw.uuid"）

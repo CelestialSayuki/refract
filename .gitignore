@@ -11,6 +11,7 @@
 *.raw
 IM4M*
 *keybag*
+!patches/**/keybag*.py
 *.p12
 
 # 设备备份（激活记录 / FairPlay / 基带偏好，含 IMEI，不入库）

@@ -100,5 +100,6 @@ class IndependentInstallation:
     def close(self):
         while self.mounted:
             mountpoint = self.mounted[-1]
-            self.session.sh(f"/sbin/umount {mountpoint}")
+            # 有的收尾补丁（13 的 rootfs.finish）自己已经卸过；仍挂着却卸不掉的照样报错
+            self.session.sh(f'if /sbin/mount | grep -q " on {mountpoint} ("; then /sbin/umount {mountpoint}; fi')
             self.mounted.pop()

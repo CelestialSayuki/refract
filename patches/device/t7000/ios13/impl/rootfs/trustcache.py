@@ -1,96 +1,40 @@
-"""iOS 13 用户态覆盖层的 TrustCache 集合。"""
+"""13.7 的 TrustCache：系统镜像原版清单 + 实际要部署的每个程序，cdhash 都现算。"""
 import os
-import shutil
-import struct
-import subprocess
-from core import log
+from pathlib import Path
+
 from core.trustcache import TrustCache
-
-
-class Ios13TrustCache(TrustCache):
-    def _combined_cache_cdhash(self):
-        from patches.device.t7000.ios13.rootfs.baseband import EDITS
-
-        output = self.ctx.wk("dyld_shared_cache_arm64.combined")
-        if not os.path.exists(output):
-            source = os.path.join(self.ctx.mount_rootfs("j96"),
-                                  "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64")
-            result = subprocess.run(["cp", "-c", source, output], capture_output=True)
-            if result.returncode:
-                shutil.copyfile(source, output)
-            with open(output, "r+b") as stream:
-                for offset, before_hex, after_hex in EDITS:
-                    before, after = bytes.fromhex(before_hex), bytes.fromhex(after_hex)
-                    stream.seek(offset)
-                    if stream.read(len(before)) != before:
-                        log.die(f"离线基带补丁 before 不匹配: 0x{offset:x}")
-                    stream.seek(offset)
-                    stream.write(after)
-                for offset, before_hex, after_hex in (
-                    (104, "0100000000000000", "0000000000000000"),
-                    (1705017567,
-                     "eb9880e86f1527e1674347bda9933653d3ccfbf4f35b7afc58d9dc03b4c9f7d9",
-                     "ee66a62a874080f3f2e11f4ee246662faae59cc3fda82a508fd8c64f3ba29d1b"),
-                ):
-                    before, after = bytes.fromhex(before_hex), bytes.fromhex(after_hex)
-                    stream.seek(offset)
-                    if stream.read(len(before)) != before:
-                        log.die(f"离线 Health 补丁 before 不匹配: 0x{offset:x}")
-                    stream.seek(offset)
-                    stream.write(after)
-        return self._cdhash(output)
-
-    def build_full(self):
-        from patches.device.t7000.ios13.impl.rootfs.mrm import build_mrm
-        from patches.device.t7000.ios13.impl.rootfs.health_derive import derive_health
-        from patches.device.t7000.ios13.impl.rootfs.installd_empty_containers import build_installd
-        from patches.device.t7000.ios13.impl.rootfs.backupd_empty_snapshot import build_backupd
-        from patches.device.t7000.ios13.impl.rootfs.health_derive import base_trustcache
-        from patches.device.t7000.ios13.impl.rootfs.phone_ui import app_machos, settings_binaries
-
-        base = base_trustcache(self.ctx)
-        data = open(base, "rb").read()
-        header, entries = self._entries(data)
-
-        mrm = build_mrm(self.ctx)
-        hashes = {
-            self._cdhash(mrm["plist"], mrm["sig"]),
-            bytes.fromhex("4c18c48ad1d24e694c5ab4b70a1c54040759fd1e"),
-            bytes.fromhex("06716767d351ae0c876b7d57cf59069d895c3373"),
-            self._combined_cache_cdhash(),
-        }
-        hashes.update(bytes.fromhex(value) for value in self.ctx.t.get("profile_cdhashes", ()))
-        hashes.add(self._cdhash(build_installd(self.ctx)))
-        hashes.add(self._cdhash(build_backupd(self.ctx)))
-        target = self.ctx.t
-        thermal_id = "rootfs.thermal_platform"
-        if thermal_id not in target.get("exclude", ()) and (
-            "core" in target.get("features", ()) or thermal_id in target.get("patches", ())
-        ):
-            from patches.device.t7000.ios13.impl.rootfs.thermal.build import prepare as prepare_thermal
-            hashes.add(self._cdhash(prepare_thermal(self.ctx)["daemon"]))
-        if "checkra1n" in self.ctx.t.get("features", ()):
-            from patches.device.t7000.ios13.impl.rootfs.checkra1n import prepare
-            hashes.update(self._cdhash(path) for path in prepare(self.ctx)["machos"])
-        libraries = derive_health(self.ctx)
-        for root, _, files in os.walk(libraries):
-            for name in files:
-                hashes.add(self._cdhash(os.path.join(root, name)))
-        for binary in app_machos(self.ctx.mount_rootfs("n66")):
-            hashes.add(self._cdhash(str(binary)))
-        n66 = self.ctx.mount_rootfs("n66")
-        j96 = self.ctx.mount_rootfs("j96")
-        for relative in settings_binaries(n66, j96):
-            hashes.add(self._cdhash(os.path.join(n66, relative)))
-        for digest in hashes:
-            entries[digest] = digest + bytes([2, 0])
-        raw = self.ctx.wk("trustcache.full.raw")
-        ordered = b"".join(entries[key] for key in sorted(entries))
-        with open(raw, "wb") as stream:
-            stream.write(header + struct.pack("<I", len(entries)) + ordered)
-        log.log(f"完整 TrustCache: {len(entries)} 条")
-        return raw
+from patches.shared.impl.rootfs import checkra1n
+from patches.device.t7000.impl.rootfs import launchd_cache
+from patches.system.ios13.impl.rootfs.bluetoothd import build_bluetoothd
+from patches.device.t7000.ios13.impl.rootfs.thermal.build import prepare as prepare_thermal
+from patches.system.ios13.rootfs.backupd_empty_snapshot import build_backupd
+from patches.device.t7000.ios13.rootfs.baseband import cache_plan
+from patches.system.ios13.rootfs.installd_empty_containers import build_installd
+from patches.device.t7000.rootfs import a8_parts
+from patches.lib.jailbreak.cydia import machos as cydia_machos
+from patches.lib.keys.bagkey import build_keybagd
+from patches.lib.userland.dsc_derive.macho import is_macho
 
 
 def build(ctx):
-    return Ios13TrustCache(ctx).build_full()
+    from core.patch import select
+    chosen = {patch.id for patch in select(ctx.t)["rootfs"]}
+    apfs14 = Path(ctx.donor("apfs14"))                                  # rootfs.finish 换进去的 iOS 14 fsck
+    paths = [os.fspath(p) for p in sorted(apfs14.rglob("*")) if p.is_file() and not p.is_symlink() and is_macho(p)]
+    paths += [build_installd(ctx), build_backupd(ctx), build_keybagd(ctx), *a8_parts.machos(ctx)]
+    if "rootfs.thermal_platform" in chosen:
+        paths.append(prepare_thermal(ctx)["daemon"])
+    if "rootfs.bluetooth_userland" in chosen:
+        paths += [build_bluetoothd(ctx), os.path.join(ctx.mount_rootfs(ctx.native), "usr/sbin/BlueTool")]
+    if "rootfs.checkra1n_bootstrap" in chosen:
+        paths += [*checkra1n.for_target(ctx)["machos"], *cydia_machos(ctx)]
+    typed = dict(TrustCache._cdhash_any(path) for path in paths)
+    cache = launchd_cache.build(ctx)
+    typed[TrustCache._cdhash(cache["plist"], cache["sig"])] = TrustCache.HASH_SHA256
+    if "rootfs.baseband_compatibility" in chosen:
+        typed.update((bytes.fromhex(entry["cdhash"]), entry["hash_type"])
+                     for entry in cache_plan(ctx)["trustcache_entries"])
+    stock, output = ctx.wk("trustcache.stock.raw"), ctx.wk("trustcache.full.raw")
+    ctx.tools.img4_extract(ctx.donor("trustcache"), stock)
+    Path(output).write_bytes(TrustCache.merge(Path(stock).read_bytes(), typed))
+    return output

@@ -22,9 +22,6 @@ DEVICE = {
         "build": "16H88",
         "ipsw": "iPhone_5.5_12.5.8_16H88_Restore.ipsw",
         "rootfs_entry": "038-87140-057.dmg",
-        # 相对 ipsw/cache/derived；首次需 DFU 解密
-        "ibss": "extracted/n56ap_ios12/iBSS.n56.patched",
-        "ibec": "extracted/n56ap_ios12/iBEC.n56.dec",
     },
     "slices": {"system": 1, "data": 2, "baseband": 3},
     # 覆盖 s1 前要快照下来的原机文件

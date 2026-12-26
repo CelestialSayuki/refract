@@ -1,7 +1,22 @@
-"""Patch the CommCenter product switch in the System14 dyld cache."""
-from core import log
+"""Let the 18H17 CommCenter build a radio personality for N56."""
+
 from core.patch import Patch
-from patches.device.t7000.ios14.impl.rootfs.baseband_product import CACHE, EDITS
+from patches.lib.userland.dyld_cache import apply_edits, plan_userland
+
+# libTelephonyUtilDynamic still lists N56 in 18H17: _TelephonyRadiosDetermineRadio gives it
+# product 0x11, radio 2 (the same radio group as N61 and N69) and vendor 1.
+# libCommCenterBase's GsmRadioPersonality::getHardwareConfiguration (0x1ae4bf9f4) turns the
+# product into a HardwareConfiguration with a switch that starts at product 0x1b, so 0x11
+# falls through to Unknown (0x33). CommCenter then logs "unrecognized machine/model", loads
+# NoBBRadioModule and leaves the baseband in kNoBaseband; nobody boots the modem, which is why
+# it sits in 05c6:9008 after AppleBasebandN61 powers it on.
+#
+# Product 0x1b is N69 (iPhone SE), the nearest phone the switch still knows (radio 2,
+# vendor 1, HardwareConfiguration 3). The 13.7 port extended the same switch so that product
+# 0x11 lands on the 0x1b case. Here the call that fetches the product is replaced by that
+# constant: the image only runs on N56, and the branch taken is the stock N69 one.
+#   0x1ae4bfb6c  bl _TelephonyRadiosGetProduct  ->  mov w0, #0x1b
+CACHE_EDITS = ((0x1ae4bfb6c, bytes.fromhex("7d000194"), bytes.fromhex("60038052")),)
 
 
 class BasebandProduct(Patch):
@@ -15,14 +30,5 @@ class BasebandProduct(Patch):
     def apply(self, ctx, art=None):
         session = ctx.ssh
         session.mount(ctx.t["mounts"]["system_b"], "/mnt6")
-        cache = "/mnt6/" + CACHE
-        for offset, before, after in EDITS:
-            current = session.read_range(cache, offset, len(before))
-            if current == after:
-                continue
-            if current != before:
-                log.die(f"{self.id} before 不匹配: {CACHE}+0x{offset:x}")
-            session.write_range(cache, offset, after)
-            if session.read_range(cache, offset, len(after)) != after:
-                log.die(f"{self.id} 回读失败: {CACHE}+0x{offset:x}")
+        apply_edits(session, "/mnt6", plan_userland(ctx, CACHE_EDITS, owner=self.id))
         session.sync()

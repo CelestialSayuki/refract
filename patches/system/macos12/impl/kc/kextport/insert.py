@@ -4,17 +4,16 @@
 
 被替换的 iOS kext（同 bundle id）不删条目（plist 里 ID/IDREF 交叉引用），只改名并去掉
 AppleSecurityExtension，使它既不占 id 也不被当安全扩展启动；它的代码与数据原地闲置。"""
-import base64
 import hashlib
 import json
-import plistlib
 import re
 import struct
 from pathlib import Path
 
-from patches.lib.kext_layout import compact_plist, prelink_text_chain, verify_header_chain
-from patches.lib import kc_expand
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.kext_layout import prelink_text_chain, verify_header_chain
+from patches.lib.kernel import kc_expand
+from patches.lib.kernel.image import Kernel
+from patches.lib.epitaxy.emit import encode_entry, insert_entries, store_plist, with_slots
 
 PROT = {"__TEXT": 1, "__TEXT_EXEC": 5, "__DATA": 3, "__DATA_CONST": 1, "__LINKEDIT": 1}
 ORDER = ("__TEXT", "__TEXT_EXEC", "__DATA", "__DATA_CONST")
@@ -100,28 +99,11 @@ def neuter(xml, bundle):
 
 
 def patch_plist(k, data, entries, slots, replaced):
-    base = next(s["vm"] for s in k.segs if s["name"] == "__PRELINK_TEXT")
-    old = k.slide_slots()
-    if len(set(slots)) != len(slots) or set(old) & set(slots):
-        raise ValueError("KASLR 槽重复")
-    words = [len(old) + len(slots)] + [a - base for a in old + slots]
-    xml = k.xml
-    key = xml.index(b"_PrelinkLinkKASLROffsets")
-    start = xml.index(b"<data>", key) + 6
-    end = xml.index(b"</data>", start)
-    xml = xml[:start] + base64.b64encode(struct.pack("<" + "I" * len(words), *words)) + xml[end:]
+    xml = with_slots(k, slots)
     for b in replaced:
         xml = neuter(xml, b)
-    blob = b""
-    for info in entries:
-        d = plistlib.dumps(info, fmt=plistlib.FMT_XML, sort_keys=False)
-        blob += compact_plist(d[d.index(b"<dict>"):d.rindex(b"</dict>") + 7])
-    pos = _entry_spans(xml)[-1][1]                  # 追加到数组末尾，原有 kext 顺序不变
-    xml = xml[:pos] + blob + xml[pos:]
-    pi = next(s for s in k.segs if s["name"] == "__PRELINK_INFO")
-    if len(xml) > pi["fs"]:
-        raise ValueError(f"prelink plist {len(xml):#x} 超出段 {pi['fs']:#x}")
-    data[pi["fo"]:pi["fo"] + pi["fs"]] = xml.ljust(pi["fs"], b"\0")
+    blob = b"".join(encode_entry(info, compact=True) for info in entries)
+    store_plist(k, data, insert_entries(xml, blob, append=True))      # 追加到数组末尾，原有 kext 顺序不变
 
 
 def _align(v, a):

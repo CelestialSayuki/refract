@@ -39,8 +39,9 @@ from pathlib import Path
 
 from core.assembly import assemble
 from core.patch import Patch
-from patches.lib.cave import allocate_hook, allocate_section_padding
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.cave import allocate_hook, allocate_section_padding
+from patches.lib.kernel.image import Kernel
+from patches.lib.epitaxy import isa
 
 NOP = 0xD503201F
 MASTER_PROCESSOR = 0xfffffff0077f3868
@@ -120,22 +121,6 @@ b_ret:
 """
 
 
-def _b(pc, target):
-    delta = target - pc
-    if delta % 4 or not -(1 << 27) <= delta < (1 << 27):
-        raise ValueError(f"b 不可达 {pc:#x} -> {target:#x}")
-    return 0x14000000 | ((delta >> 2) & 0x3ffffff)
-
-
-def _adrp(pc, target, rd):
-    pages = ((target & ~0xfff) - (pc & ~0xfff)) >> 12
-    return 0x90000000 | ((pages & 3) << 29) | (((pages >> 2) & 0x7ffff) << 5) | rd
-
-
-def _add(rd, rn, imm):
-    return 0x91000000 | (imm << 10) | (rn << 5) | rd
-
-
 class PreciseCpuTime(Patch):
     id = "kc.precise_cpu_time"
     layer = "kc"
@@ -164,10 +149,10 @@ class PreciseCpuTime(Patch):
                 if struct.unpack_from("<I", code, labels[label])[0] != NOP:
                     raise ValueError(f"占位 {label} 不是 NOP")
             at = labels[f"{name}_adrp"]
-            struct.pack_into("<I", code, at, _adrp(base + at, MASTER_PROCESSOR, 9))
-            struct.pack_into("<I", code, labels[f"{name}_add"], _add(9, 9, MASTER_PROCESSOR & 0xfff))
+            struct.pack_into("<I", code, at, isa.adrp(base + at, MASTER_PROCESSOR, 9))
+            struct.pack_into("<I", code, labels[f"{name}_add"], isa.add_lo12(MASTER_PROCESSOR, 9))
             ret = labels[f"{name}_ret"]
-            struct.pack_into("<I", code, ret, _b(base + ret, site + 4))
+            struct.pack_into("<I", code, ret, isa.b(base + ret, site + 4))
 
         for site, old, _ in SWITCH_READS:
             if struct.unpack_from("<I", kernel.read(site, 4))[0] != old:
@@ -179,8 +164,8 @@ class PreciseCpuTime(Patch):
         data[off:off + len(code)] = code
         for site, old, rd in SWITCH_READS:
             struct.pack_into("<I", data, kernel.offset(site, 4), 0x52800020 | rd)   # mov w<rd>, #1
-        struct.pack_into("<I", data, kernel.offset(HOOK_A[0], 4), _b(HOOK_A[0], base + labels["precise_a"]))
-        struct.pack_into("<I", data, kernel.offset(HOOK_B[0], 4), _b(HOOK_B[0], base + labels["precise_b"]))
+        struct.pack_into("<I", data, kernel.offset(HOOK_A[0], 4), isa.b(HOOK_A[0], base + labels["precise_a"]))
+        struct.pack_into("<I", data, kernel.offset(HOOK_B[0], 4), isa.b(HOOK_B[0], base + labels["precise_b"]))
 
         out = ctx.wk("kc.precise-cpu-time.raw")
         with open(out, "wb") as f:

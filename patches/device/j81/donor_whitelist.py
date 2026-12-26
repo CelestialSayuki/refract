@@ -11,16 +11,3 @@ WHITELIST = {
         "System/Library/Caches/com.apple.factorydata",
     ),
 }
-
-
-def union():
-    seen = []
-    for entries in WHITELIST.values():
-        for entry in entries:
-            if entry not in seen:
-                seen.append(entry)
-    return tuple(seen)
-
-
-def covers(path):
-    return any(path == e or path.startswith(e.rstrip("/") + "/") for e in union())

@@ -52,14 +52,14 @@ def build_firmlinks(ctx):
 
 def build(ctx):
     """返回 (覆盖到系统卷的目录, [cdhash])；加载器 4K 页重签。TrustCache 和安装各调一次，结果复用。"""
-    from patches.lib.systembag import build_helper
+    from patches.lib.keys.systembag import build_helper
     import hashlib
     root = Path(ctx.wk("macos-data/layer"))
     report = root.parent / "layer.json"
     # 加载器源码 / 权限 / 构建参数变了要重编（之前只看 layer.json 在不在，改了 create_systembag.c 也沿用旧二进制）
     sources = [Path(REPO) / "tools/systembag/create_systembag.c",
                Path(REPO) / "tools/systembag/create_systembag.entitlements",
-               Path(REPO) / "patches/lib/systembag.py", Path(__file__)]
+               Path(REPO) / "patches/lib/keys/systembag.py", Path(__file__)]
     digest = hashlib.sha256(b"".join(p.read_bytes() for p in sources)).hexdigest()
     cached = json.loads(report.read_text()) if report.exists() else {}
     if root.exists() and cached.get("src") == digest:

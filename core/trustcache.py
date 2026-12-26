@@ -33,7 +33,6 @@ class TrustCache:
         img4 = self.ctx.tool("img4")
 
         plist = os.path.join(out_dir, "mrm.plist")
-        sig = os.path.join(out_dir, "mrm.plist.sig")
         raw = os.path.join(out_dir, "trustcache.raw")
 
         # 1. 构建缓存
@@ -49,34 +48,19 @@ class TrustCache:
             plistlib.dump(cache, f, fmt=plistlib.FMT_BINARY)
 
         # 2. ad-hoc 分离签名（sha1+sha256，和原版一致）
-        if os.path.exists(sig):
-            os.remove(sig)
-        run(["codesign", "-s", "-", "-f", "--digest-algorithm=sha1,sha256",
-             "--pagesize", "4096", "--detached", sig, plist])
-        out = subprocess.run(["codesign", "-d", "-vvvv", "--detached", sig, plist],
-                             capture_output=True, text=True).stderr
-        m = re.search(r"CandidateCDHash sha256=([0-9a-f]{40})", out)
-        if not m:
-            log.die("无法从 codesign 输出读取 sha256 cdhash:\n" + out)
-        cdhash = bytes.fromhex(m.group(1))
+        from patches.lib.userland import macho_patch
+        sig = macho_patch.sign_detached(plist)
+        cdhash = self._cdhash(plist, sig)
         log.log(f"  新缓存 cdhash(sha256): {cdhash.hex()}")
 
         # 3. 插入静态 TC
         stock = os.path.join(out_dir, "trustcache.stock.raw")
         run([img4, "-i", self.ctx.donor("trustcache"), "-o", stock])
-        b = open(stock, "rb").read()
-        ver, = struct.unpack_from("<I", b, 0)
-        n, = struct.unpack_from("<I", b, 20)
-        if ver != 1 or len(b) != 24 + n * 22:
-            log.die(f"TC 布局异常(version {ver}, {n} 条, {len(b)} 字节)")
-        ents = [b[24 + i * 22:24 + (i + 1) * 22] for i in range(n)]
-        if any(e[:20] == cdhash for e in ents):
-            log.log("  cdhash 已在 TC 中")
-        else:
-            ents.append(cdhash + bytes([2, 0]))   # hash type 2 = sha256(截断), flags 0
-            ents.sort(key=lambda e: e[:20])
-        open(raw, "wb").write(b[:20] + struct.pack("<I", len(ents)) + b"".join(ents))
-        log.log(f"  TrustCache: {n} → {len(ents)} 条")
+        with open(stock, "rb") as stream:
+            merged = self.merge(stream.read(), {cdhash: self.HASH_SHA256})
+        with open(raw, "wb") as stream:
+            stream.write(merged)
+        log.log(f"  TrustCache: {(len(merged) - 24) // 22} 条")
         return {"plist": plist, "sig": sig, "raw": raw}
 
     @staticmethod
@@ -87,6 +71,13 @@ class TrustCache:
             log.die("TrustCache v1 布局错误")
         return data[:20], {data[24 + i * 22:44 + i * 22]: data[24 + i * 22:46 + i * 22]
                            for i in range(count)}
+
+    @staticmethod
+    def merge(stock, hashes):
+        """原版 TrustCache（v1）加上 {cdhash: 哈希类型}，按 cdhash 排序；已有的条目改成给定类型。"""
+        header, entries = TrustCache._entries(stock)
+        entries.update((digest, digest + bytes([kind, 0])) for digest, kind in hashes.items())
+        return header + struct.pack("<I", len(entries)) + b"".join(entries[key] for key in sorted(entries))
 
     @staticmethod
     def _cdhash(path, detached=None):

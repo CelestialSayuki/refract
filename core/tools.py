@@ -52,10 +52,6 @@ class Tools:
             cmd += extra
         run(cmd)
 
-    def img4_sign_bpatch(self, inp, out, tag, bpatch):
-        run([self._t("img4"), "-i", inp, "-T", tag, "-M", self.ctx.im4m(),
-             "-P", bpatch, "-o", out])
-
     def img4_sign_replace(self, inp, out, tag, payload):
         run([self._t("img4"), "-i", inp, "-R", payload, "-T", tag, "-M", self.ctx.im4m(),
              "-o", out])
@@ -90,7 +86,3 @@ class Tools:
 
     def irecovery(self, *args, check=True, capture=False):
         return run([self._t("irecovery"), *args], capture=capture, check=check)
-
-    def irecovery_query(self, timeout=10):
-        r = run([self._t("irecovery"), "-q"], check=False, timeout=timeout)
-        return (r.stdout or b"").decode(errors="replace")

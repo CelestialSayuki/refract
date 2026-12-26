@@ -1,7 +1,7 @@
 """iOS 内核（xnu-8020 embedded 配置）没有、macOS kext 要用的接口：小段桩函数，接在移植 kext 的代码后。
 
 每项是指令序列：int 为指令字，("bl"/"b", 内核符号) 为到 iOS 内核的调用。语义对齐 macOS：
-- csr_check：与内核 csrctl（kc/xnu/csr.c）同一活动配置 0xfff（全开，含 APPLE_INTERNAL），
+- csr_check：与内核 csrctl（kc/xnu/csr.c）同一活动配置 0xfef（不含 APPLE_INTERNAL），
   不含的位返回 EPERM；两边不一致时 launchd 会把所有系统服务当成非系统服务。
 - _MALLOC/_FREE（macOS 老接口，embedded 已删）：kalloc_data / kfree_data_addr（按地址释放，不需要大小）；
   M_NOWAIT=1、M_ZERO=4 与 Z_NOWAIT/Z_ZERO 同值。
@@ -11,12 +11,14 @@
 """
 import struct
 
+from patches.lib.epitaxy import isa
+
 RET = 0xd65f03c0
 PROLOGUE = [0xa9be7bfd, 0x910003fd, 0xa90153f3]          # stp x29,x30,[sp,#-32]!; mov x29,sp; stp x19,x20,[sp,#16]
 EPILOGUE = [0xa94153f3, 0xa8c27bfd, RET]                 # ldp x19,x20,[sp,#16]; ldp x29,x30,[sp],#32; ret
 
 SHIMS = {
-    "_csr_check": [0x5281ffe1, 0x6a210001, 0x52800020, 0x1a8003e0, RET],   # mov w1,#0xfff; bics w1,w0,w1; mov w0,#1; csel w0,wzr,w0,eq
+    "_csr_check": [0x5281fde1, 0x6a210001, 0x52800020, 0x1a8003e0, RET],   # mov w1,#0xfef; bics w1,w0,w1; mov w0,#1; csel w0,wzr,w0,eq
     "__MALLOC": [0x528000a1, 0x0a010041, ("b", "_kalloc_data_external")],           # mov w1,#5; and w1,w2,w1
     "__FREE": [("b", "_kfree_data_addr_external")],
     "_csproc_disable_enforcement": [RET],
@@ -43,8 +45,5 @@ def assemble(name, at, ksyms):
             out += struct.pack("<I", item)
             continue
         op, sym = item
-        d = (ksyms[sym] - pc) >> 2
-        if not -(1 << 25) <= d < (1 << 25):
-            raise ValueError(f"桩 {name} 到 {sym} 超出 ±128MB")
-        out += struct.pack("<I", (0x94000000 if op == "bl" else 0x14000000) | (d & 0x3ffffff))
+        out += struct.pack("<I", (isa.bl if op == "bl" else isa.b)(pc, ksyms[sym]))
     return out

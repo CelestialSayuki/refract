@@ -14,7 +14,7 @@ import zipfile
 from unittest import mock
 
 os.environ.setdefault("REFRACT_DEVICE", "n56")   # core.context 导入时就绑定设备
-from core import context, ipsw_download, log
+from core import context, firmware, ipsw_download, log
 from ports.ipsw_sources import SOURCES
 
 DATA = os.urandom(300_000)
@@ -201,7 +201,7 @@ class SourceTests(unittest.TestCase):
 
 
 class ContextTests(unittest.TestCase):
-    """ipsw_input：缺了才下，用户指定的路径和 dry-run 不下。"""
+    """ipsw_input：缺了才下，用户指定的路径不下。"""
     NAME = "Fake_1.0_1A1_Restore.ipsw"
 
     def setUp(self):
@@ -209,10 +209,10 @@ class ContextTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
         self.fetch = mock.Mock(side_effect=lambda path, **_: self.make(path))
-        for patch in (mock.patch.object(context, "IPSW_DIR", self.dir),
+        for patch in (mock.patch.object(firmware, "IPSW_DIR", self.dir),
                       mock.patch.dict(context.SOURCES, {self.NAME: {"url": "u", "sha256": "0" * 64, "size": 1}}),
                       mock.patch.object(ipsw_download, "fetch", self.fetch),
-                      mock.patch.dict(os.environ, {"REFRACT_DOWNLOAD_IPSW": "1"})):
+                      mock.patch.dict(os.environ, {"REFRACT_DOWNLOAD_IPSW": "1", firmware.CUSTOM: "{}"})):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -242,10 +242,10 @@ class ContextTests(unittest.TestCase):
         self.fetch.assert_not_called()
         warn.assert_called_once()
 
-    def test_custom_path_dry_run_and_unknown_file(self):
+    def test_custom_path_and_unknown_file(self):
         custom = self.context()
         custom.set_ipsw_input("n66", os.path.join(self.dir, "mine.ipsw"))
-        for ctx in (custom, self.context(dry_run=True), self.context("Unknown_Restore.ipsw")):
+        for ctx in (self.context("Unknown_Restore.ipsw"), custom):
             with self.assertRaises(log.Die):
                 ctx.ipsw_input("n66")
         self.fetch.assert_not_called()

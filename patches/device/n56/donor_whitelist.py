@@ -36,18 +36,3 @@ WHITELIST = {
     ),
     # ios14 等版本尚未提交，提交时在此追加条目。
 }
-
-
-def union():
-    """所有版本的并集，去重并保持首次出现的顺序。"""
-    seen = []
-    for paths in WHITELIST.values():
-        for path in paths:
-            if path not in seen:
-                seen.append(path)
-    return tuple(seen)
-
-
-def covers(path):
-    """路径是否落在白名单的某个条目下（条目本身或其子路径）。"""
-    return any(path == entry or path.startswith(entry + "/") for entry in union())

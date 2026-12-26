@@ -1,0 +1,114 @@
+/* 设计语言：阴天的天光（冷灰蓝渐到暖白），墨色文字，一点玫瑰色。
+   层次靠字号、留白和细线，不靠卡片；斜体衬线数字标记"第几步"。 */
+@font-face { font-family: "Refract Cormorant"; src: url(/fonts/cormorant-italic.woff2) format("woff2"); font-weight: 300 700; font-style: italic; font-display: swap; }
+
+:root {
+  color-scheme: light;
+  --sky: linear-gradient(176deg, #dae0e8, #e3e4e6 42%, #e8e4dd);
+  --panel: rgba(255, 255, 255, .4);      /* 控制台 */
+  --pop: #eceef1;                        /* 弹层 */
+  --field: rgba(255, 255, 255, .55);
+  --hover: rgba(31, 38, 51, .055);
+  --ink: #1f2633; --ink-2: #434d5f; --ink-3: #545e71;
+  --rule: rgba(31, 38, 51, .13); --rule-2: rgba(31, 38, 51, .3);
+  --part-used: #2f74b5; --part-unused: #a8700a; --part-clean: #a83a5a; --part-keep: #7657c4; --part-other: #8a909c;
+  --rose: #9a3450; --on-rose: #fff; --ok: #21654a; --warn: #77500a; --err: #9f3128;
+  --solid: #1f2633; --on-solid: #fff; --danger: #b0382e; --on-danger: #fff;
+  --veil: rgba(52, 62, 82, .32); --shadow: 0 30px 80px -30px rgba(40, 56, 88, .5);
+
+  --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  --serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", SimSun, serif;
+  --latin: "Refract Cormorant", "Iowan Old Style", Georgia, serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --ease: cubic-bezier(.2, .75, .15, 1);
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --sky: linear-gradient(176deg, #2c3346, #262c3b 45%, #232734);
+  --panel: rgba(10, 14, 24, .2);
+  --pop: #2f364a;
+  --field: rgba(200, 216, 255, .055);
+  --hover: rgba(200, 216, 255, .07);
+  --ink: #e6eaf2; --ink-2: #bcc5d4; --ink-3: #9aa5ba;
+  --rule: rgba(196, 214, 255, .13); --rule-2: rgba(196, 214, 255, .3);
+  --part-used: #5a9ad8; --part-unused: #bd8a2c; --part-clean: #dc6f8c; --part-keep: #8f7fe0; --part-other: #7f889a;
+  --rose: #f09cb0; --on-rose: #2a0f19; --ok: #86cfab; --warn: #e2bb78; --err: #ff9a8c;
+  --solid: #e6eaf2; --on-solid: #232a3b; --danger: #c4473b;
+  --veil: rgba(4, 7, 14, .6); --shadow: 0 30px 90px -20px rgba(0, 0, 0, .7);
+}
+:root:lang(zh-TW) { --serif: "Songti TC", "Noto Serif CJK TC", PMingLiU, serif; --sans: -apple-system, BlinkMacSystemFont, "PingFang TC", "Segoe UI", "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif; }
+:root:lang(ja) { --serif: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif; --sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", "Noto Sans CJK JP", "Yu Gothic UI", sans-serif; }
+:root:lang(en) { --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
+
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body:not(.shown) > * { visibility: hidden; }        /* 第一屏齐了才露面（main.js） */
+body { margin: 0; font: 14px/1.6 var(--sans); color: var(--ink); background: var(--sky) fixed; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ol, ul, dl, dd, menu { margin: 0; padding: 0; font-weight: inherit; }
+ol, ul, menu { list-style: none; }
+button, input, select { font: inherit; color: inherit; margin: 0; }
+button, select, summary, label:has(input) { cursor: pointer; }
+:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
+h1, h2 { font-family: var(--serif); font-weight: 600; line-height: 1.25; text-wrap: balance; }
+h3 { font-size: 13px; font-weight: 600; }
+code, .mono { font-family: var(--mono); font-size: .9em; }
+.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* 文字 */
+.meta { color: var(--ink-3); font-size: 13px; overflow-wrap: anywhere; }
+.hint { color: var(--ink-3); font-size: 12.5px; line-height: 1.65; text-wrap: pretty; }
+.hint:empty { display: none; }
+.ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .rose { color: var(--rose); }
+.tag { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.tag.must { color: var(--rose); } .tag.sudo { color: var(--err); }
+
+/* 按钮 */
+.btn { min-height: 32px; padding: 0 14px; border: 1px solid var(--rule-2); border-radius: 999px; background: none; font-size: 13px; line-height: 1.3; white-space: nowrap; transition: background .2s, border-color .2s, opacity .2s; }
+.btn:hover:enabled { background: var(--hover); border-color: var(--ink-3); }
+.btn:disabled, .link:disabled { opacity: .42; }
+.btn.primary { background: var(--solid); border-color: var(--solid); color: var(--on-solid); font-weight: 600; }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); font-weight: 600; }
+.btn:is(.primary, .danger):hover:enabled { opacity: .86; }
+.btn.risky { color: var(--err); }
+.link { padding: 3px 0; border: 0; background: none; color: var(--ink-2); font-size: 13px; white-space: nowrap; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 4px; transition: color .2s, text-decoration-color .2s; }
+.link:hover:enabled, .link[aria-pressed=true] { color: var(--rose); text-decoration-color: currentColor; }
+.round { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-3); transition: background .2s, color .2s; }
+.round:hover { background: var(--hover); color: var(--ink); }
+.btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.btns .btn { min-height: 28px; padding: 0 11px; font-size: 12.5px; }
+
+/* 输入 */
+select, input:is([type=text], [type=password]) { width: 100%; height: 34px; padding: 0 11px; border: 1px solid var(--rule); border-radius: 9px; background: var(--field); font-size: 13px; transition: border-color .2s; }
+select { appearance: none; padding-right: 28px; text-overflow: ellipsis; background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238089a0' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M5 6.5l3 3 3-3'/%3E%3C/svg%3E") right 8px center no-repeat; }
+select:hover:enabled, input:is([type=text], [type=password]):hover:enabled { border-color: var(--rule-2); }
+select:disabled, input:disabled { opacity: .55; }
+option { background: var(--pop); color: var(--ink); }
+::placeholder { color: var(--ink-3); opacity: .8; }
+/* 勾选框：底色铺开，勾从左到右画出来。::after 只为放大点击范围 */
+.pick input { appearance: none; position: relative; flex: none; width: 16px; height: 16px; margin: 0; border: 1px solid var(--rule-2); border-radius: 5px; background: none; transition: background .2s, border-color .2s, scale .2s var(--ease); }
+.pick input::before { content: ""; position: absolute; inset: -1px; background: var(--on-rose); clip-path: inset(0 100% 0 0); transition: clip-path .25s var(--ease);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.2 8.4l2.6 2.6 5-5.7'/%3E%3C/svg%3E") center / 16px no-repeat; }
+.pick input::after { content: ""; position: absolute; inset: -11px -7px -11px -12px; }
+.pick input:hover:enabled { border-color: var(--rose); }
+.pick input:active:enabled { scale: .86; }
+.pick input:checked { background: var(--rose); border-color: var(--rose); }
+.pick input:checked::before { clip-path: inset(0); }
+.pick input:disabled { opacity: .5; }
+.field { display: block; min-width: 0; }
+.field > span { display: block; margin-bottom: 4px; color: var(--ink-3); font-size: 12.5px; }
+input[role=switch] { appearance: none; position: relative; flex: none; width: 32px; height: 18px; border: 1px solid var(--rule-2); border-radius: 999px; background: none; transition: background .25s, border-color .25s; }
+input[role=switch]::before { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--ink-3); transition: transform .3s var(--ease), background .25s; }
+input[role=switch]:checked { background: var(--rose); border-color: var(--rose); }
+input[role=switch]:checked::before { transform: translateX(14px); background: var(--on-rose); }
+.switch { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+
+/* 切换深浅色：旧画面不动，新画面从主题按钮处展开（main.js reveal） */
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: reveal .6s cubic-bezier(.4, 0, .2, 1); }
+@keyframes reveal { from { clip-path: circle(0 at var(--x) var(--y)); } to { clip-path: circle(var(--r) at var(--x) var(--y)); } }
+
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

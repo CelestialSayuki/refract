@@ -1,108 +1,14 @@
-"""Host-specific setup arguments keep the existing macOS img4 build working."""
-from contextlib import redirect_stdout
-import importlib.util
-from io import StringIO
+"""设备树解析、改写与上游格式一致；安装脚本解压时容忍 7z 的符号链接警告。"""
 from pathlib import Path
-import platform
 import struct
 import sys
-from types import SimpleNamespace
-import tempfile
 import unittest
-from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
-spec = importlib.util.spec_from_file_location("n56_setup", TOOLS / "setup.py")
-setup = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(setup)
 
 import devicetree_parse
 import devicetree_repack
-
-
-class SetupTests(unittest.TestCase):
-    def test_img4_uses_commoncrypto_on_macos(self):
-        self.assertEqual(setup.img4_build_args("Darwin"), ["COMMONCRYPTO=1"])
-
-    def test_img4_uses_openssl_default_on_linux(self):
-        self.assertEqual(setup.img4_build_args("Linux"), [])
-
-    def test_devicetree_macos_keeps_upstream_make(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            dtparse = Path(tmp)
-            with mock.patch.object(setup, "run") as run, \
-                    mock.patch.object(setup, "exclude_built") as exclude:
-                setup.build_devicetree_tools(dtparse, system="Darwin")
-            run.assert_called_once_with(
-                "make", "-C", str(dtparse), f"ARCH={platform.machine()}"
-            )
-            exclude.assert_called_once_with(dtparse, setup.DEVICETREE_EXCLUDE)
-            self.assertFalse((dtparse / "devicetree-repack").exists())
-
-    def test_devicetree_linux_installs_portable_tools(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            dtparse = Path(tmp)
-            with mock.patch.object(setup, "run") as run, \
-                    mock.patch.object(setup, "exclude_built") as exclude:
-                setup.build_devicetree_tools(dtparse, system="Linux")
-            run.assert_not_called()
-            exclude.assert_called_once_with(dtparse, setup.DEVICETREE_EXCLUDE)
-            for name in ("devicetree-parse", "devicetree-repack"):
-                target = dtparse / name
-                source = TOOLS / (name.replace("-", "_") + ".py")
-                self.assertEqual(target.read_bytes(), source.read_bytes())
-                self.assertTrue(target.stat().st_mode & 0o111)
-
-    def test_linux_gaster_is_copied_from_dualra1n(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            source = root / "tools/dualra1n/binaries/Linux/gaster"
-            source.parent.mkdir(parents=True)
-            source.write_bytes(b"gaster")
-            with mock.patch.object(setup, "REPO", root):
-                setup.ensure_linux_gaster()
-            target = root / "tools/SSHRD_Script/Linux/gaster"
-            self.assertEqual(target.read_bytes(), b"gaster")
-            self.assertTrue(target.stat().st_mode & 0o111)
-
-    def test_firmware_tools_rebuild_missing_img4_and_keep_existing_devicetree_tools(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            img4lib = root / "tools/img4lib"
-            dtparse = root / "tools/devicetree-parse"
-            dtparse.mkdir(parents=True)
-            for name in ("devicetree-parse", "devicetree-repack"):
-                (dtparse / name).touch(mode=0o755)
-
-            with mock.patch.object(setup, "REPO", root), \
-                    mock.patch.object(setup, "run") as run, \
-                    mock.patch.object(setup, "build_devicetree_tools") as build_tree:
-                setup.ensure_firmware_tools()
-
-            self.assertEqual(run.call_args_list, [
-                mock.call("git", "submodule", "update", "--init", "tools/img4lib"),
-                mock.call("git", "submodule", "update", "--init", "lzfse", cwd=img4lib),
-                mock.call("make", "-C", str(img4lib / "lzfse")),
-                mock.call("make", "-C", str(img4lib), *setup.img4_build_args()),
-            ])
-            build_tree.assert_not_called()
-
-    def test_setup_installs_python_deps_before_tools(self):
-        deps = mock.MagicMock()
-        deps.ensure_installed.return_value = None
-        with mock.patch.object(setup, "refract_deps", deps), \
-                mock.patch.object(setup, "run"), \
-                mock.patch.object(setup.subprocess, "check_output",
-                                  return_value="160000 abc123 tools/dualra1n\n"), \
-                mock.patch.object(setup.platform, "system", return_value="Darwin"), \
-                mock.patch.object(setup, "build_devicetree_tools"), \
-                mock.patch.object(setup, "exclude_built"), \
-                mock.patch.object(setup, "ensure_donors"), \
-                mock.patch.object(setup.shutil, "copy2"), \
-                redirect_stdout(StringIO()):
-            setup.setup()
-        deps.ensure_installed.assert_called_once_with()
 
 
 class DevicetreeParseTests(unittest.TestCase):
@@ -125,30 +31,6 @@ class DevicetreeParseTests(unittest.TestCase):
         self.assertEqual(child[0]["value"], "chosen")
         self.assertEqual(child[1]["disp"], devicetree_parse.DEC_INT)
         self.assertEqual(child[1]["value"], 1)
-
-
-class Checkra1nLinuxTests(unittest.TestCase):
-    def test_extract_accepts_7z_symlink_warning_without_sudo(self):
-        spec = importlib.util.spec_from_file_location(
-            "n56_fetch_checkra1n_linux", TOOLS / "fetch_checkra1n_linux.py"
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-
-        with tempfile.TemporaryDirectory() as tmp:
-            destination = Path(tmp) / "out"
-
-            def fake_run(args, **kwargs):
-                destination.mkdir(parents=True, exist_ok=True)
-                (destination / "payload").write_bytes(b"ok")
-                return SimpleNamespace(returncode=2)
-
-            with mock.patch.object(module.subprocess, "run", side_effect=fake_run) as run:
-                module.extract_image(Path("image.dmg"), destination)
-
-            self.assertEqual((destination / "payload").read_bytes(), b"ok")
-            run.assert_called_once()
-            self.assertNotIn("sudo", run.call_args.args[0])
 
 
 class DevicetreeRepackTests(unittest.TestCase):

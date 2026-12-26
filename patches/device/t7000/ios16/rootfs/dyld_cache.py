@@ -2,9 +2,10 @@
 import hashlib
 
 from core.patch import Patch
-from patches.device.t7000.impl.model import all_models
-from patches.device.t7000.ios16.impl.rootfs import avgestalt, dsc_deploy, dsc_resign, gpu_compat, motion, telephony
-from patches.device.t7000.ios16.rootfs._common import system
+from patches.shared.impl.model import all_models
+from patches.system.ios16.impl.rootfs import avgestalt, dsc_deploy, dsc_resign, gpu_compat, telephony
+from patches.system.ios16.impl.rootfs import motion
+from patches.system.ios16.impl.rootfs.common import source, system
 
 
 class DyldCache(Patch):
@@ -24,11 +25,11 @@ class DyldCache(Patch):
 
     def replaces(self, ctx):
         # .symbols 只供符号化，dsc_deploy 会删掉（约 590 MB）：写系统时就不写
-        from patches.device.t7000.ios16.impl.rootfs.dsc_deploy import DIR
+        from patches.system.ios16.impl.rootfs.dsc_deploy import DIR
         return (f"{DIR}/dyld_shared_cache_arm64.symbols",)
 
     def apply(self, ctx, art=None):
-        from patches.device.t7000.ios16.impl.rootfs.common import device_model
-        model = device_model(ctx)
-        ctx.patch_reports[self.id] = dict(model=model, subcaches=dsc_resign.build(model))
-        dsc_deploy.deploy(ctx.ssh, system(ctx), model)
+        from patches.system.ios16.impl.rootfs.common import device_model
+        model, src = device_model(ctx), source(ctx)
+        ctx.patch_reports[self.id] = dict(model=model, subcaches=dsc_resign.build(model, src))
+        dsc_deploy.deploy(ctx.ssh, system(ctx), model, src)

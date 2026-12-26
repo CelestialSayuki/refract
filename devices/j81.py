@@ -23,9 +23,6 @@ DEVICE = {
         "build": "19H422",
         "ipsw": "iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw",
         "rootfs_entry": "098-68727-067.dmg",
-        # 相对 ipsw/cache/derived；首次需 DFU 解密
-        "ibss": "extracted/j81ap_ios15/iBSS.j81.patched",
-        "ibec": "extracted/j81ap_ios15/iBEC.j81.dec",
     },
     "slices": {"system": 1, "data": 2, "hardware": 3, "preboot": 4, "update": 5},
     "donor_whitelist": "patches.device.j81.donor_whitelist",

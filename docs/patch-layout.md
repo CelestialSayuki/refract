@@ -4,7 +4,8 @@
 
 ```text
 refract.py               命令行入口（--device 选设备，只有一台时可省略）
-gui.py                   网页
+gui.py                   网页入口（--demo 用演示数据）
+web/                     网页：server 收请求、runner 跑阶段、systems 读写系统记录、commands 拼命令行；static/ 是页面（原生 ES module，文案在 static/i18n/）
 core/                    与设备无关的框架
   target.py              设备 × 系统合成清单；当前设备；state/<设备>/；主机工具表
   flow.py                构建、安装、启动的阶段
@@ -14,11 +15,18 @@ devices/<设备>.py        机型：硬件、原机系统 native、原机分区 
 systems/<系统>.py        系统本身：版本、卷命名、越狱方式、Data 保护
 ports/<设备>.py          设备装各系统：donor 来源、patch_groups、hooks、补丁基底、默认功能
 patches/
-  lib/                   工具库（不注册补丁）：内核 Mach-O 读取、KC 打包、kext 布局与 KC 扩容、代码洞、LSE 陷入模拟、设备树 jsonc、dyld cache 编辑与 DSC 库派生、arm64e 改写、palera1n/Cydia 上游包、systembag
-  shared/                跨设备、跨系统的补丁（如 set_roles、kernelcache、apticket）
-  system/<系统>/         某系统、与设备无关（如 system/ios15 的越狱用户态与 launchd 合成器、system/macos12）
-  device/<SoC>/          同 SoC 多机型共用（t7000 = A8：N56、N61；t7001 = A8X：J81）：移植算法与补丁；机型数值在 models/<机型>.py，适配同 SoC 新机型先加这个文件
-  device/<设备>/         某设备、与系统无关：只放机型自己的东西（如 donor 白名单、机型文件）
+  lib/                   工具库（不注册补丁）
+    epitaxy/             把别的内核里的驱动搬进来的引擎
+    kernel/              内核：image 读写、kc_expand 扩容、kext_layout 找空位、merged_kc 读 12 的合并式内核、cave 代码洞、kcc 与 macho_object 编译载荷、lse_emul 补指令、KC 打包
+    userland/            系统卷：macho_patch 改写重签、dyld_cache 改共享缓存、dsc_derive 派生库、arm64e 改写
+    keys/                钥匙包：bagkey、systembag
+    jailbreak/           越狱环境：tweak 注入、Cydia、SSH、palera1n 上游包
+    devicetree.py        设备树读写；parallel.py 多核
+  shared/                跨设备、跨系统的补丁（如 set_roles、kernelcache、apticket）；impl/ 是多个芯片、多个系统共用的实现，
+                         impl/carry/ 是搬驱动时几个芯片共用的对照事实
+  system/<系统>/         某系统、不止一种芯片用（如旧 SEP 与闪存协议、写系统、收尾、越狱用户态）
+  device/<SoC>/          同 SoC 多机型共用（t7000 = A8：N56、N61；t7001 = A8X：J81）：只有这颗芯片用的移植与补丁
+  device/<设备>/         某设备、与系统无关：只放机型自己的东西（donor 白名单、机型文件、机型数值 model.py）
   device/<SoC>/<系统>/   SoC × 系统：内核移植、该系统上的设备适配；ios15/hooks.py 是 15 插进通用流程的步骤
 state/<设备>/            本机状态（不进 Git）：<ECID>/<标记>/ 下是随刷机作废的分区记录、IM4M、donor 快照、LLB 备份（core/generation.py）
 docs/<设备>/             设备文档（README.md）与各系统结论（<版本>.md）
@@ -26,20 +34,54 @@ docs/<设备>/             设备文档（README.md）与各系统结论（<版�
 
 ## 补丁组
 
-补丁组目录按 `ibss/`、`ibec/`、`kc/`、`dt/`、`rootfs/` 分层放注册叶子（`Patch` 子类），`impl/` 放实现。目标只加载 `patch_groups` 列出的组，按 `shared` → `system/<系统>` → `device/<SoC>` → `device/<设备>` → `device/<SoC>/<系统>` 组合（没有的组不写），同名 impl 脚本取后面的组。补丁放在能放的最通用的一层：不依赖本机材料与 donor 的进 `shared` 或 `system`，只和机型有关的进 `device/<设备>`，两者都绑的才进组合层。补丁 ID 按功能命名（如 `kc.audio`），依赖与顺序由 `requires`、`after` 描述；共享组里的补丁只适用部分系统时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
+补丁组目录按 `ibss/`、`ibec/`、`kc/`、`dt/`、`rootfs/` 分层，一个补丁一个文件：实现在前，`Patch` 子类在后，用到的 `.c`、`.S` 放在旁边。`impl/<层>/` 只放多处共用、自己不是补丁的代码。**`device/` 下的目录之间不能互相引用**：第二个芯片也要用的，挪到 `system/<系统>`（绑定系统版本）或 `shared`（不绑定），`lib/`、`shared/`、`system/` 也不能反过来引用 `device/`（`core/test_patch_layout.py` 会查）。只有部分芯片登记的补丁，实现放 `impl/`，在 `device/` 下写一行 `from … import X  # noqa: F401  登记`。目标只加载 `patch_groups` 列出的组，按 `shared` → `system/<系统>` → `device/<SoC>` → `device/<设备>` → `device/<SoC>/<系统>` 组合（没有的组不写），ID 相同的补丁以后面的组为准。补丁放在能放的最通用的一层：不依赖本机材料与 donor 的进 `shared` 或 `system`，只和机型有关的进 `device/<设备>`，两者都绑的才进组合层。补丁 ID 按功能命名（如 `kc.audio`），依赖与顺序由 `requires`、`after` 描述；共享组里的补丁只适用部分系统时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
+
+每个 `Patch` 子类是一个步骤；`patches/groups.py` 按用途把步骤收成补丁（如 `kc.drivers`、`rootfs.system`），`list`、`--patches`、`--exclude` 认补丁名也认步骤名，同名时指步骤。执行、断点和启动包指纹仍按步骤，先后不变。加新步骤时记得写进这张表。
 
 rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文件，用 `replaces(ctx)` 声明这些路径（整目录覆盖用 `core.patch.files_under`）；写系统（stream）时跳过它们，不先写原版再覆盖。底座写入用 `deploy_path(..., skip=stream_skip(ctx, 前缀))`。
 
 实现要定位仓库根目录时向上找 `core/target.py`，不要写死 `parents[N]`，目录挪动时才不会断。
 
+## 搬 kext（`patches/lib/epitaxy/`）
+
+所有“把另一个内核里的 kext 搬进来”的移植共用这一套，各移植目录只放配置和特殊处理：
+
+| 模块 | 作用 |
+| --- | --- |
+| `match` | 两个内核的函数、全局数据自动配对，不需要符号和手工地址表。给不出或给错的才手工写，并附证据 |
+| `relocate` | 整段搬代码：改写 `adrp/add/ldr`、跳转和字面量，认不出的用法直接报错 |
+| `emit` | 指针表、Mach-O 头、KASLR 槽表、prelink 条目 |
+| `isa` | 指令编解码：`b/bl/adrp/ldr` 的编码与取目标、整段扫描。补丁里不要自己拼位 |
+| `carry` | 升级内核版本时，把补丁里写死的旧地址逐个搬到新内核，搬不动的说明原因 |
+
+配套（`lib/kernel/`）：`image.py` 的 `Editor` 改内核字节（写前核对原值），`cave.py` 分配空闲区并记账，`kext_layout.py` 找段间空位，`macho_object.py` 编译 C 载荷。
+
+引擎本体在 `epitaxy/classes/`：父类变大、虚表插槽时，改字段偏移、虚槽号、实例大小并重建虚表。每次移植写一份配置，用 `REFRACT_PORT` 选。两个入口按旧内核的格式分：
+
+- `family_port`：旧内核是 12 那种合并式的，先把散开的驱动合成 Mach-O 再搬；
+- `carry_build`：旧内核是分段式的（13 起），整段搬。
+
+## 改系统卷上的二进制
+
+| 要做的事 | 用 |
+| --- | --- |
+| 改几条指令再重签、取 cdhash、签 launchd 缓存 | `patches/lib/userland/macho_patch.py`：`edit`、`sign`、`cdhash`、`sign_detached` |
+| 改共享缓存 | `patches/lib/userland/dyld_cache.py`：`plan_edits` 按 VA 算出字节、页哈希和新 cdhash，`apply_edits` 写到设备；整库重签的用 `patch_words` |
+| 读共享缓存 | `core/dyld_cache.py`（只读，支持分文件） |
+| 从共享缓存抽库、重建成独立 dylib | `patches/lib/userland/dsc_derive/`：各版本只写走哪几步（`derive.py` 的 `extract`、`sign`、`build_one`） |
+| 往 TrustCache 加 cdhash | `core/trustcache.py` 的 `TrustCache.merge` |
+| 多核并行 | `patches/lib/parallel.py` 的 `fork_map` |
+
+补丁文件里只写改哪里、改成什么、为什么。
+
 ## 钩子
 
-某个组合在通用阶段里需要额外步骤时，在组合配置写 `hooks`（模块路径），core 在固定时机调用其中的同名函数，没有就跳过：`before_stage`、`build_before_rootfs`、`before_system_write`、`before_protected_create`、`data_created`、`volumes_selected`、`save_layout`、`restore_layout`、`kernel_built`、`boot_manifest`；iOS 15 的 launchd 合成器还会调 `launchd_transforms`（设备的 launchd 变换）和 `launchd_audit`（合成后审计）。core 里不写某个版本、某台设备的判断。
+某个组合在通用阶段里需要额外步骤时，在组合配置写 `hooks`（模块路径），core 在固定时机调用其中的同名函数，没有就跳过：`before_stage`、`build_before_rootfs`、`before_system_write`、`volumes_selected`、`save_layout`、`restore_layout`、`kernel_built`、`boot_manifest`；iOS 15 的 launchd 合成器还会调 `launchd_transforms`（设备的 launchd 变换）。core 里不写某个版本、某台设备的判断。
 
 ## 新增设备
 
 1. `devices/<设备>.py`：硬件、原机最后一个系统（IPSW、build、iBSS/iBEC 解密件路径）、原机分区、ramdisk、donor 白名单模块。
-2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、`patch_groups`、补丁基底和默认功能。新的 IPSW 在 `ports/ipsw_sources.py` 登记官方地址、sha256 和大小后会自动下载，没登记的要用户自己放进 `ipsw/`。
+2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、`patch_groups`、补丁基底和默认功能。新的 IPSW 在 `ports/ipsw_sources.py` 登记官方地址、sha256 和大小后会自动下载，没登记的要用户自己放进 `ipsw/`。只用到包里几个小文件的来源写上 `parts`，没有整包时从 Apple 只取那几个。
 3. `patches/device/<设备>/`（及 `<设备>/<系统>/`）：该设备的补丁组。`shared`、`system/<系统>` 直接写进 `patch_groups` 复用；跨设备通用的工具提到 `patches/lib/`。
 4. 新系统版本另加 `systems/<系统>.py`。
 5. `docs/<设备>/README.md`：所需 IPSW、各系统可用功能；主 README 的设备表加一行。
@@ -50,3 +92,32 @@ python3 -m unittest discover -s core
 ```
 
 `tools/` 放上游工具、环境初始化及调试入口。
+
+## patches/lib/epitaxy
+
+```text
+把别的内核里的 kext 搬进目标 KC 的公共件，各移植共用；移植自己的目录里只放配置和特殊处理。
+
+match     两个内核之间谁对应谁：不靠符号也不靠手工表，自动给出函数和全局数据的对应
+relocate  搬代码：改 adrp/add/ldr、跳转、字面量
+emit      写回：指针表、kmod_info 检查、Mach-O 头、KASLR 槽表、prelink plist 条目
+audit     搬完审查：ioctl 命令号、枚举平移、参数约定、错认的入口
+classes   类布局变了时改字段偏移、虚槽号、实例大小，重建虚表；各次移植的配置见 classes/port.py
+carry     升级内核版本：把补丁里写死的旧地址逐个搬到新内核
+
+顺序：match 出对应 → 移植方只补它给不出的 → relocate/emit → audit 报出来的逐条处理。
+读内核用 patches/lib/kernel/image.py，找空位用 patches/lib/kernel/kext_layout.py，扩容用 patches/lib/kernel/kc_expand.py。
+```
+
+## patches/lib/epitaxy/classes
+
+```text
+类布局变了的 kext 怎么改：父类变大、虚表插了槽，驱动里写死的字段偏移、虚槽号、实例大小都要跟着改。只读，不碰设备。
+
+port      移植配置：每次移植一份（两个内核 + 人工核实的事实），port.use 或环境变量 REFRACT_PORT 选
+images    旧、新两个内核的统一视图（合并式、分段式都行）
+prepare   派生数据：函数对应、字段布局、推出的类型；缺了或源码改了自动重算
+rewrite   改写计划：顺着类型流找出每一处要改的指令
+两种搬法：旧内核是合并式的由 family_build 逐个对象重组（J72）；分段式的整段搬，类的部分由 carry 处理（J81）
+review    全部审查；ledger 列出没有定论的访问
+```

@@ -11,9 +11,9 @@ import struct
 import subprocess
 import sys
 
-from patches.device.t7000.impl.kc.mesa_payload import Payload
-from patches.device.t7000.impl.kc.sn2400.port import encode_pc
-from .macho import (PAGE, Image, Metadata, align, section_record, code_segment,
+from patches.lib.kernel.macho_object import Payload
+from patches.lib.epitaxy import isa
+from patches.device.t7000.impl.rootfs.thermal.macho import (PAGE, Image, Metadata, align, section_record, code_segment,
                     rebases, function_starts, encode_bindings)
 
 HERE = Path(__file__).resolve().parent
@@ -236,7 +236,7 @@ def embed(data, output, profile):
     starts = [base + labels[label] for _, _, label in METHODS]
     factory = base + labels["refract_create_product"]
     result = relocate_linkedit(image, metadata, linked[PAGE:], extra_bindings, starts + [factory])
-    branch = encode_pc(0x14000000, profile.factory, factory, 26, 0)
+    branch = isa.b(profile.factory, factory)
     struct.pack_into("<I", result, image.offset(profile.factory), branch)
     report = {"class": N56_CLASS, "class_address": hex(cls), "factory": hex(factory),
               "methods": {name: hex(base + labels[label]) for name, _, label in METHODS},

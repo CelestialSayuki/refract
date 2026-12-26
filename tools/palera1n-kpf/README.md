@@ -4,51 +4,17 @@ Native C matcher + ARM data blobs, pinned to PongoOS `e98323f8`; no USB/SSH/JIT,
 no ARM execution and no runtime dependency download. Requires macOS Command Line
 Tools (`clang`, `nm`, `make`) and Python 3.9+; no iPhone SDK/full Xcode/Swift/Go.
 
-```sh
-make -C tools/palera1n-kpf HOST_ARCH=x86_64 PYTHON=python3
-python3 -m patches.device.t7000.impl.kc.j96.palera1n \
-  --stock ipsw/cache/derived/ios15-19H422/j96/kernel.raw \
-  --current /path/to/latest-pre-KPF.raw \
-  --claims /path/to/existing-patch-report.json \
-  --work build/n56-ios15-19H422/palera1n-kpf-final
-```
+构建流程由 `patches/device/t7000/impl/kc/palera1n.py` 调用（`make` + 运行 + 三方合并）：在原版内核上匹配，
+代码洞放在原版与当前内核都没用的可执行零区，改动逐字节并到当前内核；同一字节两边改得不一样、必需补丁没匹配到、
+策略与目标不符都直接报错。输出 `kc.palera1n.raw`，匹配器日志在同目录的 `kpf.log`、`kpf-events.jsonl`。
 
-`--claims` is repeatable. The pipeline uses existing `ctx.patch_reports` instead.
-Run KPF on stock, allocate against current, then strictly three-way-merge each
-byte. A differing same-byte co-write or unallocatable cave is a controlled error.
-A different stock hash, aggregate mapping, platform/Darwin, or ambiguous ARV
-policy also fails. Current must be the latest **pre-KPF** classic raw KC, not an
-already KPF-patched result. Output work paths may not alias either input.
+`DEV_BUILD` 诊断保持打开；`apfs_vfsop_mount`（根卷重新挂成读写）只在 rootful 时登记。
 
-ABI: `apply_profile(ctx, stock, current) -> str(raw_path)`; report is stored in
-`ctx.patch_reports['kc.palera1n']`. This feature is opt-in and runs after all iOS15
-hardware/audio/legacySEP/RTBuddy/TouchID leaves. `kc.ssv_livefs` runs afterwards.
-No common flow/installation/composer or old iOS13/14 tool is changed.
-`DEV_BUILD` diagnostics remain enabled, but `apfs_vfsop_mount` root-remount-RW
-registration respects the rootful flag. This rootless profile excludes that
-matcher from its semantic required groups and rejects any accidental registration;
-successful reports record `root_remount_rw_patch=false` and
-`ssv_livefs.apfs_vfsop_mount="skipped_by_rootless_policy"`. APFS root mount
-permissions (`apfs_patch_mount`) and rootvp authentication stay required.
-
-Outputs include merged `kc.palera1n.raw`, stock-only `kc.palera1n.stock.raw`,
-`palera1n-report.json`, per-item `kpf-events.jsonl`, exact delta ranges, protected
-cave declarations, and a copy of the native Intel executable. A successful
-report sets the install-proof fields only after readback and conflict checks.
-
-Policy revision 2 removes the earlier DEV-only rootless root-RW patch. No real
-KC has been rerun for this small fix: existing raw outputs are historical
-revision-1 artifacts, not validation of revision 2. The old report is archived
-as `palera1n-report.before-rootless-remount-fix.json`; the current report is marked
-pending final integration (`required_complete=false`, `output_sha256=null`).
-The rebuilt Intel tool is current. The integration agent must generate fresh raw
-from stock plus the latest pre-KPF KC before consuming a successful install proof.
-
-Small synthetic tests only (no real KC/package run):
+单独编译与 paleinfo 头文件的小测试：
 
 ```sh
-clang -arch x86_64 tools/palera1n-kpf/host/paleinfo-user-test.c -o /tmp/paleinfo-test
-/tmp/paleinfo-test
+make -C tools/palera1n-kpf HOST_ARCH=$(uname -m) PYTHON=python3
+clang tools/palera1n-kpf/host/paleinfo-user-test.c -o /tmp/paleinfo-test && /tmp/paleinfo-test
 ```
 
 ## User-mode paleinfo ABI (not kerninfo)

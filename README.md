@@ -42,8 +42,9 @@ Refract 把为新机型发布的系统移植到老设备上：iPhone 上的新�
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md) |
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md) |
 | iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) |
+| iPad Air（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8 | [docs/j72](docs/j72/README.md) |
 
-N61 只有 16.7.16 在实机验证过，13.7、14.8、15.8.8 已接入补丁链，尚未构建和上机，选这三个目标构建时会打印实验性警告。J81 的 macOS 12.6 已在实机运行，可用与不可用的功能见它的文档。
+目前标为已验证的只有 J72 的 iPadOS 13.7、14.8、15.8.8。其他目标都是实验性的：除 `list` 外各阶段要加 `--allow-experimental`，可用与不可用的功能见各自文档。
 
 每台设备各系统所需的 IPSW、可用功能和技术结论都在它的文档里。
 
@@ -70,7 +71,7 @@ Python 依赖不入库：`tools/bin/pydeps/` 由 `tools/setup.py` 按当前系�
 
 ### 2. 下载 IPSW
 
-`refract.py init`（`all` 会自动先跑）和构建用到 `ipsw/` 里没有的 IPSW 时，会先问一句，同意后从 Apple 官方地址下载（网页界面等没有终端的场合要设 `REFRACT_DOWNLOAD_IPSW=1`），核对 sha256 之后才放进 `ipsw/`；中断后重跑会接着下（没下完的是 `.part`）。每个文件 3～14 GB，请先留好空间。
+`refract.py init`（`all` 会自动先跑）和构建用到 `ipsw/` 里没有的 IPSW 时，会先问一句，同意后从 Apple 官方地址下载（网页界面里弹窗问；脚本等没处可问的场合要设 `REFRACT_DOWNLOAD_IPSW=1`），核对 sha256 之后才放进 `ipsw/`；中断后重跑会接着下（没下完的是 `.part`）。每个文件 3～14 GB，请先留好空间。
 
 也可以按设备文档的清单自己下载，文件名不变，放入 `ipsw/`；已有的文件不会被覆盖。地址和 sha256 见 [ports/ipsw_sources.py](ports/ipsw_sources.py)。首次需要 rootfs 时，流程会把 DMG 提取到 `ipsw/cache/`，之后直接复用。
 
@@ -80,14 +81,16 @@ Python 依赖不入库：`tools/bin/pydeps/` 由 `tools/setup.py` 按当前系�
 
 ```sh
 .venv/bin/python refract.py slots identify
-sudo .venv/bin/python refract.py all --system new:16
+.venv/bin/python refract.py all --system new:16
 # 之后开机：
-.venv/bin/python refract.py boot --system 16-1
+.venv/bin/python refract.py boot --system 16
 # 越狱安全模式（本次开机不跑 rc.d、不加载越狱守护进程）：
-.venv/bin/python refract.py boot --system 16-1 --safe-mode
-# 本地网页界面，写盘阶段需要 sudo：
-sudo .venv/bin/python gui.py
+.venv/bin/python refract.py boot --system 16 --safe-mode
+# 本地网页界面：
+.venv/bin/python gui.py
 ```
+
+macOS 上全程不需要 `sudo`；Linux 上写系统的阶段要在命令前加 `sudo`。
 
 `devices/` 下只有一台设备时自动选它；有多台时用 `--device <设备>` 指定。
 
@@ -98,7 +101,6 @@ flowchart LR
 
 > [!IMPORTANT]
 > - 第一次发启动链时，Refract 在 iBEC 里往 NVRAM 写一个随机标记 `refract-id`。刷机会清掉它，下次发启动链时 Refract 发现标记没了，就把这台设备以前的记录挪进 `state/<设备>/stale/`，开一份新的，需要重新 `extract-im4m`、快照、安装。IM4M 一换，启动包会自动重签。
-> - `--dry-run` 只打印流程，不访问设备，不写设备，也不生成构建产物。
 > - 操作设备期间会自动阻止 Mac 睡眠（系统自带的 `caffeinate`，随命令一起结束）；合上盖子仍会睡眠，请保持开盖并接电源。
 > - 多系统分区、启动和 donor 快照见 [docs/volumes.md](docs/volumes.md)。
 > - 网页界面支持简体中文、English、繁體中文、日本語，在顶栏切换；控制台日志来自命令行，保持中文。

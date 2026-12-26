@@ -50,31 +50,40 @@ def step(n, total, msg):
 
 
 def stage(name):
-    """端到端进入子阶段；GUI 靠这一行更新节点，格式改动要同步 gui.py 的 SUB_LINE。"""
+    """端到端进入子阶段；GUI 靠这一行更新节点，格式改动要同步 web/static/js/run.js 的 SUB。"""
     _break()
     print(f"[>] {name}", file=sys.stderr, flush=True)
 
 
 def progress(label, done, total, unit="MiB", scale=20):
-    """步骤进度：done/total 为原始量（字节等），显示时右移 scale 位（默认换算成 MiB）。"""
+    """步骤进度：done/total 为原始量（字节等），显示时右移 scale 位（默认换算成 MiB）。一眨眼就写完的不显示。
+    按 MiB 算的带上速度：进行中是最近 10 秒左右的，写完时是全程平均。"""
     global _prog
+    if unit == "MiB" and total >> scale < 8:
+        return
     now = time.monotonic()
     shown_done, shown_total = done >> scale, max(total >> scale, 1)
     pct = min(done * 100 // total, 100) if total else 100
     final = done >= total
     if _prog is None or _prog["label"] != label:
         _break()
-        _prog = {"label": label, "pct": -100, "t": 0.0}
+        _prog = {"label": label, "pct": -100, "t": 0.0, "seen": [(now, done)], "first": (now, done)}
+    seen = _prog["seen"]
+    seen.append((now, done))
+    while len(seen) > 2 and now - seen[1][0] >= 10:
+        seen.pop(0)
+    since, start = _prog["first"] if final else seen[0]
+    speed = f" {(done - start) / (now - since) / (1 << 20):.1f} MiB/s" if unit == "MiB" and now - since >= .5 and done > start else ""
     if _C:
         fill = _BAR * pct // 100
         print(f"\r\033[K{_c(_G, '[*]')} [{'#' * fill}{'.' * (_BAR - fill)}] {pct:3d}%  "
-              f"{shown_done}/{shown_total} {unit}  {label}", end="", file=sys.stderr, flush=True)
+              f"{shown_done}/{shown_total} {unit}{speed and ' ' + speed}  {label}", end="", file=sys.stderr, flush=True)
     elif _GUI:
         if final or now - _prog["t"] >= 0.25:
-            print(f"[%] {shown_done}/{shown_total} {unit}|{label}", file=sys.stderr, flush=True)
+            print(f"[%] {shown_done}/{shown_total} {unit}{speed}|{label}", file=sys.stderr, flush=True)
             _prog["t"] = now
     elif final or pct - _prog["pct"] >= 10 or now - _prog["t"] >= 60:
-        print(f"[*]   {label} {pct}%  {shown_done}/{shown_total} {unit}", file=sys.stderr, flush=True)
+        print(f"[*]   {label} {pct}%  {shown_done}/{shown_total} {unit}{speed and ' ' + speed}", file=sys.stderr, flush=True)
         _prog.update(pct=pct, t=now)
     if final:
         _break()

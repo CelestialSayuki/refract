@@ -15,14 +15,12 @@ import json
 import os
 import plistlib
 import shutil
-import subprocess
-import sys
 import time
 import zipfile
 from pathlib import Path
 
 from ports.ipsw_sources import SOURCES
-from . import log, target
+from . import firmware, log, target
 from .codesign import ensure_path as ensure_codesign_path
 from .host import tool_issue
 
@@ -30,9 +28,8 @@ from .host import tool_issue
 ensure_codesign_path()
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 仓库根
-IPSW_DIR = os.path.join(REPO, "ipsw")     # 自动下载或用户自己放的 IPSW，不进 Git
+IPSW_DIR = str(firmware.IPSW_DIR)
 DERIVED_DIR = os.path.join(IPSW_DIR, "cache", "derived")   # 从 IPSW 生成的构建输入
-STATE_DIR = target.state_dir()   # 当前设备的目录（SSH 密钥、sshramdisk…）；随刷机作废的状态在 target.generation_dir()
 
 
 def load_target(name):
@@ -44,15 +41,14 @@ def load_target(name):
 
 
 class Context:
-    def __init__(self, target, workdir=None, dry_run=False):
+    def __init__(self, target, workdir=None):
         self.t = load_target(target) if isinstance(target, str) else target
-        self.dry_run = dry_run
 
         src = os.environ.get("REFRACT_DONORS", self.t.get("source_root", "donors"))
         self.source_root = src if os.path.isabs(src) else os.path.join(REPO, src)
         self.source_root = os.path.normpath(self.source_root)   # 缺失时由 init 阶段补齐
 
-        self.derived_root = os.path.join(REPO, self.t.get("derived_root", DERIVED_DIR))
+        self.derived_root = os.path.join(DERIVED_DIR, self.t["name"])      # 这个目标自己的构建中间文件，随时能重做
 
         default_work = self.t.get("workdir") or os.path.join(
             "build", f"{self.t['name']}-{time.strftime('%Y%m%d-%H%M%S')}")
@@ -72,13 +68,12 @@ class Context:
         # donor 快照目录（<这一代>/donors/<ECID>，见 target.generation_dir）。设置后所有 device_s1 来源从快照读取，
         # 不再依赖设备上的原 SystemA；覆盖 s1 之后必须使用快照。
         self.donor_dir = None
-        # 系统绑定（refract.py --system）：{'id': '15-1', 'version': '15', 'system': 4, 'data': 5, 'names': {...}}
+        # 系统绑定（refract.py --system）：{'id': '15', 'version': '15', 'system': 4, 'data': 5, 'names': {...}}
         self.slot = None
-        # 实验性：安装时不重建 Data 卷（--keep-data）。
+        # 安装时保留 Data 卷（--keep-data）；卷建好以后以系统记录为准，见 slots.keeps_data。
         self.keep_data = False
         # 端到端装完、启动前设置的开机方式（--llb）：'dfu' 默认进 DFU / 'restore' 正常开机 / None 不改。
         self.llb_mode = None
-        self._derived_ready = False
 
     def hook(self, name, *args):
         """调用目标的钩子（清单 hooks 指向的模块里的同名函数）；没有就返回 None。"""
@@ -126,48 +121,21 @@ class Context:
             log.die(f"缺少本地文件: {path}")
         return path
 
-    def ensure_derived(self):
-        """缺少从 IPSW 生成的输入时，现场生成。"""
-        if self._derived_ready:
-            return
-        builder = importlib.import_module(self.t.get("input_builder", "tools.extract_ipsw"))
-        if not self.t.get("ipsw_inputs") and all(
-                os.path.exists(os.path.join(self.derived_root, rel)) for rel in builder.OUTPUTS):
-            return
-        log.log("从 IPSW 生成构建输入…")
-        if hasattr(builder, "generate_for"):
-            builder.generate_for(self)          # 输入来自 n56/n66/j96 之外的 IPSW 时由目标自己取
-            self._derived_ready = True
-            return
-        builder.generate(self.ipsw_input(self.native), self.ipsw_input("n66"),
-                         self.ipsw_input("j96"), out=Path(self.derived_root))
-        self._derived_ready = True
-
     def derived(self, key):
-        rel = self.t["derived"].get(key)
-        if rel is None:
+        """清单 derived 里登记的固件件（见 core/firmware.py），缺了当场生成。"""
+        if key in firmware.IBOOT:
+            return str(firmware.iboot(self, key))
+        spec = self.t["derived"].get(key)
+        if spec is None:
             log.die(f"目标清单未声明派生输入: {key}")
-        path = os.path.normpath(os.path.join(self.derived_root, rel))
-        if key in ("ibss_src", "ibec_dec"):
-            if not os.path.exists(path):
-                self._decrypt_iboot()
-            return path
-        self.ensure_derived()
-        return path
+        return str(firmware.get(spec))
 
-    def _decrypt_iboot(self):
-        sys.path.insert(0, os.path.join(REPO, "tools"))
-        try:
-            import extract_ipsw
-        finally:
-            sys.path.pop(0)
-        log.log("解密 iBSS/iBEC：设备需处于 DFU…")
-        paths = [os.path.normpath(os.path.join(self.derived_root, self.t["derived"][k])) for k in ("ibss_src", "ibec_dec")]
-        extract_ipsw.decrypt_iboot(self.ipsw_input(self.native), self.tool("gaster"), self.tool("iBoot64Patcher"),
-                                   self.t["device"]["model"], *paths)
+    def native_firmware(self, name):
+        """原机末代系统的固件件。"""
+        return firmware.get(f"{self.native}-{self.t['native']['build']}/{name}")
 
     def donor(self, key):
-        if key in self.t.get("derived", {}):
+        if key in firmware.IBOOT or key in self.t.get("derived", {}):
             return self.derived(key)
         rel = self.t["donors"].get(key)
         if rel is None:
@@ -191,25 +159,20 @@ class Context:
         """工作目录下的路径（产物）。"""
         return os.path.join(self.work, name)
 
+    def _ipsw_name(self, kind):
+        name = self.t.get("source_profiles", {}).get(kind, {}).get("ipsw")
+        if not name:
+            log.die(f"{kind} profile 未声明 ipsw 文件名")
+        return name
+
     def set_ipsw_input(self, kind, path):
-        self.t.setdefault("ipsw_inputs", {})[kind] = os.path.abspath(path)
+        firmware.use_ipsw(self._ipsw_name(kind), path)
 
     def ipsw_input(self, kind):
-        path = self.t.get("ipsw_inputs", {}).get(kind)
-        source = None
-        if not path:
-            name = self.t.get("source_profiles", {}).get(kind, {}).get("ipsw")
-            if not name:
-                log.die(f"{kind} profile 未声明 ipsw 文件名")
-            path = os.path.join(IPSW_DIR, name)
-            source = SOURCES.get(name)
-            if source and not os.path.exists(path) and not self.dry_run:
-                from . import ipsw_download      # 用到 fcntl，只看补丁清单的宿主不需要
-                if ipsw_download.confirmed(name, source["size"]):
-                    ipsw_download.fetch(path, **source)
-        if not os.path.isfile(path):
-            hint = "（自己放进去，或设 REFRACT_DOWNLOAD_IPSW=1 让它下载）" if source else ""
-            log.die(f"找不到 {kind} IPSW: {path}{hint}")
+        """整包 IPSW 的路径，核对过版本；没有就下载。"""
+        name = self._ipsw_name(kind)
+        path = firmware.whole_ipsw(name)
+        source = None if firmware.custom_ipsw(name) else SOURCES.get(name)
         expected = self.t.get("source_profiles", {}).get(kind, {})
         with zipfile.ZipFile(path) as archive:
             try:
@@ -225,6 +188,20 @@ class Context:
         if source and digest != source["sha256"]:
             log.warn(f"{path} 的 sha256 与官方文件不一致，可能没下完整：删掉它再运行会自动重新下载")
         return path
+
+    def ensure_ipsws(self):
+        """装系统时要整包读的 IPSW 都在：缺的现在就下（或报缺哪个）。系统镜像已经解出来、别处又不读整包的不用。"""
+        by_name = {}
+        for kind, p in self.t.get("source_profiles", {}).items():
+            if p.get("ipsw") and not p.get("parts"):
+                by_name.setdefault(p["ipsw"], []).append((kind, p))
+        cached = lambda p: p.get("rootfs_entry") and os.path.exists(
+            os.path.join(IPSW_DIR, "cache", os.path.basename(p["rootfs_entry"])))
+        for name, uses in by_name.items():
+            kinds = [kind for kind, _ in uses]
+            if firmware.custom_ipsw(name) or not os.path.exists(firmware.local_ipsw(name)) and (
+                    self.native in kinds or any(p.get("images") for _, p in uses) or not any(cached(p) for _, p in uses)):
+                self.ipsw_input(kinds[0])
 
     def _record_input_hash(self, name, path):
         if name in self._input_hashes:
@@ -305,8 +282,6 @@ class Context:
         return self.mount_rootfs(self.t["userland"])
 
     def mount_rootfs(self, kind):
-        # rootfs_alias：补丁里按角色名（如 n66）取 rootfs，实际换成同角色的别台机型（如 N61 取 4.7" 的 n71）
-        kind = self.t.get("rootfs_alias", {}).get(kind, kind)
         with self._mount_lock:
             return self._mount_rootfs(kind)
 

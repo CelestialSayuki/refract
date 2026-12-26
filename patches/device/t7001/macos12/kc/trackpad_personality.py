@@ -12,7 +12,7 @@ iOS 的 "Magic Trackpad 2 (USB) - AppleMultitouchTrackpadHIDEventDriver" 带的 
 import re
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 PERSONALITY = b"<key>Magic Trackpad 2 (USB) - AppleMultitouchTrackpadHIDEventDriver</key>"
 PLUGIN = (b"<string>AppleMultitouchSPI.kext/PlugIns/MultitouchHID.plugin</string>",

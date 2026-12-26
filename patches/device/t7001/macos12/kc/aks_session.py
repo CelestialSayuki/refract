@@ -18,7 +18,7 @@ sepOS 接受（kb_load/kb_unlock 均 success）。coreauthd（用户 agent）验
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITES = (
     (0xfffffff0065f61a4, 0xB9402508, 0xB9400108),   # ldr w8, [x8, #0x24]（asid）-> ldr w8, [x8]（auid）

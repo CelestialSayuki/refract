@@ -14,7 +14,7 @@ Java、V8 等）会建多个 JIT 区域，于是起不来：osu!lazer 报 "Faile
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 NOP = 0xD503201F
 SITES = (

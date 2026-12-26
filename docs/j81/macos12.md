@@ -88,7 +88,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 
 ## Wi-Fi 与蓝牙
 
-- **apple80211 ioctl 权限**（`kc.wlan_ioctl_open`）：按 macOS 的分工，读（`SIOCGA80211`）任何进程都能发，CoreWLAN、菜单栏、设置助理照常列网卡和读状态；写（`SIOCSA80211`：开关电源、关联/断开、信道、国家码、功率、建 AWDL/P2P 接口）要 root 或 iOS 的 `com.apple.wlan.authentication`。macOS 12 的关联、扫描都由 root 的 airportd 代发，普通应用经 XPC 找它。上机核对：普通用户跑 `/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport -I` 能出信息；普通用户跑 `airport -z`（断开）失败、`sudo airport -z` 成功；菜单栏能扫到并连上网络。
+- **apple80211 ioctl 权限**（`kc.wlan`）：按 macOS 的分工，读（`SIOCGA80211`）任何进程都能发，CoreWLAN、菜单栏、设置助理照常列网卡和读状态；写（`SIOCSA80211`：开关电源、关联/断开、信道、国家码、功率、建 AWDL/P2P 接口）要 root 或 iOS 的 `com.apple.wlan.authentication`。macOS 12 的关联、扫描都由 root 的 airportd 代发，普通应用经 XPC 找它。上机核对：普通用户跑 `/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport -I` 能出信息；普通用户跑 `airport -z`（断开）失败、`sudo airport -z` 成功；菜单栏能扫到并连上网络。
 - **MAC 地址不随机**：macOS 12 没有"私有 Wi-Fi 地址"；iOS 驱动的扫描地址随机化由 iOS 的 wifid 下发，这里没有 wifid，探测和关联都用网卡的真实 MAC（未上机抓包确认）。
 - **国家码**：iOS 由 wifid 按定位/基带设驱动的国家码，这里没有 wifid，驱动停在自己的默认区域，部分信道可能只能被动扫描或不可用。目前没有改动。
 - **NVRAM**：common 分区只有 2032 字节，睡眠时 SEP 的 ART（`com.apple.System.sep.art`）也存在里面；被 Mac 变量写满后，睡眠时 AppleSEPManager panic（`capturing sleep ART`）。内核钩子 `hk_nvram_perm`（`hooks.S` 的 `.Lnvram_mac_vars`）只拦用户态对下面这些变量的**写**（按 KernelOnly 处理），内核自己不受限；**读和删**放行给 root（以及带 `com.apple.private.iokit.nvram-read-access` / `nvram-write-access` 的进程）：普通用户的 `nvram -p` 看不到它们，`sudo nvram -p` 看得到，`sudo nvram -d <名>` 能删。`*` 结尾的按前缀匹配。
@@ -115,7 +115,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 
     写依旧被拦，删掉后不会再长回来。`sudo nvram -c`（清空全部）也会清掉它们，但会连 `boot-args`、`auto-boot` 等一起清，不建议。列表里名字带 `40A0DDD2-77F8-4392-B4A3-1E7304206516:` 前缀的是系统 GUID 下的变量，删时要带上前缀；系统 GUID 下内核另有名单/entitlement 限制，root 也可能删不掉（与这个钩子无关）。
     操作码核对（21G115 宿主内核）：`verifyPermission` 第一个参数 1 读、2 写、3 删、4 Obliterate、5 Reset，钩子只把 2（和未知的 0）判成 KernelOnly。
-  - 名单外的 Mac 变量仍能写进来。核对占用：
+  - 名单外的 Mac 变量仍能写进来；内核另给睡眠 ART 预留 384 字节，会占到预留的写入返回 no space（`nvram_reserve.c`，未上机）。核对占用：
 
     ```sh
     sudo nvram -p                                              # 全部变量（名单里的变量普通用户看不到，要 sudo）
@@ -178,6 +178,15 @@ mdfind -name Safari | head -3     # App 仍能搜到
 
 上面各节的开关（`ssh_usb_only`：SSH 只听回环、要插 USB，默认关，Wi-Fi 也能用密钥连；`trim_*`、`disable_background_gpu_analysis`、`visual_defaults`、`reduce_transparency`、`ios_thermalmonitord`、`brightness_floor`、`auto_brightness`、`hardware_buttons`、`window_button_targets`、`speaker_protection`）的默认值写在 `ports/j81.py` 或补丁里；每个系统的记录还可以单独覆盖（`volumes.json` 里系统的 `config.settings`），构建、patch-rootfs 时合到目标清单上（`core/target.apply_settings`）。能改哪些键由补丁声明（各补丁叶子的 `settings`，`core/patch.declared_settings`），拼错或类型不对（开关只认 true/false）直接报错。
 
+另有一个各机型各系统通用的启动链开关 `refract_boot_logo`（默认 true，启动中显示 `core/boot_art/` 里的全屏 Refract 图，macOS 用横版；false 换回苹果原标），改后直接 `boot` 即可，不用重跑 patch-rootfs；尚未上机验证。
+
+内核里可以单独关的改动也是启动链开关，默认都开，改后直接 `boot`（会重建内核）：
+
+| 开关 | 补丁 |
+|---|---|
+| `kernel_mac_identity` | `agx_core_count`、`hw_model_identifier`、`kext_collection_type`、`nand_internal_icon` |
+| `kernel_more_swap` | `swap_files`、`swap_first` |
+
 ```sh
 .venv/bin/python refract.py --device j81 slots settings macos12-1            # 列出能改的开关：端口默认值 → 实际值，* 为覆盖
 .venv/bin/python refract.py --device j81 slots set macos12-1 --setting trim_software_update=true --setting ssh_usb_only=true
@@ -187,7 +196,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
 改了开关以后：
 
 - 还没装的系统：照常 install 即可。
-- 已装的系统：记录标上"待 patch-rootfs"（`settings_pending_rootfs`），启动包标为过期。设备上的文件要重跑 `sudo refract.py patch-rootfs --system <编号>`（只重跑声明了开关、且开关值变了的补丁：rootfs 补丁的断点里带着开关值）再 `build`（TrustCache 的指纹也带着开关值）才生效，**不用重装、不清数据**。
+- 已装的系统：记录标上"待 patch-rootfs"（`settings_pending_rootfs`），启动包标为过期。设备上的文件要重跑 `refract.py patch-rootfs --system <编号>`（只重跑声明了开关、且开关值变了的补丁：rootfs 补丁的断点里带着开关值）再 `build`（TrustCache 的指纹也带着开关值）才生效，**不用重装、不清数据**。
 - 只改记录不跑 patch-rootfs 就直接 `build`/`boot`：refract 会警告。启动包按新开关重建 TrustCache，系统卷上的文件却还是旧的：开关不生效，关掉的程序（如温控、按键代理）还在盘上却不在 TrustCache 里、起不来。所以一定先 patch-rootfs。
 - **蓝牙串口**：bluetoothd 的 launchd 项包了一层 `/bin/sh`，每次启动 bluetoothd 前先等 `/dev/uart.bluetooth` 出现、建软链接 `/dev/cu.BLTH`、把节点改成 root 独占（0600），再 exec bluetoothd；不再用单独的 `com.refract.bluetooth-uart` 守护进程。波特率仍是 115200，UART 睡眠仍关闭。上机核对：`ls -l /dev/uart.bluetooth /dev/cu.BLTH` 应为 `crw-------  1 root  wheel … /dev/uart.bluetooth` 和 `/dev/cu.BLTH -> /dev/uart.bluetooth`；`sudo launchctl kickstart -k system/com.apple.bluetoothd` 后蓝牙键盘仍能重连。
 
@@ -303,15 +312,12 @@ log show --last 10m --info --predicate 'senderImagePath CONTAINS "AudioDSP" AND 
   hidutil list --matching '{"PrimaryUsagePage":0xff00,"PrimaryUsage":5}'   # 温度传感器
   ```
   要关掉的症状：不热时也明显变慢、`CPU_Speed_Limit` 长期低于 100、亮度被压低拉不上去、thermalmonitord 反复崩溃重启；或者反过来，长时间高负载后机身烫手却从不降频（模型在 macOS 上没起作用）。
-- **关掉**：`ports/j81.py` 改成 `"ios_thermalmonitord": False`，或只改这个系统的记录：`refract.py slots set <编号> --setting ios_thermalmonitord=false`；然后 `sudo refract.py patch-rootfs --system <编号>`、`sudo refract.py build --system <编号>`（TrustCache 跟着变）再启动。设备上换回 macOS 原版的 thermalmonitord 与 launchd 配置，不用重装、不清数据。
-## Apple 的可下载资源
+- **关掉**：`ports/j81.py` 改成 `"ios_thermalmonitord": False`，或只改这个系统的记录：`refract.py slots set <编号> --setting ios_thermalmonitord=false`；然后 `refract.py patch-rootfs --system <编号>`、`refract.py build --system <编号>`（TrustCache 跟着变）再启动。设备上换回 macOS 原版的 thermalmonitord 与 launchd 配置，不用重装、不清数据。
+## Apple 的可下载资源与内部版标志
 
-桌面图片、字体、词典、语音等的目录由 `mobileassetd` 取。它把本系统当成 Apple 内部版本（csrctl 放开了 `APPLE_INTERNAL`），默认去内部服务器，列表一直为空。安装时在 `/Library/Preferences/com.apple.MobileAsset.plist` 里按类型写了公开地址（`firstboot.py` 的 `MOBILEASSET_TYPES`）。装在这个改动之前的系统，按类型补一条再重启服务即可：
+桌面图片、字体、词典、语音等的目录由 `mobileassetd` 取，它只看 `csr_check(APPLE_INTERNAL)`：放开这一位就去 `basejumper.apple.com` 取，列表一直为空。内核 csrctl 和 kext 桩现在报 `0xfef`（不含这一位），不再写 `MobileAssetServerURL-…`（未上机）。早先装的系统里那份 `/Library/Preferences/com.apple.MobileAsset.plist` 指向的就是公开地址，可留可删。
 
-```sh
-sudo defaults write /Library/Preferences/com.apple.MobileAsset MobileAssetServerURL-com.apple.MobileAsset.DesktopPicture https://mesu.apple.com/assets/macos/
-sudo launchctl kickstart -k system/com.apple.mobileassetd
-```
+同一位也让 `securityd`、`appstored`、`cloudconfigurationd` 等走内部版分支，一并恢复成普通系统。代价：`log config --mode private_data:on` 用不了；要看日志里的 `<private>`，装带 `com.apple.system.logging` / `Enable-Private-Data` 的描述文件（未试）。
 
 ## 亮度、环境光、夜览
 
@@ -419,8 +425,6 @@ amfi_get_out_of_my_way=1 cs_enforcement_disable=1 max_task_pmem=1024 IOUSBDevice
 - 默认值改了以后，没存自定义值的系统下次 `build` 自动用新值；存了的要自己用 `slots set --bootargs` 改（必需项不用写）。
 - 上机核对：`sysctl kern.bootargs`。
 
-SSH ramdisk（安装、删除系统时用）：生成镜像时 dropbear 换成包装脚本（`-E`，日志写 stderr 再丢进 `/dev/null`），`-v` 控制台不再每秒刷 `failed lookup … requestor = dropbear`；只有确认 dropbear 支持 `-E` 才换。代价是 dropbear 自己的报错也看不到：SSH 连不上要排查时，把 `state/j81/sshramdisk` 改名挪开，设 `REFRACT_RAMDISK_QUIET=0` 再引导一次 ramdisk（按原样重新生成，日志照旧走 syslog/控制台）。
-
 ## 首次启动后检查
 
 装完第一次进到桌面后按顺序过一遍，每项几分钟。命令在 iPad 的“终端”里跑，结果不对时看对应小节。
@@ -461,7 +465,7 @@ SSH ramdisk（安装、删除系统时用）：生成镜像时 dropbear 换成�
 - `kc.swap_files`：交换文件上限 5 → 32 个（每个 128 MB，640 MB → 4 GB），按需创建，不用不占空间。已上机。
 - `kc.swap_first`：内存紧张时先换出，压缩器到告警线或交换区用尽才叫醒 jetsam（照 macOS）；原来一判定“该换出”就杀进程，交换区用量还是 0。按可用页数触发的 jetsam 不动。已上机：测试程序约 110 MB/s 填内存，原来到 1050 MB 就被杀，现在是 2450 MB；超过约 2 GB 时系统服务仍会先于它被杀。
 - `kc.vm_max_address`：用户地址空间上限 63GB → 256GB（页表本身是 38-bit），`vm_map_exec` 保留表里的 GPU Carveout 384GB → 16GB；照 macOS 内核的同一张保留表和 `MACH_VM_MAX_ADDRESS` 站点改。另把建用户 map 时按内存取上限的那段改成直接取 256GB（macOS 同款）。已上机：开机正常，96GB+64GB 的大映射放得下，jsc 不需要 gigacage 补丁；nano zone 要固定高地址，38-bit 放不下，由 DSC 补丁 `nanozone` 默认不启用（等价 `MallocNanoZone=0`），不再预留也不再打印 abandoned。GPU 是否受影响待验证。
-- `kc.macos_lse_emul`（`patches/lib/lse_emul.S`）：A8X 没有的指令交给内核陷入模拟，包括 LSE、CAS、RCPC2、DIT、FJCVTZS（JSC 的 JIT 运行时生成；系统库里静态的也不改写，换成 FCVTZS 在 |x| ≥ 2³¹ 时饱和，JS 会算错），以及 JIT 运行时生成的 `RETAB`、`BLRAA`、`PAC*`、`AUT*`。JIT 页用户态可写时，内核把指令原地换成原生指令。
+- `kc.macos_lse_emul`（`patches/lib/kernel/lse_emul.S`）：A8X 没有的指令交给内核陷入模拟，包括 LSE、CAS、RCPC2、DIT、FJCVTZS（JSC 的 JIT 运行时生成；系统库里静态的也不改写，换成 FCVTZS 在 |x| ≥ 2³¹ 时饱和，JS 会算错），以及 JIT 运行时生成的 `RETAB`、`BLRAA`、`PAC*`、`AUT*`。JIT 页用户态可写时，内核把指令原地换成原生指令。
 - `kc.kext_collection_type`：已加载 kext 的集合种类报 `Primary`，kernelmanagerd 才会收这些条目。
 - `kc.nand_internal_icon`：内置磁盘取 `Internal.icns`。
 

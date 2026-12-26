@@ -1,22 +1,13 @@
-"""Build the N56 tree with the iOS 15 N66 filesystem nodes."""
-from pathlib import Path
-
+"""设备树底包：原机设备树 + iOS 15 N66 的文件系统节点。"""
 from core.patch import Patch
-from patches.device.t7000.impl.dt.dt_patch import patch_native
-from patches.device.t7000.impl.model import device_model
+from patches.shared.impl.dt.dt_patch import build_native
 
 
 class DeviceTree(Patch):
     id = "dt.base"
     layer = "dt"
     role = "base"
-    note = "N56/N66 15.8.8 设备树"
+    note = "原机/N66 iOS 15 设备树"
 
     def apply(self, ctx, art=None):
-        ctx.ensure_derived()
-        source = Path(ctx.derived_root)
-        output = Path(ctx.wk("DeviceTree.raw"))
-        patch_native(source / ctx.native / "DeviceTree.jsonc", source / "n66/DeviceTree.jsonc",
-                     Path(ctx.wk("DeviceTree.jsonc")), output, ctx.tool("devicetree-repack"),
-                     model=device_model(ctx))
-        return str(output)
+        return build_native(ctx)

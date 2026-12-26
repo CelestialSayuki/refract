@@ -11,7 +11,7 @@ arg2 由 2 改成 1，节点编号、名字不变，值取 hw.machine 那支。
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 OID_ARG2 = 0xfffffff0070e9528 + 32         # sysctl__hw_model 的 oid_arg2（HW_MODEL）
 OLD, NEW = 2, 1                            # HW_MODEL → HW_MACHINE
@@ -21,6 +21,8 @@ class HwModelIdentifier(Patch):
     id = "kc.hw_model_identifier"
     layer = "kc"
     feature = "macos"
+    settings = {"kernel_mac_identity": True}
+    switch = "kernel_mac_identity"
     requires = ("kc.j81_clean",)
     note = "hw.model 返回型号标识符 iPad5,3（Apple ID 设备列表按它显示机型）"
 

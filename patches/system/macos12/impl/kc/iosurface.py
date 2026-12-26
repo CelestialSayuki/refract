@@ -14,7 +14,7 @@
 import json
 from pathlib import Path
 
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 # (旧, 新, 应有的处数；None = 至少一处)。按字节特征改，必须是整个 C 字符串（前一字节是 NUL），
 # 不是的（链接器把短串尾部合并进长串，如 "XIOCoreSurfaceRoot"）报错，不改别的字符串。

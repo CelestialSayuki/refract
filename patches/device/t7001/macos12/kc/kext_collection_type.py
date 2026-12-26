@@ -10,7 +10,7 @@ KextManagerCreateURLForBundleIdentifier 查 com.apple.iokit.IOStorageFamily 报 
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 NAMES = 0xfffffff0070f6ed0                 # 集合种类名表，按 kc_type + 1 索引
 ENTRY = NAMES + 8                          # kc_type 0
@@ -21,6 +21,8 @@ class KextCollectionType(Patch):
     id = "kc.kext_collection_type"
     layer = "kc"
     feature = "macos"
+    settings = {"kernel_mac_identity": True}
+    switch = "kernel_mac_identity"
     requires = ("kc.j81_clean",)
     note = "已加载 kext 的集合种类报 Primary（kernelmanagerd 按 bundle id 查路径，磁盘图标要用）"
 

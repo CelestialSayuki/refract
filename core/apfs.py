@@ -182,11 +182,19 @@ class Apfs:
     def used_bytes(self, sb):
         return self.alloc_count(sb) * BS
 
+    def capacity(self, nx):
+        return struct.unpack_from("<Q", nx, 0x28)[0] * (struct.unpack_from("<I", nx, 0x24)[0] or BS)
+
+    def space(self):
+        """容器容量与大约剩余（字节）。"""
+        nx = self._latest_nxsb()
+        total = self.capacity(nx)
+        return {"total": total, "free": max(0, total - sum(self.used_bytes(sb) for _, _, sb in self.volumes(nx)))}
+
     def list(self):
         nx = self._latest_nxsb()
-        blk = struct.unpack_from("<I", nx, 0x24)[0] or BS       # nx_block_size
-        total = struct.unpack_from("<Q", nx, 0x28)[0] * blk     # nx_block_count × block_size
-        vols = self.volumes()
+        total = self.capacity(nx)
+        vols = self.volumes(nx)
         used_sum = sum(self.used_bytes(sb) for _, _, sb in vols)
         log.log(f"容器 disk0s1：容量 {human(total)}，各卷已用合计 {human(used_sum)}"
                 f"（APFS 空间共享，单卷无固定上限）")
@@ -292,7 +300,7 @@ class Apfs:
                 log.log(self.describe(idx, 0, fresh[idx]))
 
     def set_roles(self, targets, write=False, allow_duplicates=False):
-        """targets: {卷号: role}；write=False 仅 dry-run。写入前会卸载容器内所有卷。"""
+        """targets: {卷号: role}；write=False 只打印不写。写入前会卸载容器内所有卷。"""
         if write:
             # 容器里只要还有卷挂着（哪怕只读，如加载 SEP 时挂的 s1），写 /dev/rdisk0s1 就报 Resource busy。
             # 必须先卸载、再读卷超级块：卸载会提交事务，卷超级块写时复制到新的物理块；

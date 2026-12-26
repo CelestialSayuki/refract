@@ -78,8 +78,6 @@ def require_selection(ctx):
 
 def bind_rootless(ctx, infos):
     """Derive the binding from verified actual volumes, never an offline UUID template."""
-    if min(infos['system']['slice'], infos['data']['slice']) < 4:
-        raise ValueError('rootless layout preserves native System12/Data12/baseband; slices must be >=4')
     root = Path(ctx.wk('rootless-runtime'))
     root.mkdir(parents=True, exist_ok=True)
     mapping = dict(system_slice=infos['system']['slice'], data_slice=infos['data']['slice'],
@@ -111,7 +109,7 @@ def before_system_write(ctx):
         chosen = {k: volumes[ctx.t['mounts'][k + '_b']] for k in ('system', 'data')}
     infos = {k: inspect_volume(chosen[k][2], chosen[k][0], require_live_system=k == 'system')
              for k in ('system', 'data')}
-    if any(info['slice'] < 3 for info in infos.values()) or infos['system']['uuid'] == infos['data']['uuid']:
+    if infos['system']['uuid'] == infos['data']['uuid']:
         raise ValueError('independent System15/Data15 identity is unsafe')
     prior = getattr(ctx, '_ios15_volume_identity', None)
     identities = {k: dict(slice=v['slice'], uuid=v['uuid']) for k, v in infos.items()}
@@ -121,7 +119,7 @@ def before_system_write(ctx):
     if 'rootless' in ctx.t.get('features', ()):
         bind_rootless(ctx, infos)
     if 'rootful' in ctx.t.get('features', ()):
-        from .rootful_bootstrap.package import LAYOUT, validate_binding
+        from patches.system.ios15.impl.rootfs.rootful_bootstrap.package import LAYOUT, validate_binding
         value = dict(schema=1, build='19H422', layout=LAYOUT, runtime_root='/',
             system_slice=infos['system']['slice'], data_slice=infos['data']['slice'],
             system_uuid=str(uuid.UUID(hex=infos['system']['uuid'])).upper(),

@@ -9,7 +9,7 @@ iPad 的 IONANDBlockDevice 不带 Protocol Characteristics（iOS 不显示磁盘
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITE = 0xfffffff005b11658                  # add x23, x23, #0xd10（"External.icns"，同页的 adrp 在前一条）
 OLD, NEW = 0x913442F7, 0x9135BAF7          # → add x23, x23, #0xd6e（"Internal.icns"）
@@ -19,6 +19,8 @@ class NandInternalIcon(Patch):
     id = "kc.nand_internal_icon"
     layer = "kc"
     feature = "macos"
+    settings = {"kernel_mac_identity": True}
+    switch = "kernel_mac_identity"
     requires = ("kc.j81_clean",)
     note = "板载 NAND 的磁盘图标用内置盘（没有 Protocol Characteristics 时按 Internal）"
 

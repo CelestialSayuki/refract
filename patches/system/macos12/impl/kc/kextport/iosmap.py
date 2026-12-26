@@ -9,6 +9,7 @@ import difflib
 import struct
 from collections import defaultdict
 
+from patches.lib.epitaxy import isa
 from patches.system.macos12.impl.kc.kextport import abi
 
 
@@ -104,7 +105,7 @@ class IOSMap:
             for i in range(0, len(raw) - 3, 4):
                 w = struct.unpack_from("<I", raw, i)[0]
                 pc = seg["vm"] + i
-                if w & 0xfc000000 != 0x94000000 or pc + ((((w & 0x3ffffff) ^ 0x2000000) - 0x2000000) << 2) not in stubs:
+                if w & 0xfc000000 != 0x94000000 or isa.branch_target(w, pc) not in stubs:
                     continue
                 for j in range(i - 4, max(-4, i - 64), -4):         # add x0, xN, #lo ← adrp xN
                     a = struct.unpack_from("<I", raw, j)[0]
@@ -113,8 +114,7 @@ class IOSMap:
                         for q in range(j - 4, max(-4, j - 64), -4):
                             b = struct.unpack_from("<I", raw, q)[0]
                             if b & 0x9f00001f == 0x90000000 | rn:
-                                from patches.system.macos12.impl.kc.kextport.fileset import adrp_target
-                                mconf = adrp_target(seg["vm"] + q, b) + lo
+                                mconf = isa.adr_target(b, seg["vm"] + q) + lo
                                 break
                         break
         iconf = []
@@ -144,7 +144,7 @@ class IOSMap:
         for i in range(0, len(raw), 4):
             w = struct.unpack_from("<I", raw, i)[0]
             if w & 0xfc000000 == 0x94000000:
-                t = f + i + ((((w & 0x3ffffff) ^ 0x2000000) - 0x2000000) << 2)
+                t = isa.branch_target(w, f + i)
                 out.append(stubs.get(t, t))
         return out
 

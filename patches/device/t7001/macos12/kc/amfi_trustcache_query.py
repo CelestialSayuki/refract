@@ -11,7 +11,7 @@ macOS 的 Security 对 `anchor apple` 求值先走这条查询，改写层产出
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITE = 0xfffffff005ba8b38
 OLD, NEW = 0x36000AE0, 0xD503201F            # tbz w0, #0, deny → nop

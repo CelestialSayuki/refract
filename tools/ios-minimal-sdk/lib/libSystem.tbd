@@ -21,6 +21,7 @@ exports:
       _memcpy, _memset, _memmove, _memcmp,
       _malloc, _calloc, _realloc, _free,
       _getpid, _getuid, _getgid, _geteuid, _getegid,
+      _setuid, _setenv, _kill, _proc_listallpids, _proc_name,
       _sysctl, _sysctlbyname,
       _mach_host_self, _mach_task_self, _host_get_special_port,
       _task_for_pid, _task_info, _mach_error_string,

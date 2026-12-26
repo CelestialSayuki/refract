@@ -5,7 +5,7 @@ from pathlib import Path
 from core.patch import Patch
 from core.tools import run
 from patches.lib.devicetree import load_jsonc, find_node_by_path
-from patches.device.t7000.impl.dt.a8_platform import configure
+from patches.shared.impl.dt.a8_platform import configure
 
 
 class Platform(Patch):
@@ -17,8 +17,7 @@ class Platform(Patch):
     def apply(self, ctx, art):
         source = Path(ctx.wk("DeviceTree.jsonc"))
         tree = load_jsonc(source)
-        ctx.patch_reports[self.id] = configure(tree, ctx.t["device"],
-                                              watch="watch" in ctx.t["features"])
+        ctx.patch_reports[self.id] = configure(tree, ctx.t["device"])
         present = find_node_by_path(tree["device-tree"], ["arm-io", "sep", "iop-sep-nub", "xART"]) is not None
         if present:
             raise ValueError("N56/A8 DeviceTree must not inherit N66/A9 xART hardware capability")

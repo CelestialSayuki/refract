@@ -55,7 +55,7 @@ class Finish(Patch):
         session.sh("/usr/sbin/chown -R 0:0 /mnt6/System/Volumes/iSCPreboot && "
                    f"chmod 644 {ISC_CURRENT}/sep-firmware.img4 {ISC_CURRENT}/apticket.der")
 
-        from patches.device.t7001.macos12.impl.rootfs.ipados import DISPLAY_PREVIEW
+        from patches.device.t7001.macos12.rootfs.ipados import DISPLAY_PREVIEW
         colors = re.search(rb'"device-colors" = <([0-9a-f]{14})',
                            session.sh("/usr/sbin/ioreg -p IODeviceTree -n product -r -d1", check=False))
         if colors:

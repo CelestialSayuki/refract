@@ -9,11 +9,15 @@ from unittest import mock
 
 os.environ["REFRACT_DEVICE"] = "n56"   # 用例按 N56 的版本、分区与白名单写；core 模块导入时就绑定设备，必须在导入前固定，不跟 state/device 走
 
-from core import log, slots_cli, slots_device
+from core import log, slots_cli, slots_device, volume_identify
 from core.ramdisk import Ramdisk
 from core.slots import VERSION_BY_BUILD
 
 PREFIX = slots_device.MOUNT + "/"
+
+
+def identify(rd, slice_no, encrypted):
+    return volume_identify.probe(rd, slice_no, name="", role=0, encrypted=encrypted, deep=True).to_dict()
 
 
 class ProxyCleanupTests(unittest.TestCase):
@@ -128,40 +132,40 @@ class IdentifyTests(unittest.TestCase):
 
     def test_system_volume_identified_by_version_plist(self):
         rd = FakeRamdisk({4: self.sys_root})
-        info = slots_device.identify_slice(None, rd, 4, encrypted=False)
+        info = identify(rd, 4, encrypted=False)
         self.assertEqual(info["kind"], "System")
         self.assertEqual(info["build"], "17H35")
         self.assertEqual(info["version"], VERSION_BY_BUILD["17H35"])
 
     def test_data_volume_identified_by_marker(self):
         rd = FakeRamdisk({5: self.data_root}, encrypted_slices=())
-        info = slots_device.identify_slice(None, rd, 5, encrypted=False)
+        info = identify(rd, 5, encrypted=False)
         self.assertEqual(info["kind"], "Data")
         self.assertEqual(info["marker"], "13")
         make_root(self.data_root, {".refract-slot": b"13-1\n"})
-        info = slots_device.identify_slice(None, rd, 5, encrypted=False)
+        info = identify(rd, 5, encrypted=False)
         self.assertEqual(info["kind"], "Data")
         self.assertEqual(info["marker"], "13-1")
 
     def test_blank_plain_volume_is_unknown(self):
         rd = FakeRamdisk({6: self.blank_root})
-        info = slots_device.identify_slice(None, rd, 6, encrypted=False)
+        info = identify(rd, 6, encrypted=False)
         self.assertIsNone(info["kind"])
 
     def test_encrypted_volume_that_unlocks_is_read(self):
         rd = FakeRamdisk({5: self.data_root}, encrypted_slices=(5,), unlockable=(5,))
-        info = slots_device.identify_slice(None, rd, 5, encrypted=True)
+        info = identify(rd, 5, encrypted=True)
         self.assertEqual(info["kind"], "Data")
 
     def test_encrypted_volume_that_cannot_unlock_is_unknown_not_guessed(self):
         rd = FakeRamdisk({5: self.data_root}, encrypted_slices=(5,), unlockable=())
-        info = slots_device.identify_slice(None, rd, 5, encrypted=True)
+        info = identify(rd, 5, encrypted=True)
         self.assertIsNone(info["kind"])
         self.assertTrue(info["encrypted"])
 
     def test_mounts_are_released_after_identify(self):
         rd = FakeRamdisk({4: self.sys_root})
-        slots_device.identify_slice(None, rd, 4, encrypted=False)
+        identify(rd, 4, encrypted=False)
         self.assertEqual(rd.mounts, {})
 
 
@@ -311,10 +315,10 @@ class MarkerTests(unittest.TestCase):
     def test_marker_is_the_system_id(self):
         sent = []
         ssh = SimpleNamespace(sh=lambda cmd, **kw: sent.append(cmd))
-        slots_device.write_data_marker(ssh, "13-1")
-        self.assertEqual(sent, ["echo 13-1 > /mnt7/.refract-slot && sync"])
+        slots_device.write_data_marker(ssh, "13")
+        self.assertEqual(sent, ["rm -f /mnt7/.refract-slot; echo 13 > /mnt7/.refract-slot && sync"])
         with self.assertRaises(ValueError):
-            slots_device.write_data_marker(ssh, "13")
+            slots_device.write_data_marker(ssh, "x13")
         with self.assertRaises(ValueError):
             slots_device.write_data_marker(ssh, "13; rm -rf /")
 

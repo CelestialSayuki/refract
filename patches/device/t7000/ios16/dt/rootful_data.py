@@ -1,7 +1,7 @@
 """rootful：System16 条目改读写挂载（与 15 相同；KPF 负责根卷 RW 重挂载）。"""
 from core.patch import Patch
-from patches.device.t7000.impl.dt.rootful_data import configure
-from patches.device.t7000.ios16.dt._common import edit
+from patches.shared.impl.dt.rootful_data import configure
+from patches.device.t7000.ios16.impl.dt.common import edit
 
 
 class RootfulData(Patch):

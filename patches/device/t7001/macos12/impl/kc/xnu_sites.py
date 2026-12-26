@@ -43,6 +43,8 @@ SITES = {
     "adbe_setmode": dict(site=0xfffffff006cb425c, words=(0xa9bd57f6,), replay=True),
     # verifyPermission 查 NVRAM 变量权限落到默认项：adrp/add x8=&默认项（hooks.S hk_nvram_perm）
     "nvram_perm": dict(site=0xfffffff007733c90, words=(0xb0ffce88, 0x912e0108), replay=False),
+    # IONVRAMCHRPHandler 写变量时 common 分区的容量比较：ldr w9, [x19, #0x38]（hooks.S hk_nvram_reserve）
+    "nvram_reserve": dict(site=0xfffffff007736fd8, words=(0xb9403a69,), replay=False),
     "kobj": dict(site=0xfffffff0077b1c60, words=(0xd100c3ff,), replay=True),
     # exec_handle_sugid 的 handle_mac_transition 入口：mov w23, #leave_sugid_clear
     "sugid_uid": dict(site=0xfffffff0075703c0, words=(0x52800017,), replay=True),   # VSUID 且 euid 不同 / 不在 VSGID 组
@@ -86,13 +88,8 @@ DIGITAL_TIMING_ID = 1
 
 DEFINES = {
     # bootstate.c：开机清"远程启动"标记，让 panic 后原厂链按 Local 提取日志。0x20e029000 bit6=LLB 已锁存、
-    # bit5=Remote（iBSS 0x18038e1d4 在 GPIO 0xd03 的 (cfg&0x6e)==2 时置位，只置不清；iBoot 0x870012500 读它）；
-    # 0x20e029054 bit0 内核 panic 标志；GPIO 0xd03 = 107 号，配置寄存器 0x20e300000 + 107*4，运行时 0x70202
-    # （PCIe 驱动按 function-debug_gpio 配置，开机/唤醒都会重设，只读观察用）（DT：wdt function-panic_notify / apcie function-debug_gpio，
-    # 内核只有 -panic_notify 才用）。
+    # bit5=Remote（iBSS 0x18038e1d4 在 GPIO 0xd03 的 (cfg&0x6e)==2 时置位，只置不清；iBoot 0x870012500 读它）。
     "BOOTSTATE_SCRATCH_PA": "0x20e029000ull",
-    "BOOTSTATE_FLAG_PA": "0x20e029054ull",
-    "BOOTSTATE_GPIO_PA": "0x20e3001acull",
     "BOOTSTATE_SCRATCH_CLEAR": "0x20u",
     "ADBE_COLOR_ID": str(DIGITAL_COLOR_ID),
     "ADBE_TIMING_ID": str(DIGITAL_TIMING_ID),
@@ -123,6 +120,7 @@ DEFINES = {
 SYMBOLS = {
     "nvram_perm_default": 0xfffffff007104b80,       # IONVRAM 权限表末尾的默认项（FullAccess）
     "nvram_perm_kernel_only": 0xfffffff007104b50,   # 权限表 com.apple.System.sep.art 项（KernelOnly）
+    "nvram_entry_size": 0xfffffff0077373d0,         # IONVRAMCHRPHandler 计算/写出 "名=值" 条目
     "agx_shared_user_client_vtable": AGX_SHARED_VTABLE,  # iogpu_compat.c refract_iogpu_client_gone 比对用
     "audit_default_se": 0xfffffff0077d48a0,
     "kauth_cred_update": 0xfffffff00755490c,

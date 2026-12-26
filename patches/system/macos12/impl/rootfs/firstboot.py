@@ -143,27 +143,6 @@ SSHD_PLIST = ('<?xml version="1.0" encoding="UTF-8"?>\n'
               '</dict></plist>\n')
 
 
-# 可下载资源（桌面图片、字体、词典、语音、时区、证书补充……）的目录地址。mobileassetd 在 csr_check 报告 APPLE_INTERNAL 时把系统
-# 当成 Apple 内部版本，去 basejumper.apple.com 取目录，外网解析不到，列表一直是空的；本项目的 csrctl 正好放开了这一位
-# （kc/xnu/csr.c，看日志要用）。按类型写上公开地址即可，它优先于内部地址。
-# 列表：mobileassetd（21G115）里出现的和常见的类型，逐个请求过 mesu.apple.com/assets/macos，2026-12-23 有应答的都在这里；
-# 其余类型公开服务器返回 403（走别的接口或已停用）。KextDenyList 有应答但不取：移植进来的 kext 不需要再过一道黑名单。
-MOBILEASSET_URL = "https://mesu.apple.com/assets/macos/"
-MOBILEASSET_TYPES = """
-CoreSuggestions DesktopPicture DictionaryServices.dictionaryOSX EmbeddedSpeech Font3 Font4 Font5 Font6
-Font7 GeoPolygonDataAssets LinguisticData MacinTalkVoiceAssets MediaSupport PKITrustSupplementals
-ProactiveEventTrackerAssets RawCamera.Camera SpeechTranslationAssets TTSAXResourceModelAssets
-TimeZoneUpdate VoiceServices.CombinedVocalizerVoices VoiceServices.CustomVoice
-VoiceServices.GryphonVoice VoiceServices.VoiceResources VoiceServicesVocalizerVoice
-VoiceTriggerAssetsMac
-""".split()
-MOBILEASSET_PLIST = "/mnt6/Library/Preferences/com.apple.MobileAsset.plist"
-
-
-def mobileasset_preferences():
-    return plistlib.dumps({f"MobileAssetServerURL-com.apple.MobileAsset.{t}": MOBILEASSET_URL for t in MOBILEASSET_TYPES})
-
-
 def ssh_key():
     """state/<设备>/macos-ssh/id_ed25519：登录 macOS root 用。"""
     directory = os.path.join(target.state_dir(), "macos-ssh")
@@ -190,7 +169,11 @@ def prepare(ctx, hardware):
     # 收尾时 rootfs.macos_data 连同下面写的文件一起搬进 Data。必须在下面 mkdir 之前，目录才拿到模板权限。
     # ramdisk 写不了 SIP 属性（com.apple.rootless 扩展属性、restricted 目录上的 chmod），cp 会报错返回非零；
     # 这些按 rootless.conf 由开机任务 rootless-init 补上
-    session.sh("cp -Rpn /mnt6/System/Library/Templates/Data/. /mnt6/ 2>/dev/null; true")
+    if ctx.keep_data:                            # 沿用原来的 Data：只要目录（带权限），模板里的文件不能盖掉用户改过的
+        session.sh("cd /mnt6/System/Library/Templates/Data && find . -type d | /usr/bin/tar -cpf - --no-recursion -T - | "
+                   "/usr/bin/tar --numeric-owner -xpf - -C /mnt6 2>/dev/null; true")
+    else:
+        session.sh("cp -Rpn /mnt6/System/Library/Templates/Data/. /mnt6/ 2>/dev/null; true")
     # ramdisk 的 umask 是 0：不显式设 umask，mkdir/cat 建出的是 0777 目录、0666 文件。下面凡是 root 会执行
     # 或信任的内容（launchd 的 disabled.plist、LaunchDaemons、sshd.sh、主机密钥）都显式 umask 022 并逐个设
     # 属主 root:wheel 与权限（目录 755、脚本 755、plist 644、私钥 600），已存在的目录也一并改回。
@@ -208,9 +191,6 @@ def prepare(ctx, hardware):
                data=hardware_volume(hardware).encode())
     session.sh(f"cat > {SWAP_PLIST} && /usr/sbin/chown 0:0 {SWAP_PLIST} && chmod 644 {SWAP_PLIST}",
                data=SWAP_PREFIX.encode())
-    # /Library/Preferences 由上面的模板铺好（权限也来自模板）
-    session.sh(f"umask 022; cat > {MOBILEASSET_PLIST} && /usr/sbin/chown 0:0 {MOBILEASSET_PLIST} && "
-               f"chmod 644 {MOBILEASSET_PLIST}", data=mobileasset_preferences())
     session.deploy_path(ssh_key() + ".pub", "/mnt6/private/var/root/.ssh/authorized_keys")
     etc = "/mnt6" + SSH_ETC
     # /usr/local 是 firmlink，macos_data 收尾时连同权限搬进 Data：链上每一级都要是 root:wheel 755，

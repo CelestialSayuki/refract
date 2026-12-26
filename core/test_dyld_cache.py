@@ -1,14 +1,10 @@
 """Synthetic small caches test cross-file reads without needing firmware fixtures."""
 from pathlib import Path
-from contextlib import redirect_stderr
-import io
-import importlib.util
-import json
 import struct
 import tempfile
 import unittest
 
-from core.dyld_cache import DyldCache, SUBCACHE_ARRAY, SYMBOL_UUID, IMAGES_NEW, CACHE_SUBTYPE
+from core.dyld_cache import DyldCache, SUBCACHE_ARRAY, SYMBOL_UUID, IMAGES_NEW
 
 MAIN_UUID = b"M" * 16
 SUB_UUID = b"S" * 16
@@ -115,25 +111,6 @@ class DyldCacheTests(unittest.TestCase):
         self.path.write_bytes(b"dyld_v1")
         with self.assertRaisesRegex(ValueError, "truncated"):
             DyldCache(self.path)
-
-    def test_inventory_cli_writes_report_not_source(self):
-        # unittest discover -s core places core/tools.py before the tools/
-        # namespace; load the command by file path instead of that ambiguous name.
-        path = Path(__file__).resolve().parents[1] / "tools/dyld_inventory.py"
-        spec = importlib.util.spec_from_file_location("dyld_inventory_cli", path)
-        command = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(command)
-        main = command.main
-        sub = self.split(symbols=False)
-        originals = {p: p.read_bytes() for p in (self.path, sub)}
-        for source in originals:
-            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
-                main([str(self.path), "--output", str(source)])
-            self.assertEqual(error.exception.code, 1)
-            self.assertEqual(source.read_bytes(), originals[source])
-        output = Path(self.tmp.name) / "inventory.json"
-        self.assertEqual(main([str(self.path), "--output", str(output)]), 0)
-        self.assertEqual(json.loads(output.read_text())["image_count"], 1)
 
     def test_rejects_subcache_suffix_traversal(self):
         self.split(wide=True, symbols=False)

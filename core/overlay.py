@@ -18,7 +18,7 @@ def parse_source(value):
     kind = parts[0]
     if kind == "device_s1" and len(parts) == 2:
         return kind, None, parts[1]
-    if kind == "ipsw" and len(parts) == 3 and parts[1] in ("n66", "j96"):
+    if kind == "ipsw" and len(parts) == 3 and parts[1] in ("n66", "j96", "j72"):
         return kind, parts[1], parts[2]
     if kind == "derive" and len(parts) == 2:
         return kind, parts[1], None
@@ -84,7 +84,6 @@ class SourceOverlay(Patch):
         for item in self.items_for(ctx):
             kind, profile, path = parse_source(item.source)
             dest = self.mount + "/" + item.dest
-            log.log(f"  {item.op}: {item.source} → /{item.dest}")
             if item.op == "delete":
                 ssh.sh(f'rm -rf "{dest}"')
                 ssh.sh(f'test ! -e "{dest}"')
@@ -117,14 +116,16 @@ class SourceOverlay(Patch):
                     exists = ssh.sh(f'test -e "{dest}" && echo yes || true').strip()
                     if exists:
                         continue
-                ssh.deploy_path(source, dest)
+                # 快照文件在电脑上归当前用户，属主不能照搬；白名单里的都是系统文件，统一 root:wheel
+                owner = {"uid": 0, "gid": 0} if kind == "donor" else {}
+                ssh.deploy_path(source, dest, **owner)
                 source_stat = os.stat(source)
             if item.mode is not None or kind in ("ipsw", "derive", "patch", "donor"):
                 mode = item.mode if item.mode is not None else source_stat.st_mode & 0o777
                 ssh.sh(f'chmod {mode:o} "{dest}"')
             if item.uid is not None or item.gid is not None or kind in ("ipsw", "derive", "patch", "donor"):
-                uid = source_stat.st_uid if item.uid is None else item.uid
-                gid = source_stat.st_gid if item.gid is None else item.gid
+                uid = item.uid if item.uid is not None else 0 if kind == "donor" else source_stat.st_uid
+                gid = item.gid if item.gid is not None else 0 if kind == "donor" else source_stat.st_gid
                 ssh.sh(f'/usr/sbin/chown {uid}:{gid} "{dest}"')
             self._check_remote(ssh, item, dest)
         ssh.sync()

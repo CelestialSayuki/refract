@@ -13,18 +13,18 @@ import tarfile
 from types import SimpleNamespace
 from core.patch import select
 
-from patches.lib.palera1n_upstream import artifacts as a
-from patches.lib import ssh_access
-from .assets import package_assets
-from . import binding as b
-from patches.lib.palera1n_upstream import macho
+from patches.lib.jailbreak import ssh_access
+from patches.lib.jailbreak.palera1n_upstream import artifacts as a
+from patches.system.ios15.impl.rootfs.rootless_bootstrap.assets import package_assets
+from patches.system.ios15.impl.rootfs.rootless_bootstrap import binding as b
+from patches.lib.jailbreak.palera1n_upstream import macho
 
 PATCH_ID = 'rootfs.rootless_bootstrap'
 LABEL = 'com.refract.ios15.rootless-bootstrap'
 DAEMON = '/System/Library/LaunchDaemons/' + LABEL + '.plist'
 BASE = '/.refract-bootstrap/rootless'
 HERE = Path(__file__).resolve().parent
-COMPOSER = 'patches.system.ios15.impl.rootfs.launchd_cache'
+COMPOSER = 'patches.system.ios15.rootfs.launchd_cache'
 DATA_MOUNT_POLICY = dict(nodev_required=True)
 STAGE_EXECUTABLES = ('tar', 'mkdir', 'rm', 'mv', 'ln', 'readlink')
 STAGE_LIBRARIES = ('libiosexec.1.dylib', 'libintl.8.dylib')
@@ -51,6 +51,7 @@ def fingerprint():
         for p in sorted(base.rglob('*')):
             if p.is_file() and p.suffix in ('.py', '.json', '.sh') and '__pycache__' not in p.parts:
                 digest.update(str(p.relative_to(base)).encode()); digest.update(p.read_bytes())
+    digest.update((a.REPO / 'tools/rootless-runtime/runtime.c').read_bytes())      # 改了它也要另出一份包
     return digest.hexdigest()
 
 
@@ -138,7 +139,7 @@ def runtime_dependency(ctx):
     if inputs != dict(paths=[report['path']], detached=[], cache_plans=[]):
         raise ValueError('main runtime helper signing-input contract changed')
     if report['sha256'] != a.sha(report['path']): raise ValueError('main runtime helper changed')
-    from patches.lib.palera1n_upstream.macho import inspect
+    from patches.lib.jailbreak.palera1n_upstream.macho import inspect
     _, facts = inspect(Path(report['path']).read_bytes())
     if facts['cdhash'] != report['cdhash'] or facts['hash_type'] != report['hash_type']:
         raise ValueError('main runtime helper embedded signature/type mismatch')
@@ -177,7 +178,7 @@ def _stage_tools(root, records):
         shutil.copyfile(source['path'], destination)
         if '/var/jb/usr/lib' in source.get('rpaths', []):
             subprocess.run(['xcrun', 'install_name_tool', '-rpath', '/var/jb/usr/lib',
-                            '@loader_path', str(destination)], check=True)
+                            '@loader_path', str(destination)], check=True, capture_output=True)
         subprocess.run(['codesign', '-s', '-', '-f', '--timestamp=none', '--identifier',
                         'com.refract.ios15.rootless-stage.' + name.replace('.', '-'),
                         str(destination)], check=True, capture_output=True)
@@ -201,7 +202,7 @@ def validate(package, ctx):
             raise ValueError('rootless artifact changed since preparation: ' + str(p))
     # Validation of a completed package must not call prepare(), which can
     # compile/reseal the runtime helper and silently change its TC identity.
-    from ..signed_artifacts import validate_helper
+    from patches.system.ios15.impl.rootfs.signed_artifacts import validate_helper
     runtime = validate_helper(package['runtime_helper'])
     if runtime['sha256'] != package['runtime_helper']['sha256']:
         raise ValueError('runtime helper changed since bootstrap packaging')
@@ -319,7 +320,7 @@ def launchd_transform(ctx, composed_dict):
 
 def _registered(ctx, package):
     """TC 离线可算（不依赖设备上的 rootfs 产物）：没登记就现场构建，与 companion / launchd_cache 相同。"""
-    from ..tc_registry import require_registered
+    from patches.system.ios15.impl.rootfs.tc_registry import require_registered
     require_registered(ctx, {})
     tc = ctx.patch_reports.get('rootfs.trustcache', {})
     if not ctx.t.get('full_trustcache') or not ctx.t.get('trustcache_builder'):

@@ -4,9 +4,9 @@ from pathlib import Path
 import plistlib
 import subprocess
 
-from patches.lib.palera1n_upstream import artifacts as a
+from patches.lib.jailbreak.palera1n_upstream import artifacts as a
 
-# 两种登录方式，由开关 ssh_usb_only 决定（patches/lib/ssh_access.py）；包里两套都带，开机时 setup-ssh.sh 按
+# 两种登录方式，由开关 ssh_usb_only 决定（patches/lib/jailbreak/ssh_access.py）；包里两套都带，开机时 setup-ssh.sh 按
 # 系统卷上的 MODE_FILE 选一种：
 # - wifi（默认）：上游 com.openssh.sshd，22 端口听所有网卡，密钥或 root/alpine；
 # - usb：refract 自己的 sshd 任务只听 127.0.0.1:44、只认密钥，root 口令随机且不保存，上游任务停用。

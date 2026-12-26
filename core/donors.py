@@ -26,10 +26,11 @@ class DonorError(RuntimeError):
     pass
 
 
-def whitelist():
-    """当前设备的 donor 白名单（各版本并集）。"""
-    module = target.device(target.current())["donor_whitelist"]
-    return importlib.import_module(module).union()
+def whitelist(device=None):
+    """设备（默认当前设备）的 donor 白名单：各版本并集，去重并保持首次出现的顺序。"""
+    module = target.device(device or target.current())["donor_whitelist"]
+    versions = importlib.import_module(module).WHITELIST.values()
+    return tuple(dict.fromkeys(path for paths in versions for path in paths))
 
 
 def _sha256(path):
@@ -197,7 +198,8 @@ def snapshot_device(session, system_slice, dest, device_id, expected_build, entr
         _, err = consumer.communicate()
         producer.wait()
         if producer.returncode != 0 or consumer.returncode != 0:
-            raise DonorError("白名单流式拷贝失败: " + (err or b"").decode(errors="replace")[:800])
+            remote = producer.stderr.read()         # 缺哪个文件是设备端 tar 报的
+            raise DonorError("白名单流式拷贝失败: " + (remote + (err or b"")).decode(errors="replace")[:800])
         version_path = os.path.join(staging, "System/Library/CoreServices/SystemVersion.plist")
         with open(version_path, "rb") as stream:
             build = plistlib.load(stream).get("ProductBuildVersion", "")
@@ -246,31 +248,21 @@ def donor_path(dest, rel):
     return os.path.join(dest, rel)
 
 
-def snapshot_dir(state_dir, device_id):
-    return os.path.join(state_dir, "donors", device_id)
-
-
-def require_ready(dest):
-    """覆盖 System 卷前的门禁：快照存在且通过校验，否则抛出 DonorError。"""
-    problems = verify(dest)
-    if problems:
-        raise DonorError("donor 快照不可用，拒绝覆盖 System 卷：\n  " + "\n  ".join(problems[:8]))
-    return load_manifest(dest)
-
-
 __all__ = [
     "DonorError", "build_manifest", "finalize", "snapshot_tree", "snapshot_device",
-    "verify", "load_manifest", "donor_path", "snapshot_dir", "require_ready", "missing_entries",
+    "verify", "load_manifest", "donor_path", "missing_entries",
 ]
 
 
 # 每次刷机都会按设备重新个性化签名的文件。快照若来自上一次刷机，这些文件就是旧的：
 # 旧的 SEP 固件让 seputil --load 直接内核崩溃（实机），旧的基带票据让基带起不来。
-PERSONALIZED = (
-    SEP_FIRMWARE,
-    "usr/local/standalone/firmware/Baseband/Mav10/bbticket.der",
-    "usr/local/standalone/firmware/Baseband/Mav10/sbl1.mbn",
-)
+# 基带目录按机型不同（Mav10、Mav7Mav8…），从本机型的白名单里取。
+BASEBAND_FIRMWARE = "usr/local/standalone/firmware/Baseband/"
+
+
+def personalized():
+    return (SEP_FIRMWARE, *(f"{entry}/{name}" for entry in whitelist() if entry.startswith(BASEBAND_FIRMWARE)
+                            for name in ("bbticket.der", "sbl1.mbn")))
 
 
 def _native_build(session):
@@ -292,7 +284,7 @@ def refresh_if_stale(session, system_slice, dest, device_id, expected_build):
     session.mount(system_slice, "/mnt1", ro=True)
     try:
         stale = []
-        for rel in PERSONALIZED:
+        for rel in personalized():
             data = session.sh(f'cat "/mnt1/{rel}" 2>/dev/null', check=False)
             if not data and rel == SEP_FIRMWARE and _preboot_slice() and _native_build(session) == expected_build:
                 data = _read_preboot(session, _preboot_slice(), rel)

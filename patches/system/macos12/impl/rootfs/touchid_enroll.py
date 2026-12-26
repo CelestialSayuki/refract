@@ -39,7 +39,6 @@ GUI 会话里的进程(面板本身、它 spawn 的子进程)才算得出，全�
 import hashlib
 import json
 import shutil
-import struct
 import subprocess
 from pathlib import Path
 
@@ -48,7 +47,6 @@ from patches.system.macos12.impl.rootfs import ios_binary
 
 SRC_DIR = Path(REPO) / "tools/touchid_enroll"
 DYLIB_PATH = "/usr/libexec/bkenrollfix.dylib"          # 面板弱依赖指向这里，dylib 的 install_name 也用它
-BKTOK_PATH = "/usr/libexec/refract-bktok"              # 与 bkenrollfix.m 里的 kBktokPath 一致
 DYLIB_REL = "usr/libexec/bkenrollfix.dylib"
 BKTOK_REL = "usr/libexec/refract-bktok"
 PREFPANE_REL = ("System/Library/PreferencePanes/TouchID.prefPane/Contents/MacOS/TouchID")

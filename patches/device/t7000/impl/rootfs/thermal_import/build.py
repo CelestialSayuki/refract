@@ -1,12 +1,10 @@
 """Host-only iOS15 N56 thermal builder. Inputs are read-only; output is signed.
 
 API: build(source, output, native_source); prepare(ctx) -> {'daemon': path}.
-prepare reads J96 from ctx.mount_rootfs('j96') and N56 from the donor snapshot or
+prepare reads the daemon from ctx.mount_userland() and N56 from the donor snapshot or
 ctx.mount_rootfs(<原机>); output is ctx.wk('thermal').
-CLI: python -m patches.device.t7000.impl.rootfs.thermal_import.build --source-root ROOT --output DIR
 No cache extraction/writeback, device session, ARM execution or volume mutation.
 """
-import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -16,13 +14,13 @@ import shutil
 import struct
 import subprocess
 
-from .chained import Image
-from patches.device.t7000.impl.model import hw
-from .embed import embed
+from patches.device.t7000.impl.rootfs.thermal_import.chained import Image
+from patches.shared.impl.model import hw
+from patches.device.t7000.impl.rootfs.thermal_import.embed import embed
 
 DAEMON = 'usr/libexec/thermalmonitord'
 NATIVE = 'System/Library/Watchdog/ThermalMonitor.bundle/ThermalMonitor'
-# 每机型的热控配置 bundle（models/<名>.py 的 THERMAL）。原生二进制本身 A8 各机型共用同一份（sha256 相同），
+# 每机型的热控配置 bundle（device/<名>/model.py 的 THERMAL）。原生二进制本身 A8 各机型共用同一份（sha256 相同），
 # 只有这份 Info.plist 与产品类名不同。
 
 
@@ -67,7 +65,7 @@ def signature_record(path):
 def validate(source, artifact, model):
     """One narrow structural audit, not a boot/runtime test."""
     before, after = Image(source), Image(artifact)
-    from .native import METHODS, disassembler
+    from patches.device.t7000.impl.rootfs.thermal_import.native import METHODS, disassembler
     model_class = model['class_name']
     if after.chained_command is None:
         raise ValueError('output lost chained fixups')
@@ -217,33 +215,10 @@ def build(source, output, native_source, model='N56'):
 def prepare(ctx, model='N56'):
     """Reuse a host artifact; obtaining native inputs must never use ctx.ssh."""
     if not hasattr(ctx, '_thermal15_platform'):
-        source = Path(ctx.mount_rootfs('j96')) / DAEMON
+        source = Path(ctx.mount_userland()) / DAEMON
         native = Path(ctx.mount_rootfs(ctx.native)) / NATIVE   # 16H88 IPSW；donor 快照不含此文件
         ctx._thermal15_platform = build(source, ctx.wk('thermal'), native, model)
     if hasattr(ctx, 'patch_reports'):
         daemon = Path(ctx._thermal15_platform['daemon'])
         ctx.patch_reports[PATCH_ID] = json.loads((daemon.parent / 'build-report.json').read_text())
     return ctx._thermal15_platform
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source-root', type=Path, required=True,
-                        help='read-only roots: <root>/j96 (19H422) and <root>/n56 (16H88)')
-    parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--model', default='N56', choices=('N56', 'N61'))
-    args = parser.parse_args()
-    for profile, expected in [('j96', '19H422'), ('n56', '16H88')]:
-        p = args.source_root / profile / 'System/Library/CoreServices/SystemVersion.plist'
-        if plistlib.loads(p.read_bytes()).get('ProductBuildVersion') != expected:
-            raise ValueError(f'{profile} root build mismatch')
-    config = args.source_root / 'n56' / config(args.model)['native']
-    if sha(config.read_bytes()) != config(args.model)['sha256']:
-        raise ValueError(f'native {args.model} configuration fingerprint differs')
-    result = build(args.source_root / 'j96' / DAEMON, args.output, args.source_root / 'n56' / NATIVE,
-                   args.model)
-    print(json.dumps(result, indent=2))
-
-
-if __name__ == '__main__':
-    main()

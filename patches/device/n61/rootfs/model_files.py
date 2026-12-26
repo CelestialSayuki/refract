@@ -38,7 +38,7 @@ class RootfsN61ModelFiles(SourceOverlay):
 
     def apply(self, ctx, art=None):
         super().apply(ctx, art)
-        from patches.device.t7000.impl.rootfs.regulatory_model import reader
+        from patches.shared.impl.rootfs.regulatory_model import reader
 
         session = ctx.ssh
         helper = self.mount + "/.n61-regulatory-model"

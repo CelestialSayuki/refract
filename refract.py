@@ -7,13 +7,13 @@
   ramdisk       引导 SSH ramdisk（已在运行时直接沿用）
   extract-im4m  从 LLB 位置重提本机 IM4M，顺带备份原版 LLB（刷机后必做）
   volumes       建 System / Data 卷
-  rootfs        清空目标 System 卷并写入系统镜像（需要 root）
+  rootfs        清空目标 System 卷并写入系统镜像
   patch-rootfs  写入 overlay 补丁、初始化 Data、设置卷 role
   rootfs-finalize  单独重试安装收尾
-  install       volumes + rootfs + patch-rootfs（需要 root）
+  install       volumes + rootfs + patch-rootfs
   build         构建 iBSS / iBEC / DeviceTree / TrustCache / KernelCache
   boot          经 DFU 发送启动链（缺启动包时先 build）
-  all           端到端：上面全部（需要 root）
+  all           端到端：上面全部
   list          列出当前选择的补丁
   status        读取设备上各卷的版本与 role（需要 ramdisk）
 
@@ -23,12 +23,12 @@ volumes 到 boot 的阶段都作用于 --system 指定的系统；--system new:<
 LLB 位置（换成 logo 让设备默认进 DFU / 写回原版）用 refract.py llb status|dfu|restore；
 平时保持原版 LLB（睡眠唤醒要靠它），dfu 只在 agent 调试需要重启自动回 DFU 时用；
 原机 iOS 12 经 DFU 启动用 refract.py slots boot 12。
-ports 里标了 experimental 的目标（从未构建或上机验证过）只能 list / --dry-run，其余阶段要加 --allow-experimental。
+ports 里标了 experimental 的目标（从未构建或上机验证过）只能 list，其余阶段要加 --allow-experimental。
 
-示例：
+示例（macOS 上不需要 sudo；Linux 上写系统的阶段前面加 sudo）：
   python3 refract.py slots identify                             # 先识别设备分区
-  sudo python3 refract.py all --system new:15                   # 新装一个 iOS 15（默认覆盖 s1s2 安装）
-  sudo python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
+  python3 refract.py all --system new:15                   # 新装一个 iOS 15（默认覆盖 s1s2 安装）
+  python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
   python3 refract.py boot --system 15-1                         # 启动已装的系统
   python3 refract.py build --system 14-1 --with watch --without camera   # 改配置并记住
 """
@@ -36,6 +36,7 @@ import os
 import sys
 
 sys.dont_write_bytecode = True                  # 仓库里不留 __pycache__（子进程同样）
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
 import argparse
@@ -99,7 +100,7 @@ def build_parser():
                    help="系统编号（如 15-1，slots list 查看）或 new:<版本>（新建，默认覆盖 s1s2 安装）。"
                         "卷号、卷名、配置取自系统记录，目标随版本，工作目录 build/systems/<编号>；"
                         "同时给出的 --features/--with/--without/--jailbreak-mode/--data-protection/--bootargs 会记入该系统"
-                        "（--dry-run 或另指 --workdir 时只在本次生效）")
+                        "（另指 --workdir 时只在本次生效）")
     p.add_argument("--slices", default=None, metavar="SYS/DATA",
                    help="配合 --system new:<版本> 指定分区号，如 4/5；1/2 = 覆盖 s1s2 安装（占原机 System/Data，原机系统作废，需要 donor 快照）")
     p.add_argument("--name", default=None,
@@ -107,15 +108,11 @@ def build_parser():
                         "缺省如 iOS 15、macOS 12；已有系统改名用 slots rename")
     p.add_argument("--workdir", default=None, help="产物工作目录")
     p.add_argument("--keep-data", action="store_true",
-                   help="实验性：安装时不重建 Data 卷（未在设备上验证）")
-    p.add_argument("--recreate-data-b", action="store_true",
-                   help="iOS 13 的 s5/DataB 清理失败时，允许清空并重建该卷")
+                   help="保留 Data：重装或升降级时只换 System，写不进旧 Data 就在动手前停下（还没上机）")
     p.add_argument("--llb", choices=("dfu", "restore"), default=None,
                    help="all：装完、启动前设置开机方式：dfu=开机默认进 DFU（仅 agent 调试用，唤醒会掉 DFU），restore=写回原版 LLB（正常开机进 iOS 12）")
-    p.add_argument("--allow-manual", action="store_true", help="执行 manual 的 patch")
     p.add_argument("--allow-experimental", action="store_true",
                    help="允许构建、安装 ports 里标为 experimental 的目标（从未构建或上机验证过）")
-    p.add_argument("--dry-run", action="store_true", help="只演练，不碰设备/不产出")
     p.add_argument("--no-identity-check", action="store_true", help="boot 时不校验设备身份")
     p.add_argument("--safe-mode", action="store_true",
                    help="越狱安全模式：本次开机不跑 rc.d、不加载越狱 LaunchDaemons（boot-args 加 refract_safe=1，不记入系统）")
@@ -132,6 +129,15 @@ def _split(text):
     return [x.strip() for x in (text or "").split(",") if x.strip()]
 
 
+def _features(args, features, base):
+    """按 --with / --without 增减功能。base：原来的功能。"""
+    features = target.current_features([*features, *_split(args.with_features or "")], base)
+    try:
+        return target.drop_features(features, _split(args.without_features or ""))
+    except ValueError as exc:
+        log.die(str(exc))
+
+
 def resolve_system(args):
     """--system：取出（或准备新建）系统记录，合上命令行给的配置。
 
@@ -145,8 +151,6 @@ def resolve_system(args):
         version = spec[4:]
         if version not in slots.VERSION_TARGETS:
             log.die(f"版本 {version} 不可安装（可选 {', '.join(slots.VERSION_TARGETS)}）")
-        if args.dry_run:
-            log.die("演练不新建系统：先去掉 --dry-run 建好，或指定已有编号")
         if args.slices:
             try:
                 system, data = (int(x.lstrip("s")) for x in args.slices.split("/"))
@@ -172,12 +176,7 @@ def resolve_system(args):
     features = config["features"]
     if args.features is not None:
         features = _split(args.features)
-    if args.with_features:
-        features = list(dict.fromkeys(features + _split(args.with_features)))
-    if args.without_features:
-        drop = set(_split(args.without_features))
-        features = [f for f in features if f not in drop]
-    config["features"] = features
+    config["features"] = _features(args, features, config["features"])
     if args.jailbreak_mode:
         config["jailbreak_mode"] = args.jailbreak_mode
     if args.data_protection:
@@ -204,8 +203,8 @@ def resolve_system(args):
             preview = slots.set_config(state, sid, config) if changed else state
 
             def commit():
-                # 演练、或另指 --workdir 的试验性构建只在本次生效，不改系统记录
-                if changed and not args.dry_run and args.workdir is None:
+                # 另指 --workdir 的试验性构建只在本次生效，不改系统记录
+                if changed and args.workdir is None:
                     slots.mutate(state_path(), lambda st: slots.set_config(st, sid, config))
                     log.log(f"{sid} 的配置已更新")
     except slots.SlotError as exc:
@@ -255,16 +254,17 @@ def make_flow(args):
         log.die(f"{args.stage} 作用于某个系统：用 --system 指定编号（slots list 查看），或 --system new:<版本> 新建")
     if args.target is None:
         args.target = next(iter(slots.VERSION_TARGETS.values()))
-    ctx = Context(args.target, workdir=workdir, dry_run=args.dry_run)
-    # 实验性目标：没有 --allow-experimental 时只许 list / --dry-run；要在新建系统记录（commit）之前拦下
+    ctx = Context(args.target, workdir=workdir)
+    from core.slots_cli import state_path
+    slots.apply_layout(ctx.t, slots.load_state(state_path()))
+    # 实验性目标：没有 --allow-experimental 时只许 list；要在新建系统记录（commit）之前拦下
     try:
         notice = target.experimental_gate(ctx.t, allow=args.allow_experimental,
-                                          readonly=args.stage == "list" or args.dry_run)
+                                          readonly=args.stage == "list")
     except target.ExperimentalTarget as exc:
         log.die(str(exc))
     if notice:
         log.warn(notice)
-    ctx.allow_data_b_recreate = getattr(args, "recreate_data_b", False) and not getattr(args, "keep_data", False)
     if record:
         config = record["config"]
         ctx.slot = {"id": sid, "version": record["version"], "system": record["system"],
@@ -308,12 +308,9 @@ def make_flow(args):
     if args.j96_ipsw:
         ctx.set_ipsw_input("j96", args.j96_ipsw)
     if args.features is not None:
-        ctx.t["features"] = _split(args.features)
-    if args.with_features:
-        ctx.t["features"] = list(dict.fromkeys(ctx.t.get("features", []) + _split(args.with_features)))
-    if args.without_features:
-        drop = set(_split(args.without_features))
-        ctx.t["features"] = [f for f in ctx.t.get("features", []) if f not in drop]
+        ctx.t["features"] = _features(args, _split(args.features), ctx.t["features"])
+    elif args.with_features or args.without_features:
+        ctx.t["features"] = _features(args, ctx.t["features"], ctx.t["features"])
     if args.patches is not None:
         ctx.t["kc_patches"] = [x.strip() for x in args.patches.split(",") if x.strip()]
     if args.exclude is not None:
@@ -325,24 +322,26 @@ def make_flow(args):
         if requested_mode == "rootless" and "rootless" in (args.without_features or "").split(","):
             raise ValueError("--without rootless conflicts with --jailbreak-mode rootless")
         configure(ctx.t, requested_mode)
-        require_backend(ctx.t, args.stage, dry_run=args.dry_run)
+        require_backend(ctx.t, args.stage)
     except ValueError as exc:
         log.die(str(exc))
     selection = patchmod.select(ctx.t)
     try:
-        require_backend(ctx.t, args.stage, dry_run=args.dry_run,
+        require_backend(ctx.t, args.stage,
                         palera1n_active=any(p.id == "kc.palera1n" for p in selection["kc"]))
     except ValueError as exc:
         log.die(str(exc))
     if commit:
         commit()
-    flow = Flow(ctx, selection, allow_manual=args.allow_manual,
+    flow = Flow(ctx, selection,
                 identity_check=not args.no_identity_check)
     return ctx, selection, flow
 
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    from core import gui_ask
+    gui_ask.take_stdin()
     if argv and argv[0] == "llb":
         from core.llb import main as llb_main
         return llb_main(argv[1:])
@@ -357,15 +356,15 @@ def main(argv=None):
         from core.jailbreak_mode import palera1n_enabled, selected_mode
         if palera1n_enabled(ctx.t) and selected_mode(ctx.t):
             log.log(f"palera1n jailbreak mode={selected_mode(ctx.t)}")
-        print(patchmod.summary(selection))
+        print(patchmod.summary(selection, ctx.t))
         return 0
-    if args.stage != "status" and not args.dry_run:
+    if args.stage != "status":
         from core import keep_awake
         keep_awake.start()
 
     dispatch = {
         "init": flow.init,
-        "ramdisk": flow.ramdisk,
+        "ramdisk": lambda: flow.ramdisk(only=True),
         "extract-im4m": flow.extract_im4m,
         "volumes": flow.volumes,
         "rootfs": flow.rootfs,
@@ -381,12 +380,12 @@ def main(argv=None):
         dispatch[args.stage]()
     except BaseException:
         # 代次切换后的记录属于另一代，不能往里记
-        if ctx.slot and not args.dry_run and args.stage == "all" and not getattr(ctx, "generation_switched", False):
+        if ctx.slot and args.stage == "all" and not getattr(ctx, "generation_switched", False):
             _record_partial_all(ctx, getattr(flow, "done_stages", ()))
         raise
     finally:
         flow.close()
-    if ctx.slot and not args.dry_run:
+    if ctx.slot:
         record_stage(ctx, args.stage)
     return 0
 
@@ -433,7 +432,7 @@ _MAIN_PID = os.getpid()
 
 
 def _return_ownership(repo):
-    """经 sudo 运行时，生成的文件（构建产物、__pycache__、工具编译结果…）归 root，之后不经 sudo 的阶段就写不进去。
+    """经 sudo 运行时（Linux），生成的文件（构建产物、__pycache__、工具编译结果…）归 root，之后不经 sudo 的阶段就写不进去。
     退出前把整个仓库里的文件属主还给调用 sudo 的用户（不进入挂载点）。"""
     uid, gid = os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")
     if os.geteuid() != 0 or not uid or not gid:
@@ -452,6 +451,7 @@ def _return_ownership(repo):
 
 if __name__ == "__main__":
     import signal
+    sys.stdout.reconfigure(line_buffering=True)          # 输出进管道时默认攒着，会等到退出才一起冒出来
     signal.signal(signal.SIGTERM, _terminate_as_interrupt)
     import atexit
     atexit.register(_return_ownership, os.path.dirname(os.path.abspath(__file__)))

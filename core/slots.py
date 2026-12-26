@@ -2,9 +2,12 @@
 
 纯逻辑模块，不访问设备。设备上的实际状态由 volume_identify 读取后与这里的记录比对。
 
-- systems：{编号: 记录}。编号是 版本-序号（"15-1"），同版本可以装多份；序号与分区号都取最小空号。
-- content：分区上物理存在的东西（"12 Sys"、"15-1 Data"、None 表示已清空）。donor 门禁看它。
-- s1、s2、s3 是原机 12 的 System、Data 与基带；s2、s3 永远不给新系统用，s1 可在 donor 快照后被覆盖。
+- systems：{编号: 记录}。编号是版本（"15"），同版本装多份时第二份起加序号（"15-2"）；序号与分区号都取最小空号。
+- content：分区上物理存在的东西（"12 Sys"、"15 Data"、None 表示已清空）。donor 门禁看它。
+- s1、s2 是原机的 System、Data，s1 可在 donor 快照后被覆盖。
+- 能不能给系统用只看卷的类型（blocked_slice）：System / Data 和空号随便选，别的卷一律不碰。
+- 基带数据卷有的设备单独有（一般是 s3），有的没有。以设备上识别到的为准（baseband_slice），
+  没识别过才用 devices/<设备>.py 的约定。有就永不分配、不格式化、不删除；没有时 s3 是普通分区。
 """
 import copy
 import fcntl
@@ -13,25 +16,108 @@ import json
 import os
 import re
 
-from . import device_identity, target
+from . import bootlogo, device_identity, target
 
 # 原机分区布局与原机系统取自设备配置（devices/<设备>.py）
 _DEVICE = target.device(target.current())
 _SLICES = _DEVICE["slices"]
-BASEBAND_SLICE = _SLICES.get("baseband")
+DEFAULT_BASEBAND_SLICE = _SLICES.get("baseband")   # 机型约定；实际有没有以 baseband_slice(state) 为准
+BASEBAND_ROLE = 0x80
 ORIGINAL_SLICES = (_SLICES["system"], _SLICES["data"])   # 原机 SystemA 与 DataA
 BASEBAND = "baseband"
 NATIVE = _DEVICE["native"]["version"]
+NATIVE_OS = f'iOS {_DEVICE["ramdisk"]["version"]}'      # 原机系统的完整名字
 # 原机自带的其余系统卷（iOS 15 起的 Update/Preboot/Hardware 等）：和基带一样永不动
 SYSTEM_SLICES = {n: name for name, n in _SLICES.items() if name not in ("system", "data", "baseband")}
 ORIGINAL_CONTENT = {str(_SLICES["system"]): f"{NATIVE} Sys", str(_SLICES["data"]): f"{NATIVE} Data",
-                    **({str(BASEBAND_SLICE): BASEBAND} if BASEBAND_SLICE else {}),
                     **{str(n): name for n, name in SYSTEM_SLICES.items()}}
-RESERVED = tuple(n for n in (_SLICES["data"], BASEBAND_SLICE, *SYSTEM_SLICES) if n)   # 不能给新系统用的分区
 # 覆盖 s1s2 安装：系统直接占原机 System/Data 这一对（原机系统作废），容器里不多出一对卷，
 # 刷机时也和原厂布局一致。原机 Data 只能和原机 System 成对给出去
 OVERWRITE_PAIR = ORIGINAL_SLICES
 NATIVE_NAMES_BY_SLICE = {ORIGINAL_SLICES[0]: "System", ORIGINAL_SLICES[1]: "Data"}
+
+
+def is_baseband_volume(name, role):
+    """卷本身是不是基带数据卷：看 role，旧卷没写 role 时看卷名（原厂叫 Baseband Data）。"""
+    return role == BASEBAND_ROLE or "baseband" in (name or "").casefold()
+
+
+def baseband_slice(state):
+    """这台设备的基带数据卷分区号，没有单独的卷时为 None。识别过就看识别结果，没识别过用机型约定。"""
+    identified = state.get("identified")
+    if not identified:
+        return DEFAULT_BASEBAND_SLICE
+    return next((int(n) for n, info in sorted(identified.items(), key=lambda item: int(item[0]))
+                 if is_baseband_volume(info.get("name"), info.get("role"))), None)
+
+
+def original_content(state):
+    """原机各分区的内容 {分区号: 用途}。"""
+    baseband = baseband_slice(state)
+    return {**ORIGINAL_CONTENT, **({str(baseband): BASEBAND} if baseband else {})}
+
+
+# System、User（iOS 12 的 Data）、Data 三种 role 的卷可以给系统用；其余 role 的卷（基带、Preboot、Update、Hardware…）里有机器自己的东西
+USABLE_ROLES = (0x1, 0x2, 0x40)
+
+
+def blocked_volume(name, role, kind=None, own=False):
+    """这个卷不能给系统用时返回它是什么，能用返回 None。只认类型，不认编号；own：卷名就是这套系统自己的。"""
+    from .apfs import ROLES
+    role = role or 0
+    if is_baseband_volume(name, role):
+        return "基带数据"
+    if role:
+        return None if role in USABLE_ROLES else f"{ROLES.get(role, hex(role))} 卷"
+    return None if own or kind in ("System", "Data") else f"认不出类型的卷 {name or ''}".rstrip()
+
+
+def blocked_slice(state, slice_no, names=()):
+    """分区不能给系统用时返回原因。以设备上识别到的为准，没识别过才用机型约定。"""
+    if slice_no in ORIGINAL_SLICES and slice_no != baseband_slice(state):
+        return None                                        # 原机 System / Data
+    identified = state.get("identified")
+    if not identified:
+        return ("基带数据" if slice_no == DEFAULT_BASEBAND_SLICE else
+                f"原机 {SYSTEM_SLICES[slice_no]} 卷" if slice_no in SYSTEM_SLICES else None)
+    info = identified.get(str(slice_no), identified.get(slice_no))
+    if info is None:
+        return None                                        # 空号
+    return blocked_volume(info.get("name"), info.get("role"), info.get("kind"), own=info.get("name") in names)
+
+
+def reserved_slices(state):
+    """不能给系统用的分区：设备上不是 System / Data 的卷。"""
+    known = {int(n) for n in state.get("identified") or {}} | {DEFAULT_BASEBAND_SLICE, *SYSTEM_SLICES} - {None}
+    names = [name for record in state["systems"].values() for name in record["names"].values()]
+    return tuple(sorted(n for n in known if blocked_slice(state, n, names)))
+
+
+def reusable_slices(state):
+    """设备上已有、不属于任何系统、可以直接拿来覆盖的 System / Data 分区。"""
+    taken = {*slice_owners(state), *reserved_slices(state)}
+    return sorted({int(n) for n in state.get("identified") or {}} - taken)
+
+
+def _sync_baseband(state):
+    """分区内容里的基带记录跟着 baseband_slice 走（原地改）。"""
+    baseband, content = baseband_slice(state), state["content"]
+    for key in [k for k, v in content.items() if v == BASEBAND and k != str(baseband)]:
+        del content[key]
+    if baseband:
+        content[str(baseband)] = BASEBAND
+    return state
+
+
+def apply_layout(t, state):
+    """把这台设备实际的基带卷写进目标：设备树按它决定留不留 Baseband-Data 条目。
+    和机型约定不同时记进 mounts，启动包据此判定过期。"""
+    baseband = baseband_slice(state)
+    t["slices"].pop("baseband", None)
+    if baseband:
+        t["slices"]["baseband"] = baseband
+    if baseband != DEFAULT_BASEBAND_SLICE:
+        t["mounts"]["baseband"] = baseband
 
 
 def is_overwrite_pair(system, data):
@@ -49,7 +135,7 @@ def overwrite_owner(state, system_id=None):
 
 
 def default_placement(version):
-    """默认安装位置：所有系统默认 overwrite（覆盖 s1s2 安装）；目标清单可写 default_placement: "new" 改成空闲分区。"""
+    """默认安装位置：overwrite（覆盖 s1s2 安装）；目标清单可写 default_placement: "new" 改成空闲分区。"""
     from core.context import load_target
     return load_target(VERSION_TARGETS[version]).get("default_placement", "overwrite")
 
@@ -73,7 +159,7 @@ VERSION_BY_BUILD = {_DEVICE["native"]["build"]: NATIVE,
 # 安装时写入 Data 卷的标记文件（内容为系统编号），用于识别 Data 卷属于哪个系统
 DATA_MARKER = "/.refract-slot"
 
-ID_RE = re.compile(r"(1[3-9]|macos1[2-9])-([1-9][0-9]{0,2})")
+ID_RE = re.compile(r"(1[3-9]|macos1[2-9])(-[1-9][0-9]{0,2})?")      # 早先第一份也带 -1，照样认
 
 
 class SlotError(ValueError):
@@ -87,10 +173,6 @@ def purpose(owner, kind):
 
 def owner_of(value):
     return None if value in (None, BASEBAND) else value.split()[0]
-
-
-def version_of(system_id):
-    return system_id.split("-")[0]
 
 
 # 系统名称就是 System 卷名，Data 卷叫「名称 - Data」（照 Mac 的 Macintosh HD / Macintosh HD - Data）。
@@ -149,6 +231,8 @@ def slices_on_device(state, system_id):
     只有记录的内容已不是原机内容（被安装流程清空过，或记为这个系统）时才算。
     其余分区：装过、最近一次识别里有、或被 Refract 清空/建过就算。"""
     record = get_system(state, system_id)
+    if replaced_by(state, system_id):
+        return []
     known = {int(k) for k in state.get("identified", {})} | {int(k) for k in state.get("content", {})}
     result = []
     for n in (record["system"], record["data"]):
@@ -180,9 +264,9 @@ def set_name(state, system_id, name):
 def default_config(version):
     """新系统的配置：对应目标清单的默认值。"""
     from core.context import load_target
-    from core.jailbreak_mode import selected_mode
+    from core.jailbreak_mode import palera1n_enabled, selected_mode
     t = load_target(VERSION_TARGETS[version])
-    mode = selected_mode(t) if t.get("jailbreak_modes") else None
+    mode = selected_mode(t) if t.get("jailbreak_modes") and palera1n_enabled(t) else None     # 没有越狱的移植不记布局
     layout = {f for group in t.get("jailbreak_layout_features", {}).values() for f in group}
     return {"features": [f for f in t.get("features", []) if f not in layout],
             "jailbreak_mode": mode,
@@ -193,13 +277,13 @@ def default_config(version):
 # ---------------------------------------------------------------- 存取
 
 def default_state():
-    return {"systems": {}, "content": dict(ORIGINAL_CONTENT)}
+    return {"systems": {}, "content": original_content({})}
 
 
 def migrate(state):
     """旧格式（按版本声明分区用途：slices/installed/boot/released/data_protection）转成系统记录。"""
     if "systems" in state:
-        state.setdefault("content", dict(ORIGINAL_CONTENT))
+        state.setdefault("content", original_content(state))
         return state
     new = {k: v for k, v in state.items()
            if k not in ("slices", "installed", "boot", "released", "data_protection", "content")}
@@ -208,7 +292,7 @@ def migrate(state):
     for version, record in sorted(state.get("installed", {}).items()):
         if version not in VERSION_TARGETS:
             continue
-        sid = f"{version}-1"
+        sid = version
         renamed[version] = sid
         config = default_config(version)
         dp = state.get("data_protection", {}).get(version)
@@ -227,7 +311,7 @@ def migrate(state):
             new["content"][key] = value
         elif owner in renamed:
             new["content"][key] = purpose(renamed[owner], value.split()[1])
-    for key, value in ORIGINAL_CONTENT.items():
+    for key, value in original_content(new).items():
         new["content"].setdefault(key, value)
     return new
 
@@ -236,7 +320,11 @@ def load_state(path):
     if not os.path.isfile(path):
         return default_state()
     with open(path, encoding="utf-8") as stream:
-        return migrate(json.load(stream))
+        state = _sync_baseband(migrate(json.load(stream)))
+    for record in state["systems"].values():
+        if "features" in record.get("config", {}):
+            record["config"]["features"] = target.current_features(record["config"]["features"])
+    return state
 
 
 def save_state(path, state):
@@ -275,10 +363,18 @@ def content_of(state, slice_no):
     return state.get("content", {}).get(str(slice_no))
 
 
+def replaced_by(state, system_id):
+    """system_id 要覆盖的旧系统编号；没有，或旧系统已经清掉时为 None。"""
+    old = state["systems"].get(system_id, {}).get("replaces")
+    return old if old in state["systems"] else None
+
+
 def slice_owners(state):
     """{分区号: (系统编号, 'Sys'/'Data')}，来自系统记录。"""
     owners = {}
     for sid, record in state["systems"].items():
+        if replaced_by(state, sid):                 # 还没开始清盘，分区仍归旧系统
+            continue
         owners[record["system"]] = (sid, "Sys")
         owners[record["data"]] = (sid, "Data")
     return owners
@@ -286,25 +382,25 @@ def slice_owners(state):
 
 def slice_table(state, identified=None):
     """分区明细：设备识别到的、记录里有的分区，各自属于谁、实际内容、权限。"""
-    owners = slice_owners(state)
+    owners, original = slice_owners(state), original_content(state)
     numbers = {int(k) for k in state.get("content", {})} | set(owners) | {int(k) for k in (identified or {})}
     rows = []
     for n in sorted(numbers):
         sid, kind = owners.get(n, (None, None))
         if sid:
             belongs = purpose(sid, kind)
-        elif n in (1, 2, 3):
-            belongs = ORIGINAL_CONTENT[str(n)]
         else:
-            belongs = None
+            belongs = original.get(str(n))
         rows.append({"slice": n, "belongs": belongs, "system": sid, "content": content_of(state, n),
                      "known": str(n) in state.get("content", {}),
-                     "protection": protection(n, sid)})
+                     "protection": protection(state, n, sid)})
     return rows
 
 
 def next_id(state, version):
-    n = 1
+    if not {version, f"{version}-1"} & state["systems"].keys():
+        return version
+    n = 2
     while f"{version}-{n}" in state["systems"]:
         n += 1
     return f"{version}-{n}"
@@ -312,7 +408,7 @@ def next_id(state, version):
 
 def free_slices(state, identified, count, exclude=()):
     """最小的空分区号：设备上没有这个卷（按最近一次识别），也没有被任何系统记录占用。"""
-    taken = {int(k) for k in identified} | set(slice_owners(state)) | {*ORIGINAL_SLICES, *RESERVED} | set(exclude)
+    taken = {int(k) for k in identified} | set(slice_owners(state)) | {*ORIGINAL_SLICES, *reserved_slices(state)} | set(exclude)
     result, n = [], 1
     while len(result) < count:
         if n not in taken:
@@ -323,12 +419,15 @@ def free_slices(state, identified, count, exclude=()):
     return result
 
 
-def protection(slice_no, owner=None):
+def protection(state, slice_no, owner=None):
     """分区权限：format 为能否格式化，delete 为能否删除。"""
-    if slice_no == BASEBAND_SLICE:
+    if slice_no == baseband_slice(state):
         return {"format": False, "delete": False, "why": "基带数据，永不格式化、不删除"}
-    if slice_no in SYSTEM_SLICES:
-        return {"format": False, "delete": False, "why": f"原机 {SYSTEM_SLICES[slice_no]} 卷，永不格式化、不删除"}
+    info = (state.get("identified") or {}).get(str(slice_no)) or {}
+    why = (blocked_volume(info.get("name"), info["role"]) if info.get("role") else
+           f"原机 {SYSTEM_SLICES[slice_no]} 卷" if slice_no in SYSTEM_SLICES else None)
+    if why:
+        return {"format": False, "delete": False, "why": f"{why}，永不格式化、不删除"}
     if slice_no in ORIGINAL_SLICES:
         return {"format": True, "delete": False, "why": "原机分区：可格式化后给系统用，不可删除"}
     if owner:
@@ -338,29 +437,42 @@ def protection(slice_no, owner=None):
 
 # ---------------------------------------------------------------- 修改
 
-def _check_slices(state, system_id, system, data):
+def _check_replaces(state, system_id, version, system, data, replaces):
+    if not replaces:
+        return
+    old = get_system(state, replaces)
+    if replaces == system_id or old["version"] == version:
+        raise SlotError(f"{replaces} 是同一版本，直接选它重装")
+    if replaced_by(state, replaces):
+        raise SlotError(f"{replaces} 自己还没装")
+    if (system, data) != (old["system"], old["data"]):
+        raise SlotError(f"覆盖 {replaces} 要用它的分区 s{old['system']}/s{old['data']}")
+
+
+def _check_slices(state, system_id, version, system, data, replaces=None):
+    _check_replaces(state, system_id, version, system, data, replaces)
     for n in (system, data):
         if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 100:
             raise SlotError(f"分区号非法: {n}")
     if system == data:
         raise SlotError("System 与 Data 不能是同一个分区")
-    if system in RESERVED or data in RESERVED and not is_overwrite_pair(system, data):
-        raise SlotError("原机 Data、基带与系统分区（" + "、".join(f"s{n}" for n in RESERVED) + "）不能给系统用"
-                        f"（原机 Data 只能用于覆盖 s{OVERWRITE_PAIR[0]}s{OVERWRITE_PAIR[1]} 安装：System s{OVERWRITE_PAIR[0]} + Data s{OVERWRITE_PAIR[1]}）")
-    if data == ORIGINAL_SLICES[0]:
-        raise SlotError(f"s{data} 只能做 System")
+    names = [name for sid in (system_id, replaces) for name in state["systems"].get(sid, {}).get("names", {}).values()]
     for n in (system, data):
+        why = blocked_slice(state, n, names)
+        if why:
+            raise SlotError(f"s{n} 是{why}，里面可能有东西，不能给系统用；只能选 System / Data 分区或空号")
         owner = slice_owners(state).get(n)
-        if owner and owner[0] != system_id:
+        if owner and owner[0] not in (system_id, replaces):
             raise SlotError(f"s{n} 已属于 {owner[0]}")
 
 
-def new_system(state, version, system, data, config, names=None, name=None):
-    """建一条系统记录（还没装）。返回 (新 state, 编号)。name 是系统名称，缺省取 default_name。"""
+def new_system(state, version, system, data, config, names=None, name=None, replaces=None):
+    """建一条系统记录（还没装）。返回 (新 state, 编号)。name 是系统名称，缺省取 default_name。
+    replaces：要覆盖的系统，用它的分区；开始清盘前它照常能用，见 take_over。"""
     if version not in VERSION_TARGETS:
         raise SlotError(f"版本 {version} 不可安装")
     sid = next_id(state, version)
-    _check_slices(state, sid, system, data)
+    _check_slices(state, sid, version, system, data, replaces)
     if config.get("data_protection") not in ("encrypted", "none"):
         raise SlotError(f"未知的 Data 保护模式: {config.get('data_protection')}")
     new = _copy(state)
@@ -368,18 +480,22 @@ def new_system(state, version, system, data, config, names=None, name=None):
                            "names": names or volume_names(check_name(state, name) if name
                                                           else default_name(state, version)),
                            "config": dict(config),
-                           "installed": False, "adopted": False, "boot": None}
+                           "installed": False, "adopted": False, "boot": None,
+                           **({"replaces": replaces} if replaces else {})}
     return new, sid
 
 
-def set_slices(state, system_id, system, data):
+def set_slices(state, system_id, system, data, replaces=None):
     """改还没装好的系统的分区分配。"""
     record = get_system(state, system_id)
     if record["installed"]:
         raise SlotError(f"{system_id} 已装好，分区不能改；要换分区请删除后重新安装")
-    _check_slices(state, system_id, system, data)
+    _check_slices(state, system_id, record["version"], system, data, replaces)
     new = _copy(state)
     new["systems"][system_id].update(system=system, data=data)
+    new["systems"][system_id].pop("replaces", None)
+    if replaces:
+        new["systems"][system_id]["replaces"] = replaces
     return new
 
 
@@ -387,6 +503,7 @@ def set_config(state, system_id, config):
     """改系统的配置。已装系统的 Data 保护模式由卷决定，不能改。启动包哈希包含配置，变了会自动重建。"""
     record = get_system(state, system_id)
     merged = {**record["config"], **config}
+    merged["features"] = target.current_features(merged.get("features", []), record["config"].get("features"))
     if merged.get("data_protection") not in ("encrypted", "none"):
         raise SlotError(f"未知的 Data 保护模式: {merged.get('data_protection')}")
     if record["installed"] and merged["data_protection"] != record["config"]["data_protection"]:
@@ -401,7 +518,8 @@ def set_config(state, system_id, config):
 def set_settings(state, system_id, changes):
     """改系统记录里的开关覆盖（config["settings"]）。changes：{键: 值}，值为 None 表示去掉覆盖（回到端口默认值）。
     键的合法性由调用方（slots_cli，按补丁声明）检查。有变化时启动包记为过期；已装的系统另记
-    settings_pending_rootfs：设备上的文件要等 patch-rootfs 重跑后才变（只改记录不碰设备）。"""
+    settings_pending_rootfs：设备上的文件要等 patch-rootfs 重跑后才变（只改记录不碰设备）。
+    只影响启动链的开关（bootlogo.SETTINGS、内核的 kernel_*）两个标记都不打：boot 会按指纹自己重建。"""
     record = get_system(state, system_id)
     current = dict(record["config"].get("settings") or {})
     merged = dict(current)
@@ -418,6 +536,9 @@ def set_settings(state, system_id, changes):
         config["settings"] = merged
     else:
         config.pop("settings", None)
+    changed = {k for k in current.keys() | merged.keys() if current.get(k) != merged.get(k)}
+    if all(k in bootlogo.SETTINGS or k.startswith("kernel_") for k in changed):
+        return new
     if new["systems"][system_id].get("boot"):
         new["systems"][system_id]["boot"]["stale"] = True
     if record["installed"]:
@@ -441,6 +562,9 @@ def remove_system(state, system_id):
     new = _copy(state)
     new.pop("identified_usb", None)
     del new["systems"][system_id]
+    for other in new["systems"].values():
+        if other.get("replaces") == system_id:
+            del other["replaces"]
     for n in (record["system"], record["data"]):
         if owner_of(content_of(new, n)) == system_id:
             if n in ORIGINAL_SLICES:
@@ -450,22 +574,43 @@ def remove_system(state, system_id):
     return new
 
 
+def take_over(state, system_id):
+    """开始清盘：被覆盖的旧系统从这里起不存在了，记录一并删掉。"""
+    old = replaced_by(state, system_id)
+    return remove_system(state, old) if old else state
+
+
 def mark_formatted(state, slice_no):
     """分区内容已清空：用到它的系统变成未装，启动包作废。"""
     new = _copy(state)
     new.pop("identified_usb", None)
     new["content"][str(slice_no)] = None
     for record in new["systems"].values():
+        if slice_no == record["data"]:
+            record.pop("keep_data", None)
         if slice_no in (record["system"], record["data"]):
             record["installed"] = False
             record["boot"] = None
     return new
 
 
+def keeps_data(record):
+    """这个系统的 Data 上有用户数据：装好了，或者正在保留数据重装。重跑任何步骤都不能清它，只有 volumes 重建 Data 才行。"""
+    return record["installed"] or record.get("keep_data", False)
+
+
+def keep_data(state, system_id):
+    """Data 沿用下来，从此算这个系统的。"""
+    new = _copy(state)
+    record = new["systems"][system_id]
+    record["keep_data"] = True
+    new["content"][str(record["data"])] = purpose(system_id, "Data")
+    return new
+
+
 def mark_not_installed(state, system_id):
     """System 正在被重写（rootfs 开始）：系统记为未装，启动包作废。分区内容记录不动。"""
-    get_system(state, system_id)
-    new = _copy(state)
+    new = keep_data(state, system_id) if get_system(state, system_id)["installed"] else _copy(state)
     new["systems"][system_id]["installed"] = False
     new["systems"][system_id]["boot"] = None
     return new
@@ -479,6 +624,19 @@ def record_installed(state, system_id):
     new["systems"][system_id]["installed"] = True
     new["content"][str(record["system"])] = purpose(system_id, "Sys")
     new["content"][str(record["data"])] = purpose(system_id, "Data")
+    return new
+
+
+def add_bag_key(state, name):
+    """记下在设备上建过的钥匙包密钥（patches/lib/keys/bagkey.py）。往设备写之前就记，中途失败也找得到。"""
+    new = _copy(state)
+    new["bag_keys"] = sorted({*state.get("bag_keys", []), name})
+    return new
+
+
+def drop_bag_key(state, name):
+    new = _copy(state)
+    new["bag_keys"] = [k for k in state.get("bag_keys", []) if k != name]
     return new
 
 
@@ -518,6 +676,7 @@ def record_identification(state, volumes, usb):
         new.pop("identified_usb", None)
         return new
     new["identified_usb"] = usb
+    _sync_baseband(new)
     for key in new["content"].keys() - volumes.keys() - ORIGINAL_CONTENT.keys():
         del new["content"][key]
     native = str(ORIGINAL_SLICES[0])
@@ -536,11 +695,11 @@ def _is_original_12(content):
 
 def check_format(state, slice_no, donor_ready):
     """格式化（或给系统写入）前的检查。返回 True 或抛出 SlotError。"""
-    rule = protection(slice_no)
+    rule = protection(state, slice_no)
     if not rule["format"]:
         raise SlotError(f"s{slice_no}: {rule['why']}")
     if _is_original_12(content_of(state, slice_no)) and not donor_ready:
-        raise SlotError(f"s{slice_no} 上仍是原机 12 System，覆盖前必须先完成 donor 快照")
+        raise SlotError(f"s{slice_no} 上仍是原机 12 System，覆盖前必须先完成原机快照")
     return True
 
 
@@ -565,11 +724,15 @@ def pair_status(state, system_id, identified):
         return "mismatch", f"s{record['system']} 的 build 为 {sys_info.get('build')}，不是 iOS {record['version']}"
     if data_info.get("kind") is None and data_info.get("encrypted"):
         return "unknown", f"s{record['data']} 为加密卷且未能挂载，无法确认归属"
+    if data_info.get("marker_locked"):                       # 读不出编号，靠上面核对过的卷名与卷号认
+        if data_info.get("name") != record["names"]["data"]:
+            return "unknown", f"s{record['data']} 的系统标记读不出，卷名也对不上"
+        return "ok", f"{system_id}：s{record['system']} / s{record['data']} 与记录一致（Data 已加密，按卷名核对）"
     if data_info.get("marker") is None:
         return "unknown", f"s{record['data']} 没有系统标记（安装未完成，或早于标记功能）"
     if data_info.get("kind") != "Data":
         return "mismatch", f"s{record['data']} 不是 Data 卷"
-    if data_info["marker"] not in (system_id, record["version"]):
+    if data_info["marker"].removesuffix("-1") != system_id.removesuffix("-1"):
         return "mismatch", f"s{record['data']} 的标记为 {data_info['marker']}，不是 {system_id}"
     return "ok", f"{system_id}：s{record['system']} / s{record['data']} 与记录一致"
 

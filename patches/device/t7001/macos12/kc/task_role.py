@@ -15,7 +15,7 @@ loginwindow 正常，所以没有离线改。
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 WORDS = (
     (0xfffffff0071a7788, 0x540007A0, 0xD503201F),   # current_task() == task 时 b.eq 返回 4 → nop

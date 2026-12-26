@@ -3,7 +3,7 @@
 personality 里的键在驱动匹配后进它的注册表属性。
 """
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 PERSONALITY = b"<key>IOKitPersonalities</key><dict><key>AGXG4G_A0</key><dict>"
 CORES = 8
@@ -13,6 +13,8 @@ class AgxCoreCount(Patch):
     id = "kc.agx_core_count"
     layer = "kc"
     feature = "macos"
+    settings = {"kernel_mac_identity": True}
+    switch = "kernel_mac_identity"
     requires = ("kc.j81_clean",)
     note = "AGX personality 补 gpu-core-count（系统信息显示 GPU 核数）"
 

@@ -11,15 +11,12 @@ bootx 本是刷机/恢复用的（恢复 SEP 要更大的 TZ0），两处都传 
 import struct
 
 from core.patch import Patch
+from patches.lib.epitaxy import isa
 
 BASE = 0x870000000
 TZ0_SETUP = 0x870012B00
 SITES = (0x870000D2C, 0x870000F88)      # bootx 里 mov w0, #2 ; bl 0x870012b00
 MOV_W0_2, MOV_W0_0 = 0x52800040, 0x52800000
-
-
-def _bl(pc, target):
-    return 0x94000000 | (((target - pc) >> 2) & 0x3FFFFFF)
 
 
 class Tz0Native(Patch):
@@ -33,7 +30,7 @@ class Tz0Native(Patch):
         for site in SITES:
             off = site - BASE
             word, call = struct.unpack_from("<II", data, off)
-            if word != MOV_W0_2 or call != _bl(site + 4, TZ0_SETUP):
+            if word != MOV_W0_2 or call != isa.bl(site + 4, TZ0_SETUP):
                 raise ValueError(f"iBEC bootx 的 TZ0 传参处不符 {site:#x}")
             struct.pack_into("<I", data, off, MOV_W0_0)
         out = ctx.wk("iBEC.tz0.raw")

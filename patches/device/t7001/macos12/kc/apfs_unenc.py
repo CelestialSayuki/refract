@@ -6,11 +6,12 @@ macOS 的 Data 不加密，把 tbz 改成无条件 b。ramdisk 是同一个内�
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
+from patches.lib.epitaxy import isa
 
 SITE, TARGET = 0xfffffff006760cb4, 0xfffffff0067608e8
 OLD = 0x3607e1a8                     # tbz w8, #0, TARGET
-NEW = 0x14000000 | (((TARGET - SITE) >> 2) & 0x3ffffff)
+NEW = isa.b(SITE, TARGET)
 
 
 class ApfsUnenc(Patch):
@@ -35,8 +36,3 @@ def patch(src, dest):
     struct.pack_into("<I", data, off, NEW)
     with open(dest, "wb") as f:
         f.write(data)
-
-
-if __name__ == "__main__":
-    import sys
-    patch(sys.argv[1], sys.argv[1])

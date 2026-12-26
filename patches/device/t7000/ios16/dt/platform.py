@@ -1,7 +1,7 @@
 """N56 平台元数据；保留 watch-companion（D21 用户态自带 nanoregistryd 等配对守护进程）。"""
 from core.patch import Patch
-from patches.device.t7000.impl.dt.a8_platform import configure
-from patches.device.t7000.ios16.dt._common import edit
+from patches.shared.impl.dt.a8_platform import configure
+from patches.device.t7000.ios16.impl.dt.common import edit
 
 
 class Platform(Patch):
@@ -12,5 +12,5 @@ class Platform(Patch):
 
     def apply(self, ctx, art):
         output, ctx.patch_reports[self.id] = edit(
-            ctx, "platform", lambda tree: configure(tree, ctx.t["device"], watch=True))
+            ctx, "platform", lambda tree: configure(tree, ctx.t["device"]))
         return output

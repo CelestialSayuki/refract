@@ -8,7 +8,7 @@ DKIOCGETFORMATCAPACITIES，macOS 的 `diskutil info disk0`、磁盘工具选中�
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITES = (
     (0xfffffff005fb694c, 0xB000CF48, 0xB40001B3),   # adrp x8, 调试标志 -> cbz x19(capacities), 返回 1

@@ -15,6 +15,8 @@ CFString（几十字节）。不补：腾出的空间正好放下 "FirmwareVersi
 已有配对时判定"有配对却生成了新根密钥"而中止，蓝牙起不来。
 """
 
+from patches.lib.userland import macho_patch
+
 FIRMWARE = b"FirmwareVersion\0"
 PATCHES = {
     "System/Library/SystemProfiler/SPAirPortReporter.spreporter/Contents/MacOS/SPAirPortReporter": (
@@ -45,8 +47,4 @@ PATCHES = {
 
 
 def apply(rel, data):
-    for off, old, new in PATCHES[rel]:
-        old, new = bytes.fromhex(old), bytes.fromhex(new)
-        if data[off:off + len(old)] != old:
-            raise ValueError(f"{rel} 不是 21G115 版本（{off:#x}）")
-        data[off:off + len(new)] = new
+    macho_patch.edit(data, PATCHES[rel], rel)

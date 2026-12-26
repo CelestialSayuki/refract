@@ -1,4 +1,4 @@
-"""统一分区识别：System 看版本文件，Data 看标记，加密卷只在 deep 模式下挂载，s2、s3 按约定。"""
+"""统一分区识别：System 看版本文件，Data 看标记，加密卷只在 deep 模式下挂载，原机 Data 与基带卷不挂载。"""
 import os
 import plistlib
 import shutil

@@ -17,6 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import rootread
+
 UF_COMPRESSED = 0x20
 XATTR_NOFOLLOW = 0x0001
 XATTR_SHOWCOMPRESSION = 0x0020
@@ -27,6 +29,10 @@ MAGIC = b"REFRACTDECMP2\n"
 # 11/12 LZFSE（单数放属性，双数放资源分支）、9/10 未压缩。
 # 4、9 已在 iOS 12.5.8 ramdisk 上实测；macOS 系统卷主要是 8。
 VERIFIED_TYPES = frozenset({3, 4, 7, 8, 9, 10, 11, 12})
+# 在 iOS 12.5.8 ramdisk 里写更长的 com.apple.decmpfs，压缩标志设不上（实测 3800 可以，3801/3802 必败）。
+# xnu 12/13/15 读头的上限都是 3802，差的 2 字节出在哪没有查到；别的版本的 ramdisk 没测过。
+# 13.7 镜像里只有 5 个这样的文件，走 tar 解压写入。
+MAX_HEADER = 3800
 
 _libc = ctypes.CDLL(None, use_errno=True)
 _libc.getxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t,
@@ -60,11 +66,12 @@ def kind(path):
 
 def raw_compressed(path, st=None):
     """返回 (decmpfs 头, 资源分支)；不是可原样搬运的压缩文件时返回 None。"""
-    st = st or os.lstat(path)
+    st = st or rootread.lstat(path)
     if not stat.S_ISREG(st.st_mode) or not st.st_flags & UF_COMPRESSED or st.st_nlink != 1:
         return None
+    path = rootread.readable(path)
     header = _xattr(path, DECMPFS)
-    if header is None or len(header) < 16 or header[:4] != b"fpmc":
+    if header is None or not 16 <= len(header) <= MAX_HEADER or header[:4] != b"fpmc":
         return None
     kind, size = struct.unpack_from("<IQ", header, 4)
     if kind not in VERIFIED_TYPES or size != st.st_size:
@@ -76,7 +83,7 @@ def raw_compressed(path, st=None):
 def split_tree(root):
     """把目录树分成 tar 清单（不递归，父目录在前）和压缩文件清单，路径都相对 root。"""
     tar, compressed = ["."], []
-    for current, dirs, files in os.walk(root):
+    for current, dirs, files in rootread.walk(root):
         dirs.sort()
         base = os.path.relpath(current, root)
         for name in sorted(dirs):
@@ -109,7 +116,7 @@ def split_paths(root, paths):
 def encode(root, rel, uid=None, gid=None):
     """一条流记录。"""
     path = os.path.join(root, rel)
-    st = os.lstat(path)
+    st = rootread.lstat(path)
     header, fork = raw_compressed(path, st)
     name = os.fsencode(rel)
     return b"".join((

@@ -4,7 +4,7 @@ panic("rootvp not authenticated after mounting")。macOS 系统卷不封签（li
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITE = 0xfffffff007547d24
 OLD, NEW = 0xd63f0100, 0xd2800000    # blr x8 → mov x0, #0

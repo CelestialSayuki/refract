@@ -29,7 +29,7 @@ import os
 import shutil
 import sys
 
-from . import device_identity, donors, slots, target
+from . import bootlogo, device_identity, donors, slots, target
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def state_path():
@@ -84,12 +84,34 @@ def parse_pair(text):
     return system, data
 
 
+class Reflashed(slots.SlotError):
+    pass
+
+
+def _reflashed(state, rd, container):
+    """记录是不是刷机前的。老记录没存容器 UUID：装过的系统分区全不在了，就是刷过。"""
+    if state.get("container"):
+        return bool(container) and container != state["container"]
+    used = [n for sid, record in state["systems"].items() if os.path.isdir(os.path.join(workdir_of(sid), ".checkpoints"))
+            for n in (record["system"], record["data"]) if n not in slots.ORIGINAL_SLICES]
+    nodes = rd.sh("ls /dev").decode(errors="replace").split() if used else ()
+    return bool(nodes) and not any(f"disk0s1s{n}" in nodes for n in used)
+
+
 def bind_identity(rd, rebind=False):
-    """读取设备 ECID 并与记录对齐。首次读到时写入；不一致则拒绝（除非 rebind）。返回 ECID。"""
+    """读取设备 ECID、APFS 容器 UUID 并与记录对齐。首次读到时写入；不是这台则拒绝（除非 rebind），刷过机则作废旧记录并抛 Reflashed。返回 ECID。"""
     ecid = rd.device_ecid or rd.read_ecid_ramdisk()
     if not ecid:
         raise slots.SlotError("无法读取设备 ECID：请确认设备已进入 DFU 并能启动 ramdisk")
+    container = rd.container_uuid()
+    state = _state()
+    flashed = not rebind and state.get("device_id") in (None, ecid) and _reflashed(state, rd, container)
+    if flashed:
+        from . import generation
+        generation.retire_current()
+
     def apply(state):
+        state = {**state, "container": container or state.get("container")}
         if rebind:
             return {**state, "device_id": ecid}
         try:
@@ -98,21 +120,36 @@ def bind_identity(rd, rebind=False):
             raise slots.SlotError(str(exc))
         return new
     _update(apply)
+    if flashed:
+        raise Reflashed("这台设备刷过机，刷机前的系统记录已作废：请重新读取设备")
     return ecid
 
 
-def _device_flow(workdir="device", rebind=False):
-    """建立 ramdisk 会话并绑定设备身份。返回 (ctx, flow)。"""
+def _device_flow(workdir="device", rebind=False, follow=False):
+    """建立 ramdisk 会话并绑定设备身份。返回 (ctx, flow)。
+
+    follow：只读设备的操作，进 ramdisk 时认出刷过机就换用新一代的记录接着做；会写设备的不给，照旧中止。"""
     from core.context import Context
     from core.flow import Flow
     from core import patch as patchmod
     from core import keep_awake
     keep_awake.start()
     ctx = Context(TARGET, workdir=os.path.join(DEVICE_WORK, workdir))
+    slots.apply_layout(ctx.t, _state())
     flow = Flow(ctx, patchmod.select(ctx.t), identity_check=False)
     try:
-        flow.ramdisk()
-        bind_identity(flow.rd, rebind=rebind)
+        flow.ramdisk(only=follow)
+        if follow and getattr(ctx, "generation_switched", False):
+            flow.close()
+            return _device_flow(workdir, rebind)
+        try:
+            bind_identity(flow.rd, rebind=rebind)
+        except Reflashed:
+            if not follow:
+                raise
+            print("[*] 设备刷过机，刷机前的系统记录已作废")
+            flow.close()
+            return _device_flow(workdir)
         # 设备会话也可能要加载 SEP（识别加密卷等）：s1 已清空时固件只能从 donor 快照取
         state = _state()
         if donor_ready(state):
@@ -177,7 +214,7 @@ def cmd_list(args):
                          ensure_ascii=False, indent=2))
         return 0
     print(f"设备（ECID，自动读取）: {state.get('device_id') or '未绑定（连接设备后会自动绑定）'}")
-    print(f"donor 快照: {'可用' if donor_ready(state) else '不可用'}")
+    print(f"原机快照: {'可用' if donor_ready(state) else '不可用'}")
     print("系统:" if systems else "系统: 无")
     for sid in sorted(systems, key=lambda x: [(0, int(n), "") if n.isdigit() else (1, 0, n) for n in x.split("-")]):
         print("  " + describe(sid, systems[sid]))
@@ -211,14 +248,18 @@ def cmd_new(args):
     changes = parse_setting_changes(args.setting, setting_table(args.version)) if args.setting else {}
 
     def apply(state):
-        if args.slices:
+        if args.replace:
+            old = slots.get_system(state, args.replace)
+            system, data = old["system"], old["data"]
+        elif args.slices:
             system, data = parse_pair(args.slices)
         else:
             system, data = slots.default_slices(state, args.version)
         config = _config_from(args, slots.default_config(args.version))
         if changes:
             config["settings"] = {k: v for k, v in changes.items() if v is not None}
-        new, holder["id"] = slots.new_system(state, args.version, system, data, config, name=args.name)
+        new, holder["id"] = slots.new_system(state, args.version, system, data, config, name=args.name,
+                                             replaces=args.replace)
         return new
     state = _update(apply)
     print("新建 " + describe(holder["id"], state["systems"][holder["id"]]))
@@ -266,7 +307,9 @@ def setting_table(version):
     """这个版本的目标里能改的开关：{键: (端口默认值, [声明它的补丁 id])}。"""
     from . import patch
     from .context import load_target
-    return patch.declared_settings(load_target(slots.VERSION_TARGETS[version]))
+    table = patch.declared_settings(load_target(slots.VERSION_TARGETS[version]))
+    table.update({key: (value, ["启动链"]) for key, value in bootlogo.SETTINGS.items()})
+    return table
 
 
 def parse_setting_changes(items, table):
@@ -307,8 +350,8 @@ def cmd_set(args):
     print(describe(args.id, record))
     if changes and record.get("settings_pending_rootfs"):
         print(f"{args.id} 已装：开关要在设备上生效，需要重跑 patch-rootfs 再 build（不用重装、不清数据）：\n"
-              f"  sudo .venv/bin/python refract.py patch-rootfs --system {args.id}\n"
-              f"  sudo .venv/bin/python refract.py build --system {args.id}")
+              f"  .venv/bin/python refract.py patch-rootfs --system {args.id}\n"
+              f"  .venv/bin/python refract.py build --system {args.id}")
     return 0
 
 
@@ -343,13 +386,13 @@ def cmd_verify(args):
     state = _state()
     path = _donor_dir(state)
     if not path or not os.path.isdir(path):
-        print("donor 快照不存在")
+        print("原机快照不存在")
         return 1
     problems = donors.verify(path)
     if problems:
         print("\n".join(problems))
         return 1
-    print("donor 快照完整")
+    print("原机快照完整")
     return 0
 
 
@@ -420,17 +463,19 @@ def cmd_format(args):
 
 def cmd_identify(args):
     """统一识别（deep）：全部卷，加密的 Data 也尝试用 -o protect 挂载。结果写入记录，并核对系统记录。"""
+    from core.apfs import Apfs
     from core.volume_identify import identify_all
-    ctx, flow = _device_flow("device")
+    ctx, flow = _device_flow("device", follow=True)
     try:
         usb = device_identity.usb_connection()
+        space = Apfs(ctx).space()
         results = identify_all(ctx, flow.rd, deep=True)
         if usb != device_identity.usb_connection():
             usb = []
     finally:
         flow.close()
     found = {str(k): v.to_dict() for k, v in results.items()}
-    state = _update(lambda s: slots.record_identification(s, found, usb))
+    state = _update(lambda s: {**slots.record_identification(s, found, usb), "space": space})
     for sid in sorted(state["systems"]):
         if state["systems"][sid]["installed"]:
             status, note = slots.pair_status(state, sid, {k: v.to_dict() for k, v in results.items()})
@@ -484,12 +529,14 @@ def cmd_delete(args):
                 slots_device.delete_slice(ctx, flow.rd, index)
                 _update(lambda s, n=index: slots.mark_formatted(s, n))
                 print(f"s{index}（{name}）已删除")
+            from patches.lib.keys import bagkey
+            bagkey.sweep(ctx, flow.rd, leaving=args.id)
         finally:
             flow.close()
     def apply(s):
         s = slots.remove_system(s, args.id)
         s["identified"] = {k: v for k, v in s.get("identified", {}).items()
-                           if int(k) not in (record["system"], record["data"]) or int(k) == 1}
+                           if int(k) not in candidates or int(k) == 1}
         return s
     _update(apply)
     shutil.rmtree(workdir_of(args.id), ignore_errors=True)
@@ -604,6 +651,7 @@ def build_parser():
     n = sub.add_parser("new")
     n.add_argument("version")
     n.add_argument("--slices", default=None, help="分区号，如 4/5；缺省覆盖 s1s2 安装（1/2），s1/s2 被占时取最小空号")
+    n.add_argument("--replace", default=None, metavar="编号", help="覆盖这个系统（用它的分区）；开始清盘时它的记录和启动包一并删掉")
     n.add_argument("--name", default=None, help="系统名称（System 卷名，Data 卷为「名称 - Data」）；缺省如 iOS 15")
     _config_args(n)
     _setting_arg(n)
@@ -625,7 +673,7 @@ def build_parser():
     sub.add_parser("identify").set_defaults(fn=cmd_identify)
     i = sub.add_parser("install")
     i.add_argument("id")
-    i.add_argument("--keep-data", action="store_true", help="实验性：不重建 Data 卷（未在设备上验证）")
+    i.add_argument("--keep-data", action="store_true", help="保留 Data，只换 System")
     i.set_defaults(fn=cmd_install)
     rb = sub.add_parser("rebuild")
     rb.add_argument("id")

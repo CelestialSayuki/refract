@@ -21,8 +21,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from struct import error as struct_error
 
-from core import decmpfs, log
-from patches.lib import arm64e
+from core import decmpfs, log, rootread
+from patches.lib.userland import arm64e
 from patches.system.macos12.impl.rootfs import akd_identity, apsd, biometrickit, coremedia, diskarbitration, fips, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock, universal_control
 
 DYLD = "System/Library/dyld"
@@ -160,25 +160,25 @@ FIXUPS = {**akd_identity.FIXUPS, **apsd.FIXUPS, **ios_storage.FIXUPS, **fips.FIX
 
 
 def _machos(src):
-    for root, dirs, files in os.walk(src):
+    for root, dirs, files in rootread.walk(src):
         rel_root = os.path.relpath(root, src)
         rel_root = "" if rel_root == "." else rel_root
         dirs[:] = [d for d in dirs if not excluded(os.path.join(rel_root, d), src)]
         for name in files:
             path = os.path.join(root, name)
             try:
-                st = os.lstat(path)
+                st = rootread.lstat(path)
             except OSError:
                 continue
             if not stat.S_ISREG(st.st_mode) or st.st_size < 4096:
                 continue
-            with open(path, "rb") as f:
+            with open(rootread.readable(path), "rb") as f:
                 if f.read(4) in MAGICS:
                     yield os.path.join(rel_root, name), st
 
 
 def _one(src, out, rel, st):
-    data = arm64e.thin_arm64e((src / rel).read_bytes())
+    data = arm64e.thin_arm64e(Path(rootread.readable(src / rel)).read_bytes())
     if data is None:
         return rel, None, None, True
     fixup = FIXUPS.get(rel)
@@ -188,7 +188,7 @@ def _one(src, out, rel, st):
     target = out / rel
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
-    same = _recompress(src / rel, target)
+    same = _recompress(rootread.readable(src / rel), target)
     # 放在压缩之后：非 root 构建时 ditto 会丢掉 setuid/setgid 位（login 没有它写不了 utmp，终端一打开就"进程已完成"）
     os.chmod(target, stat.S_IMODE(st.st_mode))
     return rel, stats, hashes, same
@@ -274,7 +274,7 @@ def _dsc_digest(extra):
     别处的值也要整套重做 DSC，否则屏幕方向（SkyLight 开机角度）与触摸/iBEC 不一致、Metal 指向旧的编译器路径。
     只取值、不取定义它们的整个源文件（ipados.py 改别的东西不必重做 DSC）；模块已由 _dsc_modules 导入，这里不新增导入。"""
     import hashlib
-    from patches.lib import dyld_cache
+    from patches.lib.userland import dyld_cache
     modules = _dsc_modules(extra)
     h = hashlib.sha256(_digest([*modules, arm64e, dyld_cache]).encode())
     for module in modules:
@@ -327,7 +327,7 @@ def _refresh(src, out, report, extra):
                 old = [h.hex() for h in _macho_cdhashes(out / rel)] if (out / rel).exists() else []
                 stale += old
                 (out / rel).unlink(missing_ok=True)      # 层里的可执行文件多是只读权限，不能原地覆盖
-                new = [(h.hex(), kind) for h, kind in _one(src, out, rel, os.lstat(src / rel))[2]]
+                new = [(h.hex(), kind) for h, kind in _one(src, out, rel, rootread.lstat(src / rel))[2]]
                 rows += new
                 changed += sorted(old) != sorted(h for h, _ in new)
         info["fixups"], info["fixup_files"] = digest, sorted(FIXUPS)
@@ -421,7 +421,7 @@ def special_modes(src, out):
         for name in files:
             rel = os.path.relpath(os.path.join(root, name), out)
             try:
-                st = os.lstat(os.path.join(src, rel))
+                st = rootread.lstat(os.path.join(src, rel))
             except OSError:                      # 层里自己加的文件
                 continue
             if stat.S_ISREG(st.st_mode) and st.st_mode & (stat.S_ISUID | stat.S_ISGID):
@@ -448,7 +448,7 @@ def x86_only(ctx):
 def _files_except(src, rel, skip):
     """目录 rel 下除 skip 以外的文件与符号链接（相对 src）。"""
     out = []
-    for root, dirs, files in os.walk(os.path.join(src, rel)):
+    for root, dirs, files in rootread.walk(os.path.join(src, rel)):
         base = os.path.relpath(root, src)
         out += [os.path.join(base, d) for d in dirs if os.path.islink(os.path.join(root, d))]
         dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
@@ -467,7 +467,7 @@ def deploy_base(ctx, session, src, dest, skip=()):
 
     def walk(rel):
         here = os.path.join(src, rel) if rel else src
-        for name in sorted(os.listdir(here)):
+        for name in sorted(os.listdir(rootread.readable(here))):
             child = os.path.join(rel, name) if rel else name
             if child in skip or excluded(child, src):
                 continue

@@ -9,11 +9,12 @@
 import struct
 
 from patches.device.t7001.macos12.kc import apfs_unenc
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
+from patches.lib.epitaxy import isa
 
 ROOTLESS_SITE, ROOTLESS_TARGET = 0xfffffff00690b3dc, 0xfffffff00690b53c
 ROOTLESS_OLD = 0x54000B00                     # b.eq ROOTLESS_TARGET（tst flags, #0x180080）
-ROOTLESS_NEW = 0x14000000 | (((ROOTLESS_TARGET - ROOTLESS_SITE) >> 2) & 0x3FFFFFF)
+ROOTLESS_NEW = isa.b(ROOTLESS_SITE, ROOTLESS_TARGET)
 
 
 def patch(path):

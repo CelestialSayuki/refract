@@ -9,8 +9,8 @@ import hashlib
 import struct
 import sys
 
-from patches.device.t7000.impl.model import hw
-from .chained import align
+from patches.shared.impl.model import hw
+from patches.lib.epitaxy import isa
 
 # 机型常量。N56 与 N61 共用同一份 16H88 ThermalMonitor（二进制逐字节相同，
 # sha256 e183e798…），但里面的产品 ID 比较与类名各自独立：
@@ -46,22 +46,6 @@ def instructions(image, address):
     if len(result) * 4 != len(raw):
         raise ValueError('undecodable native method')
     return result
-
-
-def pc_field(word, pc, target, bits, shift, field=5):
-    delta = target - pc
-    if delta % (1 << shift) or not -(1 << (bits - 1)) <= delta >> shift < 1 << (bits - 1):
-        raise ValueError(f'PC relocation out of range: {pc:#x} -> {target:#x}')
-    mask = ((1 << bits) - 1) << field
-    return (word & ~mask) | (((delta >> shift) & ((1 << bits) - 1)) << field)
-
-
-def adr(word, pc, target, page=False):
-    delta = ((target & ~4095) - (pc & ~4095)) >> 12 if page else target - pc
-    if not -(1 << 20) <= delta < 1 << 20:
-        raise ValueError('ADR/ADRP out of range')
-    delta &= 0x1fffff
-    return (word & ~((3 << 29) | (0x7ffff << 5))) | ((delta & 3) << 29) | ((delta >> 2) << 5)
 
 
 def unique_code(image, expected, description):
@@ -245,28 +229,28 @@ class NativeImporter:
                 target = positions.get(old, self.calls.get(old))
                 if target is None:
                     raise ValueError(f'unmapped native branch: {old:#x}')
-                word = pc_field(word, pc, target, 26, 2, 0)
+                word = isa.encode_pc(word, pc, target, 26, 0)
             elif v.mnemonic.startswith('b.') or v.mnemonic in ('cbz', 'cbnz', 'tbz', 'tbnz'):
                 old = v.operands[-1].imm
                 if old not in positions:
                     raise ValueError('native conditional branch crosses removed tail')
                 target = positions[old]
-                word = pc_field(word, pc, target, 14 if v.mnemonic in ('tbz', 'tbnz') else 19, 2)
+                word = isa.encode_pc(word, pc, target, 14 if v.mnemonic in ('tbz', 'tbnz') else 19, 5)
             elif v.mnemonic == 'adr':
                 target = self.literal(v.operands[1].imm, 8)
-                word = adr(word, pc, target)
+                word = isa.set_adr(word, pc, target)
             elif v.mnemonic == 'adrp':
                 old_page = v.operands[1].imm
                 use = ins[i + 1]
                 old = old_page + use.operands[1].mem.disp
                 target = self.refs[old]
                 page_regs[v.operands[0].reg] = old_page
-                word = adr(word, pc, target, page=True)
+                word = isa.set_adr(word, pc, target)
             elif v.mnemonic in ('ldr', 'ldrsw') and v.operands[1].type == 2:
                 regname = v.reg_name(v.operands[0].reg)
                 width = 8 if regname.startswith(('x','d')) else 4
                 target = self.literal(v.operands[1].imm, width)
-                word = pc_field(word, pc, target, 19, 2)
+                word = isa.encode_pc(word, pc, target, 19, 5)
             elif v.mnemonic in ('ldr', 'str') and v.operands[1].type == 3 and v.operands[1].mem.base in page_regs:
                 old = page_regs[v.operands[1].mem.base] + v.operands[1].mem.disp
                 target = self.refs.get(old)

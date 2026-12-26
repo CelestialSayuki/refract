@@ -42,8 +42,9 @@ Each target is a device × system pair such as `n56-ios16` or `j81-macos12`. Dev
 | iPhone 6 Plus (`n56`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n56](docs/n56/README.md) (Chinese) |
 | iPhone 6 (`n61`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n61](docs/n61/README.md) (Chinese) |
 | iPad Air 2 (`j81`) | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) (Chinese) |
+| iPad Air (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8 | [docs/j72](docs/j72/README.md) (Chinese) |
 
-Only iOS 16.7.16 on N61 has been verified on a device. 13.7, 14.8 and 15.8.8 are wired into the patch chain but have not been built or booted yet; building any of them prints an EXPERIMENTAL warning. macOS 12.6 on J81 runs on a device; its documentation lists what works and what doesn't.
+Only iPadOS 13.7, 14.8 and 15.8.8 on J72 are marked verified. Every other target is experimental: all stages except `list` need `--allow-experimental`. See each device's documentation for what works and what doesn't.
 
 Each device's documentation lists the IPSWs every system needs, what works, and the technical notes.
 
@@ -76,14 +77,16 @@ Put the device in DFU, identify its partitions, then create and install a system
 
 ```sh
 .venv/bin/python refract.py slots identify
-sudo .venv/bin/python refract.py all --system new:16
+.venv/bin/python refract.py all --system new:16
 # Later boots:
-.venv/bin/python refract.py boot --system 16-1
+.venv/bin/python refract.py boot --system 16
 # Jailbreak safe mode (this boot skips rc.d and jailbreak LaunchDaemons):
-.venv/bin/python refract.py boot --system 16-1 --safe-mode
-# Local web UI; writing stages need sudo:
-sudo .venv/bin/python gui.py
+.venv/bin/python refract.py boot --system 16 --safe-mode
+# Local web UI:
+.venv/bin/python gui.py
 ```
+
+macOS never needs `sudo`; on Linux, prefix the stages that write the system with `sudo`.
 
 With only one device under `devices/`, it is selected automatically; with several, pass `--device <device>`.
 
@@ -94,7 +97,6 @@ flowchart LR
 
 > [!IMPORTANT]
 > - The first time it sends the boot chain, Refract writes a random marker `refract-id` into NVRAM from iBEC. Restoring the device clears it; the next time the chain is sent, Refract sees the marker is gone, moves the device's old records to `state/<device>/stale/` and starts fresh, so run `extract-im4m`, the snapshot and the install again. Boot bundles are re-signed automatically when the IM4M changes.
-> - `--dry-run` only prints the flow. It does not touch the device, write to it, or produce build artifacts.
 > - Multiple systems, partitions, booting and donor snapshots are covered in [docs/volumes.md](docs/volumes.md) (Chinese).
 > - The web UI supports Simplified Chinese, English, Traditional Chinese and Japanese, switchable in the top bar. Console logs come from the command line and stay in Chinese.
 

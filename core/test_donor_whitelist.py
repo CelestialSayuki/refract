@@ -1,8 +1,8 @@
 """覆盖 s1 前的快照必须包含流水线要从原机系统读的每个文件（否则覆盖后再也读不到）。不需要设备。"""
-import importlib
 import unittest
 from types import SimpleNamespace
 
+from core import donors
 from core import patch as pm
 from core import target
 from core.context import load_target
@@ -11,7 +11,7 @@ from core.context import load_target
 class DonorWhitelistTests(unittest.TestCase):
     def test_every_device_read_is_whitelisted(self):
         for device in target.devices():
-            covers = importlib.import_module(target.device(device)["donor_whitelist"]).covers
+            entries = donors.whitelist(device)
             for name in target.versions(device).values():
                 loaded = load_target(name)
                 ctx = SimpleNamespace(t=loaded, mount_rootfs=lambda profile: "/nonexistent")
@@ -21,7 +21,7 @@ class DonorWhitelistTests(unittest.TestCase):
                            for item in (patch.items_for(ctx) if hasattr(patch, "items_for") else getattr(patch, "items", ()))
                            if item.source.startswith("device_s1:")}
                 with self.subTest(target=name):
-                    self.assertEqual(sorted(p for p in sources if not covers(p)), [],
+                    self.assertEqual(sorted(p for p in sources if not any(p == e or p.startswith(e + "/") for e in entries)), [],
                                      "以下原机文件不在 donor 白名单中")
 
 

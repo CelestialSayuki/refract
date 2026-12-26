@@ -1,21 +1,16 @@
-"""B1 Wi-Fi 固件映射。"""
-from pathlib import Path
+"""Wi-Fi 固件哈希表换成原机 B1 固件的。"""
 from core.patch import Patch
-from patches.device.t7000.impl.model import hw
-from patches.device.t7000.ios14.impl.kc.hardware import adapt_wifi
+from patches.device.t7000.impl.kc import wifi
 
 
 class Wifi(Patch):
     id = "kc.wifi"
     layer = "kc"
     feature = "wifi"
+    scope = "version"
     requires = ("kc.j96_clean",)
-    after = ("kc.touch", "kc.chestnut_kext", "kc.sn2400")
-    note = "B1 Wi-Fi 固件映射"
+    after = ("kc.native_drivers",)
+    note = "Wi-Fi B1 固件适配"
 
     def apply(self, ctx, art):
-        output = Path(ctx.wk("kc.wifi.raw"))
-        ctx.patch_reports[self.id] = adapt_wifi(
-            art, Path(ctx.derived_root) / ctx.native / "firmware", output,
-            hw(ctx).WIFI_PREFIX)
-        return str(output)
+        return wifi.build(ctx, art, ctx.native_firmware("wifi"))

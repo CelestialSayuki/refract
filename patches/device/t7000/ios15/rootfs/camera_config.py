@@ -8,16 +8,14 @@ from copy import copy
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.device.t7000.impl.model import device_model
-from patches.device.t7000.impl.rootfs.camera_config import (
-    DEST, FILENAMES, SOURCE, build, plan_avgestalt,
-)
-from patches.lib.dyld_cache import apply_edits
+from patches.shared.impl.model import device_model
+from patches.shared.impl.rootfs.camera_config import DEST, FILENAMES, SOURCE, build, plan_avgestalt
+from patches.lib.userland.dyld_cache import apply_edits
 
 
 class CameraConfig(SourceOverlay):
     id = "rootfs.camera_config"
-    feature = "camera"
+    feature = "core"
     checkpoint_version = "avgestalt-n56-v1"
     after = ("rootfs.model_files",)
     note = "19H422 CMCapture/N56 原生 MultiStream 能力表（保留 A8/H6，不搬 A9/H8）"
@@ -65,10 +63,10 @@ class CameraConfig(SourceOverlay):
         return str(output / FILENAMES[0])
 
     def signing_inputs(self, ctx):
-        return {"cache_plans": (plan_avgestalt(ctx.mount_rootfs("j96"), device_model(ctx)),)}
+        return {"cache_plans": (plan_avgestalt(ctx, device_model(ctx)),)}
 
     def apply(self, ctx, art=None):
-        plan = plan_avgestalt(ctx.mount_rootfs("j96"), device_model(ctx))
+        plan = plan_avgestalt(ctx, device_model(ctx))
         super().apply(ctx, art)
         result = apply_edits(ctx.ssh, self.mount, plan)
         ctx.ssh.sync()

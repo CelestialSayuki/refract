@@ -14,7 +14,7 @@ jetsam 杀进程。文件按需创建，不用不占空间（VM 卷与 Data 共�
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 FILES = 32
 SITES = (                                       # (地址, 原两条指令)；第一条的立即数换掉
@@ -27,6 +27,8 @@ class SwapFiles(Patch):
     id = "kc.swap_files"
     layer = "kc"
     feature = "macos"
+    settings = {"kernel_more_swap": True}
+    switch = "kernel_more_swap"
     requires = ("kc.j81_clean",)
     note = "交换文件上限 5 → 32 个（640 MB → 4 GB）"
 

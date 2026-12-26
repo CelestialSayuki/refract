@@ -8,6 +8,12 @@ IFS= read -r PACKAGE_ID < "$BASE/package.identity"
 PARENT=${EXPECTED_ROOT%/procursus}
 PENDING=$PARENT.pending
 STATE=$EXPECTED_ROOT/.refract
+# With a passcode, Data stays locked until the first unlock: nothing there can be created or run yet.
+# Leave quietly; launchd starts this again (KeepAlive, 15 s).
+PROBE=$STATE
+[ -d "$PROBE" ] || PROBE=/private/var
+( : > "$PROBE/.unlocked" ) 2>/dev/null || exit 1
+"$STAGE/rm" -f "$PROBE/.unlocked"
 echo "refract rootless: stage0 start $PACKAGE_ID"
 
 STAGED_ID=

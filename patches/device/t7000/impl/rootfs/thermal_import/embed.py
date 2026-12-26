@@ -1,9 +1,10 @@
 """Inline native N56 model; extend __DATA and keep dyld's chained format."""
 import struct
 
-from patches.device.t7000.impl.model import hw
-from .chained import PAGE, Image, Fixup, align, new_segment_chains
-from .native import METHODS, NativeImporter, discover, adr, pc_field, thermal_class
+from patches.shared.impl.model import hw
+from patches.lib.epitaxy import isa
+from patches.device.t7000.impl.rootfs.thermal_import.chained import PAGE, Image, Fixup, align, new_segment_chains
+from patches.device.t7000.impl.rootfs.thermal_import.native import METHODS, NativeImporter, discover, thermal_class
 
 
 class Metadata:
@@ -213,13 +214,13 @@ def embed(source, native_data, model='N56'):
     factory_code = bytearray(image.data[image.offset(profile['factory']):image.offset(profile['factory']) + 24])
     factory_code.extend(profile['product_compare'])  # actual native product-ID comparison
     pc = factory + len(factory_code)
-    factory_code.extend(struct.pack('<I', pc_field(0x54000001, pc, pc + 12, 19, 2)))
+    factory_code.extend(struct.pack('<I', isa.b_cond(pc, pc + 12, 1)))
     pc = factory + len(factory_code)
-    factory_code.extend(struct.pack('<I', adr(0x10000009, pc, classref)))
+    factory_code.extend(struct.pack('<I', isa.adr(pc, classref, 9)))
     pc = factory + len(factory_code)
-    factory_code.extend(struct.pack('<I', pc_field(0x14000000, pc, profile['factory_create'], 26, 2, 0)))
+    factory_code.extend(struct.pack('<I', isa.b(pc, profile['factory_create'])))
     pc = factory + len(factory_code)
-    factory_code.extend(struct.pack('<I', pc_field(0x14000000, pc, profile['factory'] + 24, 26, 2, 0)))
+    factory_code.extend(struct.pack('<I', isa.b(pc, profile['factory'] + 24)))
     code.extend(factory_code)
     if len(code) > PAGE:
         raise ValueError('native code exceeds code page')
@@ -230,7 +231,7 @@ def embed(source, native_data, model='N56'):
     additions = [int(m['address'], 16) for m in methods.values()] + [factory]
     result = write_image(image, metadata, code, classlist, additions)
     at = image.offset(profile['factory'])
-    struct.pack_into('<I', result, at, pc_field(0x14000000, profile['factory'], factory, 26, 2, 0))
+    struct.pack_into('<I', result, at, isa.b(profile['factory'], factory))
     report = dict(class_name=profile['class_name'], model=model, class_address=hex(cls), factory_hook=hex(profile['factory']),
                   factory=hex(factory), factory_create=hex(profile['factory_create']),
                   sensor_writer=hex(profile['writer']), product_id=hex(profile['product_id']),

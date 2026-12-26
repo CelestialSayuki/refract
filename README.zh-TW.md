@@ -42,8 +42,9 @@ Refract 把為新機型發布的系統移植到舊裝置上：iPhone 上的新�
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md)（簡體中文） |
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md)（簡體中文） |
 | iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md)（簡體中文） |
+| iPad Air（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8 | [docs/j72](docs/j72/README.md)（簡體中文） |
 
-N61 只有 16.7.16 在實機驗證過，13.7、14.8、15.8.8 已接入補丁鏈，尚未建置和上機，選這三個目標建置時會印出實驗性警告。J81 的 macOS 12.6 已在實機執行，可用與不可用的功能見它的文件。
+目前標為已驗證的只有 J72 的 iPadOS 13.7、14.8、15.8.8。其他目標都是實驗性的：除 `list` 外各階段要加 `--allow-experimental`，可用與不可用的功能見各自文件。
 
 每台裝置各系統所需的 IPSW、可用功能和技術結論都在它的文件裡。
 
@@ -76,14 +77,16 @@ source .venv/bin/activate
 
 ```sh
 .venv/bin/python refract.py slots identify
-sudo .venv/bin/python refract.py all --system new:16
+.venv/bin/python refract.py all --system new:16
 # 之後開機：
-.venv/bin/python refract.py boot --system 16-1
+.venv/bin/python refract.py boot --system 16
 # 越獄安全模式（本次開機不跑 rc.d、不載入越獄常駐程式）：
-.venv/bin/python refract.py boot --system 16-1 --safe-mode
-# 本機網頁介面，寫入階段需要 sudo：
-sudo .venv/bin/python gui.py
+.venv/bin/python refract.py boot --system 16 --safe-mode
+# 本機網頁介面：
+.venv/bin/python gui.py
 ```
+
+macOS 上全程不需要 `sudo`；Linux 上寫入系統的階段要在命令前加 `sudo`。
 
 `devices/` 下只有一台裝置時自動選它；有多台時用 `--device <裝置>` 指定。
 
@@ -94,7 +97,6 @@ flowchart LR
 
 > [!IMPORTANT]
 > - 第一次送開機鏈時，Refract 在 iBEC 裡往 NVRAM 寫一個隨機標記 `refract-id`。刷機會清掉它，下次送開機鏈時 Refract 發現標記沒了，就把這台裝置以前的記錄移到 `state/<裝置>/stale/`，重新開一份，需要重新 `extract-im4m`、快照、安裝。IM4M 一換，開機包會自動重簽。
-> - `--dry-run` 只列印流程，不存取裝置，不寫入裝置，也不產生建置產物。
 > - 多系統分割區、開機和 donor 快照見 [docs/volumes.md](docs/volumes.md)（簡體中文）。
 > - 網頁介面支援简体中文、English、繁體中文、日本語，在頂欄切換；主控台日誌來自命令列，保持簡體中文。
 

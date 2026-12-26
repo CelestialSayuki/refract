@@ -320,7 +320,7 @@ _hk_adbe_setmode_back:
 // 名单（.Lnvram_mac_vars）：一项一个 .asciz，完整变量名精确匹配；以 * 结尾的项按前缀匹配（* 只能放在末尾）；
 // 空串结束。表没有项数上限：adr 够得着 ±1MB，循环只认结尾空串。名单只放 j81 的 iBoot（iBEC 字符串里没有）和
 // 内核权限表都不用的 Mac 变量；内核自己读写不受 KernelOnly 限制。
-// 局限：这是名单外放行的黑名单，没列进来的 Mac 变量照样能写满分区（核对方法见 docs/j81/macos12.md 的 NVRAM 一条）。
+// 名单外的变量由 hk_nvram_reserve 的 ART 预留兜底（本文件末尾）。
 // w20 = 操作（verifyPermission 0xfffffff00773221c 序言 mov x20, x0，到钩子处没再写过）：xnu IONVRAMOperation，
 // 0 Init、1 Read、2 Write、3 Delete、4 Obliterate、5 Reset。已在 21G115 宿主内核 j81 上核对：
 // 直接调用方 mov w0, #1（getProperty/copyProperties 三处）、#2（setProperty）、#3（removeProperty）；
@@ -392,3 +392,20 @@ _hk_nvram_perm_back:
 .Lnvram_perm_root:
     .ascii "rfctroot"
     .quad 0
+
+// IONVRAMCHRPHandler 写 common 分区的容量检查：`ldr w9, [x19, #0x38]`（分区大小）换成 C 算出的上限
+// （nvram_reserve.c）。x19 = handler，x20 = 变量名，w9 = 旧条目长度，w23 = 新条目长度；
+// 此处只有 w8（改后的已用量）还活着。
+.globl _hk_nvram_reserve
+_hk_nvram_reserve:
+    stp x8, x30, [sp, #-0x10]!
+    mov x0, x19
+    mov x1, x20
+    mov w2, w9
+    mov w3, w23
+    bl refract_nvram_limit
+    mov w9, w0
+    ldp x8, x30, [sp], #0x10
+.globl _hk_nvram_reserve_back
+_hk_nvram_reserve_back:
+    nop

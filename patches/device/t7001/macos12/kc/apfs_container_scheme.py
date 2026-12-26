@@ -10,7 +10,7 @@ apfs 原生就是这套层级，卷名 disk1sN，见 t7000/ios16/dt/xnu22.py）�
 只改启动 KC；SSH ramdisk 用另一个内核，卷名仍是 disk0s1sN。根设备名见 systems/macos12.py 的 root_device。
 """
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 PARTITION = b"7C3457EF-0000-11AA-AA11-00306543ECAC"
 SYNTHESIZED = b"EF57347C-0000-11AA-AA11-00306543ECAC"

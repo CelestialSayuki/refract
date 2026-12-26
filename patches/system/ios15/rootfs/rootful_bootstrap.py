@@ -1,6 +1,7 @@
 """Actual rootful bootstrap on the independent unsealed System15/Data15 pair."""
 from core.patch import Patch
 from patches.system.ios15.impl.rootfs.rootful_bootstrap import package as impl
+from patches.system.ios15.rootfs import launchd_cache
 
 class RootfulBootstrap(Patch):
     id = impl.PATCH_ID
@@ -13,4 +14,6 @@ class RootfulBootstrap(Patch):
     def prepare(self, ctx): return impl.prepare(ctx)
     def signing_inputs(self, ctx): return impl.signing_inputs(ctx)
     def launchd_transform(self, ctx, current): return impl.launchd_transform(ctx, current)
-    def apply(self, ctx, art=None): return impl.deploy(ctx, impl.prepare(ctx))
+    def apply(self, ctx, art=None):
+        launchd_cache.build(ctx)                # 同 rootless_bootstrap
+        return impl.deploy(ctx, impl.prepare(ctx))

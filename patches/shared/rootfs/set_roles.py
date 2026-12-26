@@ -24,7 +24,7 @@ class RootfsSetRoles(Patch):
             Apfs(ctx).update_superblocks({
                 system: dict(role=1, features_or=apfs_mod.VOLGRP_SYSTEM_INO_SPACE, volume_group=data),
                 data: dict(role=0x40, features_or=apfs_mod.VOLGRP_SYSTEM_INO_SPACE, volume_group=data),
-            }, write=not ctx.dry_run)
+            }, write=True)
             return
-        Apfs(ctx).set_roles({system: 1, data: 64}, write=not ctx.dry_run,
+        Apfs(ctx).set_roles({system: 1, data: 64}, write=True,
                             allow_duplicates=ctx.t["volumes"].get("allow_duplicate_roles", False))

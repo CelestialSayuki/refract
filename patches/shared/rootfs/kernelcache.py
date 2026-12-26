@@ -10,8 +10,9 @@ class Kernelcache(Patch):
     id = "rootfs.kernelcache"
     layer = "rootfs"
     role = "overlay"
-    versions = ("ios13", "ios14", "ios15", "ios16")
+    versions = ("ios13", "ios14", "ios15", "ios16", "ios17")
     last = True      # all 里 KC 在后台并行构建，尽量晚跑
+    resumable = False      # 内核重编后要跟着换
     note = "System 放本次启动用的 KC，供用户态解析内核符号"
 
     def apply(self, ctx, art=None):

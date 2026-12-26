@@ -21,16 +21,20 @@ import socket
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-from . import decmpfs, log
+from . import decmpfs, log, rootread
 from .tarutil import normalize_args, owner_args
 from .tools import run, wait_mode
 from .usbmux import LegacyUsbMuxd
+
+VOLUME_NAMES = {"/mnt6": "System", "/mnt7": "Data"}      # 进度里不写挂载点
 
 SEP_FIRMWARE = "/mnt1/usr/standalone/firmware/sep-firmware.img4"
 PREBOOT_MOUNT = "/mnt8"                          # 原机 Preboot 只读挂载点，同 donors._read_preboot
@@ -38,78 +42,43 @@ PREBOOT_MOUNT = "/mnt8"                          # 原机 Preboot 只读挂载�
 # /mnt1、/mnt5–9 由安装、卷识别、Preboot、Hardware 占用，/mnt4 也是 llb 工具内存盘的位置
 SEP_RAM_MOUNTS = ("/mnt3", "/mnt4", "/mnt2")
 
-# ramdisk 上没有 logd / syslogd。SSHRD 的 restored_external 每来一个 SSH 连接就起一次 "/usr/local/bin/dropbear -i"
-# （写死在它的二进制里），dropbear 默认走 syslog：libsystem 依次查 com.apple.system.logger 与 com.apple.logd，
-# 查不到，launchd 就在控制台（-v）为每次查找打一行
-#   "failed lookup: name = com.apple.logd, flags = 0x9, requestor = dropbear[pid], error = 3: No such process"，
-# 安装、修补阶段每秒都有新连接，刷满屏幕。生成 ramdisk 时把这个路径换成包装脚本：真身改名，脚本带 -E
-# （日志写 stderr，不再调 syslog，也就不查这两个服务），stderr 丢进 /dev/null（-i 模式下 stdin/stdout 是连接本身，
-# 日志不能混进去；会话里命令的 stderr 走 dropbear 自己建的管道，不受影响）。快速通道的 dropbear 也走这个路径。
-# 代价：dropbear 自己的报错（主机密钥读不了、参数不对之类的 fatal）也一起丢了。所以：
-#   - 只有确认二进制支持 -E（帮助文字里有 DROPBEAR_E_MARK）才换包装；不支持就不换，ramdisk 照旧可用（只是刷屏）；
-#   - 包装里先确认真身可执行才带 -E、吞 stderr；不可执行时退回不带 -E、不重定向的 exec，让报错照常可见；
-#   - 要排查 SSH 连不上时，生成 ramdisk 前设 REFRACT_RAMDISK_QUIET=0（见 ramdisk_quiet()）：不换包装、
-#     快速通道也不加 -E，dropbear 的日志照旧走 syslog（控制台会刷 failed lookup，但报错不会丢）。
-DROPBEAR_PATH = "usr/local/bin/dropbear"
-DROPBEAR_REAL = "usr/local/bin/dropbear.refract"
-DROPBEAR_E_MARK = "Log to stderr"                        # dropbear 用法说明里 -E 那一行（svr-runopts.c）
-DROPBEAR_WRAPPER = ("#!/bin/sh",
-                    "# Refract: dropbear -E, stderr -> /dev/null (REFRACT_RAMDISK_QUIET=0 disables at build)",
-                    f'[ -x /{DROPBEAR_REAL} ] && exec /{DROPBEAR_REAL} -E "$@" 2>/dev/null',
-                    f'exec /{DROPBEAR_REAL} "$@"')
-QUIET_DROPBEAR_STAMP = "refract-quiet-dropbear"          # sshrd.sh 换成功后写进 sshramdisk/（随镜像搬到设备目录）
-# 只改 ssh.tar 这一支（Apple TV / T2 的 atvssh、t2ssh 不动）；Darwin 用 hdiutil 挂载后 gtar 解包，Linux 用 hfsplus
-SSHRD_UNTAR_DARWIN = re.compile(r'^([ \t]*)"\$oscheck"/gtar -x --no-overwrite-dir -f sshtars/ssh\.tar\.gz -C /tmp/SSHRD/[ \t]*$',
-                                re.M)
-SSHRD_UNTAR_LINUX = re.compile(r'^([ \t]*)"\$oscheck"/hfsplus work/ramdisk\.dmg untar sshtars/ssh\.tar > /dev/null[ \t]*$',
-                               re.M)
+def resign_img4(img4, ticket):
+    """换掉 IMG4 里的 IM4M，IM4P 原样保留。"""
+    def header(data, at):                                    # DER：返回 (内容起点, 终点)
+        size, start = data[at + 1], at + 2
+        if size & 0x80:
+            start += size & 0x7f
+            size = int.from_bytes(data[at + 2:start], "big")
+        return start, start + size
+
+    def wrap(tag, body):
+        size = len(body)
+        raw = size.to_bytes((size.bit_length() + 7) // 8 or 1, "big")
+        return bytes([tag]) + (raw if size < 0x80 else bytes([0x80 | len(raw)]) + raw) + body
+    start, _ = header(img4, 0)
+    _, magic = header(img4, start)
+    _, end = header(img4, magic)
+    return wrap(0x30, img4[start:end] + wrap(0xa0, ticket))
 
 
-def ramdisk_quiet():
-    """生成 ramdisk 时要不要换 dropbear 包装（默认要）。REFRACT_RAMDISK_QUIET=0 关掉：排查 SSH 问题时用，
-    dropbear 的报错照旧进 syslog / 控制台，不被 -E 加 /dev/null 吞掉。"""
-    return os.environ.get("REFRACT_RAMDISK_QUIET", "1").strip().lower() not in ("0", "false", "no", "off")
+DROPBEAR = "usr/local/bin/dropbear"
 
 
-def quiet_dropbear(script):
-    """在 sshrd.sh 解包 ssh.tar 之后插入"换 dropbear 包装脚本"的步骤。返回 (新脚本, 插入了几处)。
-
-    sshrd.sh 整体在 set -e 下：判断都放在 if 条件里。先确认 dropbear 支持 -E（用法说明里有 DROPBEAR_E_MARK），
-    不支持就整段跳过。Darwin 一支写包装失败就把真身挪回原位（ramdisk 照常可用，只是控制台照旧刷屏），
-    不写标记；Linux 一支改名没成功（ls 里没有真身）同样不动。"""
-    wrapper = "printf '%s\\n' " + " ".join(shlex.quote(line) for line in DROPBEAR_WRAPPER)
-    stamp = f"echo {DROPBEAR_REAL} > sshramdisk/{QUIET_DROPBEAR_STAMP}"
-    mark = shlex.quote(DROPBEAR_E_MARK)
-
-    def darwin(m):
-        ind, path, real = m.group(1), f"/tmp/SSHRD/{DROPBEAR_PATH}", f"/tmp/SSHRD/{DROPBEAR_REAL}"
-        return (f"{m.group(0)}\n"
-                f"{ind}# Refract：dropbear 不走 syslog（core/ramdisk.py quiet_dropbear）\n"
-                f"{ind}if grep -q {mark} {path} && mv {path} {real}; then\n"
-                f"{ind}    if {wrapper} > {path} && chmod 755 {path}; then {stamp}; else rm -f {path}; mv {real} {path}; fi\n"
-                f"{ind}fi")
-
-    def linux(m):
-        ind, hfs = m.group(1), '"$oscheck"/hfsplus work/ramdisk.dmg'
-        return (f"{m.group(0)}\n"
-                f"{ind}# Refract：dropbear 不走 syslog（core/ramdisk.py quiet_dropbear）\n"
-                f"{ind}if tar -xOf sshtars/ssh.tar {DROPBEAR_PATH} 2>/dev/null | grep -q {mark}; then\n"
-                f"{ind}{wrapper} > work/refract-dropbear\n"
-                f"{ind}{hfs} mv {DROPBEAR_PATH} {DROPBEAR_REAL} > /dev/null || true\n"
-                f"{ind}if {hfs} ls {os.path.dirname(DROPBEAR_PATH)} | grep -q '{os.path.basename(DROPBEAR_REAL)}'; then\n"
-                f"{ind}    {hfs} add work/refract-dropbear {DROPBEAR_PATH} > /dev/null\n"
-                f"{ind}    {hfs} chmod 755 {DROPBEAR_PATH} > /dev/null\n"
-                f"{ind}    {stamp}\n"
-                f"{ind}else\n"
-                f"{ind}    {hfs} mv {DROPBEAR_REAL} {DROPBEAR_PATH} > /dev/null 2>&1 || true\n"
-                f"{ind}fi\n"
-                f"{ind}fi")
-
-    script, n_darwin = SSHRD_UNTAR_DARWIN.subn(darwin, script)
-    script, n_linux = SSHRD_UNTAR_LINUX.subn(linux, script)
-    return script, n_darwin + n_linux
-
-RAMDISK_SEND = ["iBSS", "iBEC", "ramdisk", "devicetree", "trustcache", "kernelcache"]
+def quiet_dropbear(script, wrapper):
+    """sshrd.sh 解包 ssh.tar 之后，把 dropbear 改名成 dropbear.real，原位放 tools/quiet-dropbear.c 编出来的 wrapper。"""
+    wrapper = shlex.quote(str(wrapper))
+    steps = {
+        r'"$oscheck"/gtar -x --no-overwrite-dir -f sshtars/ssh.tar.gz -C /tmp/SSHRD/':
+            f"mv /tmp/SSHRD/{DROPBEAR} /tmp/SSHRD/{DROPBEAR}.real && install -m 755 {wrapper} /tmp/SSHRD/{DROPBEAR}",
+        r'"$oscheck"/hfsplus work/ramdisk.dmg untar sshtars/ssh.tar > /dev/null':
+            " && ".join(f'"$oscheck"/hfsplus work/ramdisk.dmg {step} > /dev/null' for step in (
+                f"mv {DROPBEAR} {DROPBEAR}.real", f"add {wrapper} {DROPBEAR}", f"chmod 755 {DROPBEAR}")),
+    }
+    for line, step in steps.items():
+        if script.count(line) != 1:
+            log.die("sshrd.sh 改版了，找不到解包 ssh.tar 的那一行")
+        script = script.replace(line, f"{line}\n{step}")
+    return script
 
 
 # macOS 跑过后 rootless-init 给系统目录打了 restricted 标志，ramdisk 里改不了已有目录的属主/权限/时间：
@@ -165,28 +134,21 @@ class Ramdisk:
         wait_mode(irecovery, "DFU", 10)
 
     # ---- 引导 ramdisk ----
+    def missing_images(self):
+        names = ("iBSS", "iBEC", "ramdisk", "devicetree", "trustcache", "kernelcache")
+        have = self.ctx.t["ramdisk_dir"]
+        # 有这个标记的镜像里 dropbear 是 shell 脚本包装，12.5.8 的 ramdisk 拒绝执行它，SSH 一连就断：重新生成
+        if os.path.isfile(os.path.join(have, "refract-quiet-dropbear")):
+            return list(names)
+        return [name for name in names if not os.path.isfile(os.path.join(have, f"{name}.img4"))]
+
     def ensure_images(self):
         """镜像缺失时现场生成 SSHRD 镜像（版本按设备，Linux 上替换 PlistBuddy 调用）。
 
         sshrd.sh 固定输出到它旁边的 sshramdisk/：先把那里已有的挪开，生成后搬进本设备目录（state/<设备>/sshramdisk）。"""
         rd_dir = self.ctx.t["ramdisk_dir"]
-        required = ["iBSS", "iBEC", "ramdisk", "devicetree", "trustcache", "kernelcache"]
-
-        def missing():
-            return [name for name in required
-                    if not os.path.isfile(os.path.join(rd_dir, f"{name}.img4"))]
-
-        quiet_wanted = ramdisk_quiet()
+        missing = self.missing_images
         if not missing():
-            stamped = os.path.isfile(os.path.join(rd_dir, QUIET_DROPBEAR_STAMP))
-            if stamped and not quiet_wanted:
-                log.warn("设了 REFRACT_RAMDISK_QUIET=0，但现有 SSH ramdisk 镜像里 dropbear 已换成安静包装（报错进 /dev/null）。"
-                         f"要看到 dropbear 的报错，把 {rd_dir} 改名挪开，下次引导 ramdisk 时按原样重新生成")
-            if not stamped and quiet_wanted:
-                # 旧镜像照常用（重建要 DFU、要几分钟），只提示：控制台会继续刷 dropbear 的 failed lookup
-                log.warn("SSH ramdisk 镜像是旧版生成的（dropbear 走 syslog，-v 控制台会刷 \"failed lookup ... "
-                         f"requestor = dropbear\"）。不影响安装；想要安静的控制台，把 {rd_dir} 改名挪开，"
-                         "下次引导 ramdisk 时会重新生成")
             return
         sshrd = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "SSHRD_Script")
         script = os.path.join(sshrd, "sshrd.sh")
@@ -222,14 +184,10 @@ class Ramdisk:
                               lambda m: f"{m.group(1)}\ncd {shlex.quote(root)} && {shlex.quote(sys.executable)} -m "
                                         f"{kernel_patch} {shlex.quote(sshrd)}/work/kcache.patched; cd - >/dev/null",
                               contents, flags=re.M)
-        if quiet_wanted:
-            contents, quiet = quiet_dropbear(contents)
-        else:
-            quiet = True
-            log.log("REFRACT_RAMDISK_QUIET=0：不换 dropbear 包装，日志照旧走 syslog（-v 控制台会刷 failed lookup）")
-        if not quiet:
-            log.warn("sshrd.sh 里没找到解包 ssh.tar 的那一行（SSHRD 脚本改版？），ramdisk 的 dropbear 仍走 syslog，"
-                     "-v 控制台会刷 failed lookup")
+        from .iosbuild import build_macho
+        wrapper = build_macho(os.path.join(os.path.dirname(sshrd), "quiet-dropbear.c"), self.ctx.wk("quiet-dropbear"))
+        run(["codesign", "-s", "-", "-f", wrapper])
+        contents = quiet_dropbear(contents, wrapper)
         if contents != original:
             descriptor, script_to_run = tempfile.mkstemp(
                 prefix=".sshrd-refract-", suffix=".sh", dir=os.path.dirname(script))
@@ -265,15 +223,17 @@ class Ramdisk:
             manifest = plistlib.loads(archive.read("BuildManifest.plist"))
         return path if manifest.get("ProductVersion") == version else None
 
-    def boot(self):
-        """发送 SSHRD 启动链（iBSS→iBEC→ramdisk→DT→TC→KC→bootx），然后起 iproxy。"""
+    def boot(self, only=False):
+        """发送 SSHRD 启动链（iBSS→iBEC→ramdisk→DT→TC→KC→bootx），然后起 iproxy。only：这次只进 ramdisk，后面不用之前读到的记录，认出刷过机也算成功。"""
         rd = self.ctx.t["ramdisk_dir"]
         self.ensure_images()
         rd_dir = self.ctx.local(rd)
         irecovery = self.ctx.tool("irecovery")
 
+        trustcache = self._signed_trustcache(os.path.join(rd_dir, "trustcache.img4"))
+
         def img(name):
-            return os.path.join(rd_dir, f"{name}.img4")
+            return trustcache if name == "trustcache" else os.path.join(rd_dir, f"{name}.img4")
 
         self._kill_stale_proxy()  # 密码在流程最前面一次问完
         self.dfu_ensure()
@@ -291,12 +251,28 @@ class Ramdisk:
             log.log("ramdisk 启动链已发送，等待 SSH 就绪…")
             # iBoot panic / 启动链没接上时设备会回到 DFU（LLB=dfu），回到 DFU 就重发
             if self.wait_ssh(boot=True, back_to_dfu=attempt < 2):
-                if getattr(self.ctx, "generation_switched", False):
+                if getattr(self.ctx, "generation_switched", False) and only:
+                    log.log("设备代次已切换（另一台设备或刷过机），以前的系统记录不再使用")
+                elif getattr(self.ctx, "generation_switched", False):
                     # 本进程之前读到的系统/分区记录属于另一代（另一台同型号设备或刷机前），不能接着用
                     log.die("设备代次已切换（另一台设备或刷过机），本次读到的记录已过时；"
                             "ramdisk 已就绪，请重新运行同一命令")
                 return
             log.log("设备回到 DFU（iBoot panic 或启动链未生效），重发启动链…")
+
+    def _signed_trustcache(self, path):
+        """SSHRD 自带的 A7 票据不含 rtsc，iBEC 会拒收信任缓存，改读 s1 上原机系统的
+        StaticTrustCache.img4；s1 被别的系统覆盖后没得读，内核 panic（No external trust cache found）。
+        这时换上本机的票据：iBEC 已去掉签名校验，只要求票据里有这个类型。"""
+        data = Path(path).read_bytes()
+        if b"\x16\x04rtsc1" in data[data.rfind(b"IM4M"):]:
+            return path
+        ticket = Path(self.ctx.im4m()).read_bytes() if self.ctx.im4m_is_fresh() else b""
+        if b"\x16\x04rtsc1" not in ticket:
+            return path                 # 还没提过票据：s1 上还是原机系统，用它的
+        output = self.ctx.wk("ramdisk-trustcache.img4")
+        Path(output).write_bytes(resign_img4(data, ticket))
+        return output
 
     def _send_chain(self, irecovery, img):
         self.pwn()
@@ -444,7 +420,7 @@ class Ramdisk:
                    or line.startswith("root_device on / (hfs,")
                    for line in mounts.splitlines()):
             log.die("请先启动 SSH ramdisk")
-        # systembag 只在认识其 MobileKeyBag 的 ramdisk 上建（patches/lib/systembag.PROFILES）：12.5.8、15.8.8
+        # systembag 只在认识其 MobileKeyBag 的 ramdisk 上建（patches/lib/keys/systembag.PROFILES）：12.5.8、15.8.8
         if self.ctx.t.get("data_protection", "encrypted") == "encrypted" and not release.startswith(("18.", "21.")):
             log.die(f"systembag 创建需要 iOS 12.5.8 或 15.8.8 的 ramdisk，当前内核为 {release}")
 
@@ -574,7 +550,7 @@ class Ramdisk:
                 return r.stdout or b""
             if r.returncode != 255 or attempt == self.TRIES:
                 log.die(f"远端命令失败({r.returncode}): {cmd}\n{(r.stderr or b'').decode(errors='replace')}")
-            log.warn(f"{what}：连接断开，重来（第 {attempt} 次）")
+            log.warn(f"{what}：断开，重来 {attempt}/{self.TRIES - 1}")
             time.sleep(1)
 
     def ssh_argv(self):
@@ -649,7 +625,9 @@ class Ramdisk:
         # 覆盖 s1s2 安装后 s1 是目标系统卷、可能已读写挂在 /mnt6（再挂 busy）：挂着就不碰，固件走下面两条
         native = self.ctx.t["mounts"]["native"]
         mounted_native = False
-        if f"disk0s1s{native} on ".encode() not in self.sh("/sbin/mount", check=False):
+        if (getattr(self.ctx, "slot", None) or {}).get("data") == native:
+            pass        # 拿 s1 做 Data：那里没有（或即将没有）原机固件，走 donor 快照
+        elif f"disk0s1s{native} on ".encode() not in self.sh("/sbin/mount", check=False):
             self.mount_install_volume(native, "/mnt1", ro=True)
             mounted_native = True
         if mounted_native and (getattr(self.ctx, "slot", None) or {}).get("system") == native:
@@ -852,10 +830,6 @@ class Ramdisk:
         self.sh(f"umask 022; COPYFILE_DISABLE=1 /usr/bin/tar --numeric-owner -xpf - -C {dest_mnt}",
                 data=tar_bytes)
 
-    def read_tar(self, remote_path_expr):
-        """从设备打包并读回（例如备份）。remote_path_expr 形如 '-C /mnt7 keybags'。"""
-        return self.sh(f"/usr/bin/tar -cf - {remote_path_expr}")
-
     def deploy_path(self, source, dest, uid=None, gid=None, skip=()):
         """流式写入本地文件或目录，不生成中间 tar；镜像里的透明压缩文件保持压缩（见 core/decmpfs）。
         skip：目录里不写的文件（相对 source），由后续补丁整文件替换或删除的（core.patch.stream_skip）。"""
@@ -941,11 +915,9 @@ class Ramdisk:
         if self._bulk_alive():
             return True
         # 设备端 dropbear 自行转入后台，主机密钥用 ramdisk 自带的。-E 加上标准输入输出全接 /dev/null：
-        # 每个连接 fork 出的子进程不调 syslog（ramdisk 没有 logd，launchd 会为每次查找在控制台刷一行，见 DROPBEAR_PATH），
-        # 日志也不留在这条 SSH 会话的管道上。旧镜像里这个路径是 dropbear 本身，新镜像是包装脚本（再加一次 -E 无妨）
-        # REFRACT_RAMDISK_QUIET=0 时不加 -E（日志照旧走 syslog，方便排查）
-        quiet = "-E " if ramdisk_quiet() else ""
-        self.sh(f"/usr/local/bin/dropbear {quiet}-p {self.bulk_port} -W {self.BULK_WINDOW} "
+        # 每个连接 fork 出的子进程不调 syslog（ramdisk 没有 logd，launchd 会为每次查找在控制台刷一行），
+        # 日志也不留在这条 SSH 会话的管道上。
+        self.sh(f"/usr/local/bin/dropbear -E -p {self.bulk_port} -W {self.BULK_WINDOW} "
                 "-r /private/etc/dropbear/dropbear_rsa_host_key </dev/null >/dev/null 2>&1", check=False)
         for _ in range(10):
             if self._bulk_alive():
@@ -990,8 +962,7 @@ class Ramdisk:
                 log.die(f"{what}：重发 {self.TRIES} 次仍断开\n{(err or b'').decode(errors='replace')}")
             if not self._bulk_alive():
                 self._bulk_ok = None          # 通道整个没了：下次重新起
-            reason = (err or b"").decode(errors="replace").strip().splitlines()
-            log.warn(f"{what}：连接断开，重发（第 {attempt} 次）" + (f"：{reason[-1][:160]}" if reason else ""))
+            log.warn(f"{what}：断开，重发 {attempt}/{self.TRIES - 1}")
             time.sleep(1)                     # 让设备上被断开的那个进程把已收到的数据处理完再重发
 
     def _tar_stream(self, root, entries, dest, uid, gid, recursive):
@@ -1004,7 +975,7 @@ class Ramdisk:
         batches, big, total = [], [], 0
         current, size = [], 0
         for rel in entries:
-            st = os.lstat(os.path.join(root, rel))
+            st = rootread.lstat(os.path.join(root, rel))
             regular = st.st_mode & 0o170000 == 0o100000
             if regular and st.st_size > self.CHUNK:
                 big.append((rel, st))
@@ -1020,11 +991,13 @@ class Ramdisk:
             total += size
         total += sum(st.st_size for _, st in big)
         sent = 0
-        label = f"写入 → {dest}"
+        label = "写入 " + VOLUME_NAMES.get(dest, dest)
         for batch in batches:
-            self._tar_batch(root, batch, dest, uid, gid, recursive=False, bulk=True)
-            sent += sum(os.lstat(os.path.join(root, rel)).st_size for rel in batch
-                        if os.path.isfile(os.path.join(root, rel)) and not os.path.islink(os.path.join(root, rel)))
+            closed = {rel for rel in batch if rootread.denied(os.path.join(root, rel))}
+            self._tar_batch(root, [rel for rel in batch if rel not in closed], dest, uid, gid, recursive=False, bulk=True)
+            self._tar_closed(root, [rel for rel in batch if rel in closed], dest, uid, gid)
+            sent += sum(st.st_size for st in (rootread.lstat(os.path.join(root, rel)) for rel in batch)
+                        if stat.S_ISREG(st.st_mode))
             log.progress(label, sent, total)
         if not big:
             return
@@ -1040,7 +1013,21 @@ class Ramdisk:
         finally:
             self.sh(f'rm -f "{tool}"', check=False)
 
+    def _tar_closed(self, root, entries, dest, uid, gid):
+        """普通用户读不了的条目：系统 tar 打不开，自己拼（内容来源见 core/rootread）。"""
+        if not entries:
+            return
+
+        def feed(stdin):
+            with tarfile.open(fileobj=stdin, mode="w|", format=tarfile.GNU_FORMAT) as archive:
+                for rel in entries:
+                    rootread.add_to_tar(archive, root, rel, uid, gid)
+        self._send(f'umask 022; /usr/bin/tar --numeric-owner --overwrite -xpf - -C "{dest}"', feed,
+                   f"写入 → {dest}", benign=TAR_DIR_META)
+
     def _tar_batch(self, root, entries, dest, uid, gid, recursive, bulk):
+        if not entries:
+            return
         # macOS bsdtar 用 --uid/--gid，GNU tar 用 --owner/--group；owner_args 同时覆盖两者。
         owner = owner_args(uid, gid)
         # 条目可能很多，经 NUL 分隔的清单传给 tar，避免命令行超长。
@@ -1062,7 +1049,7 @@ class Ramdisk:
         try:
             if bulk:
                 self.last_unwritten = []
-                self._send(remote, feed, f"流式写入 {root} → {dest}", benign=TAR_DIR_META)
+                self._send(remote, feed, f"写入 → {dest}", benign=TAR_DIR_META)
                 for rel in self.last_unwritten:
                     self._check_unwritten(root, rel, dest)
             else:
@@ -1118,18 +1105,18 @@ class Ramdisk:
         sid = slot["id"] if slot else "<编号>"
         system = slot["system"] if slot else "N"
         cli = shlex.quote(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "refract.py"))
-        python = shlex.quote(sys.executable or "python3")       # sudo 时要用同一个解释器（.venv），不能退回系统 Python
+        python = shlex.quote(sys.executable or "python3")       # 要用同一个解释器（.venv），不能退回系统 Python
         lines = [
             f"写入 → {dest}：{rel} 没写进去（Operation not permitted），设备上的旧文件大小 {have} 与要写的 {want} 不一致，中止。",
             "原因：这个 System 卷以前启动过，系统给系统文件打了 restricted（SIP）标志；ramdisk 内核同样拦这类文件的写入，"
             "tar 覆盖不了，旧文件又和这次要写的版本不同，留着它系统会不完整。",
             "处理办法（任选其一）：",
             f"  1. 干净重装（推荐）：删卷重建 s{system}（System）后重写，旧文件和标志随卷一起清掉。",
-            f"       sudo {python} {cli} slots install {sid}",
-            "     注意：这会连 Data 一起重建（用户数据清空）；要保留 Data 可加 --keep-data（实验性，未在设备上验证）。",
+            f"       {python} {cli} slots install {sid}",
+            "     注意：这会连 Data 一起重建（用户数据清空）；要保留 Data 可加 --keep-data。",
             "  2. 在 ramdisk 里清掉这个文件的标志并删掉它，再重跑本阶段。ramdisk 内核没放行 rootless 时 chflags 也会被拒"
             "（Operation not permitted），那就只能用办法 1。",
-            f"     设备要在 ramdisk 里（不在就先跑 sudo {python} {cli} ramdisk）；本机另开终端执行 "
+            f"     设备要在 ramdisk 里（不在就先跑 {python} {cli} ramdisk）；本机另开终端执行 "
             f"{shlex.quote(self.ctx.tool('iproxy'))} {self.port}:22 转发端口，再执行：",
         ]
         quoted = shlex.quote(path)
@@ -1148,13 +1135,13 @@ class Ramdisk:
         target = f"{dest}/{rel}"
         self.sh(f': > "{target}"')
         digest = hashlib.sha256()
-        with open(os.path.join(root, rel), "rb") as stream:
+        with open(rootread.readable(os.path.join(root, rel)), "rb") as stream:
             for offset in range(0, st.st_size, self.CHUNK):
                 stream.seek(offset)
                 data = stream.read(self.CHUNK)
                 digest.update(data)
                 self._send(f'dd of="{target}" bs=1048576 seek={offset >> 20} conv=notrunc 2>/dev/null',
-                           lambda stdin, data=data: stdin.write(data) and None, f"写入 {rel} @{offset >> 20}MiB")
+                           lambda stdin, data=data: stdin.write(data) and None, f"写入 {os.path.basename(rel)} @{offset >> 20}MiB")
                 if progress:
                     progress(offset + len(data))
         stamp = time.strftime("%Y%m%d%H%M.%S", time.gmtime(st.st_mtime))
@@ -1174,7 +1161,7 @@ class Ramdisk:
         tool = f"{dest}/.refract-decmpfs"
         self._deploy_file(decmpfs.helper(self.ctx), tool)
         self.sh(f'chmod 755 "{tool}"')
-        sizes = [os.lstat(os.path.join(root, rel)).st_size for rel in rels]
+        sizes = [rootread.lstat(os.path.join(root, rel)).st_size for rel in rels]
         totals = {"files": 0, "logical": 0, "stored": 0, "done": 0}
         total = sum(sizes)
         lock = threading.Lock()
@@ -1183,7 +1170,7 @@ class Ramdisk:
             batch = rels[start:start + self.BATCH_FILES]
             out = self._send(f'"{tool}" "{dest}"',
                              lambda stdin: decmpfs.write_stream(stdin, root, batch, uid, gid) and None,
-                             f"压缩文件写入 {root} → {dest}")
+                             f"写入 → {dest}")
             numbers = [int(word) for word in out.decode(errors="replace").replace(",", " ").split()
                        if word.isdigit()]
             with lock:
@@ -1191,7 +1178,7 @@ class Ramdisk:
                     for key, n in zip(("files", "logical", "stored"), numbers):
                         totals[key] += n
                 totals["done"] += sum(sizes[start:start + self.BATCH_FILES])
-                log.progress(f"写入压缩文件 → {dest}", totals["done"], total)
+                log.progress(f"写入 {VOLUME_NAMES.get(dest, dest)}（压缩文件）", totals["done"], total)
 
         self._bulk_argv()                 # 先把快速通道起好，别让几个线程同时去起
         pool = ThreadPoolExecutor(self.DECMPFS_PARALLEL)
@@ -1224,7 +1211,7 @@ class Ramdisk:
 
 
         def launch():
-            with open(source, "rb") as stream:
+            with open(rootread.readable(source), "rb") as stream:
                 proc = subprocess.Popen(self._ssh_base + [command], stdin=stream, stderr=subprocess.PIPE)
                 _, err = proc.communicate()
             return proc.returncode, err, (proc, err)
@@ -1232,6 +1219,11 @@ class Ramdisk:
         if proc.returncode:
             log.die(f"文件流式写入失败: {source} → {dest}\n"
                     f"{(err or b'').decode(errors='replace')}")
+
+    def container_uuid(self):
+        """APFS 容器的 UUID。刷机会重建容器，UUID 必变；装系统、删卷都不动它。读不到返回 None。"""
+        block = self.sh("dd if=/dev/rdisk0s1 bs=4096 count=1 2>/dev/null")
+        return block[72:88].hex() if block[32:36] == b"NXSB" else None
 
     def read_range(self, path, offset, size):
         return self.sh(f'dd if="{path}" bs=1 skip={offset} count={size} 2>/dev/null')

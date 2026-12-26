@@ -6,7 +6,7 @@ role≤0xbf 时按 1<<(role-4) 查掩码 0x1000000010001001（4/0x10/0x20/0x40�
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITE = 0xfffffff0067a5aa8
 OLD, NEW = 0xf2820029, 0xf2820229    # movk x9, #0x1001 → #0x1011

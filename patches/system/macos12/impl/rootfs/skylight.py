@@ -8,9 +8,8 @@
    两个"问事件系统"的辅助函数一进来就建参数客户端：改成直接当建失败（返回错误，调用方用默认值）。
    WindowServer 托管的事件系统本身（收触摸/按键）不走这里。
 """
-from patches.lib.dyld_cache import patch_words
+from patches.lib.userland.dyld_cache import patch_words
 
-MOV_X0_0 = 0xD2800000
 SITES = (
     # SkyLight：IOIteratorNext 拿不到 IOHIDSystem：cbz w19, 报错退出 → cbz w19, 0x1856e88cc（已打开分支）
     (0x1856E8830, 0x3400A6D3, 0x340004F3),

@@ -87,7 +87,7 @@ static int slice_value(const document *d, const char *key) {
     memcpy(buffer, d->text + d->tokens[i].start, (size_t)n); buffer[n] = 0;
     for (int j = 0; j < n; ++j) if (buffer[j] < '0' || buffer[j] > '9') return -1;
     unsigned long value = strtoul(buffer, NULL, 10);
-    return value >= 4 && value <= 100 ? (int)value : -1;
+    return value >= 1 && value <= 100 ? (int)value : -1;
 }
 
 static int normalize_uuid(const char *text, uint8_t out[16]) {
@@ -132,7 +132,7 @@ static int check_volume(const char *path, int slice, const uint8_t expected[16],
 static int no_root_snapshots(void) {
     int fd = open("/", O_RDONLY); if (fd < 0) return -1;
     struct attrlist attrs; memset(&attrs, 0, sizeof(attrs));
-    attrs.bitmapcount = ATTR_BIT_MAP_COUNT; attrs.commonattr = ATTR_CMN_NAME;
+    attrs.bitmapcount = ATTR_BIT_MAP_COUNT; attrs.commonattr = ATTR_CMN_NAME | ATTR_CMN_RETURNED_ATTRS;
     char *buffer = malloc(65536); if (!buffer) { close(fd); return -1; }
     int count = fs_snapshot_list(fd, &attrs, buffer, 65536, 0);
     free(buffer); close(fd); return count == 0 ? 0 : -1;

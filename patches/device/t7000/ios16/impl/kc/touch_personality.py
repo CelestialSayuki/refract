@@ -4,7 +4,7 @@
 
 tvOS 的 AppleMultitouchSPI 已含 AppleMultitouchN1SPI 类，但 IOKitPersonalities 是空 dict，没有任何 N56 匹配。
 personality 取自 N56 原生内核 com.apple.driver.AppleMultitouchSPIN56 的 "AppleMultitouchSPI - C1,N56"
-（iOS 15 的 kc.touch 步骤用的也是这一条，只是挂在 J96 的 codeless kext 下）。字段与 15 完全一致，不做改动：
+（13～15 由 impl/kc/multitouch.py 用同一条）。字段不做改动：
 IONameMatch 对应 N56 DT 的 spi2/multi-touch compatible 首项；寄存器地址与 J96 相同；
 没有 parser-options（15 N56 也没有）。
 
@@ -15,8 +15,8 @@ tvOS 内核里没有 AppleChestnutDisplayPMU，需另行移植（N66 15 内核�
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from patches.device.t7000.impl.model import hw
-from patches.lib.kernel import Kernel
+from patches.shared.impl.model import hw
+from patches.lib.kernel.image import Kernel
 
 KEXT = "com.apple.driver.AppleMultitouchSPI"
 PERSONALITY = {
@@ -31,7 +31,7 @@ PERSONALITY = {
     "fll-mval-addr": 0x10003060,
     "IONameMatch": ["multi-touch,n56"],      # 按机型换成 multi-touch,<机型>
     "cal-dl-addr": 0x10009000,
-    "mt-merge-personality": "C1F5A,1",       # 按机型取 models/<名>.py 的 TOUCH_MERGE
+    "mt-merge-personality": "C1F5A,1",       # 按机型取 device/<名>/model.py 的 TOUCH_MERGE
     "reset-deassert-delay": 15,
     "touch-size-id": 2,
     "parser-type": 1,

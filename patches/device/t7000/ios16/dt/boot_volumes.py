@@ -1,7 +1,7 @@
 """System16/Data16 的 vol.fs_spec 按槽位绑定。"""
 from core.patch import Patch
-from patches.device.t7000.impl.dt.boot_volumes import bind_tree
-from patches.device.t7000.ios16.dt._common import edit
+from patches.shared.impl.dt.boot_volumes import bind_tree
+from patches.device.t7000.ios16.impl.dt.common import edit
 
 
 class BootVolumes(Patch):

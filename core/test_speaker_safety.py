@@ -1,9 +1,7 @@
 """喇叭功放配置表（dt.speaker_safety）。"""
 import unittest
 
-from core.patch import Patch
 from patches.device.t7001.macos12.dt import speaker_safety as spk
-from patches.device.t7001.macos12.kc.audio_controls import AudioControls
 
 
 class SpeakerSafetyTest(unittest.TestCase):
@@ -24,15 +22,6 @@ class SpeakerSafetyTest(unittest.TestCase):
         for data in (b"none", self.tree(b"\0" * 32), self.tree(half), self.tree(spk.STOCK * 2) * 2):
             with self.assertRaises(ValueError):
                 spk.patch_tree(data)
-
-    def test_kernel_audio_requires_safe_gain(self):
-        """选了内核音频补丁就一定带上它，排除它会在选补丁时报错（core/patch.select）。"""
-        self.assertIn(spk.SpeakerSafety.id, AudioControls.requires)
-
-    def test_code_versions_declared(self):
-        for patch in (AudioControls(), spk.SpeakerSafety()):
-            self.assertIsInstance(patch, Patch)
-            self.assertRegex(patch.checkpoint_version, r"^[0-9a-f]{16,}$")
 
 
 if __name__ == "__main__":

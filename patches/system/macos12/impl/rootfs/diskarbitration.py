@@ -13,6 +13,8 @@ cave 放在装载命令之后、__text 之前的零区（0x100000C00），栈上
 """
 import struct
 
+from patches.lib.epitaxy import isa
+
 BASE = 0x100000000
 CALL = 0x100012CCC                  # bl DADialogShowDeviceUnreadable
 CALL_OLD = 0x97FFC446
@@ -32,26 +34,16 @@ WORDS = [
     0xF9400BF3, 0xA8C67BFD, 0xD503201F,
 ]
 NAMES = b"Apple Firmware Media\0Apple LLB Media\0Apple PanicLog Media\0\0"
-PLACEHOLDERS = {0x10: "adrp", 0x14: "add", 0x18: "get_desc", 0x30: "get_cstring", 0x88: "dialog"}   # cave 内偏移
-
-
-def _bl(pc, target):
-    return 0x94000000 | (((target - pc) >> 2) & 0x3FFFFFF)
-
-
-def _b(pc, target):
-    return 0x14000000 | (((target - pc) >> 2) & 0x3FFFFFF)
 
 
 def _cave():
     words = list(WORDS)
-    pages = ((KEY & ~0xFFF) - ((CAVE + 0x10) & ~0xFFF)) >> 12
     patched = {
-        0x10: 0x90000000 | ((pages & 3) << 29) | (((pages >> 2) & 0x7FFFF) << 5) | 1,        # adrp x1, KEY 页
-        0x14: 0x91000000 | ((KEY & 0xFFF) << 10) | (1 << 5) | 1,                               # add x1, x1, KEY 页内偏移
-        0x18: _bl(CAVE + 0x18, GET_DESC),
-        0x30: _bl(CAVE + 0x30, GET_CSTRING),
-        0x88: _b(CAVE + 0x88, DIALOG),
+        0x10: isa.adrp(CAVE + 0x10, KEY, 1),
+        0x14: isa.add_lo12(KEY, 1),
+        0x18: isa.bl(CAVE + 0x18, GET_DESC),
+        0x30: isa.bl(CAVE + 0x30, GET_CSTRING),
+        0x88: isa.b(CAVE + 0x88, DIALOG),
     }
     for offset, word in patched.items():
         if words[offset // 4] != NOP:
@@ -63,7 +55,7 @@ def _cave():
 
 def diskarbitrationd(data):
     word, = struct.unpack_from("<I", data, CALL - BASE)
-    if word == _bl(CALL, CAVE):
+    if word == isa.bl(CALL, CAVE):
         return                                              # 已打过
     if word != CALL_OLD:
         raise ValueError("diskarbitrationd 不是 21G115 版本")
@@ -71,7 +63,7 @@ def diskarbitrationd(data):
     if any(data[CAVE - BASE:CAVE - BASE + len(cave)]):
         raise ValueError("diskarbitrationd cave 区域不是全零")
     data[CAVE - BASE:CAVE - BASE + len(cave)] = cave
-    struct.pack_into("<I", data, CALL - BASE, _bl(CALL, CAVE))
+    struct.pack_into("<I", data, CALL - BASE, isa.bl(CALL, CAVE))
 
 
 FIXUPS = {"usr/libexec/diskarbitrationd": diskarbitrationd}

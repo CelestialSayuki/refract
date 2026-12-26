@@ -10,7 +10,7 @@ iBoot 角度是顺时针（源图顶边转到面板右边）；DISPLAY_ROTATION=
 import struct
 
 from core.patch import Patch
-from patches.device.t7001.macos12.impl.rootfs.ipados import DISPLAY_ROTATION
+from patches.device.t7001.macos12.rootfs.ipados import DISPLAY_ROTATION
 
 BASE = 0x870000000
 PANEL_ROTATION = (360 - DISPLAY_ROTATION) % 360      # 90 → 270

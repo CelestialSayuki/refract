@@ -64,10 +64,10 @@ def configure(target,requested=None,*,select_layout_features=True):
     return mode
 
 
-def require_backend(target,stage,*,dry_run=False,palera1n_active=None):
+def require_backend(target,stage,*,palera1n_active=None):
     active=palera1n_enabled(target) if palera1n_active is None else palera1n_active
-    if (stage not in MODE_STAGES or dry_run or not active or ios_major(target)<15):return
+    if (stage not in MODE_STAGES or not active or ios_major(target)<15):return
     mode=selected_mode(target)
     if mode not in target.get('implemented_jailbreak_modes',('rootless',)):
         raise ValueError(f'{target.get("name","target")}: {mode} is selectable, but its KPF/bootstrap backend '
-                         'is not implemented; refusing build/device writes. Use rootless or --dry-run for planning.')
+                         'is not implemented; refusing build/device writes. Use rootless.')

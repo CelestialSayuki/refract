@@ -1,7 +1,14 @@
-"""N56 jetsam 表改用 D21 的 iOS 16 表为底，只保留 N56 按 1 GB 内存定的几项。"""
+"""iOS 16：底表是 System16 自带的 8 Plus（D21）表。合成规则见 patches.shared.impl.rootfs.jetsam。"""
+import plistlib
+
 from core.patch import Patch
-from patches.device.t7000.ios16.impl.rootfs import jetsam
-from patches.device.t7000.ios16.rootfs._common import system
+from patches.system.ios16.impl.rootfs.common import system
+from patches.shared.impl.rootfs.jetsam import PLIST, deploy
+
+
+def apply(rd, mnt, model="N56"):
+    return deploy(rd, mnt, plistlib.loads(rd.sh(f'cat "{mnt}/{PLIST.format("D21")}"')),
+                  model=model)
 
 
 class Jetsam(Patch):
@@ -15,4 +22,4 @@ class Jetsam(Patch):
     def apply(self, ctx, art=None):
         model = ctx.t["device"]["model"].upper().removesuffix("AP")
         ctx.patch_reports[self.id] = dict(model=model,
-                                          values=jetsam.apply(ctx.ssh, system(ctx), model))
+                                          values=apply(ctx.ssh, system(ctx), model))

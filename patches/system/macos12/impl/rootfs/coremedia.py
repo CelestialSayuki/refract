@@ -6,7 +6,7 @@ com.apple.* 标识）。系统卷改写后可执行文件都是 ad-hoc 重签（
 VideoToolbox 一个编解码插件都没有（H.264 软编、HEVC 软解等全报找不到），HEIC 图片解不出像素。
 信任由信任缓存保证，这里只放行：校验结果非零就丢弃该项的分支去掉。
 """
-from patches.lib.dyld_cache import patch_words
+from patches.lib.userland.dyld_cache import patch_words
 
 NOP = 0xD503201F
 SITES = (

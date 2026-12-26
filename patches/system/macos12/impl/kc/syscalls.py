@@ -14,7 +14,8 @@ import re
 import struct
 from pathlib import Path
 
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
+from patches.lib.epitaxy import isa
 
 NOP = 0xd503201f
 MOV_W4_SIGSYS = 0x52800184          # mov w4, #SIGSYS(12)
@@ -41,11 +42,6 @@ def _word(kernel, va):
     return struct.unpack_from("<I", kernel.data, kernel.offset(va, 4))[0]
 
 
-def _adr_target(pc, w):
-    imm = (((w >> 5) & 0x7ffff) << 2) | ((w >> 29) & 3)
-    return pc + ((imm ^ 0x100000) - 0x100000)
-
-
 def spawn_port_actions(kernel, call):
     """posix_spawn 端口动作 switch：cmp wN,#5; b.hi default; adr 表; nop; adr 基址; ldrsw…"""
     fn = call(SYS_POSIX_SPAWN)
@@ -57,8 +53,8 @@ def spawn_port_actions(kernel, call):
         if (hi & 0xff00001f) != 0x54000008 or (at & 0x9f000000) != 0x10000000 \
                 or nop != NOP or (bt & 0x9f000000) != 0x10000000:
             continue
-        default = pc + 4 + ((((hi >> 5) & 0x7ffff) ^ 0x40000) - 0x40000) * 4
-        table, base = _adr_target(pc + 8, at), _adr_target(pc + 16, bt)
+        default = isa.branch_target(hi, pc + 4)
+        table, base = isa.adr_target(at, pc + 8), isa.adr_target(bt, pc + 16)
         entry = struct.unpack_from("<i", kernel.data, kernel.offset(table + 4 * 2, 4))[0]
         if base + entry != default:
             raise ValueError("PSPA_AU_SESSION 已不走 default")

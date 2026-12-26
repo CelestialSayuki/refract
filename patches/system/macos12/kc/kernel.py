@@ -11,7 +11,6 @@ from core.patch import Patch
 STEPS = (
     ("lse_emul", "LSE/CAS/CASP/RCPC2/LDRAA/标量 FP16 陷入模拟"),
     ("syscalls", "nosys 不发 SIGSYS，只返回 ENOSYS"),
-    ("pfz", "commpage 文本页装 macOS 的 PFZ（OSAtomicFifo）"),
     ("kextport", "macOS kext 移植：IOHIDSystem、Sandbox 等（见 kextport/build.py）"),
     ("iosurface", "服务名/类名按 macOS 改：IOCoreSurfaceRoot → IOSurfaceRoot，IOAcceleratorES → IOAccelerator"),
     ("xnu", "iOS 裁掉的 xnu 功能编回（审计会话、setuid、SysV IPC、sendfile 等）；代码放 kextport 扩容留的空间"),

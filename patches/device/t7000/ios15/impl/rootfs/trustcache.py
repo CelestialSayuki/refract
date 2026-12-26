@@ -8,14 +8,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import struct
 import subprocess
 
 from core import log
 from core.overlay import SourceOverlay, parse_source
 from core.patch import select
 from core.trustcache import TrustCache
-from patches.lib.dyld_cache import plan_edits
+from patches.lib.userland.dyld_cache import plan_edits
 
 
 def combine_cache_plans(source_root, plans):
@@ -63,21 +62,10 @@ def prepare(ctx):
     paths, detached, cache_plans, owners, detached_owners = [], [], [], {}, {}
     selection = select(ctx.t)['rootfs']
     reuse = dict(getattr(ctx, 'reused_signing_inputs', {}))
-    from patches.system.ios15.impl.rootfs import launchd_cache
-    # Staged-app sealing only reads the source mounts; overlap it with the launchd/companion build.
-    staged = next((p for p in selection if p.id == 'rootfs.staged_apps' and p.id not in reuse), None)
-    from concurrent.futures import ThreadPoolExecutor
+    from patches.system.ios15.rootfs import launchd_cache
     with ThreadPoolExecutor(2) as mounts:
-        list(mounts.map(ctx.mount_rootfs, ('n66', 'j96')))
-    if staged is not None:
-        pool = ThreadPoolExecutor(1)
-        pending = pool.submit(staged.signing_inputs, ctx)
-    try:
-        final = launchd_cache.build(ctx) if launchd_cache.selected_transforms(ctx) else None
-    finally:
-        if staged is not None:
-            reuse[staged.id] = pending.result()
-            pool.shutdown()
+        list(mounts.map(ctx.mount_rootfs, (ctx.t["userland"], 'j96')))
+    final = launchd_cache.build(ctx) if launchd_cache.selected_transforms(ctx) else None
     data_only = {'rootfs.b1_firmware', 'rootfs.factorydata',
                  'rootfs.model_files', 'rootfs.apticket'}
     for patch in selection:
@@ -91,8 +79,7 @@ def prepare(ctx):
                 paths.append(str(path)); owners[str(path)] = patch.id
             for path, signature in inputs.get('detached', ()):
                 pair = (str(path), str(signature))
-                launchd_owner = patch.id in ('rootfs.fairplayd', 'rootfs.companion', 'rootfs.launchd_cache',
-                                            'rootfs.rootless_bootstrap')
+                launchd_owner = patch.id in ('rootfs.launchd_cache', 'rootfs.rootless_bootstrap')
                 if final and (launchd_owner or Path(path).name == 'launchd.plist') and pair != (final['plist'], final['sig']):
                     raise ValueError(f'{patch.id}: standalone launchd signing input forbidden')
                 detached.append(pair)
@@ -107,8 +94,8 @@ def prepare(ctx):
         if patch.id == 'rootfs.baseband_product':
             backend = getattr(ctx, 'reused_cache_plans', {}).get(patch.id)
             if backend is None:
-                from .baseband_product import plan
-                backend, _ = plan(ctx.mount_rootfs('j96'))
+                from patches.device.t7000.ios15.rootfs.baseband_product import plan
+                backend, _ = plan(ctx)
             cache_plans.append(backend)
     if final:
         pair = (final['plist'], final['sig'])
@@ -144,7 +131,7 @@ def prepare(ctx):
     for digest, kind, record in results:
         typed[digest] = kind
         records.append(record)
-    combined = combine_cache_plans(ctx.mount_rootfs('j96'), cache_plans) if cache_plans else None
+    combined = combine_cache_plans(ctx.mount_userland(), cache_plans) if cache_plans else None
     if combined:
         for entry in combined['trustcache_entries']:
             digest = bytes.fromhex(entry['cdhash'])
@@ -155,17 +142,6 @@ def prepare(ctx):
                   launchd=final, ready=False, device_access=False, runtime_validated=False)
     ctx.patch_reports['rootfs.trustcache'] = report
     return typed, report
-
-
-def merge_entries(stock, typed):
-    header, entries = TrustCache._entries(stock)
-    original_count = len(entries)
-    for digest, kind in typed.items():
-        if len(digest) != 20 or kind not in (1, 2, 3, 4):
-            raise ValueError('invalid typed trustcache entry')
-        entries[digest] = digest + bytes((kind, 0))
-    raw = header + struct.pack('<I', len(entries)) + b''.join(entries[digest] for digest in sorted(entries))
-    return raw, original_count, len(entries)
 
 
 def build(ctx):
@@ -186,7 +162,8 @@ def build(ctx):
         ctx.tools.img4_extract(str(source), str(stock))
         identity.write_text(json.dumps(dict(source_sha256=source_hash,
             raw_sha256=hashlib.sha256(stock.read_bytes()).hexdigest()), indent=2) + '\n')
-    raw, original_count, count = merge_entries(stock.read_bytes(), typed)
+    raw = TrustCache.merge(stock.read_bytes(), typed)
+    original_count, count = (stock.stat().st_size - 24) // 22, (len(raw) - 24) // 22
     output = Path(ctx.wk('trustcache.full.raw'))
     if not output.is_file() or output.read_bytes() != raw:
         output.write_bytes(raw)

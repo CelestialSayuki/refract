@@ -18,7 +18,6 @@ import sys
 from copy import deepcopy
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DERIVED_ROOT = "ipsw/cache/derived"
 STATE_ROOT = os.path.join(REPO, "state")
 DEVICE_ENV = "REFRACT_DEVICE"
 LAST_DEVICE = os.path.join(STATE_ROOT, "device")
@@ -75,41 +74,68 @@ def use(name):
         pass
 
 
-def connected():
-    """DFU / 恢复模式下 `irecovery -q` 报的 MODEL 对应的设备名；没连、读不到或不认识返回 None。
-    正常开机或 ramdisk 里 irecovery 连不上，这时按上次选的设备。"""
+def label(name):
+    """给人看的设备名：iPad Air (J72)。"""
+    return f"{device(name)['name']} ({name.upper()})"
+
+
+IBOOT_PIDS = {0x1227, 0x1281, 0x1280, 0x1222}            # DFU、恢复
+
+
+def probe():
+    """DFU / 恢复模式下用 `irecovery -q` 认型号，返回 (设备名, 不支持的机型)，两个最多有一个。
+    没连或读不到都是 None：正常开机或 ramdisk 里 irecovery 连不上，这时按上次选的设备。"""
     import re
     import subprocess
+    pids = _attached()
+    if pids is not None and not IBOOT_PIDS & set(pids):
+        return None, None                                # irecovery 会白等到超时
     tool = next((os.path.join(REPO, rel) for rel in TOOLS["irecovery"] if os.path.exists(os.path.join(REPO, rel))), None)
     if tool is None:
-        return None
+        return None, None
     try:
         out = subprocess.run([tool, "-q"], capture_output=True, text=True, timeout=4).stdout
     except (OSError, subprocess.SubprocessError):
-        return None
-    match = re.search(r"^MODEL:\s*(\S+)", out, re.M)
-    if not match:
-        return None
+        return None, None
+    info = dict(re.findall(r"^(MODEL|NAME):[ \t]*(\S.*?)\s*$", out, re.M))
+    if "MODEL" not in info:
+        return None, None
+    model = info["MODEL"].lower()
     for name in devices():
-        if device(name).get("model") == match.group(1).lower():
-            return name
-    return None
+        if device(name).get("model") == model:
+            return name, None
+    code, retail = model.removesuffix("ap").upper(), re.sub(r"\s*\(.*", "", info.get("NAME", ""))
+    return None, f"{retail} ({code})" if retail else code
 
 
-def present():
-    """本机 USB 上有没有 iPhone / iPad（含 DFU、恢复、正常开机；不含别的 Apple 外设）。"""
+def connected():
+    return probe()[0]
+
+
+def _attached():
+    """本机 USB 上的 iPhone / iPad 的产品编号（不含别的 Apple 外设）；查不了返回 None。"""
     import plistlib
     import subprocess
     try:
         raw = subprocess.check_output(["/usr/sbin/ioreg", "-a", "-r", "-c", "IOUSBHostDevice", "-l", "-w0", "-d", "1"],
                                       stderr=subprocess.DEVNULL, timeout=3)
-        devices_ = plistlib.loads(raw)
+        devices_ = plistlib.loads(raw) if raw.strip() else []
     except (OSError, subprocess.SubprocessError, ValueError):
-        return False
-    pids = {0x1227, 0x1281, 0x1280, 0x1222}              # DFU、恢复
+        return None
     names = ("iphone", "ipad", "mobile device", "dfu", "recovery")
-    return any(d.get("idVendor") == 0x05AC and (d.get("idProduct") in pids or
-               any(n in str(d.get("USB Product Name", "")).lower() for n in names)) for d in devices_)
+    return [d.get("idProduct") for d in devices_ if d.get("idVendor") == 0x05AC and (
+        d.get("idProduct") in IBOOT_PIDS or any(n in str(d.get("USB Product Name", "")).lower() for n in names))]
+
+
+def running():
+    """连着几台不在 DFU / 恢复模式的（系统或 ramdisk 已经起来）；查不了返回 None。"""
+    pids = _attached()
+    return None if pids is None else sum(pid not in IBOOT_PIDS for pid in pids)
+
+
+def present():
+    """有没有连着 iPhone / iPad（DFU、恢复、正常开机都算）。"""
+    return bool(_attached())
 
 
 def take_device_arg(argv):
@@ -223,14 +249,11 @@ def split(name):
     return device_name, system_name
 
 
-def _base(dev, derived_root):
-    """设备层的键；原机 iBSS/iBEC 换算成相对 derived_root 的路径。"""
+def _base(dev):
+    """设备层的键。"""
     native = dev["native"]
     ramdisk = dev["ramdisk"]
     profile = {k: native[k] for k in ("build", "rootfs_entry", "ipsw") if k in native}
-    rel = os.path.relpath(DERIVED_ROOT, derived_root)
-    iboot = {key: os.path.normpath(os.path.join(rel, native[src]))
-             for key, src in (("ibss_src", "ibss"), ("ibec_dec", "ibec"))}
     return {
         "device": {k: v for k, v in dev.items() if k not in ("native", "slices", "ramdisk", "donor_whitelist")},
         "native": dict(native),
@@ -246,7 +269,7 @@ def _base(dev, derived_root):
         "ramdisk_password": ramdisk["password"],
         "ramdisk_port": ramdisk["port"],
         "source_profiles": {native["profile"]: profile},
-        "derived": iboot,
+        "derived": {},
     }
 
 
@@ -255,9 +278,9 @@ def load(name):
     dev = device(device_name)
     table = ports(device_name)
     if system_name not in table:
-        raise KeyError(f"{dev['name']} 没有 {system_name}（可选 {', '.join(table)}）")
+        raise KeyError(f"{dev['name']}（{device_name.upper()}）没有 {system_name}（可选 {', '.join(table)}）")
     port = table[system_name]
-    t = _base(dev, port.get("derived_root", DERIVED_ROOT))
+    t = _base(dev)
     for key, value in {**system(system_name), **port}.items():
         if key in ("source_profiles", "derived"):
             t[key].update(value)
@@ -267,6 +290,30 @@ def load(name):
     return t
 
 
+# 以前单独的硬件功能，2026-12 并进 core：关掉只会少驱动，没有意义。旧系统记录和旧命令里还会出现
+MERGED = frozenset("pmu touch charging chestnut vibration audio ui sep ans motion camera companion watch touchid usb nfc als gpu "
+                   "health pinot ssv paleinfo".split())
+
+
+def fixed_feature(features):
+    """这个系统关不掉的基础功能。"""
+    return "macos" if "macos" in features else "core"
+
+
+def current_features(features, base=None):
+    """功能名换成现在的：并进 core 的去掉，基础功能总在。base：目标原来的功能，用来认基础功能是哪个。"""
+    fixed = fixed_feature(features if base is None else base)
+    return [fixed, *(f for f in dict.fromkeys(features) if f != fixed and f not in MERGED)]
+
+
+def drop_features(features, drop):
+    """去掉 drop 里的功能；关不掉的抛 ValueError。"""
+    stuck = [f for f in drop if f in MERGED or f == fixed_feature(features)]
+    if stuck:
+        raise ValueError(f"{', '.join(stuck)} 是系统必需的，不能关")
+    return [f for f in features if f not in drop]
+
+
 class ExperimentalTarget(Exception):
     pass
 
@@ -274,7 +321,7 @@ class ExperimentalTarget(Exception):
 def experimental_gate(t, allow=False, readonly=False):
     """ports 里标了 "experimental": True 的目标（从未完整构建、也没在设备上验证过）要显式放行。
 
-    不是实验性目标返回 None；allow（命令行 --allow-experimental）或 readonly（只列补丁、演练，不碰设备也不产出）
+    不是实验性目标返回 None；allow（命令行 --allow-experimental）或 readonly（只列补丁，不碰设备也不产出）
     时返回一句警告给调用方打印；否则抛 ExperimentalTarget。只看清单里的标记，不认具体设备或系统。"""
     if not t.get("experimental"):
         return None
@@ -300,7 +347,7 @@ def apply_settings(t, overrides):
 def native(device_name=None):
     device_name = device_name or current()
     dev = device(device_name)
-    t = _base(dev, DERIVED_ROOT)
+    t = _base(dev)
     t["name"] = f"{device_name}-native"
     t["version"] = "native"
     return t

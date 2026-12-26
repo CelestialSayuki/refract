@@ -1,7 +1,7 @@
 """Tests for DataB residual filtering during systembag rebuild/finish."""
 import unittest
 
-from patches.lib.systembag import filter_residual
+from patches.lib.keys.systembag import filter_residual
 
 
 class FakeSsh:

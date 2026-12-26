@@ -113,7 +113,7 @@ class RootfsMarkNotInstalledTests(unittest.TestCase):
         self.work = tempfile.mkdtemp(prefix="rootfs-test-")
         self.addCleanup(shutil.rmtree, self.work, True)
         self.events = []
-        ctx = SimpleNamespace(dry_run=False, slot={"id": "macos12-1"}, t={"mounts": {"system_b": 6, "native": 1}},
+        ctx = SimpleNamespace(slot={"id": "macos12-1"}, t={"mounts": {"system_b": 6, "native": 1}},
                               hook=lambda *a: None, close_source_mounts=lambda: None,
                               wk=lambda name: os.path.join(self.work, name), installation=mock.Mock())
         rd = Ramdisk.__new__(Ramdisk)
@@ -127,13 +127,14 @@ class RootfsMarkNotInstalledTests(unittest.TestCase):
         for p in (mock.patch.object(flowmod.Flow, "_jailbreak_guard"),
                   mock.patch.object(flowmod.Flow, "_need_ramdisk"),
                   mock.patch.object(slots, "mutate", side_effect=lambda path, fn: self.events.append("mark")),
+                  mock.patch("core.slots_cli._state", return_value={"systems": {"macos12-1": {"installed": True}}}),
                   mock.patch("core.slots_cli.state_path", return_value="volumes.json")):
             p.start()
             self.addCleanup(p.stop)
 
     def flow(self, patch):
         flow = flowmod.Flow.__new__(flowmod.Flow)
-        flow.ctx, flow.sel, flow.rd, flow.allow_manual = self.ctx, {"rootfs": [patch]}, self.ctx.ssh, False
+        flow.ctx, flow.sel, flow.rd = self.ctx, {"rootfs": [patch]}, self.ctx.ssh
         return flow
 
     def test_failure_before_any_write_keeps_system_installed(self):

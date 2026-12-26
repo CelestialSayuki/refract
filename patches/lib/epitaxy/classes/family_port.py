@@ -1,0 +1,77 @@
+"""旧内核是 12 那种合并式的：按当前移植配置把里面的 kext 合成进新内核。纯离线。
+
+    REFRACT_PORT=<配置> python3 -m patches.lib.epitaxy.classes.family_port --input <新内核> --out <输出目录>
+
+没有对应的函数、数据，解不出基类的家族都让构建失败，不留桩。
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from patches.lib.epitaxy import show
+from patches.lib.epitaxy.classes.family_build import FamilyBuilder, verify
+from patches.lib.epitaxy.classes.family_spec import all_specs, superseded
+from patches.lib.epitaxy.classes.images import PORT
+from patches.lib.epitaxy.classes.prepare import ensure
+
+
+class Later:
+    """--input -：底座还在做，路径随后从标准输入来。用到时才读，读不到就是上一步失败了。"""
+
+    path, strip = None, ()
+
+    def __fspath__(self):
+        if self.path:
+            return self.path
+        self.path = sys.stdin.readline().strip()
+        if not self.path:
+            sys.exit('没有收到底座内核的路径')
+        show.base(self.path, self.strip)
+        return self.path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--input', type=lambda text: Later() if text == '-' else Path(text), required=True)
+    parser.add_argument('--out', type=Path, required=True)
+    args = parser.parse_args()
+    with show.stage():
+        port(args)
+
+
+def port(args):
+    ensure()
+    specs, renames, skipped = all_specs()
+    strip = superseded(specs)                                           # 与合成成员重名的新内核原版（A8 的同类驱动）：剥掉，换成 A7 的
+    version, _ = show.label(PORT.K13_PATH)
+    for bundle, names in sorted(strip.items()):
+        print(f'剥离 {version} 原版 {bundle}（{len(names)} 个同名类）')
+    show.plan(bundle for bundle, _ in specs)
+    if isinstance(args.input, Later):
+        args.input.strip = tuple(strip)
+    else:
+        show.base(args.input, strip)
+    builder = FamilyBuilder(specs, args.out, rename_bundles=renames, input_path=args.input, strip=sorted(strip))
+    if skipped:
+        sys.exit('以下家族没能合成：\n  ' + '\n  '.join(f'{k}: {v[:300]}' for k, v in sorted(skipped.items())))
+    out = builder.build()
+    expected = args.out / 'kernelcache.a7_kexts.raw'
+    if out != expected:
+        out = out.replace(expected)
+        builder.out = args.out
+    problems = verify(out, builder)
+    audit = json.loads((args.out / 'audit.json').read_text())
+    audit['skipped'] = skipped
+    audit['verify_problems'] = problems
+    (args.out / 'audit.json').write_text(json.dumps(audit, indent=2, ensure_ascii=False) + '\n')
+    for name, why in skipped.items():
+        print(f'跳过 {name}: {why[:200]}')
+    if problems:
+        print('校验问题：', *problems[:20], sep='\n  ')
+        sys.exit(1)
+    print(f'A7 kext {len(specs)} 个已合成：{out}')
+
+
+if __name__ == '__main__':
+    main()

@@ -13,7 +13,7 @@ InvalidateHmac（Mac 休眠镜像 HMAC，start 要 SEP 休眠设备树节点）�
 import copy
 import re
 
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 from patches.system.macos12.impl.kc.kextport import abi, hostvt, iosalias
 from patches.system.macos12.impl.kc.kextport.fileset import Fileset
 from patches.system.macos12.impl.kc.kextport.insert import insert

@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="refract-token" content="%TOKEN%">
+<meta name="refract-sudo" content="%SUDO%">
+<title>Refract</title>
+<link rel="icon" href="/logo.png" type="image/png">
+<link rel="preload" href="/fonts/cormorant-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/app.css">
+<script>/* 首次绘制前定好明暗，避免闪一下 */
+(()=>{let m;try{m=localStorage.getItem('refract-theme')}catch{}
+document.documentElement.dataset.theme=m==='light'||m==='dark'?m:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'})()</script>
+<script type="module" src="/js/main.js"></script>
+</head>
+<body>
+<svg hidden aria-hidden="true">
+ <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.8"/></symbol>
+ <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+ <symbol id="i-chevron" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+ <symbol id="i-auto" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11a5.5 5.5 0 000-11z" fill="currentColor"/></symbol>
+ <symbol id="i-light" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></symbol>
+ <symbol id="i-dark" viewBox="0 0 16 16"><path d="M13.2 9.7A5.6 5.6 0 016.3 2.8a5.6 5.6 0 106.9 6.9z"/></symbol>
+</svg>
+
+<header class="top">
+ <a class="brand" href="#"><img src="/logo.png" alt="" width="26" height="26"><span>Refract</span></a>
+ <span class="demo" id="demo" data-t="demo" hidden></span>
+ <nav class="pages">
+  <a class="nav" id="homenav" href="#" data-t="home.nav"></a>
+  <a class="nav" id="fwnav" href="#firmware"><span data-t="fw.nav"></span><small id="fwpct"></small></a>
+  <a class="nav" id="aboutnav" href="#about" data-t="about.nav"></a>
+  <i id="navink" aria-hidden="true"></i>
+ </nav>
+ <nav class="langs" id="langs" data-t-attr="aria-label:lang"></nav>
+ <button type="button" class="round" id="theme"></button>
+</header>
+
+<div class="stage">
+<div class="scene">
+<main>
+ <div class="work">
+  <!-- 操作哪个系统 -->
+  <section class="sys">
+   <p class="eyebrow" id="devname"></p>
+   <label class="syspick" id="syspick">
+    <h1 id="sysname"></h1><svg class="ic"><use href="#i-chevron"/></svg>
+    <select id="system" autocomplete="off" data-t-attr="aria-label:target"></select>
+   </label>
+   <p class="meta" id="sysmeta"></p>
+   <p class="hint warn" id="notool" data-t="noirecovery" hidden></p>
+   <div class="links" id="syslinks">
+    <button type="button" class="link" id="openopts" data-t="options"></button>
+    <button type="button" class="link" id="openvol" data-t="sysNav"></button>
+   </div>
+  </section>
+
+  <!-- 现在做什么：选中的那一步 -->
+  <section class="focus" id="focus" data-t-attr="aria-label:stepAria">
+   <div class="notice" id="notice" role="alert" hidden>
+    <div><b id="noticetitle"></b><p id="noticetext"></p><button type="button" class="link" id="noticelog" data-t="fail.log"></button></div>
+    <button type="button" class="round" id="noticex" data-t-attr="aria-label:closeNotice"><svg class="ic"><use href="#i-x"/></svg></button>
+   </div>
+   <div id="focusbody">
+    <div class="head">
+     <div>
+      <p class="num"><span id="fnum"></span><i></i><span class="hintword" id="fnext" data-t="next"></span><span id="ftag"></span></p>
+      <h2 id="ftitle"></h2>
+     </div>
+     <div class="go" id="go"><button type="button" class="btn primary" id="run"></button></div>
+    </div>
+    <p class="note" id="fnote"></p>
+
+    <div class="form" id="alloc" hidden>
+     <h3 id="alloctitle"></h3>
+     <label class="field"><span data-t="alloc.name"></span><input type="text" id="allocName" data-t-attr="title:alloc.nameHint" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+     <label class="field"><span data-t="alloc.place"></span><select id="allocPlace" autocomplete="off"></select></label>
+     <label class="field"><span data-t="alloc.sys"></span><select id="allocSys" autocomplete="off"></select></label>
+     <label class="field"><span data-t="alloc.data"></span><select id="allocData" autocomplete="off"></select></label>
+     <label class="field"><span data-t="alloc.dp"></span><select id="allocDp" autocomplete="off"></select></label>
+     <p class="hint" id="allocNote"></p>
+    </div>
+
+    <div id="bootpick" hidden>
+     <label class="field"><span data-t="boot.pick"></span><select id="bootsel" autocomplete="off"></select></label>
+     <p class="hint" id="bootstale" data-t="boot.lastKnown"></p>
+     <details class="llb">
+      <summary>LLB<span id="llbbadge"></span></summary>
+         <div class="btns" id="llbacts"></div>
+     </details>
+    </div>
+
+    <label class="switch keep" id="keepbox" hidden><span data-t="keep"></span><input type="checkbox" role="switch" id="keep" autocomplete="off"></label>
+    <details class="llb" id="llbmode" hidden>
+     <summary data-t="llbMode.label"></summary>
+     <select id="llbmodesel" autocomplete="off" data-t-attr="aria-label:llbMode.label">
+      <option value="" data-t="llbMode.keep"></option>
+      <option value="dfu" data-t="llbMode.dfu"></option>
+      <option value="restore" data-t="llbMode.restore"></option>
+     </select>
+     <p class="hint warn" id="llbnote"></p>
+    </details>
+
+    <dl class="facts" id="facts"></dl>
+    <button type="button" class="summary" id="summary" data-t-attr="title:openOpts"></button>
+   </div>
+  </section>
+
+  <!-- 全部步骤 -->
+  <section class="steps" id="steps">
+   <div class="bar"><h3 data-t="chain"></h3><button type="button" class="link" id="diyclear" data-t="diy.clear" hidden></button><button type="button" class="link" id="diytoggle" data-t="diy.toggle" aria-pressed="false"></button></div>
+   <ol id="steplist"></ol>
+  </section>
+ </div>
+
+ <section class="console" id="console" data-t-attr="aria-label:console">
+  <div class="chead">
+   <div class="status" id="status" data-s="idle">
+    <i class="lamp"></i><b id="statustext" role="status"></b><time id="clock"></time>
+    <button type="button" class="btn stop" id="stop" hidden></button>
+    <span class="track" id="track"></span>
+   </div>
+   <div class="logbar">
+    <span class="links" id="queries"></span>
+    <button type="button" class="link" id="logcopy" data-t="copy"></button>
+    <button type="button" class="link" id="logclear" data-t="clear" data-t-attr="title:clearTitle"></button>
+    <label class="switch"><span data-t="logTs"></span><input type="checkbox" role="switch" id="logts" autocomplete="off"></label>
+   </div>
+  </div>
+  <div class="logwrap">
+   <div id="log" role="log" aria-live="off" tabindex="0" data-t-attr="data-empty:logEmpty,aria-label:console"></div>
+   <button type="button" class="btn" id="jump" data-t="jump" hidden></button>
+  </div>
+ </section>
+</main>
+</div>
+
+<div class="scene">
+<div class="page" id="fwpage">
+ <div class="wrap">
+  <h1 data-t="fw.title"></h1>
+  <p class="meta" id="fwsum"></p>
+  <p class="hint" id="fwdir"></p>
+  <p class="msg" id="fwmsg" role="alert"></p>
+  <p class="msg" id="camsg" role="alert"></p>
+  <section class="usage" id="usage" hidden>
+   <div class="pie" id="pie"></div>
+   <ul id="pielegend"></ul>
+  </section>
+  <section id="fwjobsbox" hidden>
+   <div class="bar"><h3 data-t="fw.dl"></h3><button type="button" class="link" id="fwstopall" data-t="fw.stopAll"></button></div>
+   <ul class="fwlist" id="fwjobs"></ul>
+  </section>
+  <div class="folds">
+  <details class="fold" open>
+   <summary><h3 data-t="fw.ready"></h3></summary>
+   <dl class="devs" id="fwready"></dl>
+  </details>
+  <details class="fold" id="fold-used">
+   <summary><h3 data-t="fw.used"></h3><span class="meta" id="sum-used"></span></summary>
+   <div id="list-used"></div>
+  </details>
+  <details class="fold" id="fold-unused">
+   <summary><h3 data-t="fw.unused"></h3><span class="meta" id="sum-unused"></span></summary>
+   <div id="list-unused"></div>
+  </details>
+  <details class="fold" id="fold-clean">
+   <summary><h3 data-t="ca.clean"></h3><span class="meta" id="sum-clean"></span></summary>
+   <div id="list-clean"></div>
+  </details>
+  <details class="fold" id="fold-keep">
+   <summary><h3 data-t="ca.keep"></h3><span class="meta" id="sum-keep"></span></summary>
+   <div id="list-keep"></div>
+  </details>
+  <details class="fold" id="fold-other">
+   <summary><h3 data-t="ca.other"></h3><span class="meta" id="sum-other"></span></summary>
+   <div id="list-other"></div>
+  </details>
+  </div>
+ </div>
+</div>
+</div>
+
+<div class="scene">
+<div class="page" id="aboutpage">
+ <div class="wrap">
+  <div class="hero">
+   <div class="crystal" aria-hidden="true"><i class="ray in"></i><i class="ray"></i><i class="ray"></i><i class="ray"></i><img src="/logo.png" alt="" width="280" height="280"></div>
+   <h1>Refract</h1>
+   <p data-t="about.tagline"></p>
+   <p class="motto" lang="en">A million stories come to an end, and a million stories go on, retold.</p>
+   <p class="commit" id="aboutcommit"></p>
+  </div>
+  <section>
+   <h3 data-t="about.devices"></h3>
+   <div class="lines" id="aboutdevs"></div>
+   <p class="key"><span class="ver native" data-t="about.stock"></span><span class="ver" data-t="about.tested"></span><span class="ver untested" data-t="about.untested"></span></p>
+  </section>
+  <section class="ends">
+   <p class="pills" id="aboutlinks"></p>
+   <p class="credit" id="aboutauthor"></p>
+   <p class="hint" id="aboutcontrib"></p>
+   <p class="hint" id="abouthost"></p>
+  </section>
+ </div>
+</div>
+</div>
+</div>
+</div>
+
+<dialog class="drawer" id="options" aria-labelledby="h-opts">
+ <header><h2 id="h-opts" data-t="options"></h2><button type="button" class="round" data-close data-t-attr="aria-label:close,title:close"><svg class="ic"><use href="#i-x"/></svg></button></header>
+ <div class="scroll">
+  <section>
+   <div class="bar"><h3>Feature <span class="count" id="featcount"></span></h3><button type="button" class="link" id="featdef" data-t="restore"></button><button type="button" class="link" id="featall" data-t="selectAll"></button></div>
+   <div class="chips" id="feats"></div>
+   <p class="hint" id="feathint"></p>
+  </section>
+  <section id="jbsection">
+   <h3 data-t="jbMode"></h3>
+   <select id="jbmode" autocomplete="off" data-t-attr="aria-label:jbMode"><option value="rootless" data-t="jbRootless"></option><option value="rootful" data-t="jbRootful"></option></select>
+   <p class="hint warn" id="jbpending" data-t="jbPending"></p>
+  </section>
+  <section id="setsection">
+   <h3 data-t="setTitle"></h3>
+   <div id="settings"></div>
+   <p class="hint warn" id="setpending" data-t="setPending"></p>
+  </section>
+  <section>
+   <h3 data-t="stage.boot.short"></h3>
+   <label class="field"><span data-t="bootargs"></span><input type="text" id="bootargs" data-t-attr="placeholder:bootargsPh" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+   <label class="opt" id="expopt"><span><b data-t="exp"></b><small data-t="exp.note"></small></span><input type="checkbox" role="switch" id="exp" autocomplete="off"></label>
+   <label class="opt"><span><b data-t="noid"></b></span><input type="checkbox" role="switch" id="noid" autocomplete="off"></label>
+  </section>
+ </div>
+</dialog>
+
+<dialog class="sheet" id="volumes" aria-labelledby="h-vol">
+ <header><div><h2 id="h-vol" data-t="vol.title"></h2></div><button type="button" class="round" data-close data-t-attr="aria-label:close,title:close"><svg class="ic"><use href="#i-x"/></svg></button></header>
+ <div class="scroll">
+  <section class="gate"><div><b id="vname"></b><p class="meta" id="vgate"></p></div><button type="button" class="btn" id="identify" data-t="vol.identify"></button></section>
+  <section><h3 data-t="vol.tSystems"></h3><ul class="rows" id="vsystems"></ul></section>
+  <section id="vorphanbox"><h3 data-t="vol.tOrphans"></h3><ul class="rows" id="vorphans"></ul></section>
+  <section><h3 data-t="vol.tSlices"></h3>
+   <div class="tablewrap"><table><thead><tr><th data-t="vol.cSlice"></th><th data-t="vol.cName"></th><th data-t="vol.cOs"></th><th data-t="vol.cUsed"></th><th data-t="vol.format"></th></tr></thead><tbody id="vslices"></tbody></table></div>
+</section>
+  <section><h3 data-t="vol.tDevice"></h3>
+   <ul class="rows"><li><div><b class="mono" id="vdevice"></b><p class="meta" id="vdonor"></p></div><div class="btns" id="vdevacts"></div></li></ul>
+</section>
+ </div>
+ <footer><span id="vmsg" role="status"></span><button type="button" class="link" id="vconsole" data-t="vol.toConsole"></button></footer>
+</dialog>
+
+<dialog class="ask" id="ask" aria-labelledby="asktitle"><form method="dialog">
+ <h2 id="asktitle"></h2>
+ <p id="asknote"></p>
+ <dl id="askrows"></dl>
+ <label class="field" id="askfield"><span id="asklabel"></span><input id="askinput"></label>
+ <p class="hint warn" id="askerror" role="alert"></p>
+ <menu><button type="button" class="btn" data-close data-t="cancel"></button><button class="btn" id="askgo" value="go"></button></menu>
+</form></dialog>
+</body>
+</html>

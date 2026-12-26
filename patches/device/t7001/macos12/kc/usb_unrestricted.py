@@ -7,7 +7,7 @@ Shim 的设置入口（唯一调用者是 IOAccessoryTRM::_setPropertiesGated）
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITE = 0xfffffff005d8f350
 OLD, NEW = 0x2A0103E2, 0x52800002          # mov w2, w1 → mov w2, #0

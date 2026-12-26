@@ -24,8 +24,8 @@ KEEP_JIT 那一处也管 vm_remap：重映射 JIT 区域得到的映射同样保
 import struct
 
 from core.patch import Patch
-from patches.lib.cave import allocate_prelink
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.cave import allocate_prelink
+from patches.lib.kernel.image import Kernel
 
 NOP = 0xD503201F
 SHARE = 0xfffffff007218308

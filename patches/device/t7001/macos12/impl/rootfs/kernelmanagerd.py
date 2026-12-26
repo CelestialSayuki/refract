@@ -18,7 +18,7 @@ iOS 内核的 IOStorageFamily 记的就是 /System/Library/Extensions/IOStorageF
 """
 import plistlib
 
-from patches.lib import arm64e
+from patches.lib.userland import arm64e, macho_patch
 
 BINARY = "usr/libexec/kernelmanagerd"
 DAEMON = "System/Library/LaunchDaemons/com.apple.kernelmanagerd.plist"
@@ -31,10 +31,7 @@ PATCHES = {BINARY: (PING,)}
 
 
 def apply(rel, data):
-    for off, old, new in PATCHES[rel]:
-        if data[off:off + len(old)] != old:
-            raise ValueError(f"{rel} 不是 21G115 版本（{off:#x}）")
-        data[off:off + len(new)] = new
+    macho_patch.edit(data, PATCHES[rel], rel)
     if not arm64e.entitlements(data).get("com.apple.private.kernel.get-kext-info"):
         raise ValueError(f"{rel} 没有 get-kext-info 授权")
     arm64e.remove_entitlements(data, DROPPED_ENTITLEMENTS)

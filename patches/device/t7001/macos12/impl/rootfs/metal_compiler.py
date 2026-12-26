@@ -7,8 +7,8 @@ macOS 的 GPUCompiler 31001 libLLVM 对 A8X（g4g-a1）建出的编译器无效�
 """
 import struct
 
-from patches.device.t7001.macos12.impl.rootfs.ipados import MTLCOMPILER_31001
-from patches.lib.dyld_cache import patch_words
+from patches.device.t7001.macos12.rootfs.ipados import MTLCOMPILER_31001
+from patches.lib.userland.dyld_cache import patch_words
 
 PATH_VA = 0x188D3DE34                    # Metal __cstring："…/MTLCompiler.framework/Versions/31001/MTLCompiler"
 OLD, NEW = MTLCOMPILER_31001

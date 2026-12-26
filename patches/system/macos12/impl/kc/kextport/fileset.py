@@ -4,6 +4,8 @@ import plistlib
 import struct
 from collections import namedtuple
 
+from patches.lib.epitaxy import isa
+
 Fix = namedtuple("Fix", "target auth key addr_div div")
 LC_SEGMENT_64, LC_SYMTAB, LC_FILESET_ENTRY, LC_DYLD_CHAINED_FIXUPS = 0x19, 0x2, 0x80000035, 0x80000034
 
@@ -97,9 +99,6 @@ class Fileset:
         o = s[2] + va - s[0]
         return self.d[o:o + n]
 
-    def u64(self, va):
-        return struct.unpack("<Q", self.read(va, 8))[0]
-
     def sym_at(self, va):
         return self.by_addr.get(va)
 
@@ -167,14 +166,8 @@ class Fileset:
                 w0, w1 = struct.unpack_from("<II", raw, i)
                 if w0 & 0x9f000000 != 0x90000000:
                     raise ValueError(f"stub {pc:#x} 不是 adrp")
-                page = adrp_target(pc, w0)
+                page = isa.adr_target(w0, pc)
                 lo = (w1 >> 10) & 0xfff
                 got = page + (lo if name == "__auth_stubs" else lo * 8)
                 out[pc] = self.fixups[got].target
         return out
-
-
-def adrp_target(pc, w):
-    imm = ((w >> 29) & 3) | (((w >> 5) & 0x7ffff) << 2)
-    imm = (imm ^ 0x100000) - 0x100000
-    return (pc & ~0xfff) + (imm << 12)

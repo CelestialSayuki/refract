@@ -7,12 +7,10 @@
 注意：以下操作的命令与参数来自 ramdisk 镜像的二进制（sbin/apfs_deletefs、sbin/newfs_apfs、
 System/Library/Filesystems/apfs.fs/apfs.util），尚未在真机上执行过。
 """
-import plistlib
-import re
 
 from . import log
-from .apfs import Apfs, NAME_OFF
-from .slots import DATA_MARKER, ID_RE, NATIVE_NAMES_BY_SLICE, VERSION_BY_BUILD
+from .apfs import Apfs, NAME_OFF, ROLE_OFF
+from .slots import DATA_MARKER, ID_RE, NATIVE_NAMES_BY_SLICE, VERSION_BY_BUILD, blocked_volume
 from .volume_identify import MOUNT, _read_plist
 
 DELETE_TOOL = "/sbin/apfs_deletefs"
@@ -27,6 +25,26 @@ def slot_volume_name(slot, kind):
 def volume_name(volume):
     """从卷超级块读取 APFS 卷名。"""
     return volume[2][NAME_OFF:NAME_OFF + 256].split(b"\0")[0].decode(errors="replace")
+
+
+def volume_role(volume):
+    return int.from_bytes(volume[2][ROLE_OFF:ROLE_OFF + 2], "little")
+
+
+def check_replaceable(ctx, volumes):
+    """写盘前按设备上的实际类型再核对一次：System / Data 可以覆盖，别的卷（基带、Preboot…）拒绝。"""
+    present = {v[0]: v for v in volumes}
+    for index, kind in ((ctx.slot["system"], "Sys"), (ctx.slot["data"], "Data")):
+        if index not in present:
+            continue
+        name = volume_name(present[index])
+        own = name in (slot_volume_name(ctx.slot, kind), NATIVE_NAMES_BY_SLICE.get(index),
+                       *getattr(ctx, "replaced_names", ()))
+        # role 为 0 又不是自己的卷：选分区时识别过内容，这里读不到，按那次识别的类型算
+        kind_seen = (getattr(ctx, "slice_kinds", None) or {}).get(index)
+        why = blocked_volume(name, volume_role(present[index]), kind_seen, own=own)
+        if why:
+            log.die(f"s{index} 是{why}，不是 System / Data，拒绝覆盖")
 
 
 def validate_slot_volume_names(ctx, volumes):
@@ -75,13 +93,12 @@ def rename_volumes(ctx, record, names):
 
 
 def ensure_slot_volumes(ctx, rd):
-    """缺失的卷按记录里的分区号建立。返回新建了 Data 卷时它的 (分区号, UUID)，否则 None。"""
+    """缺失的卷按记录里的分区号建立。"""
     slot = ctx.slot
     apfs = Apfs(ctx)
     volumes = apfs.volumes()
     validate_slot_volume_names(ctx, volumes)
     present = {v[0] for v in volumes}
-    created_data = None
     for index, kind in ((slot["system"], "Sys"), (slot["data"], "Data")):
         if index in present:
             continue
@@ -89,14 +106,8 @@ def ensure_slot_volumes(ctx, rd):
         if encrypted:
             # newfs_apfs -P 要靠 SEP 的密钥服务；SEP 没起来时它会一直等，不报错（与 Installation.prepare 一致）
             rd.require_sep()
-        if kind == "Data":
-            ctx.hook("before_protected_create")
         apfs.append_volume(slot_volume_name(slot, kind), encrypted=encrypted, index=index)
         present.add(index)
-        if kind == "Data":
-            volume = next(v for v in Apfs(ctx).volumes() if v[0] == index)
-            created_data = (index, volume[2][0xf0:0x100].hex())
-    return created_data
 
 
 def mounted_points(rd, slice_no):
@@ -174,17 +185,11 @@ def delete_slice(ctx, rd, slice_no):
     return True
 
 
-def identify_slice(ctx, rd, slice_no, encrypted):
-    """兼容旧调用：委托给统一识别（core/volume_identify.py），deep 模式。"""
-    from .volume_identify import probe
-    return probe(rd, slice_no, name="", role=0, encrypted=encrypted, deep=True).to_dict()
-
-
 def write_data_marker(ssh, system_id):
     """安装收尾时在 Data 卷（/mnt7）写入系统编号，供之后识别。"""
     if not ID_RE.fullmatch(str(system_id)):
         raise ValueError(f"系统编号非法: {system_id}")
-    ssh.sh(f"echo {system_id} > /mnt7{DATA_MARKER} && sync")
+    ssh.sh(f"rm -f /mnt7{DATA_MARKER}; echo {system_id} > /mnt7{DATA_MARKER} && sync")          # 有锁屏密码时旧文件改不了，只能删了重建
 
 
 def snapshot_device(ctx, rd, dest, device_id, expected_build):

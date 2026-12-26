@@ -9,7 +9,7 @@ r-x/r-x。于是执行的那份永远不可写，JIT 代码里的每次函数调
 FixedVMPoolExecutableAllocator 的构造函数（0x198837fa8）里，mach_vm_remap 失败时 JSC 自己就有退路：保留原来那份 rwx 的
 MAP_JIT 区，直接往里写。这里让它总走这条路。代价是 JIT 区同时可写可执行，少了一层漏洞利用的障碍。
 """
-from patches.lib.dyld_cache import patch_words
+from patches.lib.userland.dyld_cache import patch_words
 
 SITES = (
     (0x1988384A8, 0x944D8A36, 0x52800020),     # bl mach_vm_remap → mov w0, #1（KERN_INVALID_ADDRESS，当作失败）

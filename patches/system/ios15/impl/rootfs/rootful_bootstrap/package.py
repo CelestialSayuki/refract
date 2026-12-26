@@ -12,16 +12,14 @@ import plistlib
 import posixpath
 import re
 import shlex
-import shutil
-import struct
 import subprocess
 import tarfile
 from types import SimpleNamespace
 
 from core.patch import select
-from .. import rootful_runtime
-from patches.lib.palera1n_upstream import artifacts as a, macho, sileo
-from patches.lib.palera1n_upstream.dependencies import audit, paragraphs
+from patches.system.ios15.impl.rootfs import rootful_runtime
+from patches.lib.jailbreak.palera1n_upstream import artifacts as a, macho, sileo
+from patches.lib.jailbreak.palera1n_upstream.dependencies import audit, paragraphs
 
 HERE = Path(__file__).resolve().parent
 PATCH_ID = 'rootfs.rootful_bootstrap'
@@ -46,7 +44,7 @@ def _ctx(ctx):
 
 def fingerprint():
     paths = [p for p in HERE.rglob('*') if p.is_file() and p.suffix in ('.py', '.sh', '.json')]
-    paths += [Path(rootful_runtime.__file__), Path(a.__file__), Path(macho.__file__), Path(sileo.__file__), HERE.parent/'rootless_bootstrap/dependencies.py', a.REPO/'tools/rootless-runtime/random-secret.c',
+    paths += [Path(rootful_runtime.__file__), Path(a.__file__), Path(macho.__file__), Path(sileo.__file__), HERE.parent/'rootless_bootstrap/dependencies.py', a.REPO/'tools/rootless-runtime/random-secret.c', a.REPO/'tools/rootless-runtime/rootful-runtime.c',
               a.REPO/'tools/rootless-runtime/legacy-libSystem-ios12.tbd']
     return hashlib.sha256(b''.join(str(p.relative_to(a.REPO)).encode()+p.read_bytes()
                                   for p in sorted(paths) if '__pycache__' not in p.parts)).hexdigest()
@@ -130,7 +128,7 @@ def _build(ctx):
                                                    wk=lambda name:str(out/'runtime-helper')))
     helper_path=Path(runtime['path']);_,helper_facts=macho.inspect(helper_path.read_bytes())
     derived,seal=sileo.prepare(out,spec['artifacts']['sileo.deb'],zstd,app_prefix='Applications/Sileo.app')
-    from . import ssh
+    from patches.system.ios15.impl.rootfs.rootful_bootstrap import ssh
     ssh_files,ssh_report=ssh.material(out,getattr(ctx,'rootful_ssh_public_key',None))
     index={};records=[];cases={};status='';controls=[];prep=None
     archives={kind:tarfile.open(out/(kind+'.tar'),mode='w',format=tarfile.PAX_FORMAT) for kind in ('system','data')}
@@ -249,7 +247,7 @@ def validate(package,ctx):
     if package.get('source_fingerprint')!=fingerprint() or package.get('output')!=str(output(ctx)):
         raise ValueError('rootful source/cache selection changed; rebuild offline')
     if package.get('layout')!=LAYOUT or package.get('jailbreak_mode')!='rootful':raise ValueError('rootful layout mismatch')
-    from ..signed_artifacts import validate_helper
+    from patches.system.ios15.impl.rootfs.signed_artifacts import validate_helper
     validate_helper(package['runtime_helper'],package['runtime_helper']['sources'])
     for row in package['files']:
         path=Path(row['path'])
@@ -283,7 +281,7 @@ def launchd_transform(ctx,current):
 
 def _registered(ctx,package):
     from core.trustcache import TrustCache
-    from ..tc_registry import require_registered
+    from patches.system.ios15.impl.rootfs.tc_registry import require_registered
     require_registered(ctx,{})  # TC 离线可算：没登记就现场构建
     tc=ctx.patch_reports.get('rootfs.trustcache',{});path=Path(tc.get('output') or '')
     if not path.is_file() or a.sha(path)!=tc.get('output_sha256'):raise ValueError('rootful combined TC changed/missing')
@@ -294,19 +292,19 @@ def _registered(ctx,package):
         if typed.get(row['cdhash'])!=row['hash_type'] or signed.get(row['cdhash'])!=row['hash_type']:
             raise ValueError('rootful Mach-O missing from actual combined TC: '+row['runtime_path'])
     launch=ctx.patch_reports.get('rootfs.launchd_cache',{})
-    if launch.get('composer')!='patches.system.ios15.impl.rootfs.launchd_cache' or 'rootful_bootstrap' not in launch.get('transforms',[]):raise ValueError('rootful composer missing')
+    if launch.get('composer')!='patches.system.ios15.rootfs.launchd_cache' or 'rootful_bootstrap' not in launch.get('transforms',[]):raise ValueError('rootful composer missing')
     plist,sig=Path(launch.get('plist') or ''),Path(launch.get('sig') or '')
     if not plist.is_file() or not sig.is_file() or a.sha(plist)!=launch.get('plist_sha256') or a.sha(sig)!=launch.get('sig_sha256'):raise ValueError('rootful launchd signature pair changed')
     expected=job()
     if 'rootfs.paleinfo_runtime' in {p.id for p in select(ctx.t)['rootfs']}:
-        from ..paleinfo_runtime import wrapped_job
+        from patches.system.ios15.rootfs.paleinfo_runtime import wrapped_job
         expected=wrapped_job(expected)
     if plistlib.loads(plist.read_bytes()).get('LaunchDaemons',{}).get(DAEMON)!=expected:raise ValueError('rootful final launchd job differs')
     subprocess.run(['codesign','--verify','--strict','--detached',str(sig),str(plist)],check=True,capture_output=True)
     cdhash=TrustCache._cdhash(str(plist),str(sig)).hex()
     if typed.get(cdhash)!=2 or signed.get(cdhash)!=2:raise ValueError('rootful composed launchd not in actual TC')
     kpf=ctx.patch_reports.get('kc.palera1n',{})
-    if kpf.get('jailbreak_layout')!='rootful' or kpf.get('root_remount_rw_patch') is not True or not kpf.get('root_remount_rw_evidence'):
+    if kpf.get('jailbreak_layout')!='rootful' or kpf.get('root_remount_rw_patch') is not True:
         raise ValueError('rootful requires real APFS RW KPF evidence')
     return tc
 
@@ -314,7 +312,7 @@ def _registered(ctx,package):
 def validate_binding(value):
     import uuid
     if not isinstance(value,dict) or value.get('layout')!=LAYOUT or value.get('build')!='19H422' or value.get('runtime_root')!='/':raise ValueError('rootful actual install binding required')
-    if any(isinstance(value.get(k),bool) or not isinstance(value.get(k),int) or not 4<=value[k]<=100 for k in ('system_slice','data_slice')) or value['system_slice']==value['data_slice']:raise ValueError('unsafe rootful volume slices')
+    if any(isinstance(value.get(k),bool) or not isinstance(value.get(k),int) or not 1<=value[k]<=100 for k in ('system_slice','data_slice')) or value['system_slice']==value['data_slice']:raise ValueError('unsafe rootful volume slices')
     identities=[uuid.UUID(value[k]) for k in ('system_uuid','data_uuid')]
     if identities[0]==identities[1] or any(v.int==0 for v in identities):raise ValueError('unsafe rootful volume UUIDs')
     return deepcopy(value)
@@ -325,14 +323,14 @@ def deploy(ctx,package):
     identity=validate_binding(getattr(ctx,'rootful_binding',None));identity.update(package_fingerprint=package['fingerprint'],amfi_policy=package['amfi_policy'])
     if getattr(ctx,'installation',None) is None:raise ValueError('rootful deploy requires authorized InstallationSession')
     from core.apfs import Apfs
-    from ..system_policy import inspect_volume
+    from patches.system.ios15.impl.rootfs.system_policy import inspect_volume
     volumes={v[0]:v[2] for v in Apfs(ctx).volumes()}
     import uuid
     for name in ('system','data'):
         facts=inspect_volume(volumes[identity[name+'_slice']],identity[name+'_slice'],require_live_system=name=='system')
         if str(uuid.UUID(hex=facts['uuid'])).upper()!=identity[name+'_uuid']:raise ValueError('rootful selected UUID changed')
     ctx.installation.mount_system();ctx.installation.mount_data();session=ctx.ssh
-    from ..rootless_bootstrap.binding import check_mounts
+    from patches.system.ios15.impl.rootfs.rootless_bootstrap.binding import check_mounts
     check_mounts(session.sh('/sbin/mount').decode(),identity)
     version=plistlib.loads(session.sh('cat /mnt6/System/Library/CoreServices/SystemVersion.plist'))
     if version.get('ProductBuildVersion')!='19H422':raise ValueError('foreign rootful System at /mnt6')

@@ -40,7 +40,8 @@ DSC 补丁 impl/rootfs/nanozone.py 让它默认不启用，不再预留、不再
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
+from patches.lib.epitaxy import isa
 
 OLD_MAX = 0xFC0000000
 NEW_MAX = 0x4000000000
@@ -88,7 +89,7 @@ class VmMaxAddress(Patch):
         if struct.unpack_from("<II", data, off) != LIMIT_OLD:
             raise ValueError("建用户 map 的内存上限选择代码变化")
         struct.pack_into("<II", data, off, _orr_xzr(NEW_MAX, 2),
-                         0x14000000 | (((LIMIT_JOIN - (LIMIT_SITE + 4)) >> 2) & 0x3FFFFFF))
+                         isa.b(LIMIT_SITE + 4, LIMIT_JOIN))
 
         off = kernel.offset(CARVEOUT, 16)
         base, size = struct.unpack_from("<QQ", data, off)

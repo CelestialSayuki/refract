@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """给 graph_check 准备一个目录：graph_files.py <macOS 12.6 的系统根目录> <J81 参数 plist> <输出目录> [目录在目标机上的路径]。
 
-用 impl/rootfs/speaker_dsp.py 从原版图和均衡生成，和装进系统的内容相同，只有参数文件的路径换成输出目录里的那份。
+用 rootfs/speaker_dsp.py 从原版图和均衡生成，和装进系统的内容相同，只有参数文件的路径换成输出目录里的那份。
 产物里有 Apple 的文件，不能提交。
 """
 import os
@@ -13,7 +13,7 @@ ROOT = next(p for p in Path(__file__).resolve().parents if (p / "core/target.py"
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("REFRACT_DEVICE", "j81")
 
-from patches.device.t7001.macos12.impl.rootfs import speaker_dsp as dsp  # noqa: E402
+from patches.device.t7001.macos12.rootfs import speaker_dsp as dsp  # noqa: E402
 
 
 def main(system, parameters, out, target=None):

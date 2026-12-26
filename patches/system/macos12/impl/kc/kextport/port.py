@@ -20,8 +20,8 @@ from collections import defaultdict
 from capstone import CS_ARCH_ARM64, CS_MODE_ARM, Cs
 from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG, ARM64_REG_SP
 
+from patches.lib.epitaxy import isa
 from patches.system.macos12.impl.kc.kextport import abi, lse, shims
-from patches.system.macos12.impl.kc.kextport.fileset import adrp_target
 
 KERNEL = "com.apple.kernel"
 VTABLE_PTR_DISC = 0xcda1
@@ -52,13 +52,6 @@ class Obj:
 
     def __repr__(self):
         return f"<{self.kind} {self.name or hex(self.start)}>"
-
-
-def _b26(pc, target, link):
-    d = target - pc
-    if d % 4 or not -(1 << 27) <= d < (1 << 27):
-        return None
-    return (0x94000000 if link else 0x14000000) | ((d >> 2) & 0x3ffffff)
 
 
 class Port:
@@ -550,7 +543,7 @@ class Port:
                     at = self.code_end + len(self.extra)
                     tramp = lse.trampoline(w, at, npc + 4)
                     self.extra += struct.pack(f"<{len(tramp)}I", *tramp)
-                    put(pc, _b26(npc, at, False))
+                    put(pc, isa.b(npc, at))
                 else:
                     self.errors.append((o.name, f"{pc:#x} {m} {x.op_str}"))
             elif m in ("b", "bl"):
@@ -558,34 +551,17 @@ class Port:
                 if o.start <= t < o.end:
                     continue
                 dest = self.final(t)
-                enc = _b26(npc, dest, m == "bl")
-                if enc is None:
-                    enc = _b26(npc, self._veneer(dest), m == "bl")
-                put(pc, enc)
+                put(pc, isa.encode_pc(w, npc, dest if abs(dest - npc) < 1 << 27 else self._veneer(dest), 26, 0))
             elif m in ("cbz", "cbnz", "tbz", "tbnz") or m.startswith("b."):
                 t = x.operands[-1].imm & M64
                 if o.start <= t < o.end:
                     continue
-                d = self.final(t) - npc
-                if m in ("tbz", "tbnz"):
-                    if not -(1 << 15) <= d < (1 << 15):
-                        raise PortError(f"{o.name} {pc:#x} tbz 越界")
-                    put(pc, (w & 0xfff8001f) | (((d >> 2) & 0x3fff) << 5))
-                else:
-                    if not -(1 << 20) <= d < (1 << 20):
-                        raise PortError(f"{o.name} {pc:#x} 条件分支越界")
-                    put(pc, (w & 0xff00001f) | (((d >> 2) & 0x7ffff) << 5))
+                put(pc, isa.encode_pc(w, npc, self.final(t), 14 if m in ("tbz", "tbnz") else 19, 5))
             elif m == "adr" or (m.startswith("ldr") and len(x.operands) == 2 and x.operands[1].type == ARM64_OP_IMM):
                 t = x.operands[-1].imm & M64
                 if o.start <= t < o.end:
                     continue
-                d = self.final(t) - npc
-                if not -(1 << 20) <= d < (1 << 20):
-                    raise PortError(f"{o.name} {pc:#x} adr/ldr 字面量越界")
-                if m == "adr":
-                    put(pc, (w & 0x9f00001f) | ((d & 3) << 29) | (((d >> 2) & 0x7ffff) << 5))
-                else:
-                    put(pc, (w & 0xff00001f) | (((d >> 2) & 0x7ffff) << 5))
+                put(pc, isa.set_adr(w, npc, self.final(t)) if m == "adr" else isa.encode_pc(w, npc, self.final(t), 19, 5))
             elif m == "adrp":
                 page = x.operands[1].imm & M64
                 if pc in code_pairs:
@@ -598,10 +574,7 @@ class Port:
                     if seg is None:
                         raise PortError(f"{o.name} {pc:#x} adrp 页 {page:#x} 不在本 kext 段里")
                     newpage = page + self.delta[seg]
-                pages = ((newpage & ~0xfff) - (npc & ~0xfff)) >> 12
-                if not -(1 << 20) <= pages < (1 << 20):
-                    raise PortError(f"{o.name} {pc:#x} adrp 越界")
-                put(pc, (w & 0x9f00001f) | ((pages & 3) << 29) | (((pages >> 2) & 0x7ffff) << 5))
+                put(pc, isa.set_adr(w, npc, newpage))
         return raw
 
     def _page_seg(self, page):

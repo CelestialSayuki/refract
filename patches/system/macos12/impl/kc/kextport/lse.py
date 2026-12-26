@@ -4,7 +4,7 @@
 临时寄存器从 x9–x17 里挑与原操作数不冲突的四个，先压栈（sp 先减再写，中断不会踩到）；会改 NZCV 的
 （CAS 比较、min/max）先存后恢复。CASP 用 LDAXP/STLXP。不支持：基址是 sp、byte/half 的有符号 min/max。
 """
-M32 = 0xffffffff
+from patches.lib.epitaxy import isa
 
 
 def _ldaxr(size, rn, rt):
@@ -21,13 +21,6 @@ def _mov(rd, rm, x64):
 
 def _cmp(rn, rm, x64):
     return (0xeb00001f if x64 else 0x6b00001f) | (rm << 16) | (rn << 5)
-
-
-def _rel(pc, target, bits, shift=5):
-    d = (target - pc) >> 2
-    if not -(1 << (bits - 1)) <= d < (1 << (bits - 1)):
-        raise ValueError("跳板内分支越界")
-    return (d & ((1 << bits) - 1)) << shift
 
 
 def _uxt(rd, rn, size):           # 零扩展到 32 位：and wd, wn, #0xff / #0xffff
@@ -98,7 +91,7 @@ def trampoline(w, at, back):
             src = t1
         out.append(_stlxr(size, t2, rn, src))
         pc = at + 4 * len(out)
-        out.append(0x35000000 | _rel(pc, loop, 19) | t2)             # cbnz t2, loop
+        out.append(isa.cbz(pc, loop, t2, x=False, nonzero=True))   # cbnz t2, loop
         if rt != 31:
             out.append(_mov(rt, t0, x64))
     else:                                                            # CAS rs, rt, [rn]：相等才写 rt；rs = 旧值
@@ -112,19 +105,19 @@ def trampoline(w, at, back):
         out.append(None)
         out.append(_stlxr(size, t2, rn, rt))
         pc = at + 4 * len(out)
-        out.append(0x35000000 | _rel(pc, loop, 19) | t2)
+        out.append(isa.cbz(pc, loop, t2, x=False, nonzero=True))
         skip = len(out)
         out.append(0x14000002)                                       # b +8（跳过 clrex）
         fail = at + 4 * len(out)
         out.append(0xd503305f)                                       # clrex
-        out[bne] = 0x54000001 | _rel(at + 4 * bne, fail, 19)         # b.ne fail
+        out[bne] = isa.b_cond(at + 4 * bne, fail, 1)         # b.ne fail
         del skip
         out.append(_mov(rs, t0, x64))
     out += [0xd51b4200 | t3,                                         # msr nzcv, t3
             0xa9410000 | (t3 << 10) | (31 << 5) | t2,                # ldp t2, t3, [sp, #16]
             0xa8c20000 | (t1 << 10) | (31 << 5) | t0]                # ldp t0, t1, [sp], #32
     pc = at + 4 * len(out)
-    out.append(0x14000000 | _rel(pc, back, 26, 0))
+    out.append(isa.b(pc, back))
     return out
 
 
@@ -146,43 +139,15 @@ def _casp(w, at, back):
     out.append(None)
     out.append(0x88208000 | sz | (t2 << 16) | ((rt + 1) << 10) | (rn << 5) | rt)   # stlxp t2, rt, rt+1, [rn]
     pc = at + 4 * len(out)
-    out.append(0x35000000 | _rel(pc, loop, 19) | t2)
+    out.append(isa.cbz(pc, loop, t2, x=False, nonzero=True))
     out.append(0x14000002)
     fail = at + 4 * len(out)
     out.append(0xd503305f)
-    out[bne] = 0x54000001 | _rel(at + 4 * bne, fail, 19)
+    out[bne] = isa.b_cond(at + 4 * bne, fail, 1)
     out += [_mov(rs, t0, x64), _mov(rs + 1, t1, x64),
             0xd51b4200 | t3,
             0xa9410000 | (t3 << 10) | (31 << 5) | t2,
             0xa8c20000 | (t1 << 10) | (31 << 5) | t0]
     pc = at + 4 * len(out)
-    out.append(0x14000000 | _rel(pc, back, 26, 0))
+    out.append(isa.b(pc, back))
     return out
-
-
-def _selftest():
-    assert classify(0xf8bfc020) == "ldapr"                  # ldapr x0, [x1]
-    assert classify(0x38bfc020) == "ldapr"                  # ldaprb w0, [x1]
-    assert inplace(0xf8bfc020) == 0xc8dffc20                # -> ldar x0, [x1]
-    assert classify(0xf8a2c020) is None                     # o3:opc = 1100 但 Rs != 31：未分配
-    assert classify(0xf8228020) == "amo"                    # swp x2, x0, [x1]
-    assert classify(0xf8e28020) == "amo"                    # swpal x2, x0, [x1]
-    assert classify(0xf8220020) == "amo"                    # ldadd x2, x0, [x1]
-    assert classify(0xb8e27020) == "amo"                    # lduminal w2, w0, [x1]
-    assert classify(0xc8a27c20) == "cas"                    # cas x2, x0, [x1]
-    assert classify(0xc8e2fc20) == "cas"                    # casal x2, x0, [x1]
-    assert classify(0x48227c20) == "casp"                   # casp x2, x3, x0, x1, [x1]
-    assert inplace(0xf8228020) is None
-    t = trampoline(0xf8228020, 0x1000, 0x2000)              # swp：stlxr 的源是 rs（x2），不是 xzr
-    assert any(x & 0xffe0fc00 == 0xc800fc00 and x & 31 == 2 for x in t)
-    try:
-        trampoline(0xf8bfc020, 0x1000, 0x2000)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("ldapr 不该生成跳板")
-
-
-if __name__ == "__main__":
-    _selftest()
-    print("lse selftest ok")

@@ -17,8 +17,9 @@
 import struct
 
 from core.patch import Patch
-from patches.lib.cave import allocate_prelink
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.cave import allocate_prelink
+from patches.lib.kernel.image import Kernel
+from patches.lib.epitaxy import isa
 
 AMFI_SITE, AMFI_NONE = 0xfffffff005ba7e5c, 0xfffffff005ba7ee4   # cbz x0, 无 seatbelt-profiles
 DISPATCH = 0xfffffff0068ec46c                                     # b.hi 默认出口（call>0x1d 或 call==0）
@@ -26,16 +27,6 @@ EXIT = 0xfffffff0068ed808                                         # 返回 w23�
 TABLE, TABLE_BASE = 0xfffffff0068edfd0, 0xfffffff0068ec47c        # call 1..0x1d 跳转表（相对 TABLE_BASE）
 NAMED = ((1, 0x10), (22, 0x7fc))                                  # (call, 原表项)：按名字应用、问内置配置
 UPCALL, RESOLVED = 0xfffffff006903b9c, 0xfffffff006904410        # 要不要向 containermanagerd 上行；解析完成
-
-
-def _b(pc, target):
-    return 0x14000000 | (((target - pc) >> 2) & 0x3FFFFFF)
-
-
-def _cond(pc, target, cond):
-    if not -(1 << 20) <= target - pc < (1 << 20):
-        raise ValueError(f"条件跳转超出 ±1MB：{pc:#x} → {target:#x}")
-    return 0x54000000 | ((((target - pc) >> 2) & 0x7FFFF) << 5) | cond
 
 
 class SandboxMacos(Patch):
@@ -50,14 +41,14 @@ class SandboxMacos(Patch):
         data = bytearray(kernel.data)
         cave = allocate_prelink(kernel, 12, near=DISPATCH, reach=(1 << 20) - 0x4000)  # b.hi/cbnz 只能跳 ±1MB
         stub = [
-            0x35000001 | (_cond(cave, EXIT, 0) & 0xFFFFE0),          # cbnz w1, EXIT
+            isa.cbz(cave, EXIT, 1, x=False, nonzero=True), # cbnz w1, EXIT
             0x52800017,                                              # mov w23, #0
-            _b(cave + 8, EXIT),                                      # b EXIT
+            isa.b(cave + 8, EXIT),                                      # b EXIT
         ]
         sites = (
-            (AMFI_SITE, 0xB4000440, _b(AMFI_SITE, AMFI_NONE)),
-            (DISPATCH, _cond(DISPATCH, EXIT, 8), _cond(DISPATCH, cave, 8)),   # b.hi
-            (UPCALL, 0x394283E8, _b(UPCALL, RESOLVED)),              # ldrb w8, [sp, #0xa0] → b
+            (AMFI_SITE, 0xB4000440, isa.b(AMFI_SITE, AMFI_NONE)),
+            (DISPATCH, isa.b_cond(DISPATCH, EXIT, 8), isa.b_cond(DISPATCH, cave, 8)),   # b.hi
+            (UPCALL, 0x394283E8, isa.b(UPCALL, RESOLVED)),              # ldrb w8, [sp, #0xa0] → b
         )
         for va, old, new in sites:
             off = kernel.offset(va, 4)

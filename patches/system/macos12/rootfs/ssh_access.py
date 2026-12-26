@@ -1,6 +1,6 @@
 """macOS 的 SSH 登录方式（开关 ssh_usb_only）：在系统卷放/删标记，sshd.sh 启动时看它决定只听回环还是所有网卡。"""
 from core.patch import Patch
-from patches.lib import ssh_access
+from patches.lib.jailbreak import ssh_access
 
 
 class MacosSshAccess(Patch):

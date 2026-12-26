@@ -39,13 +39,23 @@ def apfs_fuse_binary():
                        "或安装 apfs-fuse / 设置 REFRACT_APFS_FUSE")
 
 
+def _info():
+    info = subprocess.run(["hdiutil", "info", "-plist"], check=True, capture_output=True).stdout
+    return plistlib.loads(info).get("images", [])
+
+
+def images():
+    """所有已挂的镜像：[(镜像路径, [挂载点…])]。"""
+    return [(i.get("image-path", ""), [e["mount-point"] for e in i.get("system-entities", []) if "mount-point" in e])
+            for i in _info()]
+
+
 def attachments(dmg):
     """dmg 当前的挂载：[(镜像设备, [挂载点…])]。Linux 上不追踪，返回空。"""
     if LINUX:
         return []
-    info = subprocess.run(["hdiutil", "info", "-plist"], check=True, capture_output=True).stdout
     found = []
-    for image in plistlib.loads(info).get("images", []):
+    for image in _info():
         if not _same(image.get("image-path", ""), dmg):
             continue
         entities = image.get("system-entities", [])

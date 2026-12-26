@@ -5,7 +5,7 @@ xpcproxy 按 plist 的低优先级后台 IO 调 setiopolicy_np(DISK, DARWIN_BG, 
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITE = 0xfffffff00758d5cc                  # case DARWIN_BG：mov w0, #ENOTSUP; b 返回
 OLD, NEW = 0x528005A0, 0x52800000          # mov w0, #0x2d → mov w0, #0

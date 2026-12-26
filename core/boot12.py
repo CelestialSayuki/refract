@@ -6,6 +6,7 @@ disk0s1s1），加 12.5.8 IPSW 里原版的 DeviceTree、静态 TrustCache、内
 """
 import os
 import plistlib
+import shutil
 import zipfile
 
 from patches.shared.ibss.pmu_hib_flag import PmuHibFlag
@@ -25,6 +26,18 @@ COMPONENTS = {"DeviceTree": ("DT", "rdtr"), "StaticTrustCache": ("TC", "rtsc"), 
 def _context():
     # 只含原机系统的清单：工具与原机 iBSS/iBEC 解密件
     return Context(target.native(), workdir=os.path.join(REPO, "build", "ios12"))
+
+
+def system_image(ctx):
+    """原机 12.5.8 的系统镜像；缓存里没有（比如在固件页删过）就从原机 IPSW 解出来。"""
+    image = os.path.join(REPO, "ipsw", "cache", ctx.t["native"]["rootfs_entry"])
+    if not os.path.exists(image):
+        os.makedirs(os.path.dirname(image), exist_ok=True)
+        with zipfile.ZipFile(ctx.ipsw_input(ctx.native)) as archive, archive.open(os.path.basename(image)) as src:
+            with open(image + ".part", "wb") as dst:
+                shutil.copyfileobj(src, dst, 8 << 20)
+        os.replace(image + ".part", image)
+    return image
 
 
 def _members(archive, model):

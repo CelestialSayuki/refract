@@ -7,6 +7,8 @@ SMC 只用于 BBIF 位和 ACSt 去重（"硬件已响过 bridge chime"）：mSMC
 走 _legacyIgnoreAttachEvent（只在开机 30 秒内忽略插电），之后照常 doChime；没有 bridgeOS 时按"未响过"处理。
 """
 
+from patches.lib.userland import macho_patch
+
 PATCHES = {
     "System/Library/CoreServices/PowerChime.app/Contents/MacOS/PowerChime": (
         (0x8FF8, "ba078052", "e00314aa"),       # mov w26, #0x3d → mov x0, x20
@@ -19,8 +21,4 @@ PATCHES = {
 
 
 def apply(rel, data):
-    for off, old, new in PATCHES[rel]:
-        old, new = bytes.fromhex(old), bytes.fromhex(new)
-        if data[off:off + len(old)] != old:
-            raise ValueError(f"{rel} 不是 21G115 版本（{off:#x}）")
-        data[off:off + len(new)] = new
+    macho_patch.edit(data, PATCHES[rel], rel)

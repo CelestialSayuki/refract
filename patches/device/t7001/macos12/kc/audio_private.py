@@ -7,7 +7,7 @@ HAL 的 IOAudio2 驱动（HALS_IOA2Manager）读 IORegistry 的 "is private"，�
 personality 里的键会并进驱动实例的属性表，给 Voice / Bluetooth Voice 两条加上。
 """
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 PERSONALITIES = (b"<key>AppleVoiceAudio</key><dict>", b"<key>AppleBluetoothVoice</key><dict>")
 PRIVATE = b"<key>is private</key><true/>"

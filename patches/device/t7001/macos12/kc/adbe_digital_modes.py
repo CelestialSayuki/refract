@@ -15,7 +15,7 @@ color 取 Apple 内屏的 RGB 8bit：PixelEncoding 0、Depth 8、Colorimetry 16�
 
 from core.patch import Patch
 from patches.device.t7001.macos12.impl.kc.xnu_sites import DIGITAL_COLOR_ID, DIGITAL_TIMING_ID
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 BUNDLE = b"<string>com.apple.driver.AppleH7GADBE0</string><key>IOKitPersonalities</key><dict><key>AppleADBE0-8970X</key><dict>"
 WIDTH, HEIGHT, HZ = 1536, 2048, 60

@@ -3,6 +3,7 @@ csrctl（csr.c）、
 identitysvc（identitysvc.c）、
 macOS 有而 iOS 没编的 sysctl 节点（sysctl_compat.c）、sendfile（sendfile.c）、
 SysV IPC 信号量/消息队列/共享内存（sysv_*.c）、GPU 加速器 macOS→iOS 协议翻译（iogpu_compat.c；脏区环槽位在 shared client 释放、进程退出/exec 时回收）、IOMFB swap 记录 0x320→0x318（hooks.S hk_clcd_swap）、
+NVRAM common 分区给睡眠 ART 预留空间（nvram_reserve.c）、
 ADBE0 当前数字输出模式：getBlock 块 0x3f 读、setDigitalOutMode 设（hooks.S hk_adbe_getblock/setmode）。
 
 代码放 __PLK_TEXT_EXEC 空闲区，可变状态放 __DATA 段尾（__bss 之后到段末的空闲页内空间）。
@@ -13,9 +14,10 @@ import json
 import struct
 from pathlib import Path
 
-from patches.lib import kcc
-from patches.lib.cave import allocate_prelink, allocate_section_padding
-from patches.lib.kernel import Kernel
+from patches.lib.kernel import kcc
+from patches.lib.kernel.cave import allocate_prelink, allocate_section_padding
+from patches.lib.kernel.image import Kernel
+from patches.lib.epitaxy import isa
 from patches.system.macos12.impl.kc.syscalls import ENTRY, spawn_port_actions, sysent
 
 HERE = Path(__file__).parent
@@ -36,13 +38,6 @@ ARGS = {483: (3, 12), 293: (2, 8), 337: (6, 28),
         253: (4, 16), 262: (3, 12), 263: (3, 12), 264: (1, 4), 265: (3, 12)}
 RETTYPE = {261: 6, 419: 6, 262: 4}                 # sy_return_type（表项 +16）：SSIZE_T=6，ADDR_T=4；桩是 INT                       # iOS 表项是 ENOSYS 桩，参数个数/字节为 0：(sy_narg, sy_arg_bytes)
 PSPA_AU_SESSION = 2
-
-
-def _b(pc, target):
-    delta = target - pc
-    if delta % 4 or not -(1 << 27) <= delta < (1 << 27):
-        raise ValueError(f"branch out of range: {pc:#x}->{target:#x}")
-    return 0x14000000 | ((delta >> 2) & 0x3ffffff)
 
 
 def _word(kernel, va):
@@ -80,7 +75,7 @@ def build(input_path, output_dir, sites):
     symbols.update(sites.SYMBOLS)
     objs = kcc.compile_sources([HERE / "audit_session.c", HERE / "setuid.c", HERE / "csr.c", HERE / "identitysvc.c", HERE / "sysctl_compat.c", HERE / "bootstate.c",
                                  HERE / "sendfile.c", HERE / "sysv_ipc.c", HERE / "sysv_sem.c", HERE / "sysv_msg.c",
-                                 HERE / "sysv_shm.c", HERE / "iogpu_compat.c", HERE / "hooks.S"], work, defines=sites.DEFINES)
+                                 HERE / "sysv_shm.c", HERE / "iogpu_compat.c", HERE / "nvram_reserve.c", HERE / "hooks.S"], work, defines=sites.DEFINES)
     data_base, room = data_slack(kernel)
     # refract_audit_startup 首次运行时把 [refract_data_start, refract_data_end) 整体清零（段尾开机内容不保证）
     symbols.update(refract_data_start=data_base, refract_data_end=data_base)
@@ -109,18 +104,18 @@ def build(input_path, output_dir, sites):
         stub, site = labels[f"hk_{name}"], s["site"]
         if s["replay"]:
             put(f"hk_{name}_orig", s["words"][0])
-            put(f"hk_{name}_back", _b(labels[f"hk_{name}_back"], site + 4))
+            put(f"hk_{name}_back", isa.b(labels[f"hk_{name}_back"], site + 4))
         else:
-            put(f"hk_{name}_back", _b(labels[f"hk_{name}_back"], site + 4 * len(s["words"])))
-        struct.pack_into("<I", data, kernel.offset(site, 4), _b(site, stub))
+            put(f"hk_{name}_back", isa.b(labels[f"hk_{name}_back"], site + 4 * len(s["words"])))
+        struct.pack_into("<I", data, kernel.offset(site, 4), isa.b(site, stub))
         report["sites"][name] = hex(site)
 
     for name, (va, _, new) in sites.WORDS.items():
         struct.pack_into("<I", data, kernel.offset(va, 4), new)
     report["words"] = {name: hex(va) for name, (va, _, _) in sites.WORDS.items()}
 
-    put("hk_spawn_next", _b(labels["hk_spawn_next"], sp["next"]))
-    put("hk_spawn_done", _b(labels["hk_spawn_done"], sp["done"]))
+    put("hk_spawn_next", isa.b(labels["hk_spawn_next"], sp["next"]))
+    put("hk_spawn_done", isa.b(labels["hk_spawn_done"], sp["done"]))
     table, call = sysent(kernel)
     switch = spawn_port_actions(kernel, call)
     if _word(kernel, sp["restore"]) != sp["restore_word"]:

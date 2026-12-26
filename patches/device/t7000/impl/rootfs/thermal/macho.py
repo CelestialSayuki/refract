@@ -1,7 +1,7 @@
 """Mach-O metadata used when embedding the N56 thermal model."""
 import struct
 
-from patches.lib.dsc_derive.toolchain import setup
+from patches.lib.userland.dsc_derive.toolchain import setup
 
 setup()
 from runtime_libraries import commands, segments, bindings, encode_bindings, cstring, read_uleb

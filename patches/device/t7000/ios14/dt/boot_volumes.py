@@ -3,14 +3,15 @@ import json
 from pathlib import Path
 from core.patch import Patch
 from core.tools import run
-from patches.device.t7000.ios14.impl.kc.boot_volumes import bind_tree, load_jsonc
+from patches.shared.impl.dt.boot_volumes import bind_tree
+from patches.lib.devicetree import load_jsonc
 
 
 class BootVolumes(Patch):
     id = "dt.boot_volumes"
     layer = "dt"
     requires = ("dt.base", "dt.memory", "dt.gpio_role", "dt.dart_mappings",
-                "dt.nvram", "dt.product_no_watch", "kc.boot_volumes")
+                "dt.nvram", "kc.boot_volumes")
     note = "System/Data 的 vol.fs_spec"
 
     def apply(self, ctx, art):

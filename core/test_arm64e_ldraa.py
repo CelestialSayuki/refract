@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from patches.lib import arm64e
+from patches.lib.userland import arm64e
 
 
 def ldra(simm, wb, rn, rt, key=0):

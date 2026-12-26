@@ -1,8 +1,9 @@
 """iOS 二进制搬到 macOS 用户态：LC_BUILD_VERSION 改平台、依赖改成 macOS 路径、Info.plist 平台键、4K 页 ad-hoc 重签。"""
 import plistlib
-import re
 import struct
 import subprocess
+
+from patches.lib.userland import macho_patch
 
 LC_BUILD_VERSION, PLATFORM_IOS, PLATFORM_MACOS = 0x32, 2, 1
 LC_LOAD_WEAK_DYLIB, LC_SEGMENT_64 = 0x80000018, 0x19
@@ -102,16 +103,12 @@ def entitlements(binary):
 
 
 def sign(binary, entitlements=None, identifier=None):
-    args = ["codesign", "-s", "-", "-f", "--pagesize", "4096", "--digest-algorithm=sha256"]
-    if identifier:
-        args += ["-i", identifier]
+    ent = None
     if entitlements:
         ent = binary.with_name(binary.name + ".entitlements")
         ent.write_bytes(entitlements)
-        args += ["--entitlements", str(ent)]
-    subprocess.run([*args, str(binary)], check=True, capture_output=True)
-    info = subprocess.run(["codesign", "-dvvv", str(binary)], capture_output=True, text=True).stderr
-    return re.search(r"CDHash=([0-9a-f]{40})", info).group(1)
+    macho_patch.sign(binary, *macho_patch.PAGE_4K, *macho_patch.SHA256, entitlements=ent, identifier=identifier)
+    return macho_patch.cdhash(binary)
 
 
 def insert_weak_dylib(data, path, name):

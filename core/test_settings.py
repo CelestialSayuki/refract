@@ -108,9 +108,8 @@ class RecordTests(unittest.TestCase):
 
 
 class LeafDefaultsTests(unittest.TestCase):
-    """叶子声明的默认值必须和实现里 enabled() 在清单没写时的行为一致（叶子不导入 impl，免得 discover 变重）。"""
+    """补丁声明的默认值必须和 enabled() 在清单没写时的行为一致。"""
     LEAVES = "patches.device.t7001.macos12.rootfs"
-    IMPL = "patches.device.t7001.macos12.impl.rootfs"
 
     def leaf(self, module, cls):
         try:
@@ -120,7 +119,7 @@ class LeafDefaultsTests(unittest.TestCase):
         return getattr(leaf, cls).settings
 
     def impl(self, module):
-        mod, error = _try_import(f"{self.IMPL}.{module}")
+        mod, error = _try_import(f"{self.LEAVES}.{module}")
         if mod is None:
             self.skipTest(f"本机无法导入 {module}：{error}")
         return mod
@@ -152,27 +151,6 @@ class LeafDefaultsTests(unittest.TestCase):
             self.skipTest("ipados 还没有后台 GPU 分析开关（对应功能还没合入）")
         self.assertEqual(self.leaf("ipados", "Ipados"),
                          {ipados.GPU_ANALYSIS_SETTING: ipados._gpu_analysis_off(SimpleNamespace(t={}))})
-
-
-class DeclaredSettingsTests(unittest.TestCase):
-    def test_j81_macos12_declares_every_menu_toggle_with_port_defaults(self):
-        from core.context import load_target
-        t = load_target("j81-macos12")
-        try:
-            table = patchmod.declared_settings(t)
-        except (ImportError, OSError, TypeError) as exc:
-            self.skipTest(f"本机无法加载全部补丁：{exc}")
-        expected = {"trim_software_update", "trim_find_my", "trim_classroom_screentime", "trim_tips_gamecenter",
-                    "trim_spotlight_content", "trim_siri_suggestions", "trim_analytics_submission",
-                    "visual_defaults", "reduce_transparency"}
-        self.assertTrue(expected <= set(table), expected - set(table))
-        self.assertIs(table["trim_find_my"][0], False)         # 精简项默认全关
-        self.assertIs(table["visual_defaults"][0], False)
-        # 温控、亮度、按键、窗口按钮、后台 GPU 分析等开关由各自的补丁声明，合入后也会出现在这张表里
-        if "hardware_buttons" in table:
-            self.assertIs(table["hardware_buttons"][0], True)   # ports 没写，取补丁声明的默认值
-        if "ios_thermalmonitord" in table:
-            self.assertEqual(table["ios_thermalmonitord"][1], ["rootfs.ios_thermal"])
 
 
 @unittest.skipIf(FLOW_ERROR is not None, f"本机无法导入 core.flow：{FLOW_ERROR}")

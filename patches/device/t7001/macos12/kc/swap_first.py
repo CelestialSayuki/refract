@@ -19,10 +19,10 @@ import struct
 from pathlib import Path
 
 from core.patch import Patch
-from patches.lib import kcc
-from patches.lib.kernel import Kernel
+from patches.lib.kernel import kcc
+from patches.lib.kernel.image import Kernel
 
-SOURCE = Path(__file__).resolve().parent.parent / "impl/kc/swap_first.S"
+SOURCE = Path(__file__).with_name("swap_first.S")
 SITE = 0xfffffff0071ee588                      # should_swap 为真的汇合点
 SHOULD_SWAP = 0xfffffff0071ee7e0               # 计数 +1，返回 1
 FLAG_PAGE = 0xfffffff00785c000
@@ -45,6 +45,8 @@ class SwapFirst(Patch):
     id = "kc.swap_first"
     layer = "kc"
     feature = "macos"
+    settings = {"kernel_more_swap": True}
+    switch = "kernel_more_swap"
     requires = ("kc.j81_clean",)
     note = "内存紧张时先用交换区，用尽才杀进程（照 macOS）"
 
