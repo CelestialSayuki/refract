@@ -34,25 +34,43 @@ static void die(const char *what) {
 }
 
 static int bsd_name(const char *class_name, char *out, size_t size) {
-    /* 按类名精确匹配（IOLLBFirmwareDevice / IOFirmwareDevice），再往下找 IOMedia 的 BSD 名 */
+    if (!strncmp(class_name, "/dev/", 5)) {
+        if (class_name[5] && strlen(class_name + 5) < size) {
+            strcpy(out, class_name + 5);
+            return 0;
+        }
+        fprintf(stderr, "refract-llb: 无效设备路径 %s\n", class_name);
+        return -1;
+    }
+    /* node 和 write 共用此查询。不能把通用 NOR 服务当成 LLB 或固件区。 */
     io_iterator_t it;
-    if (IOServiceGetMatchingServices(MACH_PORT_NULL, IOServiceMatching(class_name), &it)) return -1;
-    io_service_t service, found = 0;
+    kern_return_t kr = IOServiceGetMatchingServices(MACH_PORT_NULL, IOServiceMatching(class_name), &it);
+    if (kr) {
+        fprintf(stderr, "refract-llb: %s: IOKit 查询失败 0x%08x\n", class_name, kr);
+        return -1;
+    }
+    int matched = 0, invalid = 0;
+    io_service_t service;
     while ((service = IOIteratorNext(it))) {
-        io_name_t cls;
-        if (!found && !IOObjectGetClass(service, cls) && !strcmp(cls, class_name)) found = service;
-        else IOObjectRelease(service);
+        matched++;
+        CFTypeRef name = IORegistryEntrySearchCFProperty(service, kIOServicePlane, CFSTR("BSD Name"),
+                                                         kCFAllocatorDefault, kIORegistryIterateRecursively);
+        IOObjectRelease(service);
+        if (!name) continue;
+        Boolean ok = CFGetTypeID(name) == CFStringGetTypeID() &&
+                     CFStringGetCString(name, out, size, kCFStringEncodingUTF8) && out[0];
+        CFRelease(name);
+        if (ok) {
+            IOObjectRelease(it);
+            return 0;
+        }
+        invalid++;
     }
     IOObjectRelease(it);
-    if (!found) return -1;
-    CFTypeRef name = IORegistryEntrySearchCFProperty(found, kIOServicePlane, CFSTR("BSD Name"),
-                                                     kCFAllocatorDefault, kIORegistryIterateRecursively);
-    IOObjectRelease(found);
-    if (!name) return -1;
-    Boolean ok = CFGetTypeID(name) == CFStringGetTypeID() &&
-                 CFStringGetCString(name, out, size, kCFStringEncodingUTF8);
-    CFRelease(name);
-    return ok ? 0 : -1;
+    fprintf(stderr, "refract-llb: %s: %s\n", class_name,
+            !matched ? "未找到匹配的 IOKit 服务" :
+            invalid ? "BSD Name 无效或过长" : "服务及其子节点没有 BSD Name");
+    return -1;
 }
 
 static void set_writable(void) {
@@ -88,7 +106,7 @@ static unsigned char *read_file(const char *path, size_t *size) {
 int main(int argc, char **argv) {
     char name[64], dev[80];
     if (argc == 3 && !strcmp(argv[1], "node")) {
-        if (bsd_name(argv[2], name, sizeof name)) die(argv[2]);
+        if (bsd_name(argv[2], name, sizeof name)) return 1;
         puts(name);
         return 0;
     }
@@ -98,7 +116,7 @@ int main(int argc, char **argv) {
     }
     size_t length;
     unsigned char *image = read_file(argv[2], &length);
-    if (bsd_name(LLB_CLASS, name, sizeof name)) die(LLB_CLASS);
+    if (bsd_name(LLB_CLASS, name, sizeof name)) return 1;
     snprintf(dev, sizeof dev, "/dev/%s", name);
 
     set_writable();

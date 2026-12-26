@@ -246,7 +246,8 @@ class CacheIndex:
         return None
 
 
-def rebuild(source, destination, source_cache, target_cache, image_path, skip_sections=(), nearest_export=False):
+def rebuild(source, destination, source_cache, target_cache, image_path, skip_sections=(), nearest_export=False,
+            scalar_values=()):
     """skip_sections: [(segment, section)] 不做"像缓存地址就当指针"的扫描（如编在 __data 里的固件）。
     nearest_export: 源/目标 cache 版本不同时，非导出地址按源镜像里最近的前导导出 + 小偏移绑定（目标要有同名导出），
     不再按节内偏移套目标布局（只有同版本 cache 才成立）。两者默认关闭，旧产物不变。"""
@@ -283,7 +284,8 @@ def rebuild(source, destination, source_cache, target_cache, image_path, skip_se
                 continue
             position = segment['file'] + offset
             value = struct.unpack_from('<Q', original, position)[0]
-            if (index, offset) in bound or any(s['vm'] <= value < s['vm'] + s['size'] for s in old if s['name'] != '__LINKEDIT'):
+            if value in scalar_values or (index, offset) in bound or any(
+                    s['vm'] <= value < s['vm'] + s['size'] for s in old if s['name'] != '__LINKEDIT'):
                 continue
             if text := source_cache.string_at(value):
                 if value not in string_addresses:

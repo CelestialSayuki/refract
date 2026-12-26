@@ -4,7 +4,7 @@
 
 关键约束（全部踩过坑，务必保留）：
   - 端口 2222→22（iproxy）。密码 alpine。
-  - 挂载点：s1→/mnt1(只读)、s4→/mnt6、s5→/mnt7。
+  - N56：s1→/mnt1(只读)、s4→/mnt6、s5→/mnt7。N66：Data B→/mnt3、xART→/mnt7。
   - **绝不挂载 s2（iOS12 加密 Data）**：ramdisk 下连只读挂载都会卡死并锁住整个容器，
     之后对 rdisk0s1 的写入全部 Resource busy，只能重启。
   - ramdisk 根只读，无 /tmp、ps、df、shasum、dirname；chown 不在 PATH（用 /usr/sbin/chown）。
@@ -27,9 +27,11 @@ import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
-from . import decmpfs, log
+from . import decmpfs, device_identity, log
 from .tarutil import normalize_args, owner_args
 from .tools import run, wait_mode
+from .preboot import preboot_roots
+from .mountpoints import N66_DATA, N66_XART, check_volume, data_mountpoint
 from .usbmux import LegacyUsbMuxd
 
 SEP_FIRMWARE = "/mnt1/usr/standalone/firmware/sep-firmware.img4"
@@ -172,13 +174,17 @@ class Ramdisk:
         rd_dir = self.ctx.t["ramdisk_dir"]
         required = ["iBSS", "iBEC", "ramdisk", "devicetree", "trustcache", "kernelcache"]
 
-        def missing():
+        def missing(directory):
             return [name for name in required
-                    if not os.path.isfile(os.path.join(rd_dir, f"{name}.img4"))]
+                    if not os.path.isfile(os.path.join(directory, f"{name}.img4"))]
 
-        quiet_wanted = ramdisk_quiet()
-        if not missing():
-            stamped = os.path.isfile(os.path.join(rd_dir, QUIET_DROPBEAR_STAMP))
+        # N66 的 restored_external 不允许通过 /bin/sh 运行包装脚本。
+        # 保留 SSHRD 自带的可执行文件。旧的包装版即使文件齐全也不能复用。
+        native_only = self.ctx.t.get("device", {}).get("id") == "n66"
+        quiet_wanted = not native_only and ramdisk_quiet()
+        stamped = os.path.isfile(os.path.join(rd_dir, QUIET_DROPBEAR_STAMP))
+        replace_wrapper = native_only and stamped
+        if not missing(rd_dir) and not replace_wrapper:
             if stamped and not quiet_wanted:
                 log.warn("设了 REFRACT_RAMDISK_QUIET=0，但现有 SSH ramdisk 镜像里 dropbear 已换成安静包装（报错进 /dev/null）。"
                          f"要看到 dropbear 的报错，把 {rd_dir} 改名挪开，下次引导 ramdisk 时按原样重新生成")
@@ -193,11 +199,10 @@ class Ramdisk:
         if not os.path.isfile(script):
             log.die(f"缺少 SSHRD 构建脚本: {script}")
         version = self.ctx.t["ramdisk_version"]
-        log.log(f"SSH ramdisk 镜像不存在或不完整，正在生成 iOS {version} 镜像（需要网络和 DFU）…")
+        reason = "N66 旧镜像含不兼容的 dropbear 包装脚本" if replace_wrapper else "SSH ramdisk 镜像不存在或不完整"
+        log.log(f"{reason}，正在生成 iOS {version} 镜像（需要网络和 DFU）…")
         default_dir = os.path.join(sshrd, "sshramdisk")
         parked = default_dir + ".parked"
-        if os.path.exists(default_dir):
-            os.rename(default_dir, parked)
         script_to_run = script
         with open(script, encoding="utf-8") as source:
             contents = original = source.read()
@@ -226,7 +231,7 @@ class Ramdisk:
             contents, quiet = quiet_dropbear(contents)
         else:
             quiet = True
-            log.log("REFRACT_RAMDISK_QUIET=0：不换 dropbear 包装，日志照旧走 syslog（-v 控制台会刷 failed lookup）")
+            log.log("保留 SSHRD 自带的 dropbear，不使用 shell 包装脚本（-v 控制台可能出现 failed lookup）")
         if not quiet:
             log.warn("sshrd.sh 里没找到解包 ssh.tar 的那一行（SSHRD 脚本改版？），ramdisk 的 dropbear 仍走 syslog，"
                      "-v 控制台会刷 failed lookup")
@@ -235,25 +240,35 @@ class Ramdisk:
                 prefix=".sshrd-refract-", suffix=".sh", dir=os.path.dirname(script))
             with os.fdopen(descriptor, "w", encoding="utf-8") as patched:
                 patched.write(contents)
+        if os.path.exists(default_dir):
+            os.rename(default_dir, parked)
         try:
             result = subprocess.run(["bash", script_to_run, version],
                                     cwd=os.path.dirname(script))
+            if result.returncode != 0:
+                log.die(f"SSHRD 镜像生成失败，退出码 {result.returncode}")
+            still_missing = missing(default_dir)
+            if still_missing:
+                log.die("SSHRD 镜像生成后仍缺少: " +
+                        ", ".join(f"{name}.img4" for name in still_missing))
+            if native_only and os.path.exists(os.path.join(default_dir, QUIET_DROPBEAR_STAMP)):
+                log.die("新生成的 N66 镜像仍含 dropbear 包装脚本，停止使用")
+            if replace_wrapper:
+                backup = tempfile.mkdtemp(prefix="pre-native-dropbear-", dir=os.path.dirname(rd_dir))
+                os.rename(rd_dir, os.path.join(backup, "sshramdisk"))
+                log.log(f"N66 旧 ramdisk 已备份到 {backup}")
+            elif os.path.exists(rd_dir):
+                shutil.rmtree(rd_dir)
+            os.makedirs(os.path.dirname(rd_dir), exist_ok=True)
+            shutil.move(default_dir, rd_dir)
         finally:
             if script_to_run != script:
                 os.unlink(script_to_run)
             if os.path.exists(default_dir):
-                if os.path.exists(rd_dir):
-                    shutil.rmtree(rd_dir)
-                os.makedirs(os.path.dirname(rd_dir), exist_ok=True)
-                shutil.move(default_dir, rd_dir)
+                # 只清理本次脚本生成的失败产物，不能覆盖设备目录中的旧镜像。
+                shutil.rmtree(default_dir)
             if os.path.exists(parked):
                 os.rename(parked, default_dir)
-        if result.returncode != 0:
-            log.die(f"SSHRD 镜像生成失败，退出码 {result.returncode}")
-        still_missing = missing()
-        if still_missing:
-            log.die("SSHRD 镜像生成后仍缺少: " +
-                    ", ".join(f"{name}.img4" for name in still_missing))
 
     def _local_ipsw(self, version):
         """ipsw/ 下原机 IPSW 的版本等于 ramdisk 版本时返回其路径。"""
@@ -444,9 +459,12 @@ class Ramdisk:
                    or line.startswith("root_device on / (hfs,")
                    for line in mounts.splitlines()):
             log.die("请先启动 SSH ramdisk")
-        # systembag 只在认识其 MobileKeyBag 的 ramdisk 上建（patches/lib/systembag.PROFILES）：12.5.8、15.8.8
-        if self.ctx.t.get("data_protection", "encrypted") == "encrypted" and not release.startswith(("18.", "21.")):
-            log.die(f"systembag 创建需要 iOS 12.5.8 或 15.8.8 的 ramdisk，当前内核为 {release}")
+        if self.ctx.t.get("data_protection", "encrypted") == "encrypted":
+            # iOS 主版本 + 6 = Darwin 主版本（12→18、15→21）。以目标配置的 ramdisk 版本为准；
+            version = str(self.ctx.t["ramdisk_version"])
+            expected = int(version.split(".")[0]) + 6
+            if expected not in (18, 21) or not release.startswith(f"{expected}."):
+                log.die(f"加密 Data 操作需要 iOS {version} ramdisk（内核 {expected}.x），当前内核为 {release}")
 
     def check_mountpoint(self, device, mountpoint):
         mounts = self.sh("/sbin/mount").decode()
@@ -456,6 +474,21 @@ class Ramdisk:
 
     def mount_install_volume(self, slice_no, mountpoint, ro=False, protected=False):
         device = f"/dev/disk0s1s{slice_no}"
+        if protected and self.ctx.t.get("device", {}).get("id") == "n66":
+            # 只接管本次成功创建的受保护挂载。失败时不可用普通挂载继续。
+            from .volume_identify import MOUNT
+            target = mountpoint == N66_DATA and slice_no == self.ctx.t["mounts"]["data_b"]
+            if (type(slice_no) is not int or not 1 <= slice_no <= 100
+                    or slice_no in self.ctx.t["slices"].values() or not (target or mountpoint == MOUNT)):
+                log.die("受保护的目标 Data 卷号无效或属于原机卷")
+            mounts = self.sh("/sbin/mount").decode().splitlines()
+            if check_volume(mounts, slice_no, mountpoint, allow_free=True):
+                log.die(f"{mountpoint} 已被占用，无法确认 protect 挂载方式")
+            if not ro:
+                self._before_rw_mount(slice_no)
+            options = "ro,protect" if ro else "protect"
+            self.sh(f"/sbin/mount_apfs -o {options} {device} {mountpoint}")
+            return
         self.check_mountpoint(device, mountpoint)
         if protected:
             if not ro:
@@ -466,18 +499,38 @@ class Ramdisk:
         else:
             self.mount(slice_no, mountpoint, ro=ro)
 
+    def require_data_sep(self):
+        """N66 独立 Data 只使用已就绪的 SEP，避免为第二套系统自动初始化原机 xART。"""
+        if self.ctx.t["device"]["id"] != "n66":
+            return self.require_sep()
+        if "ping failed" in self._sep_ping("加密 Data 检查").lower():
+            log.die("SEP 未就绪，停止加密 Data 操作，不自动初始化原机 xART")
+
     def require_sep(self):
-        """SEP 必须能应答才能建加密 Data。seputil --ping 的退出码随版本不稳（12.5.8 成功时也可能非 0），
-        以输出里有没有 `ping failed` 为准；加载后 SEP 要几秒才起，多试几次。"""
-        self.ensure_sep()
-        result = b""
+        """SEP 检查失败后仅采集主机端的枚举和代理状态，不再发出探测命令。"""
+        observe = self.ctx.t["device"]["id"] == "n66" and sys.platform == "darwin"
+        if observe:
+            before = device_identity.iphone_usb_snapshot()
+        try:
+            self.ensure_sep()
+            self._confirm_sep()
+        except (log.Die, subprocess.TimeoutExpired):
+            if observe:
+                after = device_identity.iphone_usb_snapshot()
+                status = self._proxy.poll() if self._proxy is not None else None
+                proxy = ("非本会话管理" if self._proxy is None else
+                         "进程仍在" if status is None else f"已退出({status})")
+                log.warn(f"SEP 失败后主机检查：{device_identity.describe_iphone_usb(before, after)}，"
+                         f"iproxy 端口 {self.port}，{proxy}")
+            raise
+
+    def _confirm_sep(self):
         for attempt in range(6):
-            result = self.sh("/usr/libexec/seputil --ping 2>&1", check=False)
-            if b"ping failed" not in result.lower():
-                if attempt:
-                    log.log(f"SEP 第 {attempt + 1} 次 ping 有应答：{result.decode(errors='replace').strip() or '(空)'}")
+            text = self._sep_ping(f"最终确认第 {attempt + 1} 次 ping")
+            if "ping failed" not in text.lower():
                 return
-            time.sleep(1)
+            if attempt < 5:
+                time.sleep(1)
         log.die("SEP 未响应（ping failed 连续 6 次），先完成 SEP 加载")
 
     def copy_tree(self, source, dest, exclude=()):
@@ -555,12 +608,15 @@ class Ramdisk:
                 continue
             return result
 
-    def sh(self, cmd, data=None, check=True, timeout=120):
+    def sh(self, cmd, data=None, check=True, timeout=120, *, operation=None):
         def launch():
             r = subprocess.run(self._ssh_base + [cmd], input=data, capture_output=True, timeout=timeout)
             return r.returncode, r.stderr, r
         r = self._login_retry(launch)
         if check and r.returncode != 0:
+            if operation:
+                detail = (r.stderr or r.stdout or b"").decode(errors="replace").strip()[:300]
+                log.die(f"{time.strftime('%H:%M:%S')} {operation} SSH 返回 {r.returncode}：{detail}")
             log.die(f"远端命令失败({r.returncode}): {cmd}\n"
                     f"{(r.stderr or b'').decode(errors='replace')}")
         return r.stdout or b""
@@ -637,10 +693,68 @@ class Ramdisk:
             log.die("个性化 SEP IMG4 为空")
         return output
 
+    def _sep_ping(self, phase):
+        """SSH 退出状态和设备上的命令退出状态分开检查，缺少完整尾标时停止。"""
+        start = time.monotonic()
+        raw = self.sh(r'/usr/libexec/seputil --ping 2>&1; printf "\nrc=%d\n" "$?"',
+                      operation=f"SEP {phase}")
+        stamp = f"{time.strftime('%H:%M:%S')} SEP {phase}（耗时 {time.monotonic() - start:.3f}s）"
+        lines = raw.decode(errors="replace").strip().splitlines()
+        if not lines:
+            log.die(f"{stamp} 输出为空，无法确认命令是否完成")
+        marker = re.fullmatch(r"rc=([0-9]{1,3})", lines[-1])
+        if not marker or int(marker[1]) > 255:
+            log.die(f"{stamp} 未收到完整的命令退出码，停止检查")
+        rc = int(marker[1])
+        text = "\n".join(lines[:-1]).strip()
+        if rc >= 126:
+            log.die(f"{stamp} seputil --ping 异常退出（rc={rc}）：{text[:240] or '无输出'}")
+        if "ping failed" in text.lower():
+            log.log(f"{stamp} 设备返回 ping failed（rc={rc}）")
+        elif rc and (self.ctx.t["device"]["id"] == "n66" or not text):
+            # 旧版 12.5.8 的成功应答也可能带非零状态。
+            log.die(f"{stamp} seputil --ping 失败（rc={rc}）：{text[:240] or '无输出'}")
+        else:
+            log.log(f"{stamp} seputil --ping 返回 rc={rc}，{text[:160] or '无文本输出'}")
+        return text
+
+    def _wait_sep_ping(self, seconds=15):
+        """seputil --load 之后 SEP 要几秒才起来。轮询到有应答为止，返回应答文本；超时返回 None。
+        设备在这期间断开连接（崩溃/复位）时直接报错，不再继续任何写操作。"""
+        for attempt in range(1, seconds + 1):
+            if attempt > 1:
+                time.sleep(1)
+            text = self._sep_ping(f"加载后第 {attempt} 次 ping")
+            if "ping failed" not in text.lower():
+                return text
+        return None
+
+    def _init_n66_gigalocker(self):
+        """沿用原版 seputil 的固定 xART 挂载点，不交给安装收尾卸载。"""
+        index = self.ctx.t["slices"].get("xart")
+        if index != 3:
+            log.die("N66 xART 卷配置不符，停止初始化")
+        device = f"/dev/disk0s1s{index}"
+        mounts = self.sh("/sbin/mount").decode(errors="replace").splitlines()
+        mounted = check_volume(mounts, index, N66_XART, allow_free=True)
+        if not mounted:
+            # apfs.util -p 的识别结果输出在 stdout，退出码并不总是 0。
+            name = self.sh(f'name=$(/System/Library/Filesystems/apfs.fs/apfs.util -p {device}); '
+                           'printf "%s" "$name"').strip()
+            if name != b"xART":
+                log.die(f"无法确认 {device} 的卷名为 xART，停止初始化")
+            self.sh(f"/sbin/mount_apfs {device} {N66_XART}")
+        mounts = self.sh("/sbin/mount").decode(errors="replace").splitlines()
+        check_volume(mounts, index, N66_XART)
+        log.log(f"N66 xART s{index} 位于 {N66_XART}，初始化 Gigalocker…")
+        self.sh("/usr/libexec/seputil --gigalocker-init", operation="Gigalocker 初始化")
+
     def ensure_sep(self):
         """ramdisk 启动时 SEP 未加载，加密建卷和 systembag 都依赖它。
         优先 s1 原机固件；没有绑定系统的设备会话其次用原机 Preboot（只读挂载，iOS 15 起固件在这里）；
         再其次 donor 快照；最后从 IPSW 个性化生成。原机的卷只读挂载，从不读写挂载。"""
+        if self.ctx.t.get("device", {}).get("id") == "n66":
+            return self._ensure_n66_sep()
         ping = "/usr/libexec/seputil --ping 2>&1"
         if b"ping failed" not in self.sh(ping, check=False).lower():
             return
@@ -683,6 +797,62 @@ class Ramdisk:
             log.warn("SEP 加载后仍无响应，后续加密操作可能卡住。")
         else:
             log.log("SEP ping 已响应: " + result.decode(errors="replace").strip())
+
+    def _ensure_n66_sep(self):
+        """ramdisk 启动时 SEP 未加载，加密建卷和 systembag 都依赖它。
+        N66 先查 Preboot，再查 s1 原机固件；其次 donor 快照；最后从 IPSW 个性化生成。"""
+        text = self._sep_ping("加载前 ping")
+        if "ping failed" not in text.lower():
+            return
+        # 排查 SEP 加载崩溃用：REFRACT_SEP_SOURCE=ipsw 只用本机 IM4M 从 IPSW 个性化的固件，
+        # 不碰 Preboot / s1 / donor；每次会话只加载这一份，加载后掉线就停止。
+        source = os.environ.get("REFRACT_SEP_SOURCE", "").strip().lower()
+        if source not in ("", "preboot", "ipsw"):
+            log.die(f"REFRACT_SEP_SOURCE 只能是 preboot 或 ipsw，当前是 {source!r}")
+        if self.ctx.t["device"]["id"] == "n66":
+            self._init_n66_gigalocker()
+        if source == "ipsw":
+            log.log("按 REFRACT_SEP_SOURCE=ipsw：加载由本机 IM4M 从 IPSW 个性化的 SEP 固件…")
+            self._load_sep_from(self.build_sep_firmware())
+            result = self._wait_sep_ping()
+            if result is None:
+                log.die("SEP 固件已加载，等待 15 秒仍无应答。不要在同一次会话里再加载别的固件，请重新进入 ramdisk")
+            return
+        log.log("加载原生 SEP 固件…")
+        if self.ctx.t["device"]["id"] == "n66":
+            with preboot_roots(self, self.ctx.t["slices"]["preboot"]) as roots:
+                paths = [f"{root}/usr/standalone/firmware/sep-firmware.img4" for root in roots]
+                available = [p for p in paths if self.sh(
+                    f"test -s {shlex.quote(p)} && echo yes || echo no").strip() == b"yes"]
+                if len(available) == 1:
+                    log.log(f"从 Preboot 加载 {available[0]}")
+                    self.sh(f"/usr/libexec/seputil --load {shlex.quote(available[0])}", operation="Preboot SEP 加载")
+                    result = self._wait_sep_ping()
+                    if result is not None:
+                        return
+                    # SEP 已经收到一份固件。同一次 ramdisk 会话里再加载第二份会让设备复位、SSH 断开。
+                    log.die("Preboot SEP 加载后连续 15 次 ping failed，已停止，不在本次会话中重复加载固件")
+                log.warn("Preboot 未能唯一定位 SEP 固件，尝试其他来源")
+        # 优先 s1 上的固件；s1 已清空时用 donor 快照；都没有就从 IPSW 个性化生成。
+        if b"/mnt1" not in self.sh("/sbin/mount"):
+            self.mount_install_volume(self.ctx.t["mounts"]["native"], "/mnt1", ro=True)
+        donor = getattr(self.ctx, "donor_dir", None)
+        donor_firmware = (os.path.join(donor, "usr/standalone/firmware/sep-firmware.img4")
+                          if donor else None)
+        local = None
+        if self.sh(f'test -s "{SEP_FIRMWARE}" && echo yes || echo no').strip() == b"yes":
+            self.sh(f'/usr/libexec/seputil --load "{SEP_FIRMWARE}"', operation="s1 SEP 加载")
+        elif donor_firmware and os.path.isfile(donor_firmware):
+            log.log("s1 上没有 SEP 固件，改用 donor 快照")
+            local = donor_firmware
+        else:
+            log.log("s1 / donor 均无 SEP 固件，改从 IPSW 个性化加载。")
+            local = self.build_sep_firmware()
+        if local:
+            self._load_sep_from(local)
+        result = self._wait_sep_ping()
+        if result is None:
+            log.warn("SEP 加载后仍无响应，后续加密操作可能卡住。")
 
     def _bound_system(self):
         """本次会话绑定的 System 分区号（系统记录或 --system 给出）；slots identify/delete/format 这类设备会话为 None。"""
@@ -827,6 +997,25 @@ class Ramdisk:
         if b"detached" not in out:
             log.log(f"内存盘 {disk} 已卸载，但 ramdisk 上没有能 detach 的工具，留到 ramdisk 重启时释放（只占几 MB 内存）")
 
+    def _n66_sep_stage(self, system):
+        mounts = self.sh("/sbin/mount").decode(errors="replace").splitlines()
+        if not mounts:
+            log.die("挂载表为空，无法确认 SEP 固件暂存位置，停止挂载")
+        slot = getattr(self.ctx, "slot", None) or {}
+        data = slot.get("data") or self.ctx.t["mounts"].get("data_b")
+        for index, point in ((system, "/mnt6"), (data, data_mountpoint(self.ctx.t))):
+            if index is None:
+                continue
+            if index in self.ctx.t["slices"].values():
+                log.die("禁止将原机保留卷用作 SEP 暂存卷")
+            if check_volume(mounts, index, point, allow_free=True):
+                return point, lambda: None
+        if system is None:
+            log.die("N66 没有可用的目标暂存卷，保留原机卷和 xART")
+        self.mount_install_volume(system, "/mnt6")
+        check_volume(self.sh("/sbin/mount").decode(errors="replace").splitlines(), system, "/mnt6")
+        return "/mnt6", lambda: self.sh("/sbin/umount /mnt6", check=False)
+
     def _load_sep_from(self, local):
         """ramdisk 的根（含 /tmp）只读，主机上的固件（donor 快照或 IPSW 个性化）要先放到可写的地方才能加载。
         绑定了系统时暂存在它自己的 System 卷（或已读写挂载的 /mnt6、/mnt7）；没有绑定系统的设备会话
@@ -834,14 +1023,19 @@ class Ramdisk:
         if not os.path.isfile(local):
             log.die(f"donor 快照里没有 SEP 固件: {local}")
         system = self._bound_system()
-        if system is not None:
+        if self.ctx.t.get("device", {}).get("id") == "n66":
+            directory, release = self._n66_sep_stage(system)
+        elif system is not None:
             directory, release = self._sep_stage_on_system(system)
         else:
             directory, release = self._sep_stage_in_ram(os.path.getsize(local))
         staged = f"{directory}/.refract-sep-firmware.img4"
         try:
             self._deploy_file(local, staged)
-            self.sh(f'/usr/libexec/seputil --load "{staged}"', check=False)
+            if self.ctx.t.get("device", {}).get("id") == "n66":
+                self.sh(f'/usr/libexec/seputil --load "{staged}"', operation="暂存 SEP 加载")
+            else:
+                self.sh(f'/usr/libexec/seputil --load "{staged}"', check=False)
         finally:
             self.sh(f'rm -f "{staged}"', check=False)
             release()

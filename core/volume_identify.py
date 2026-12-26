@@ -85,7 +85,7 @@ def probe(rd, index, name, role, encrypted, deep=False):
         mountpoint = MOUNT
         try:
             if encrypted:
-                rd.require_sep()
+                rd.require_data_sep()
                 rd.mount_install_volume(index, MOUNT, ro=True, protected=True)
             else:
                 rd.mount(index, MOUNT, ro=True)

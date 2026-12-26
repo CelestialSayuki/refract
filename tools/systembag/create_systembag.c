@@ -69,6 +69,10 @@
 #define OFF_KEYBAG_KEYS_CFSTRING 0x35cf8
 #endif
 
+/* iOS 15.8.8 (19H422, arm64) 的 MobileKeyBag：只有 --create 的日志用到，--load 仍只支持 16H88。 */
+#define OFF15_MKB_KEYBAG_CREATE_SYSTEM 0xad78
+#define OFF15_AKS_GET_SYSTEM           0x2374c
+
 typedef int (*create_system_t)(void *, const char *, unsigned int);
 typedef void (*set_log_t)(void (*)(const char *));
 typedef int (*get_system_t)(unsigned int, unsigned int *);
@@ -534,8 +538,18 @@ int main(int argc, char **argv) {
         ERR("dlsym: %s\n", dlerror());
         return 4;
     }
-    void *base = (void *)((unsigned char *)anchor - OFF_MKB_KEYBAG_CREATE_SYSTEM);
-    get_system_t get_system = (get_system_t)offset_ptr(base, OFF_AKS_GET_SYSTEM);
+    /* 偏移只对已确认的版本成立。基址处必须是 arm64 Mach-O 头才按该版本取 aks_get_system，
+       都不符（未确认的版本）就跳过这行只用于日志的调用，避免跳到错误地址；创建本身不依赖偏移。 */
+    get_system_t get_system = 0;
+    unsigned char *legacy = (unsigned char *)anchor - OFF_MKB_KEYBAG_CREATE_SYSTEM;
+    unsigned char *ios15 = (unsigned char *)anchor - OFF15_MKB_KEYBAG_CREATE_SYSTEM;
+    if (*(const unsigned int *)legacy == 0xfeedfacfU) {
+        get_system = (get_system_t)offset_ptr(legacy, OFF_AKS_GET_SYSTEM);
+    } else if (*(const unsigned int *)ios15 == 0xfeedfacfU) {
+        get_system = (get_system_t)offset_ptr(ios15, OFF15_AKS_GET_SYSTEM);
+    } else {
+        OUT("note: MobileKeyBag layout not recognized, skip aks_get_system log\n");
+    }
 
     OUT("MKBKeyBagCreateSystem(NULL, %s, 0) via %s\n", mountpoint, framework);
     int result = create(NULL, mountpoint, 0);

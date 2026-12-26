@@ -2,9 +2,12 @@
 import json
 from pathlib import Path
 import re
+import subprocess
+import sys
 
 from . import log
 from .apfs import Apfs
+from .mountpoints import N66_DATA, check_volume, data_mountpoint
 from .slots_device import validate_slot_volume_names
 
 
@@ -12,6 +15,9 @@ def bind_volumes(ctx, system, data):
     minimum = ctx.t["volumes"].get("min_slice", 1)
     if system is None or data is None:
         log.die("没有绑定系统：用 --system 指定（slots list 查看已有系统）")
+    if ctx.t.get("device", {}).get("preserve_native") and any(
+            index in ctx.t["slices"].values() for index in (system, data)):
+        log.die("安装目标与原机保留卷冲突，拒绝绑定")
     if not minimum <= system <= 100 or not minimum <= data <= 100 or system == data:
         log.die(f"System/Data 需要不同的卷号，范围为 s{minimum}–s100")
     ctx.t["mounts"].update(system_b=system, data_b=data)
@@ -39,6 +45,7 @@ class IndependentInstallation:
     def __init__(self, ctx):
         self.ctx = ctx
         self.mounted = []
+        self._failed_close = None
 
     @property
     def session(self):
@@ -50,6 +57,9 @@ class IndependentInstallation:
 
     def mount(self, slice_no, mountpoint, ro=False, protected=False):
         self.session.mount_install_volume(slice_no, mountpoint, ro=ro, protected=protected)
+        if mountpoint == N66_DATA and data_mountpoint(self.ctx.t) == N66_DATA:
+            check_volume(self.session.sh("/sbin/mount").decode(errors="replace").splitlines(),
+                         slice_no, mountpoint, readonly=ro, protected=protected)
         if mountpoint not in self.mounted:
             self.mounted.append(mountpoint)
 
@@ -62,8 +72,10 @@ class IndependentInstallation:
                 log.die("SystemA 需要只读挂载")
         self.ctx.verify_device_system(self.session)
         if create and self.encrypted_data:
-            self.session.require_sep()
+            self.session.require_data_sep()
         self.select_slot_volumes()
+        if not create:
+            self.ctx.hook("before_rootfs_changes")
 
     def select_slot_volumes(self):
         """系统模式：卷号与卷名由系统记录给出，卷必须已存在（由 volumes 阶段建立）。"""
@@ -86,9 +98,21 @@ class IndependentInstallation:
         self.mount(self.ctx.t["mounts"]["system_b"], "/mnt6")
 
     def mount_data(self):
+        point = data_mountpoint(self.ctx.t)
+        index = self.ctx.t["mounts"]["data_b"]
+        if point == N66_DATA:
+            if (type(index) is not int or not 1 <= index <= 100 or index in self.ctx.t["slices"].values()
+                    or index == self.ctx.t["mounts"]["system_b"]):
+                log.die("目标 Data 卷号无效或属于原机保留卷")
+            mounts = self.session.sh("/sbin/mount").decode(errors="replace").splitlines()
+            if check_volume(mounts, index, point, allow_free=True, protected=self.encrypted_data):
+                if self.encrypted_data and point not in self.mounted:
+                    log.die("无法确认已有 Data 挂载使用 protect，保留该挂载并停止")
+                return point  # 已有挂载不归本次安装所有。
         if self.encrypted_data:
-            self.session.require_sep()
-        self.mount(self.ctx.t["mounts"]["data_b"], "/mnt7", protected=self.encrypted_data)
+            self.session.require_data_sep()
+        self.mount(index, point, protected=self.encrypted_data)
+        return point
 
     def save_layout(self):
         mounts = self.ctx.t["mounts"]
@@ -98,7 +122,19 @@ class IndependentInstallation:
         Path(self.ctx.wk("layout.json")).write_text(json.dumps(layout, indent=2) + "\n")
 
     def close(self):
+        # 阶段和 Flow 都有 finally。同一异常向外传播时，不重复尝试失败的卸载。
+        original = sys.exc_info()[1]
+        if original is not None and original is self._failed_close:
+            return
+        self._failed_close = None
         while self.mounted:
             mountpoint = self.mounted[-1]
-            self.session.sh(f"/sbin/umount {mountpoint}")
+            try:
+                self.session.sh(f"/sbin/umount {mountpoint}")
+            except (log.Die, subprocess.TimeoutExpired, OSError) as failure:
+                self._failed_close = original if original is not None else failure
+                log.warn("未确认卸载：" + "、".join(reversed(self.mounted)))
+                if original is None:
+                    raise
+                return
             self.mounted.pop()

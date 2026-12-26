@@ -330,6 +330,8 @@ def protection(slice_no, owner=None):
     if slice_no in SYSTEM_SLICES:
         return {"format": False, "delete": False, "why": f"原机 {SYSTEM_SLICES[slice_no]} 卷，永不格式化、不删除"}
     if slice_no in ORIGINAL_SLICES:
+        if _DEVICE.get("preserve_native"):
+            return {"format": False, "delete": False, "why": "保留原机 System 和 Data，只能使用独立卷"}
         return {"format": True, "delete": False, "why": "原机分区：可格式化后给系统用，不可删除"}
     if owner:
         return {"format": True, "delete": True, "why": f"属于 {owner}，随系统一起删除"}
@@ -344,6 +346,8 @@ def _check_slices(state, system_id, system, data):
             raise SlotError(f"分区号非法: {n}")
     if system == data:
         raise SlotError("System 与 Data 不能是同一个分区")
+    if _DEVICE.get("preserve_native") and any(n in ORIGINAL_SLICES for n in (system, data)):
+        raise SlotError("原机 System 和 Data 必须保留，请使用空闲分区")
     if system in RESERVED or data in RESERVED and not is_overwrite_pair(system, data):
         raise SlotError("原机 Data、基带与系统分区（" + "、".join(f"s{n}" for n in RESERVED) + "）不能给系统用"
                         f"（原机 Data 只能用于覆盖 s{OVERWRITE_PAIR[0]}s{OVERWRITE_PAIR[1]} 安装：System s{OVERWRITE_PAIR[0]} + Data s{OVERWRITE_PAIR[1]}）")
@@ -482,11 +486,13 @@ def record_installed(state, system_id):
     return new
 
 
-def record_boot(state, system_id, inputs_sha):
-    """启动包按当前输入构建完成。"""
-    get_system(state, system_id)
+def record_boot(state, system_id, inputs_sha, *, built_for=None):
+    """启动过程中用户可能已切换驱动组合，完成旧任务不能把新配置标成已构建。"""
+    record = get_system(state, system_id)
+    stale = built_for is not None and any(
+        record[key] != built_for[key] for key in ("version", "system", "data", "config"))
     new = _copy(state)
-    new["systems"][system_id]["boot"] = {"inputs_sha": inputs_sha, "stale": False}
+    new["systems"][system_id]["boot"] = {"inputs_sha": inputs_sha, "stale": stale}
     return new
 
 

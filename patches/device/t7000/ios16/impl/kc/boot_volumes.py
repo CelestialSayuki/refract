@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tvOS 16.6 20M73 APFS 2142.140.9 explicit System/Data selection, independent of KPF.
+"""J42d 20M73 and J71s 20H392 APFS 2142.140.9 explicit System/Data selection, independent of KPF.
 
 Offline APIs: apply(path_or_kernel) -> (bytearray, report),
 build(path, output_directory) -> report, verify_after(source, data, report).
@@ -25,8 +25,7 @@ CAVE_SIZE = 80
 # fstab was recompiled: 0xec entries, DT node in x25, fs_spec entry in x28.
 OFFSETS = {"fstab": 0x8E978, "hook": 0x8EEC4, "get_property": 0x296AC,
            "role_lookup": 0x29270, "ready": 0x8EE0C, "error": 0x8ED9C}
-REGIONS = {"fstab": (0x8E978, 0x6FC), "get_property": (0x296AC, 0x100),
-           "role_lookup": (0x29270, 0x60)}
+REGION_SIZES = {"fstab": 0x6FC, "get_property": 0x100, "role_lookup": 0x60}
 # Exact hashes of the unpatched bytes; identical in j42d and KPlooshed kernels.
 # Unknown layouts and pre-existing conflicts fail.
 PROFILES = {
@@ -34,6 +33,20 @@ PROFILES = {
         "fstab": "289cd11da22c51ae2588f4875f4dc722888bccc3a8aae5b26bee9ce33449c63f",
         "get_property": "00226625befccbc3d91c2ab50720fc7ff509a8c2dced19e0cca625492d2c7b60",
         "role_lookup": "a52cc542690acec4857973dc6c7d751c8ce5dc61b5b403826df2f53f3bf0c3c2",
+    }),
+    0xFFFFFFF00654B000: ("ios16-20H392-j71s", {
+        "fstab": "77243dec102bb89c9c191e8d44cf91feebb8cb29aa4b16d9db8420f55dd36f78",
+        "get_property": "ed339d925bef68758bd162aa9db34069a2ba0012870dd6b74c1d8ccf22b1dfd4",
+        "role_lookup": "a2b8f6255b18c9d77ed6186cd16f9ec19bf77c028c845a2d9a09e2940f97e034",
+    }),
+}
+# The fstab entry format, argument registers and relative branch exits match.
+# Select explicitly so the default J42d port still rejects every other image.
+BUILDS = {
+    "20M73": (0xFFFFFFF006B2E000, 0xF80B0, OFFSETS),
+    "20H392": (0xFFFFFFF00654B000, 0x100708, {
+        "fstab": 0x95014, "hook": 0x95560, "get_property": 0x29D98,
+        "role_lookup": 0x2995C, "ready": 0x954A8, "error": 0x95438,
     }),
 }
 # Hook-relative sites of the vol.fs_role read in the recompiled fstab.
@@ -74,9 +87,10 @@ def _target(word, address, bits=26, shift=0):
 class Layout:
     profile: str
     base: int
+    build: str = "20M73"
 
     def va(self, name):
-        return self.base + OFFSETS[name]
+        return self.base + BUILDS[self.build][2][name]
 
     @property
     def original_hook(self):
@@ -84,22 +98,23 @@ class Layout:
                            _pc(0x94000000, self.va("hook") + 4, self.va("role_lookup")))
 
 
-def _layout(kernel):
+def _layout(kernel, build):
+    base, size, _ = BUILDS[build]
     version = kernel.kexts.get(APFS, {}).get("CFBundleVersion")
     if version != VERSION:
-        raise ValueError(f"需要 tvOS 20M73 APFS {VERSION}，当前为 {version}")
+        raise ValueError(f"需要 {build} APFS {VERSION}，当前为 {version}")
     text = next((s for s in kernel.ksegments(APFS) if s["name"] == "__TEXT_EXEC"), None)
-    if text is None or text["vm"] not in PROFILES:
-        raise ValueError("unsupported 20M73 APFS executable layout")
-    if text["fs"] != 0xF80B0 or not text["prot"] & 4:
+    if text is None or text["vm"] != base:
+        raise ValueError(f"unsupported {build} APFS executable layout")
+    if text["fs"] != size or not text["prot"] & 4:
         raise ValueError("APFS executable size/protection mismatch")
-    return Layout(PROFILES[text["vm"]][0], text["vm"])
+    return Layout(PROFILES[base][0], base, build)
 
 
 def _guards(kernel, layout, *, patched_data=None):
     checks = []
-    for name, (relative, size) in REGIONS.items():
-        address = layout.base + relative
+    for name, size in REGION_SIZES.items():
+        address = layout.va(name)
         off = kernel.offset(address, size)
         data = bytearray((kernel.data if patched_data is None else patched_data)[off:off + size])
         if name == "fstab" and patched_data is not None:
@@ -108,19 +123,19 @@ def _guards(kernel, layout, *, patched_data=None):
             data[hook:hook + 4] = layout.original_hook[:4]
         digest = _sha(data)
         if digest != PROFILES[layout.base][1][name]:
-            raise ValueError(f"20M73 {name} before/after signature mismatch at {address:#x}")
+            raise ValueError(f"{layout.build} {name} before/after signature mismatch at {address:#x}")
         checks.append({"name": name, "va": hex(address), "end_va": hex(address + size),
                        "file_offset": off, "size": size, "sha256": digest})
     return checks
 
 
-def verify_before(source):
+def verify_before(source, *, build="20M73"):
     """Fail closed on a different version, ABI, edited function or repeated apply."""
     kernel = _kernel(source)
-    layout = _layout(kernel)
+    layout = _layout(kernel, build)
     hook = layout.va("hook")
     if kernel.read(hook, 8) != layout.original_hook:
-        raise ValueError(f"20M73 role hook mismatch/already patched at {hook:#x}")
+        raise ValueError(f"{build} role hook mismatch/already patched at {hook:#x}")
     _guards(kernel, layout)
     # Independently check the relocated property name and both control-flow exits.
     adrp_at, add = struct.unpack("<II", kernel.read(hook + ROLE_ADRP, 8))
@@ -214,14 +229,16 @@ def _cave_report(kernel, cave):
             "before_all_zero": True, "unclaimed": True, "kaslr_slots": 0}
 
 
-def verify_after(source, data, report):
+def verify_after(source, data, report, *, build="20M73"):
     """Verify guard windows, exact modifications and every byte outside them.
 
     Re-run this against the on-disk output or before combining a subsequent KPF.
     It intentionally rejects any change outside this patch's hook/cave.
     """
     kernel = _kernel(source)
-    layout = verify_before(kernel)
+    layout = verify_before(kernel, build=build)
+    if report["profile"] != layout.profile or report["build"] != build:
+        raise ValueError("volume profile mismatch")
     cave = int(report["cave"], 16)
     _check_cave(kernel, cave)
     if any(report[name] != hex(layout.va(name)) for name in OFFSETS):
@@ -256,10 +273,10 @@ def verify_after(source, data, report):
     return True
 
 
-def apply(source):
+def apply(source, *, build="20M73"):
     """Apply in memory; never edits the input, runs KPF or contacts a device."""
     kernel = _kernel(source)
-    layout = verify_before(kernel)
+    layout = verify_before(kernel, build=build)
     cave = allocate_hook(kernel)
     code = hook_code(cave, layout)
     changes = [_range(kernel, "hook", layout.va("hook"),
@@ -270,7 +287,7 @@ def apply(source):
         off = entry["file_offset"]
         data[off:off + entry["size"]] = bytes.fromhex(entry["after"])
     report = {
-        "schema_version": 1, "patch": "kc.boot_volumes", "build": "20M73",
+        "schema_version": 1, "patch": "kc.boot_volumes", "build": build,
         "apfs_version": VERSION, "profile": layout.profile,
         "source_kernel": str(kernel.path.resolve()),
         "input_sha256": _sha(kernel.data), "output_sha256": _sha(data),
@@ -289,7 +306,7 @@ def apply(source):
                 "policy": "snapshot/SSV/livefs/remount/fakefs untouched"},
         "verification": {"before": True, "after": False, "outside_ranges_unchanged": False},
     }
-    verify_after(kernel, data, report)
+    verify_after(kernel, data, report, build=build)
     report["verification"].update(after=True, outside_ranges_unchanged=True)
     return data, report
 

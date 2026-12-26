@@ -60,7 +60,7 @@ class Context:
         os.makedirs(self.work, exist_ok=True)
         self._ssh = None   # 由 core.ramdisk 建立会话后注入
         self._source_mounts = {}
-        self._owned_source_mounts = set()
+        self._owned_source_mounts = {}  # 本次挂载点 → 源 DMG，复用的挂载不登记
         # 安装与启动组件并行构建时两个线程共用源镜像：挂载加锁，并行期间不卸载
         self._mount_lock = threading.RLock()
         self.hold_source_mounts = 0
@@ -316,7 +316,10 @@ class Context:
 
         def fail(message):
             if owned:
-                dmgs.detach(mountpoint)
+                try:
+                    dmgs.detach(mountpoint, source=dmg, retry_busy=True)
+                except (OSError, RuntimeError, subprocess.SubprocessError, plistlib.InvalidFileException) as exc:
+                    message += f"；无法确认源镜像已卸载：{mountpoint}（{exc}）"
             log.die(message)
 
         version_path = os.path.join(source, "System/Library/CoreServices/SystemVersion.plist")
@@ -339,18 +342,33 @@ class Context:
             fail(f"{kind} rootfs build 为 {actual}，当前 profile 需要 {expected}")
         self._source_mounts[kind] = (mountpoint, source)
         if owned:
-            self._owned_source_mounts.add(mountpoint)
+            self._owned_source_mounts[mountpoint] = dmg
         return source
 
     def close_source_mounts(self):
         from . import dmg as dmgs
-        if self.hold_source_mounts:
-            return
-        for mountpoint, _source in reversed(list(self._source_mounts.values())):
-            if mountpoint in self._owned_source_mounts:
-                dmgs.detach(mountpoint)
-        self._source_mounts.clear()
-        self._owned_source_mounts.clear()
+        with self._mount_lock:
+            if self.hold_source_mounts:
+                return
+            errors = []
+            for key, (point, _) in reversed(list(self._source_mounts.items())):
+                del self._source_mounts[key]
+                source = self._owned_source_mounts.pop(point, None)
+                if source is None:
+                    continue
+                try:
+                    # 能走到这里的都是本次挂载的只读源镜像；忙碌时重试，强制卸载前另有只读/空闲检查。
+                    dmgs.detach(point, source=source, retry_busy=True)
+                    log.log(f"已确认源镜像卸载：{key}")
+                except (OSError, RuntimeError, subprocess.SubprocessError, plistlib.InvalidFileException) as exc:
+                    detail = b" ".join(filter(None, (getattr(exc, "stdout", None), getattr(exc, "stderr", None))))
+                    errors.append(f"{point}（{detail.decode(errors='replace').strip() or exc}）")
+            if errors:
+                message = "无法确认以下宿主源镜像已卸载：" + "、".join(errors)
+                if sys.exc_info()[0] is not None:
+                    log.warn(message)  # 不覆盖原阶段失败的原因
+                else:
+                    log.die(message)
 
     # ---- SSH（ramdisk 会话注入后可用）----
     @property

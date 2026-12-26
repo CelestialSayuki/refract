@@ -13,6 +13,7 @@
   overrides     None，或 {施主地址: 目标地址}，优先级高于 transplant/core 的映射；
                 core 报告 unresolved/ambiguous 的外部地址若不在 overrides 里则直接 ValueError
   drop_libraries 从 OSBundleLibraries 去掉的依赖（目标里没有、且只被不会实例化的类用到；引用靠 overrides 补）
+  append_header  显式要求把 Mach-O 头追加到原链末尾的空白区，空间不足时停止。默认仍用头桩槽。
   verified_weak 弱映射白名单（见 check_weak）：短签名 / anchor-gap 命中、同段非符号映射搬移量不一致
                 默认直接 ValueError；只有人工核对过的条目可列进来。
                 {施主地址: 理由} 放行单条弱命中，{(owner, segment): 理由} 放行搬移量不一致，
@@ -38,12 +39,13 @@ import struct
 import subprocess
 import sys
 import zipfile
+from bisect import bisect_left
 from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
 
-from patches.lib.kext_layout import _gaps, prelink_text_chain, verify_header_chain
+from patches.lib.kext_layout import _gaps, allocate_text_tail, prelink_text_chain, verify_header_chain
 from patches.lib.kernel import SPLIT_KEY, Kernel
 from patches.device.t7000.impl.kc.sn2400 import port
 
@@ -133,6 +135,18 @@ def _claims(target):
     return claims
 
 
+def _zero_runs(raw, low, claims, minimum, align):
+    """只扫描一次连续零区，避免在比需求略短的零区逐字节重试。"""
+    for start, end in _gaps(low, low + len(raw), claims):
+        if end - start < minimum:
+            continue
+        for match in re.finditer(rb"\0+", raw[start - low:end - low]):
+            address = (start + match.start() + align - 1) & ~(align - 1)
+            size = start + match.end() - address
+            if size >= minimum:
+                yield address, size
+
+
 def _alloc(target, size, align, hosts, claims):
     """hosts 里最小的足够全零空隙（best-fit）；返回 (address, host)。不写任何东西。"""
     best = None
@@ -140,14 +154,10 @@ def _alloc(target, size, align, hosts, claims):
         host = next((s for s in target.k.segs if s["name"] == host_name), None)
         if host is None:
             continue
-        low, high = host["vm"], host["vm"] + host["fs"]
-        raw = target.k.read(low, host["fs"])
-        for start, end in _gaps(low, high, claims):
-            for m in re.finditer(rb"\0{%d,}" % size, raw[start - low:end - low]):
-                address = (start + m.start() + align - 1) & ~(align - 1)
-                run = start + m.end() - address
-                if address + size <= start + m.end() and (best is None or run < best[0]):
-                    best = (run, address, host_name)
+        raw = target.k.read(host["vm"], host["fs"])
+        for address, run in _zero_runs(raw, host["vm"], claims, size, align):
+            if best is None or run < best[0]:
+                best = (run, address, host_name)
     if best is None:
         raise ValueError(f"{hosts}: 没有 {size:#x} 字节的全零空隙")
     _, address, host_name = best
@@ -172,7 +182,7 @@ def _kind(seg):
 HOSTS_BY_KIND = {"code": HOST_RULES["__TEXT_EXEC"], "const": HOST_RULES["__DATA_CONST"], "data": HOST_RULES["__DATA"]}
 
 
-def plan_layout(donor, target, bundle):
+def plan_layout(donor, target, bundle, *, append_header=False, const_prefix=False):
     segs = {s["name"]: s for s in donor.k.ksegments(bundle)}
     if segs.get("__LINKEDIT", {}).get("vs"):
         raise ValueError(f"{bundle}: __LINKEDIT 非空")
@@ -180,19 +190,34 @@ def plan_layout(donor, target, bundle):
     text = segs["__TEXT"]
     if text["vs"] != text["fs"]:
         raise ValueError(f"{bundle}: __TEXT 不是整段落盘")
-    fits = [s for s in header_slots(target.k) if s[1] >= text["vs"]]
+    claims = _claims(target)
+    if const_prefix:
+        # 只在 __text 节之前单独预留的只读区分配，不占用头链或可写数据区。
+        host = next(s for s in target.k.segs if s["name"] == "__PRELINK_TEXT")
+        start = host["sections"][0]["addr"]
+        if host["prot"] != 1 or start <= host["vm"] or append_header:
+            raise ValueError("缺少独立的只读前缀")
+        claims.append((start, host["vm"] + host["fs"], "header chain"))
+    if append_header:
+        # J71s 可在原有头链末尾追加，不占用或改写已有驱动的头。
+        tail = allocate_text_tail(target.k, text["vs"], claims)
+        span = (text["vs"] + 63) & ~63
+        fits = [(tail, span, span)]
+    else:
+        fits = [s for s in header_slots(target.k) if s[1] >= text["vs"]]
     if not fits:
         raise ValueError(f"{bundle}: 没有 filesize >= {text['vs']:#x} 的头桩槽")
     slot = min(fits, key=lambda s: (s[1], s[0]))
     used = (text["vs"] + 63) & ~63
-    if slot[1] - used < SPLIT_MIN:
+    if const_prefix or slot[1] - used < SPLIT_MIN:
         used = slot[1]
     pieces = [dict(name="__TEXT", old=text["vm"], new=slot[0], size=text["vs"], slot_size=used, host="__PRELINK_TEXT",
                    kind="text")]
-    if used != slot[1]:
+    if append_header:
+        pieces[0]["appended"] = True
+    elif used != slot[1]:
         # 大桩槽切开：kext 头只占 align64(__TEXT)，余下原地写一个同格式的桩头接上链（链按 align64(filesize) 走）
         pieces[0]["split"] = dict(address=slot[0] + used, size=slot[1] - used, stub=slot[0])
-    claims = _claims(target)
     if multi:
         # 每段整段放（不切）；段名唯一，buffers/重定位/复核按段名分组。
         # 代码段之间可能有 ±1MB 的短跳（cbz/b.cond/adr，施主原先放得近），所以全部代码段在同一块空隙里依次排开。
@@ -228,14 +253,27 @@ def plan_layout(donor, target, bundle):
         if not s or not s["vs"]:
             continue
         align = max([16] + [1 << struct.unpack_from("<I", x["raw"], 52)[0] for x in s["sections"]])
+        if const_prefix and name == "__TEXT_EXEC" and s["vs"] > 0x30000:
+            # N66 蜂窝驱动共享连续大块，先用页间空隙容纳短函数。
+            kmod = donor.k.kexts[bundle]["_PrelinkKmodInfo"]
+            ends = struct.unpack("<QQ", donor.k.read(kmod + 0xb4, 16))
+            keep = [(min(ends), max(ends))]
+            regions = [dict(old=x["vm"], size=x["vs"]) for x in segs.values() if x["vs"] and x != s]
+            for _, _, targets, base, width, _, _ in _jump_tables(
+                    donor.k, [dict(old=s["vm"], size=s["vs"])], regions, strict=False):
+                if targets and width < 4:
+                    keep.append((min(base, *targets), max(base, *targets)))
+            pieces += _split_code(donor, target, s, claims, keep=keep, pack_small=True)
+            continue
         try:
             address = host = None
-            for one in HOST_RULES[name]:                     # 按顺序优先，前一个放不下才用后一个
+            hosts = ("__PRELINK_TEXT",) if const_prefix and name == "__DATA_CONST" else HOST_RULES[name]
+            for one in hosts:                                # 按顺序优先，前一个放不下才用后一个
                 try:
                     address, host = _alloc(target, s["vs"], align, (one,), claims)
                     break
                 except ValueError:
-                    if one == HOST_RULES[name][-1]:
+                    if one == hosts[-1]:
                         raise
         except ValueError:
             if name != "__TEXT_EXEC":
@@ -250,15 +288,8 @@ def plan_layout(donor, target, bundle):
 
 def _runs(target, host_name, claims, minimum):
     host = next(s for s in target.k.segs if s["name"] == host_name)
-    low, high = host["vm"], host["vm"] + host["fs"]
-    raw = target.k.read(low, host["fs"])
-    out = []
-    for start, end in _gaps(low, high, claims):
-        for m in re.finditer(rb"\0{%d,}" % minimum, raw[start - low:end - low]):
-            address = (start + m.start() + 15) & ~15
-            if start + m.end() - address >= minimum:
-                out.append((address, start + m.end() - address))
-    return out
+    raw = target.k.read(host["vm"], host["fs"])
+    return list(_zero_runs(raw, host["vm"], claims, minimum, 16))
 
 
 def split_points(words):
@@ -312,7 +343,7 @@ def _split_sequential(target, seg, points, claims):
     return trial
 
 
-def _split_code(donor, target, seg, claims, keep=()):
+def _split_code(donor, target, seg, claims, keep=(), pack_small=False):
     """没有单个空隙放得下 __TEXT_EXEC：在函数边界切成若干段，各段放进 __PLK_TEXT_EXEC 的零散空隙。
     段仍按施主顺序首尾相接（buffers/relocate_code/verify 都按这个假设），只是各自映射到任意新地址；
     段间只剩 b/bl/adrp 引用（±128MB/±4GB），relocate_code 逐条按 remap 重算，所以跨段无妨。
@@ -324,12 +355,12 @@ def _split_code(donor, target, seg, claims, keep=()):
     n = len(words)
     points = [p for p in split_points(words)
               if not any(lo < seg["vm"] + 4 * p <= hi for lo, hi in keep)]
-    sequential = _split_sequential(target, seg, points, claims)
+    sequential = None if pack_small else _split_sequential(target, seg, points, claims)
     if sequential is not None:
         return sequential
     bounds = [0] + points + [n]
     runs = [(a, r & ~3) for a, r in _runs(target, "__PLK_TEXT_EXEC", claims, 0x40)]
-    for limit in (0x10000, 0x8000, 0x4000, 0x2000, 0x1000, 0x800, 0x400, 0):
+    for limit in ((0x800, 0x400, 0) if pack_small else (0x10000, 0x8000, 0x4000, 0x2000, 0x1000, 0x800, 0x400, 0)):
         groups, start = [], 0
         for b in bounds[1:]:
             if (b - start) * 4 >= limit or b == n:
@@ -425,11 +456,11 @@ def build_mapping(donor, target, bundle, overrides, moved=(), verified_weak=None
     moved：本次构建里已从同一施主移植的段（transplant_kext 报告的 layout），落在里面的地址按布局映射。
     弱映射不在 verified_weak 里 -> ValueError（见 check_weak；overrides 里的地址不算弱映射）。"""
     overrides = {int(k): int(v) for k, v in (overrides or {}).items()}
-    for va in imports(donor, bundle)[0]:
+    ext, stats = imports(donor, bundle)
+    for va in ext:
         hit = _layout_target(moved, va)
         if hit is not None:
             overrides.setdefault(va, hit)
-    ext, stats = imports(donor, bundle)
     resolver = Resolver(donor, target)
     rows = []
     for va in sorted(ext):
@@ -560,11 +591,24 @@ def _rewrite_header(donor, target, bundle, buf, pieces, remap):
         cursor += len(raw)
 
 
+def _piece_slots(all_slots, pieces):
+    """slots 已按地址排序。逐段取并集，保留原顺序和重复项供后续校验。"""
+    slots = []
+    stop = 0
+    for p in sorted(pieces, key=lambda piece: piece["old"]):
+        start = bisect_left(all_slots, p["old"], stop)
+        stop = bisect_left(all_slots, p["old"] + p["size"], start)
+        slots.extend(all_slots[start:stop])
+    return slots
+
+
 def transplant_kext(target_path, donor_path, bundle, out_path, personalities=None, overrides=None, cache_dir=None,
-                    moved=(), drop_libraries=(), verified_weak=None):
+                    moved=(), drop_libraries=(), verified_weak=None, *, append_header=False, const_prefix=False):
     out_path = Path(out_path)
     cache = cache_dir or out_path.parent / "cache"
-    donor, target = KC(donor_path, cache), KC(target_path, cache)
+    # 机型适配已解析过的输入可直接复用。每步的输出仍从磁盘重新读取核对。
+    donor = donor_path if isinstance(donor_path, KC) else KC(donor_path, cache)
+    target = target_path if isinstance(target_path, KC) else KC(target_path, cache)
     if bundle not in donor.k.kexts:
         raise ValueError(f"施主没有 {bundle}")
     if bundle in target.k.kexts:
@@ -573,7 +617,7 @@ def transplant_kext(target_path, donor_path, bundle, out_path, personalities=Non
     for lib in drop_libraries:
         del info["OSBundleLibraries"][lib]
     check_libraries(target, info)
-    pieces = plan_layout(donor, target, bundle)
+    pieces = plan_layout(donor, target, bundle, append_header=append_header, const_prefix=const_prefix)
     code = [p for p in pieces if p["name"] == "__TEXT_EXEC"]
     if len(code) > 1:
         # OSKext 启动前核对 kmod_info 的 start/stop 指针落在头里声明的段内（0xfffffff0076b4044 逐个 LC_SEGMENT 比，
@@ -636,17 +680,18 @@ def transplant_kext(target_path, donor_path, bundle, out_path, personalities=Non
     def piece_of(address):
         return next(p for p in pieces if p["old"] <= address and address + 8 <= p["old"] + p["size"])
 
-    slots = [a for a in donor.slots() if any(p["old"] <= a < p["old"] + p["size"] for p in pieces)]
+    slots = _piece_slots(donor.slots(), pieces)
     kmod = info["_PrelinkKmodInfo"]
     port.kmod_plan(kmod, slots, remap)
+    slid = set(slots)
     pointer_refs = []
     for address in slots + [kmod + 0x9c]:
         piece = piece_of(address)
         old = struct.unpack("<Q", donor.k.read(address, 8))[0]
         new = remap(old)
         struct.pack_into("<Q", buffers[piece["name"]], address - base[piece["name"]], new)
-        pointer_refs.append(dict(slot=address, new_slot=remap(address), old=old, new=new, slid=address in slots))
-    accounted = set(slots) | {kmod + 0x9c}
+        pointer_refs.append(dict(slot=address, new_slot=remap(address), old=old, new=new, slid=address in slid))
+    accounted = slid | {kmod + 0x9c}
     for p in pieces:                                         # 看着像地址却不在施主 KASLR 表里的 8 字节字
         if p["kind"] in ("data", "const"):
             raw = donor.k.read(p["old"], p["size"])
@@ -1006,7 +1051,8 @@ def verify(out_path, target, donor, bundle, pieces, rows, references, pointer_re
             raise ValueError(f"槽 {r['new_slot']:#x} 内容 {value:#x} 不对或不在映射内")
     # 3. 头链
     chain = verify_header_chain(out, expected=(bundle,))
-    if len(chain) != len(prelink_text_chain(old)[0]) + bool(pieces[0].get("split")):
+    grows = pieces[0].get("appended") or pieces[0].get("split")
+    if len(chain) != len(prelink_text_chain(old)[0]) + bool(grows):
         raise ValueError("头链长度变了")
     header = out.segments(out.offset(new["_PrelinkExecutableLoadAddr"]))
     listed = sorted((s["vm"], s["vs"]) for s in out.ksegments(bundle) if s["vs"])
@@ -1052,7 +1098,7 @@ def verify(out_path, target, donor, bundle, pieces, rows, references, pointer_re
         dt_total += dt_n
         changed_total += changed_n
     # 7. 外部目标属主：映射结果必须落在对应属主（内核或同名 kext）的段内
-    tk = KC(out_path, out_path.parent / "cache")
+    tk = KC(out)
     for r in rows:
         if r.get("target") is None:
             continue

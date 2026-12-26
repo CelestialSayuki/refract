@@ -4,11 +4,13 @@ macOS 用 xcrun/clang 构建 helper；Linux 用 core.iosbuild 的交叉编译链
 跨 ramdisk 会话的 APFS volume cookie 会失效，重建时强制走 KBSetCookie 路径。
 """
 from pathlib import Path
+import hashlib
 import subprocess
 import shutil
 import sys
 
 from core import log
+from core.mountpoints import N66_DATA, check_volume, data_mountpoint
 from core.context import REPO
 from core.iosbuild import build_macho
 from core.tools import run
@@ -48,9 +50,43 @@ PROFILES = {
 NOP = bytes.fromhex("1f2003d5")
 
 
+PRESERVE_BAG1 = PROFILES["16H88"]["preserve"]
+FORCE_NEW_VOLUME_COOKIE = PROFILES["16H88"]["cookie"]
+# 已逐条确认的框架偏移表，键是 ramdisk 里原始 MobileKeyBag 的 sha256。三处含义与 16H88 相同：
+#   1) MKBKeyBagCreateSystem 调用 KBSaveSystemBagHandle 前的 mov w4, #0 → #1（日志为 NO EFFACEABLE ROLL，沿用 BAG1）；
+#   2) KBMapVolume 里 APFSVolumePayloadGet 成功分支的 cbz w0；
+#   3) 同函数里 cmp w0, #0xc002 之后的 b.ne。2、3 置 NOP 后每次都走 KBSetCookie 重新生成 cookie。
+# 16H88 不按哈希：沿用原先“只核对三处原字节”的做法，保持 N56 的行为不变。
+PROFILES.update({
+    "b9a2a0713cd1cc4d77d52c6ca536250880302e15c528e1af4ebcabc818e4f4d7": {
+        "name": "19H422（iOS 15.8.8，arm64）",
+        "edits": (
+            (0xacb4, bytes.fromhex("04008052"), bytes.fromhex("24008052")),
+            (0x7f8c, bytes.fromhex("60090034"), NOP),
+            (0x7fb4, bytes.fromhex("61020054"), NOP),
+        ),
+    },
+})
+LEGACY_16H88 = {
+    "name": "16H88（iOS 12.5.8）",
+    "edits": (PRESERVE_BAG1, *((off, before, NOP) for off, before in FORCE_NEW_VOLUME_COOKIE)),
+}
+
+
+def select_profile(data):
+    """按框架哈希选偏移表，并逐处核对原字节；对不上就抛 ValueError，不做任何修改。"""
+    digest = hashlib.sha256(data).hexdigest()
+    profile = PROFILES.get(digest, LEGACY_16H88)
+    for offset, before, _ in profile["edits"]:
+        if data[offset:offset + 4] != before:
+            raise ValueError(f"MobileKeyBag 与已确认的偏移表（{profile['name']}）不符："
+                             f"0x{offset:x} 处原字节不对，大小 {len(data)}，sha256 {digest}")
+    return profile
+
+
 def profile_of(data):
     for name, profile in PROFILES.items():
-        if not profile["preserve"]:
+        if not profile.get("preserve"):
             continue
         offset, before, _ = profile["preserve"]
         if data[offset:offset + 4] == before and all(data[o:o + 4] == b for o, b in profile["cookie"]):
@@ -67,6 +103,28 @@ def patch_framework(data):
     for offset, _ in profile["cookie"]:
         data = data[:offset] + NOP + data[offset + 4:]
     return data, name
+
+
+def require_framework_profile(ctx):
+    """创建 systembag 前核对 ramdisk 里的 MobileKeyBag 与已确认的偏移表逐字节一致。
+
+    目前确认过 16H88（12.5.8）和 19H422（15.8.8）。其他版本即使有框架文件，位置也不同；
+    不一致时必须在清卷、写卷之前停下，否则会误改别处的指令，
+    或在没有保留 BAG1 的情况下新建密钥包，影响原机系统。
+    """
+    ssh = ctx.ssh
+    version = ctx.t.get("ramdisk_version", "?")
+    present = ssh.sh(f'if test -f "{FRAMEWORK}"; then echo yes; else echo no; fi').strip()
+    if present == b"no":
+        log.die(f"iOS {version} ramdisk 未检测到独立的 MobileKeyBag 普通文件（{FRAMEWORK}），已停止。")
+    if present != b"yes":
+        log.die("MobileKeyBag 文件检查未返回有效结果，无法确认文件是否存在，已停止。")
+    native = ssh.pull_file(FRAMEWORK, ctx.wk("systembag/MobileKeyBag.probe"))
+    try:
+        profile = select_profile(Path(native).read_bytes())
+    except ValueError as exc:
+        log.die(f"iOS {version} ramdisk：{exc}。需要为这个版本重新确认三处偏移，已停止，未改动任何卷。")
+    log.log(f"MobileKeyBag 偏移表：{profile['name']}")
 
 
 def build_helper(ctx, profile="16H88"):
@@ -201,8 +259,18 @@ def _wipe_data_b(ssh):
     if leftover:
         raise DataBCleanupError("DataB 清理后仍有残留，拒绝重建 systembag:\n" + leftover)
 
+def _check_n66_mounts(ctx):
+    """核对两处写入目标，避免把原机 Preboot 或 xART 当作安装卷。"""
+    mounts = ctx.ssh.sh("/sbin/mount").decode(errors="replace").splitlines()
+    for key, point in (("system_b", "/mnt6"), ("data_b", N66_DATA)):
+        index = ctx.t["mounts"].get(key)
+        if index is None or index in ctx.t["slices"].values():
+            log.die(f"N66 {key} 卷号无效或属于原机保留卷")
+        check_volume(mounts, index, point)
+
+
 def ensure_systembag(ctx, artifacts=None, force=False):
-    """需已读写挂载 /mnt6；本函数加载 SEP 并挂载 /mnt7。
+    """需已读写挂载 /mnt6；本函数检查 SEP 和目标 Data 挂载点。
 
     iOS13 的失败重试必须 force=True 并清掉整个 DataB：跨 ramdisk 会话残留的
     APFS volume cookie 会令 aks_set_keybag_for_volume_with_cookie 失败（0xe007c018）。
@@ -210,6 +278,14 @@ def ensure_systembag(ctx, artifacts=None, force=False):
     artifacts 是上游 prepare_artifacts() 预构建的 helper/framework。
     """
     ssh = ctx.ssh
+    point = data_mountpoint(ctx.t)
+    if point == N66_DATA:
+        if force:
+            log.die("N66 不支持清空 Data；保留 xART 和现有分卷")
+        _check_n66_mounts(ctx)
+        # N66 的原机与第二套系统共用 SEP。这里只核对文件，绝不启动通用创建流程。
+        from patches.device.s8000.ios16.impl.rootfs.independent import require_systembag
+        return require_systembag(ctx)
     ssh.require_sep()
     device = f'/dev/disk0s1s{ctx.t["mounts"]["data_b"]}'
 
@@ -228,7 +304,7 @@ def ensure_systembag(ctx, artifacts=None, force=False):
                       f'{{ /sbin/mount_apfs -o protect {device} /mnt7 && echo protect || '
                       f'{{ /sbin/mount_apfs {device} /mnt7 && echo plain; }}; }}').decode().strip()
         log.log(f"Data 卷挂载方式: {mode}")
-        if ssh.sh("test -s /mnt7/keybags/systembag.kb && echo yes || true").strip() == b"yes":
+        if ssh.sh(f"test -s {point}/keybags/systembag.kb && echo yes || true").strip() == b"yes":
             log.log("systembag 已存在，跳过创建。")
             return
 
@@ -242,16 +318,16 @@ def ensure_systembag(ctx, artifacts=None, force=False):
     ssh.deploy_path(helper, f"{REMOTE}/create_systembag")
     ssh.deploy_path(framework, f"{REMOTE}/MobileKeyBag.preserve-BAG1")
     _seal_remote_files(ssh, "create_systembag", "MobileKeyBag.preserve-BAG1")
-    ssh.sh('umask 022; mkdir -p /mnt7/keybags && /usr/sbin/chown 0:0 /mnt7/keybags && chmod 700 /mnt7/keybags')
+    ssh.sh(f'umask 022; mkdir -p {point}/keybags && /usr/sbin/chown 0:0 {point}/keybags && chmod 700 {point}/keybags')
     cmd = (f'echo SYSTEMBAG_CREATE_BEGIN; '
-           f'"{REMOTE}/create_systembag" --create /mnt7 '
+           f'"{REMOTE}/create_systembag" --create {point} '
            f'"{REMOTE}/MobileKeyBag.preserve-BAG1"; '
            f'_rc=$?; echo SYSTEMBAG_CREATE_RC=$_rc; exit $_rc')
     _run_helper(ssh, helper, cmd)
-    ssh.sh("echo refract-write-test > /mnt7/.refract-write-test && "
-           "/bin/rm -f /mnt7/.refract-write-test")
+    ssh.sh(f"echo refract-write-test > {point}/.refract-write-test && "
+           f"/bin/rm -f {point}/.refract-write-test")
     log.log("systembag 创建后 DataB 写入预检通过。")
-    ssh.sh(f'rm -rf "{REMOTE}"; test -s /mnt7/keybags/systembag.kb')
+    ssh.sh(f'rm -rf "{REMOTE}"; test -s {point}/keybags/systembag.kb')
     ssh.sync()
 
 

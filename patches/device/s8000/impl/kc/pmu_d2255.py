@@ -1,0 +1,21 @@
+"""D2255 硬件布局，表和寄存器数值直接取自 N66AP 19H422 的 Mach-O。"""
+
+DRIVER = "AppleD2255PMU"
+MATCH = "pmu,d2255"
+RAILS = 29
+RAIL_SIZE = 12
+PINS = 21
+EVENT_BYTES = 25
+CURRENT = 0x1B0
+CURRENT_REFS = (0x700,)
+
+# 相对于原机驱动的 __TEXT,__const。每行是电压范围、步进、掩码和寄存器。
+LDO = 0x2AE
+WAKE = 0x294
+LDO_REFS = (0x4874, 0x48D0, 0x4938, 0x49A4, 0x49E0, 0x4A60)
+WAKE_REFS = (0x28EC, 0x511C)
+# __TEXT_EXEC,__text 和 __TEXT,__const 的 SHA-256。
+DIGESTS = (
+    "b358127c2147513de9186cd6a2ded8f235a75dd9acbf4dce4476c34078995d79",
+    "30c5bdca744832f5804f1b5b0c4f6b63738bdd8967817759b392baeec8bc245a",
+)

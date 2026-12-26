@@ -12,6 +12,7 @@ import re
 
 from . import log
 from .apfs import Apfs, NAME_OFF
+from .mountpoints import N66_DATA
 from .slots import DATA_MARKER, ID_RE, NATIVE_NAMES_BY_SLICE, VERSION_BY_BUILD
 from .volume_identify import MOUNT, _read_plist
 
@@ -53,6 +54,7 @@ def rename_volumes(ctx, record, names):
     changes = {}
     for kind in ("system", "data"):
         index = record[kind]
+        _guard_native(ctx, index)
         if index not in present:
             continue
         name = volume_name(present[index])
@@ -88,7 +90,7 @@ def ensure_slot_volumes(ctx, rd):
         encrypted = kind == "Data" and ctx.t.get("data_protection") == "encrypted"
         if encrypted:
             # newfs_apfs -P 要靠 SEP 的密钥服务；SEP 没起来时它会一直等，不报错（与 Installation.prepare 一致）
-            rd.require_sep()
+            rd.require_data_sep()
         if kind == "Data":
             ctx.hook("before_protected_create")
         apfs.append_volume(slot_volume_name(slot, kind), encrypted=encrypted, index=index)
@@ -116,6 +118,7 @@ def wipe_slice(ctx, rd, slice_no, encrypted=False, on_deleted=None):
     记账（on_deleted）出错不能挡住重建：卷已经删了，跳过重建设备上就少一个卷（s1/s2 原机分区尤其要紧）。
     所以记账异常先记下，照常重建，重建完成后再抛出记账的异常，让调用方知道记录没写上；
     重建本身失败时抛重建的异常，记账异常只打警告。"""
+    _guard_native(ctx, slice_no)
     import struct
     from .apfs import NAME_OFF, ROLE_OFF
     apfs = Apfs(ctx)
@@ -128,7 +131,7 @@ def wipe_slice(ctx, rd, slice_no, encrypted=False, on_deleted=None):
     role = struct.unpack_from("<H", sb, ROLE_OFF)[0]
     encrypted = apfs.enc_state(sb) == "encrypted"
     if encrypted:
-        rd.require_sep()          # 删卷之前：SEP 起不来就什么都不动
+        rd.require_data_sep()          # 删卷之前：SEP 起不来就什么都不动
     delete_slice(ctx, rd, slice_no)
     bookkeeping_error = None
     if on_deleted:
@@ -154,14 +157,21 @@ def wipe_slice(ctx, rd, slice_no, encrypted=False, on_deleted=None):
     return 0
 
 
+def _guard_native(ctx, slice_no):
+    t = getattr(ctx, "t", {})
+    if t.get("device", {}).get("preserve_native") and slice_no in t["slices"].values():
+        log.die(f"s{slice_no} 属于原机保留卷，拒绝修改")
+
+
 def delete_slice(ctx, rd, slice_no):
     """删除一个卷：先卸载所有挂载点，再调用 apfs_deletefs。成功后核对卷已不在容器中。"""
+    _guard_native(ctx, slice_no)
     apfs = Apfs(ctx)
     volume = next((v for v in apfs.volumes() if v[0] == slice_no), None)
     if volume is not None and apfs.enc_state(volume[2]) == "encrypted":
         # 加密卷：apfs_deletefs 和 newfs_apfs -P 一样要 SEP，
         # SEP 没起来时会一直等，不报错（2026-11-15 实机卡满 120 秒超时）。
-        rd.require_sep()
+        rd.require_data_sep()
     for point in mounted_points(rd, slice_no):
         rd.umount(point)
     out = rd.sh(f"{DELETE_TOOL} /dev/disk0s1s{slice_no} 2>&1", check=False).decode(errors="replace")
@@ -180,11 +190,15 @@ def identify_slice(ctx, rd, slice_no, encrypted):
     return probe(rd, slice_no, name="", role=0, encrypted=encrypted, deep=True).to_dict()
 
 
-def write_data_marker(ssh, system_id):
-    """安装收尾时在 Data 卷（/mnt7）写入系统编号，供之后识别。"""
+def write_data_marker(ssh, system_id, point="/mnt7"):
+    """安装收尾时在目标 Data 卷写入系统编号，供之后识别。"""
+    if point not in (N66_DATA, "/mnt7"):
+        raise ValueError(f"非法 Data 挂载点: {point}")
     if not ID_RE.fullmatch(str(system_id)):
         raise ValueError(f"系统编号非法: {system_id}")
-    ssh.sh(f"echo {system_id} > /mnt7{DATA_MARKER} && sync")
+    path = point + DATA_MARKER
+    guard = f"test ! -L {path} && test ! -e {path} && set -C && " if point == N66_DATA else ""
+    ssh.sh(f"{guard}echo {system_id} > {path} && sync")
 
 
 def snapshot_device(ctx, rd, dest, device_id, expected_build):
@@ -209,8 +223,9 @@ def adopt_slice(ctx, rd, slice_no, kind, system_id, encrypted):
             raise RuntimeError(f"s{slice_no} 没有 SystemVersion.plist，不是系统卷")
         build = plist.get("ProductBuildVersion")
         return {"build": build, "version": VERSION_BY_BUILD.get(build)}
+    _guard_native(ctx, slice_no)
     if encrypted:
-        rd.require_sep()
+        rd.require_data_sep()
         rd.mount_install_volume(slice_no, MOUNT, ro=False, protected=True)
     else:
         rd.mount(slice_no, MOUNT, ro=False)

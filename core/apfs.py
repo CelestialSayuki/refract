@@ -231,6 +231,8 @@ class Apfs:
                        if v[2][NAME_OFF:NAME_OFF + 256].split(b"\0")[0].decode() == name), None)
         if volume is None or volume[0] != index:
             log.die(f"{name} 的实际卷号与追加位置不符")
+        if encrypted and self.enc_state(volume[2]) != "encrypted":
+            log.die(f"s{index} 创建后没有报告加密，停止后续写入")
         return volume
 
     # ---- 改 role ----
