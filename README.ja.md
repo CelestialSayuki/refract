@@ -16,7 +16,7 @@ Refract の旧名は `n56-patcher` です。
 
 だから、Refract――屈折。
 
-[简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · 日本語
+[简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · 日本語 · [Français](README.fr.md)
 
 ![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
@@ -98,7 +98,7 @@ flowchart LR
 > [!IMPORTANT]
 > - 初めて起動チェーンを送るとき、Refract は iBEC から NVRAM にランダムなマーカー `refract-id` を書き込みます。復元するとこれが消えるため、次に起動チェーンを送ったときにそのデバイスの以前の記録を `state/<デバイス>/stale/` に移して新しく始めます。`extract-im4m`、スナップショット、インストールをやり直してください。IM4M が変わると起動バンドルは自動で再署名されます。
 > - 複数システムのパーティション、起動、donor スナップショットは [docs/volumes.md](docs/volumes.md)（中国語）を参照してください。
-> - Web UI は简体中文、English、繁體中文、日本語に対応し、上部バーで切り替えられます。コンソールのログはコマンドラインから来るため中国語のままです。
+> - Web UI は简体中文、English、繁體中文、日本語、Français に対応し、上部バーで切り替えられます。コンソールのログはコマンドラインから来るため中国語のままです。
 
 ### ローカルディレクトリ
 

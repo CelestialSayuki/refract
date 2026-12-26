@@ -16,7 +16,7 @@ Refract 原名 `n56-patcher`。
 
 所以叫它 Refract，折射。
 
-[简体中文](README.md) · [English](README.en.md) · 繁體中文 · [日本語](README.ja.md)
+[简体中文](README.md) · [English](README.en.md) · 繁體中文 · [日本語](README.ja.md) · [Français](README.fr.md)
 
 ![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
@@ -98,7 +98,7 @@ flowchart LR
 > [!IMPORTANT]
 > - 第一次送開機鏈時，Refract 在 iBEC 裡往 NVRAM 寫一個隨機標記 `refract-id`。刷機會清掉它，下次送開機鏈時 Refract 發現標記沒了，就把這台裝置以前的記錄移到 `state/<裝置>/stale/`，重新開一份，需要重新 `extract-im4m`、快照、安裝。IM4M 一換，開機包會自動重簽。
 > - 多系統分割區、開機和 donor 快照見 [docs/volumes.md](docs/volumes.md)（簡體中文）。
-> - 網頁介面支援简体中文、English、繁體中文、日本語，在頂欄切換；主控台日誌來自命令列，保持簡體中文。
+> - 網頁介面支援简体中文、English、繁體中文、日本語、Français，在頂欄切換；主控台日誌來自命令列，保持簡體中文。
 
 ### 本機目錄
 

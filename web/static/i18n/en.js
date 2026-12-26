@@ -1,4 +1,4 @@
-// 界面文案。四种语言的键要保持一致；{x} 是占位符
+// 界面文案。五种语言的键要保持一致；{x} 是占位符
 export default {
   "sysNav": "Systems and partitions",
   "notice.volAuto": "Reading the device…",

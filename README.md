@@ -16,7 +16,7 @@ Refract 原名 `n56-patcher`。
 
 所以叫它 Refract，折射。
 
-简体中文 · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
+简体中文 · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Français](README.fr.md)
 
 ![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
@@ -103,7 +103,7 @@ flowchart LR
 > - 第一次发启动链时，Refract 在 iBEC 里往 NVRAM 写一个随机标记 `refract-id`。刷机会清掉它，下次发启动链时 Refract 发现标记没了，就把这台设备以前的记录挪进 `state/<设备>/stale/`，开一份新的，需要重新 `extract-im4m`、快照、安装。IM4M 一换，启动包会自动重签。
 > - 操作设备期间会自动阻止 Mac 睡眠（系统自带的 `caffeinate`，随命令一起结束）；合上盖子仍会睡眠，请保持开盖并接电源。
 > - 多系统分区、启动和 donor 快照见 [docs/volumes.md](docs/volumes.md)。
-> - 网页界面支持简体中文、English、繁體中文、日本語，在顶栏切换；控制台日志来自命令行，保持中文。
+> - 网页界面支持简体中文、English、繁體中文、日本語、Français，在顶栏切换；控制台日志来自命令行，保持中文。
 
 ### 本地目录
 
