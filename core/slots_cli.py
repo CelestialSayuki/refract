@@ -625,7 +625,7 @@ def build_parser():
     sub.add_parser("identify").set_defaults(fn=cmd_identify)
     i = sub.add_parser("install")
     i.add_argument("id")
-    i.add_argument("--keep-data", action="store_true", help="实验性：不重建 Data 卷（未在设备上验证）")
+    i.add_argument("--keep-data", action="store_true", help="不重建 Data 卷（保留原数据）")
     i.set_defaults(fn=cmd_install)
     rb = sub.add_parser("rebuild")
     rb.add_argument("id")

@@ -74,7 +74,7 @@ class Context:
         self.donor_dir = None
         # 系统绑定（refract.py --system）：{'id': '15-1', 'version': '15', 'system': 4, 'data': 5, 'names': {...}}
         self.slot = None
-        # 实验性：安装时不重建 Data 卷（--keep-data）。
+        # 安装时不重建 Data 卷（--keep-data）。
         self.keep_data = False
         # 端到端装完、启动前设置的开机方式（--llb）：'dfu' 默认进 DFU / 'restore' 正常开机 / None 不改。
         self.llb_mode = None

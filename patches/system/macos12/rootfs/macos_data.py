@@ -39,7 +39,23 @@ class MacosData(Patch):
         installation.mount_data()
         session = ctx.ssh
         ensure_systembag(ctx)
+        # --keep-data：/private 下的这些文件是用户/设备配置，必须随 Data 原样留住。
+        # /private 的 firmlink 目录会被 cp -Rp 搬移（系统卷同名文件会覆盖 Data 上的内容），
+        # 设备上的 stat 未必把 /mnt6/private 与 /mnt7/private 认成同一目录；先读回，搬完原样写回。
+        backup = b""
+        if getattr(ctx, "keep_data", False):
+            paths = [p for p in ("private/etc/sudoers", "private/etc/sudoers.d",
+                                 "private/var/db/dslocal/nodes/Default", "private/var/db/.AppleSetupDone")
+                     if session.sh(f'test -e "/mnt7/{p}" && echo yes || true',
+                                   check=False).strip() == b"yes"]
+            if paths:
+                try:
+                    backup = session.read_tar("-C /mnt7 " + " ".join(paths))
+                except Exception as exc:
+                    log.die(f"--keep-data：读不出 Data 上的 sudoers 配置，中止以免覆盖用户配置：{exc}")
+                log.log("--keep-data：已读出 Data 上的 sudoers 配置，搬移后恢复")
         moved = 0
+        private_moved = False
         for line in session.sh(f"cat {FIRMLINKS}").decode(errors="replace").splitlines():
             if not line.startswith("/") or "\t" not in line:
                 continue
@@ -51,13 +67,28 @@ class MacosData(Patch):
             if not os.path.isdir(origin):           # 原版系统卷上没有落点（如 /AppleInternal），不设 firmlink
                 continue
             st = os.stat(origin)
-            session.sh(f'umask 022; mkdir -p "{dst}" && /usr/sbin/chown {st.st_uid}:{st.st_gid} "{dst}" '
-                       f'&& /bin/chmod {stat.S_IMODE(st.st_mode):o} "{dst}"')
+            session.sh(f'umask 022; mkdir -p "{dst}" && '
+                       f'(/usr/sbin/chown {st.st_uid}:{st.st_gid} "{dst}" 2>/dev/null || true) && '
+                       f'/bin/chmod {stat.S_IMODE(st.st_mode):o} "{dst}"')
+            # 在删除源内容前，用标记文件确认 src 与 dst 不是同一目录（firmlink 已生效时
+            # 设备的 stat 两侧可能不一致；依赖 stat 会误判并把 Data 连同 /Users、/Library
+            # 等一起 rm -rf 清空）。标记触到 dst 却在 src 也能看到，说明是同一个目录。
+            state = session.sh(f'm="{dst}/.refract-same-dir"; touch "$m" 2>/dev/null; '
+                               f'if [ ! -e "$m" ]; then echo error; '
+                               f'elif [ -e "{src}/.refract-same-dir" ]; then echo same; else echo different; fi; '
+                               f'/bin/rm -f "$m"', check=False).strip()
+            if state == b"same":
+                log.log(f"{source} 已指向 Data（标记互相可见），跳过搬移")
+                continue
+            if state != b"different":
+                log.die(f"无法确认 {source} 是否已指向 Data，中止，不删除任何内容：{state.decode(errors='replace') or '(空)'}")
             if session.sh(f'test -d "{src}" && [ -n "$(/bin/ls -A "{src}" 2>/dev/null)" ] && echo yes || true',
                           check=False).strip() != b"yes":
                 continue
             # cp -Rp 保留属主与权限；ramdisk 写不了 SIP 属性会让 cp 返回非零（由开机时 rootless-init 补），不当失败
             session.sh(f'mkdir -p "{dst}" && /bin/cp -Rp "{src}/." "{dst}/" 2>/dev/null; true', timeout=3600)
+            if source == "/private":
+                private_moved = True
             missing = session.sh(f'cd "{src}" && for p in * .[!.]* ..?*; do '
                                  f'{{ [ -e "$p" ] || [ -L "$p" ]; }} || continue; '
                                  f'[ -e "{dst}/$p" ] || [ -L "{dst}/$p" ] || echo "$p"; done', check=False).strip()
@@ -67,6 +98,10 @@ class MacosData(Patch):
                        f'/bin/rm -rf "$p"; done', check=False, timeout=3600)
             moved += 1
             log.log(f"{source} → Data/{target.strip()}")
+        if backup and private_moved:
+            session.sh("umask 022; mkdir -p /mnt7/private/etc")
+            session.deploy_tar_bytes(backup, "/mnt7")
+            log.log("--keep-data：Data 上的 sudoers 配置已恢复")
         log.log(f"Data 卷：systembag 已建，{moved} 个 firmlink 目录的内容已搬入")
 
         session.deploy_path(str(data_volume.build_firmlinks(ctx)), TOOL)
