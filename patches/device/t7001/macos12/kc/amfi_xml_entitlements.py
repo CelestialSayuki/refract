@@ -11,7 +11,7 @@ iPadOS 15 的 AMFI 直接拒绝（"binary has XML entitlements but no DER slot i
 import struct
 
 from core.patch import Patch
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.image import Kernel
 
 SITE = 0xfffffff005ba97cc
 OLD, NEW = 0xB4000208, 0xB4FFFB68            # cbz x8, <报错> → cbz x8, 0xfffffff005ba9738（没有权限的路径）
