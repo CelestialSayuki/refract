@@ -39,10 +39,14 @@ def patch_header():
 def build():
     if BIN.is_file():
         # 仓库自带或本机构建过的：哈希对得上才沿用，否则从固定 commit 重建
-        if vendor.trusted(BIN):
+        missing = vendor.missing_libraries(BIN) if vendor.trusted(BIN) else None
+        if missing == []:
             print("apfs-fuse already built:", BIN)
             return BIN
-        print("apfs-fuse SHA-256 不在清单里，从源码重建:", BIN)
+        if missing:
+            print(f"apfs-fuse 缺少本机没有的库 {', '.join(missing)}，从源码重建:", BIN)
+        else:
+            print("apfs-fuse SHA-256 不在清单里，从源码重建:", BIN)
 
     for tool in ("git", "cmake"):
         if not shutil.which(tool):

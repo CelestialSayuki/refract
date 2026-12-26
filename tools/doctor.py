@@ -34,8 +34,11 @@ def audit(target):
     add("python", "ok" if sys.version_info >= MIN_PYTHON else "error",
         f"{platform.python_version()} / {sys.executable} (requires 3.10+)")
     if linux:
-        for sdk in ("macosx", "iphoneos"):
-            add(sdk + "-sdk", "ok", "Linux 构建不需要 Apple SDK")
+        if target.get("name", "").endswith("-ios16"):
+            code, output = probe([str(REPO / "tools/xcrun"), "--sdk", "iphoneos", "--show-sdk-path"])
+            add("iphoneos-sdk", "error" if code else "ok", output)
+        else:
+            add("iphoneos-sdk", "ok", "Linux 构建不需要 Apple SDK")
     else:
         for sdk in ("macosx", "iphoneos"):
             code, output = probe(["xcrun", "--sdk", sdk, "--show-sdk-path"])
@@ -113,7 +116,8 @@ def main(argv=None):
             print(f"[{item['status'].upper()}] {item['name']}: {item['detail']}")
         print("\n环境可用" if report["ok"] else "\n修复入口：tools/bootstrap.sh --host-only")
         if platform.system() == "Linux":
-            print("Linux 使用 apfs-fuse / ldid；不需要 Apple SDK 或完整 Xcode。")
+            print("Linux 使用 apfs-fuse / ldid，不需要 Xcode；iOS 16 另需 tools/fetch_ios_sdk.sh 取 iPhoneOS SDK，"
+                  "安装前先跑 tools/linux_ios16_check.py --firmware。")
         else:
             print("iPhoneOS SDK 仅设备端辅助程序需要；宿主构建不需要完整 Xcode。")
     return 0 if report["ok"] else 1

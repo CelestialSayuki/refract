@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Linux stand-in for the subset of Apple's `xcrun` that refract uses.
+
+  xcrun --sdk <name> --show-sdk-path
+  xcrun [--sdk <name>] clang <args>
+  xcrun install_name_tool <args>
+
+Only put on PATH on Linux (core/codesign.py). The iPhoneOS SDK is looked up in
+$REFRACT_IOS_SDK, then tools/sdks/iPhoneOS*.sdk; tools/fetch_ios_sdk.sh gets it.
+"""
+import glob
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+
+HERE = Path(__file__).resolve().parent
+# Accepted by Apple's ld only. None of them changes what the device loads:
+# they opt out of the shared cache builder or silence a warning.
+DROP_LINKER = {"-not_for_dyld_shared_cache", "-no_warn_inits"}
+
+
+def die(message):
+    print(f"xcrun (linux): {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def sdk_path():
+    env = os.environ.get("REFRACT_IOS_SDK")
+    found = [env] if env else sorted(
+        glob.glob(str(HERE / "sdks" / "iPhoneOS*.sdk")),
+        key=lambda p: [int(n) for n in re.findall(r"\d+", os.path.basename(p))], reverse=True)
+    for candidate in found:
+        if os.path.isfile(os.path.join(candidate, "usr/include/stdio.h")):
+            return os.path.abspath(candidate)
+    die("iPhoneOS SDK not found; run tools/fetch_ios_sdk.sh")
+
+
+def llvm_tool(*names):
+    """First match on PATH (excluding this directory), then in /usr/lib/llvm-*/bin, newest first."""
+    path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep)
+                           if p and Path(p).resolve() != HERE)
+    for name in names:
+        found = shutil.which(name, path=path)
+        if found:
+            return found
+    for folder in sorted(glob.glob("/usr/lib/llvm-*/bin"),
+                         key=lambda p: int(re.search(r"llvm-(\d+)", p)[1]), reverse=True):
+        for name in names:
+            found = shutil.which(name, path=folder)
+            if found:
+                return found
+    die(f"{names[0]} not found; install clang, lld and llvm")
+
+
+def clang_args(args):
+    out, target, minimum, sysroot, compile_only = [], None, None, None, False
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "-arch":
+            i += 1
+            if i >= len(args) or args[i] != "arm64":
+                die("only -arch arm64 is supported")
+        elif arg in ("-target", "-isysroot"):
+            if i + 1 >= len(args):
+                die(f"missing value for {arg}")
+            i += 1
+            if arg == "-target":
+                target = args[i]
+            else:
+                sysroot = args[i]
+        elif arg.startswith("-miphoneos-version-min="):
+            minimum = arg.split("=", 1)[1]
+        elif arg.startswith("-Wl,"):
+            kept = [p for p in arg[4:].split(",") if p not in DROP_LINKER]
+            if kept:
+                out.append("-Wl," + ",".join(kept))
+        else:
+            compile_only |= arg in ("-c", "-E", "-S")
+            out.append(arg)
+        i += 1
+    if target is None:
+        if minimum is None:
+            die("clang call has neither -target nor -miphoneos-version-min")
+        target = "arm64-apple-ios" + minimum
+    # Upstream clang emits calls to compiler-rt / objc entry points for newer OS
+    # versions only when the target asks for them, so the target is kept as given.
+    result = ["-target", target, "-isysroot", sysroot or sdk_path()]
+    if not compile_only:
+        linker = llvm_tool("ld64.lld")
+        result += ["-fuse-ld=lld", "-B" + str(Path(linker).parent)]
+    return result + out
+
+
+def main(argv):
+    show = False
+    while argv and argv[0].startswith("-"):
+        option = argv.pop(0)
+        if option in ("--sdk", "-sdk"):
+            if not argv or argv.pop(0) not in ("iphoneos", "macosx"):
+                die("only the iphoneos/macosx SDK names are supported")
+        elif option == "--show-sdk-path":
+            show = True
+        else:
+            die(f"unsupported option {option}")
+    if show:
+        print(sdk_path())
+        return 0
+    if not argv:
+        die("no tool given")
+    tool, args = argv[0], argv[1:]
+    if tool == "clang":
+        binary, args = llvm_tool("clang"), clang_args(args)
+    elif tool == "install_name_tool":
+        binary = llvm_tool("llvm-install-name-tool")
+    else:
+        die(f"unsupported tool {tool}")
+    os.execv(binary, [os.path.basename(binary), *args])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import urllib.request
@@ -169,12 +170,88 @@ def _zstd(out=None):
     return _ZstdCLI
 
 
+class _HfsVolume:
+    """Linux 上按路径读 DMG 里 HFS+/HFSX 卷的文件，接口只有 `volume / 路径` 与 read_bytes()。
+
+    7z 不肯把 `../` 开头的相对符号链接写到磁盘，所以不整卷解开：按需用 `7z x -so` 取内容
+    （对链接给出目标路径），链接在这里解析，且不允许指到卷外。"""
+
+    def __init__(self, tool, raw, entries=None, path=PurePosixPath('.')):
+        self.tool, self.raw, self.path = tool, raw, path
+        self.entries = self._list() if entries is None else entries
+
+    def __truediv__(self, name):
+        name = PurePosixPath(name)
+        if name.is_absolute() or '..' in name.parts:
+            raise ValueError(f'unsafe binpack path: {name}')
+        return _HfsVolume(self.tool, self.raw, self.entries, self.path / name)
+
+    def _list(self):
+        """{卷内路径: (7z 里的名字, 是否符号链接)}；7z 的路径第一级是卷名。"""
+        text = subprocess.run([self.tool, 'l', '-slt', str(self.raw)], capture_output=True,
+                              text=True, check=True).stdout
+        entries = {}
+        for block in text.split('----------', 1)[-1].split('\n\n'):
+            row = dict(line.split(' = ', 1) for line in block.splitlines() if ' = ' in line)
+            if 'Path' in row:
+                inside = PurePosixPath(*PurePosixPath(row['Path']).parts[1:])
+                entries[inside] = (row['Path'], row.get('Mode', '').startswith('l'))
+        return entries
+
+    def _content(self, path):
+        return subprocess.run([self.tool, 'x', '-so', '-spd', str(self.raw), self.entries[path][0]],
+                              capture_output=True, check=True).stdout
+
+    def read_bytes(self):
+        todo, done, links = list(self.path.parts), PurePosixPath('.'), 0
+        while todo:
+            part = todo.pop(0)
+            if part == '..':
+                if not done.parts:
+                    raise ValueError(f'binpack link leaves the volume: {self.path}')
+                done = done.parent
+                continue
+            done /= part
+            if done not in self.entries:
+                raise FileNotFoundError(f'binpack.dmg: {done}')
+            if self.entries[done][1]:
+                links += 1
+                target = PurePosixPath(self._content(done).rstrip(b'\0').decode())
+                if links > 16 or target.is_absolute():
+                    raise ValueError(f'unsupported binpack link: {done} -> {target}')
+                todo, done = [*target.parts, *todo], done.parent
+        data = self._content(done)
+        if not data:
+            raise ValueError(f'binpack.dmg: empty {done}')
+        return data
+
+
+def _open_hfs(image, folder):
+    tool = next((t for t in map(shutil.which, ('7zz', '7z', '7za')) if t), None)
+    if tool is None:
+        raise RuntimeError('Linux 解 binpack.dmg 需要 7z（apt install p7zip-full）')
+    result = subprocess.run([tool, 'x', '-y', '-tdmg', f'-o{folder}', str(image)],
+                            capture_output=True, text=True)
+    for path in folder.rglob('*'):
+        if path.is_file():
+            with path.open('rb') as stream:
+                stream.seek(1024)
+                if stream.read(2) in (b'H+', b'HX'):
+                    return _HfsVolume(tool, path)
+    raise RuntimeError('binpack.dmg 里没有找到 HFS+ 卷：' + (result.stderr or result.stdout)[-400:])
+
+
 @contextmanager
 def binpack_volume(out):
     """Local-host, read-only image only; never a device/SSH mount."""
     image = DOWNLOADS / 'binpack.dmg'
     if sha(image) != profile()['artifacts']['binpack']['sha256']:
         raise ValueError('untrusted binpack image')
+    if sys.platform.startswith('linux'):
+        # Linux 没有 hdiutil：解出原始卷按路径读（镜像哈希已核对），用完即删
+        with tempfile.TemporaryDirectory(prefix='binpack-', dir=out) as folder:
+            yield _open_hfs(image, Path(folder))
+        return
     point = out / 'mount-binpack'
     point.mkdir(exist_ok=True)
     if os.path.ismount(point):

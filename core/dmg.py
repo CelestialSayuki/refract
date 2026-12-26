@@ -9,13 +9,16 @@ Linux 上 rootfs 流写依赖 APFS 原始 uid/gid、符号链接和透明解压�
 import os
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 LINUX = sys.platform.startswith("linux")
+_LINUX_LOCK = threading.Lock()
 
 
 def _same(a, b):
@@ -61,6 +64,8 @@ def owners_on(mountpoint):
     mount(1) 打印的是内核里登记的真实路径，所以比较前要 realpath：
     ipsw/ 是指向仓库外 ipsw 的软链时，否则永远比不中。
     """
+    if LINUX:
+        return _linux_options(mountpoint) is not None
     text = subprocess.run(["mount"], check=True, capture_output=True, text=True).stdout
     target = os.path.realpath(str(mountpoint))
     line = next((l for l in text.splitlines()
@@ -78,19 +83,56 @@ def reusable(dmg, owners=True):
     return None
 
 
+def _linux_root(mountpoint):
+    """apfs-fuse 把卷内容放在挂载点下的 root/。"""
+    root = os.path.join(mountpoint, "root")
+    return root if os.path.isdir(root) else mountpoint
+
+
+def _linux_options(mountpoint):
+    """该挂载点的挂载选项集合；没挂返回 None。空格等在 /proc/self/mounts 里写成 \\040 这样的八进制。"""
+    target = os.path.realpath(str(mountpoint))
+    found = None
+    with open("/proc/self/mounts", encoding="utf-8", errors="surrogateescape") as stream:
+        for line in stream:
+            fields = line.split(" ")
+            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[1])
+            if point == target:
+                found = set(fields[3].split(","))
+    return found
+
+
+def _linux_mounted(mountpoint):
+    """mountpoint 上已有可读的 apfs-fuse 挂载。进程被杀留下的死挂载（ENOTCONN）卸掉后按没挂处理。"""
+    target = os.path.realpath(mountpoint)
+    if _linux_options(target) is None:
+        return False
+    try:
+        os.listdir(target)
+        return True
+    except OSError:
+        detach(target)
+        return False
+
+
 def attach(dmg, mountpoint, owners=True, verify=False):
     """把 dmg 只读挂到 mountpoint，返回 rootfs 根目录。
 
     macOS：已经按要求挂在这里就直接返回，挂在别处的先卸掉。
-    Linux：apfs-fuse 把卷放在 mountpoint/root 下。不传 uid=/gid=，否则 tar 会写出错误的属主。
+    Linux：apfs-fuse 把卷放在 mountpoint/root 下，返回的是这个目录，调用方不能直接用 mountpoint。
+    不传 uid=/gid=，否则 tar 会写出错误的属主。挂载点由调用方按镜像取名，已挂着就复用。
     """
     mountpoint = str(mountpoint)
-    os.makedirs(mountpoint, exist_ok=True)
     if LINUX:
-        subprocess.run([apfs_fuse_binary(), os.path.abspath(str(dmg)), mountpoint],
-                       check=True, capture_output=True)
-        root = os.path.join(mountpoint, "root")
-        return root if os.path.isdir(root) else mountpoint
+        with _LINUX_LOCK:            # 安装时 rootfs 与内核构建两个线程可能同时要同一个镜像
+            if not _linux_mounted(mountpoint):
+                os.makedirs(mountpoint, exist_ok=True)
+                result = subprocess.run([apfs_fuse_binary(), os.path.abspath(str(dmg)), mountpoint],
+                                        capture_output=True, text=True)
+                if result.returncode:
+                    raise RuntimeError(f"apfs-fuse 挂载 {dmg} 失败：{(result.stderr or result.stdout).strip()[-400:]}")
+            return _linux_root(mountpoint)
+    os.makedirs(mountpoint, exist_ok=True)
     for device, points in attachments(dmg):
         if any(_same(p, mountpoint) for p in points) and (not owners or owners_on(mountpoint)):
             return mountpoint

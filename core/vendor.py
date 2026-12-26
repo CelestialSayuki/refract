@@ -9,6 +9,7 @@ tools/bin/vendor-built.json（不入库），同样放行。只用标准库：to
 import hashlib
 import json
 import os
+import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -83,3 +84,9 @@ def record_local_build(path):
     tmp = LOCAL_BUILDS.with_suffix(".tmp")
     tmp.write_text(json.dumps(builds, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(tmp, LOCAL_BUILDS)
+
+
+def missing_libraries(path):
+    """动态库依赖里本机找不到的（如 Ubuntu 24.04 只有 libfuse3.so.3）。只看 ldd 输出，不运行目标。"""
+    text = subprocess.run(["ldd", str(path)], capture_output=True, text=True).stdout
+    return [line.split("=>")[0].strip() for line in text.splitlines() if "not found" in line]
