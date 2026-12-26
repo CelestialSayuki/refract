@@ -12,6 +12,7 @@
 #import <objc/message.h>
 #include <fcntl.h>
 #include <mach-o/dyld.h>
+#include <notify.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -19,6 +20,9 @@
 
 static NSString *const kBktokPath = @"/usr/libexec/refract-bktok";
 static const char *const kKbtokenAllow = "/usr/libexec/refract-kbtoken.allow";   // 与 kbtoken.c 的 ALLOW_FILE 一致
+static const char *const kEnrollBegin = "com.refract.enroll.begin";              // 与 kbtoken.c 的 ENROLL_BEGIN 一致
+static const char *const kEnrollState = "com.refract.enroll.state";              // 与 kbtoken.c 的 ENROLL_STATE 一致
+static const int kEnrollWaitMs = 8000;                                           // 最多等 kbtoken 清口令多久
 static NSString *const kNoticeDomain = @"com.refract.touchid";
 static NSString *const kNoticeSuppressed = @"UnlockUnavailableNoticeSuppressed";
 
@@ -53,6 +57,25 @@ static void bkfix_write(NSString *s, BOOL truncate) {
 }
 static void bkfix_log(NSString *s) { bkfix_write(s, YES); }
 static void bkfix_append(NSString *s) { bkfix_write(s, NO); }
+
+// 设备包有口令时 SEP 拒绝录入命令（回 -1）。kbtoken 开着时先请它临时去掉口令，等它公布状态 1 再往下走；
+// 等不到（kbtoken 已退出、改口令预算用完）也照常录入，由 SEP 决定。没开 kbtoken 时设备包本来就没有口令。
+static void wait_for_enroll_window(void) {
+    if (access(kKbtokenAllow, F_OK) != 0) return;
+    int token = 0;
+    if (notify_register_check(kEnrollState, &token) != NOTIFY_STATUS_OK) return;
+    notify_post(kEnrollBegin);
+    uint64_t state = 0;
+    int waited = 0;
+    for (;; waited += 100) {
+        usleep(100000);
+        if (notify_get_state(token, &state) != NOTIFY_STATUS_OK) state = 0;
+        if (state == 1 || waited >= kEnrollWaitMs) break;
+    }
+    notify_cancel(token);
+    bkfix_append([NSString stringWithFormat:@"等设备包口令临时去掉：%@（%d 毫秒）",
+                  state == 1 ? @"可以录入" : @"没等到，照常录入", waited + 100]);
+}
 
 // 用登录明文 spawn bktok 生成 AuthToken，返回 16 字节 NSData（失败返回 nil）
 static NSData *mint_token(NSString *plaintext) {
@@ -125,6 +148,7 @@ static void hook_setProperty(id self, SEL _cmd, id value, id key) {
             bkfix_append(@"拦到 setProperty:forKey:@\"credset\"");
             NSString *pt = fetch_plaintext(self);
             if (pt) {
+                wait_for_enroll_window();
                 NSData *tok = mint_token(pt);
                 if (tok) {
                     bkfix_append(@"改发 authtoken，跳过 credset");

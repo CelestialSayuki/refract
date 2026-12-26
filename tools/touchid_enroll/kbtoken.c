@@ -29,6 +29,7 @@
 //      · 令牌丢了（位 3 空）且没有锁定位：重新发令牌。先"锁上设备包再用口令解开"（不改口令、不改包），
 //        不行再"清口令重设"（改口令，计入每次开机的预算 MAX_SECRET_CHANGES_PER_BOOT）。失败指数退避，
 //        连续失败 MAX_FAIL_STREAK 次后不再碰 SEP（口令错时每次解锁都会累加 AKS 的失败计数）。
+//      · 添加指纹：设备包有口令时 SEP 拒绝新的录入，收到面板的请求后临时清口令、再设回（见 enroll_window）。
 //      · SEP 真的锁定（连续输错，0x02/0x04/0x10/0x40/0x100 任一位）：不自动复位，等解锁事件
 //        （refract-osk 发 com.refract.unlocked）。通知谁都能发，只当提示：还要 IOConsoleUsers
 //        没有明确显示"未登录/屏幕锁着"，并且两次锁定复位至少间隔 60 秒（逐次翻倍，上限 1 小时，久未复位则回落）。
@@ -94,6 +95,10 @@
 #define LOCKOUT_GAP_MIN 60
 #define LOCKOUT_GAP_MAX 3600
 #define EVENT_WINDOW  30                   // 解锁事件之后多久内等 IOConsoleUsers 变成"未锁"
+#define ENROLL_BEGIN  "com.refract.enroll.begin"   // 面板（bkenrollfix）准备发录入命令时发
+#define ENROLL_STATE  "com.refract.enroll.state"   // 本程序公布的状态：1 = 设备包无口令，可以录入；0 = 有口令
+#define ENROLL_WINDOW 10                   // 收到录入请求后，设备包至少保持无口令多久
+#define ENROLL_HOLD_MAX 30                 // 反复收到请求时最多连续保持多久
 #define LOCK_BITS 0x156                    // 0x02 0x04 0x10 0x40 0x100：BKDevice 映射成"已锁定"的 SEP 状态位
 
 typedef int (*change_t)(int, const void *, int, const void *, int, int, void *);
@@ -102,6 +107,9 @@ typedef int (*lockstate_t)(CFDictionaryRef);
 static void *mkb;
 static lockstate_t lock_state;             // MKBGetDeviceLockState：0 有口令已解锁，1 已锁，2 正在锁，3 无口令
 static atomic_int unlocked_event;
+static atomic_long enroll_until;           // 录入请求有效到什么时候（time_t）
+static dispatch_semaphore_t wake;          // 有录入请求时马上叫醒看门狗
+static int enroll_state_token = -1;
 
 #define LOG(fmt, ...) os_log(OS_LOG_DEFAULT, "refract-kbtoken: " fmt, ##__VA_ARGS__)
 
@@ -744,6 +752,73 @@ static int clear_passcode_cmd(int confirmed) {
     return 0;
 }
 
+// ---- 录入时临时去掉口令 ----
+//
+// 设备包有口令时，A8X 的 sepOS 拒绝 EnrollMode(3)（回 -1）：面板的 AuthToken 是用登录密码对会话包算的。
+// 上机实测（2026-12-24）：无口令时录入命令都被接受；设口令之后新发的录入命令全部 -1（SEP 报的剩余名额还有 3 个）。
+// 录入命令发出 5 秒后才设的口令，那次录入照样完成。所以只要命令发出那一刻没有口令：面板先发 ENROLL_BEGIN，
+// 这里清口令、公布 ENROLL_STATE=1，保持 ENROLL_WINDOW 秒后用原口令设回去。
+
+static void publish_enroll_state(uint64_t v) {
+    if (enroll_state_token < 0) return;
+    notify_set_state(enroll_state_token, v);
+    notify_post(ENROLL_STATE);
+}
+
+static int enroll_requested(void) { return atomic_load(&enroll_until) > (long)time(NULL); }
+
+// 等录入请求过期；反复请求（通知谁都能发）时最多等 ENROLL_HOLD_MAX 秒
+static void hold_for_enroll(void) {
+    time_t start = time(NULL);
+    while (enroll_requested() && time(NULL) - start < ENROLL_HOLD_MAX) sleep(1);
+}
+
+// 看门狗收到录入请求：清口令 → 等录入命令发出 → 设回原口令。每次扣一次改口令预算，留给看门狗的部分不动用。
+// 设不回去时返回 -1：没有口令就没有解锁令牌，看门狗随后按"令牌丢了"补设
+static int enroll_window(change_t change, const char *pass) {
+    int n = (int)strlen(pass);
+    if (console_unlocked() == 0) {
+        LOG("收到录入请求，但屏幕锁着或没有登录：不理会");
+        atomic_store(&enroll_until, 0);
+        return 0;
+    }
+    int st = lock_state(NULL);
+    if (st != 3) {
+        if (budget_left() <= WATCHDOG_RESERVE || !passcode_change_allowed() || !budget_take()) {
+            LOG("收到录入请求，但不能再改口令（预算剩 %d 次）：这次录入会失败，重启后再试", budget_left());
+            atomic_store(&enroll_until, 0);
+            return 0;
+        }
+        if (st != 0 && unlock_with(pass) != 0) {
+            LOG("收到录入请求，但解不开设备包（状态 %d）", st);
+            atomic_store(&enroll_until, 0);
+            return 0;
+        }
+        int rc = change(0, pass, n, "", 0, 0, NULL);
+        for (int i = 0; i < 20 && lock_state(NULL) != 3; i++) usleep(100000);
+        if (lock_state(NULL) != 3) {
+            LOG("收到录入请求，清口令失败（%d，设备包状态 %d）", rc, lock_state(NULL));
+            atomic_store(&enroll_until, 0);
+            return 0;
+        }
+        atomic_store(&enroll_until, (long)time(NULL) + ENROLL_WINDOW);   // 从口令清掉时算起
+    }
+    publish_enroll_state(1);
+    LOG("录入指纹：设备包口令已临时去掉");
+    hold_for_enroll();
+    publish_enroll_state(0);
+    for (int i = 0; i < 3; i++) {
+        if (i > 0) sleep(1);
+        if (change(0, "", 0, pass, n, 0, NULL) == 0 || lock_state(NULL) != 3) {
+            LOG("录入指纹：设备包口令已设回");
+            sleep(2);                                      // 等 SEP 发令牌，免得看门狗误判成丢失
+            return 0;
+        }
+    }
+    LOG("录入指纹：设备包口令没能设回（状态 %d），交给看门狗补设", lock_state(NULL));
+    return -1;
+}
+
 enum { BURST_TOKEN, BURST_MISSED, BURST_HAS_PASS, BURST_STOP };
 
 // 首次设口令的一批：最多 SETUP_ROUNDS 轮"设口令 → 看令牌 → 清口令"，每轮扣一次预算。
@@ -764,7 +839,9 @@ static int setup_burst(change_t change, const char *pass) {
             LOG("首次设口令已用到预算只剩 %d 次（留给看门狗），本次开机不再试", WATCHDOG_RESERVE);
             return BURST_STOP;
         }
+        hold_for_enroll();                                          // 正要录下一个指纹：等录入命令发出再设
         if (!budget_take()) return BURST_STOP;
+        publish_enroll_state(0);
         if (change(0, "", 0, pass, n, 0, NULL)) {
             int after = lock_state(NULL);
             LOG("设口令失败（设备包状态 %d）", after);
@@ -775,6 +852,7 @@ static int setup_burst(change_t change, const char *pass) {
         int s = sks_state();
         if (s >= 0 && (s & 0x8)) return BURST_TOKEN;
         if (change(0, pass, n, "", 0, 0, NULL)) return BURST_TOKEN;   // 清不掉：口令还在，交给看门狗补发令牌
+        publish_enroll_state(1);
     }
     return BURST_MISSED;
 }
@@ -859,6 +937,15 @@ static int enabled_mode(void) {
     notify_register_dispatch("com.refract.unlocked", &tok1, q, ^(int t) { (void)t; atomic_store(&unlocked_event, 1); });   // refract-osk 在解锁/登录时发
     notify_register_dispatch("com.apple.screenIsUnlocked", &tok2, q, ^(int t) { (void)t; atomic_store(&unlocked_event, 1); });
     notify_register_dispatch("com.apple.sessionDidLogin", &tok3, q, ^(int t) { (void)t; atomic_store(&unlocked_event, 1); });
+    int tok4;
+    wake = dispatch_semaphore_create(0);
+    if (notify_register_check(ENROLL_STATE, &enroll_state_token) != NOTIFY_STATUS_OK) enroll_state_token = -1;
+    notify_register_dispatch(ENROLL_BEGIN, &tok4, q, ^(int t) {
+        (void)t;
+        atomic_store(&enroll_until, (long)time(NULL) + ENROLL_WINDOW);
+        dispatch_semaphore_signal(wake);
+    });
+    publish_enroll_state(st == 3);
     if (st == 3) {
         // 口令必须设在 biometrickitd 启动之后：它先起来、SEP 的 Touch ID 子系统初始化过，设口令才发解锁令牌
         // （实测：口令设在 biometrickitd 启动前 3 秒 → SEP 状态只有位 9 0x200，指纹报 FingerOnTokenExpired；
@@ -887,7 +974,8 @@ static int enabled_mode(void) {
     atomic_store(&unlocked_event, 0);                      // 首次设口令期间的通知不带进看门狗（锁定复位只认之后的解锁）
     time_t event_at = 0, next_try = 0, next_lockout = 0, last_lockout = 0;
     int backoff = BACKOFF_MIN, lockout_gap = LOCKOUT_GAP_MIN, fail_streak = 0, holding = 0;
-    for (;; sleep(2)) {
+    for (;; dispatch_semaphore_wait(wake, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC))) {
+        if (enroll_requested()) enroll_window(change, pass);
         time_t now = time(NULL);
         if (atomic_exchange(&unlocked_event, 0)) event_at = now;
         if (event_at && now - event_at > EVENT_WINDOW) event_at = 0;
