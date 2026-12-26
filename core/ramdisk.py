@@ -456,15 +456,32 @@ class Ramdisk:
 
     def mount_install_volume(self, slice_no, mountpoint, ro=False, protected=False):
         device = f"/dev/disk0s1s{slice_no}"
-        self.check_mountpoint(device, mountpoint)
-        if protected:
-            if not ro:
-                self._before_rw_mount(slice_no)
-            self.sh(f'/sbin/mount | grep -q "{device} on {mountpoint}" || '
-                    f'{{ /sbin/mount_apfs -o protect {device} {mountpoint} || '
-                    f'/sbin/mount_apfs {device} {mountpoint}; }}')
-        else:
+        if not protected:
+            self.check_mountpoint(device, mountpoint)
             self.mount(slice_no, mountpoint, ro=ro)
+            return
+
+        # protect 是调用方要求的挂载条件。只读探测失败时不能退回普通读写挂载。
+        mounts = self.sh("/sbin/mount").decode().splitlines()
+        if not mounts:
+            log.die("挂载表为空，无法核对受保护的 Data 卷")
+        found = False
+        for line in mounts:
+            source, _, rest = line.partition(" on ")
+            point, _, options = rest.partition(" (")
+            if source != device and point != mountpoint and not point.startswith(mountpoint + "/"):
+                continue
+            flags = [flag.strip() for flag in options.rstrip(")").split(",")]
+            if (found or source != device or point != mountpoint or flags[0] != "apfs"
+                    or "protect" not in flags or ro != bool({"read-only", "ro"}.intersection(flags))):
+                log.die(f"{mountpoint} 已有挂载与要求不符，保留现状")
+            found = True
+        if found:
+            return
+        if not ro:
+            self._before_rw_mount(slice_no)
+        options = "ro,protect" if ro else "protect"
+        self.sh(f"/sbin/mount_apfs -o {options} {device} {mountpoint}")
 
     def require_sep(self):
         """SEP 必须能应答才能建加密 Data。seputil --ping 的退出码随版本不稳（12.5.8 成功时也可能非 0），
