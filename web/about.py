@@ -25,6 +25,15 @@ def _repo_url():
     return f"https://github.com/{m[1]}/{m[2]}" if m else HOME
 
 
+def _release():
+    """发布版本号，取仓库根的 VERSION 文件。"""
+    try:
+        with open(os.path.join(REPO, "VERSION"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def _version():
     """不是 git 检出（下载的压缩包，或套在别的仓库里）时返回 None。"""
     top = _git("rev-parse", "--show-toplevel")
@@ -79,6 +88,6 @@ def _contributors():
 def info(_query=None):
     url = _repo_url()
     version = _version()
-    return {"version": version, "devices": _devices(), "host": _host(),
+    return {"release": _release(), "version": version, "devices": _devices(), "host": _host(),
             "contributors": _contributors() if version else [],
             "links": {"github": url, "issues": f"{url}/issues", "docs": f"{url}#readme"}}

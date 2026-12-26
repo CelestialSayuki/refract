@@ -40,7 +40,7 @@ function line(dev, from, to) {
 
 const draw = memo(d => {
   const v = d.version;
-  $('aboutcommit').replaceChildren(...v
+  $('aboutcommit').replaceChildren(h('b', null, 'Refract ' + d.release), ...v
     ? [v.link ? a(v.hash, v.link) : h('code', null, v.hash), h('span', null, join(v.date, v.branch, v.dirty && t('about.dirty', { n: v.dirty }),
       v.ahead && t('about.ahead', { n: v.ahead }), v.behind && t('about.behind', { n: v.behind }))),
       h('button', { type: 'button', class: 'link', id: 'aboutcopy', onclick: copy }, t('about.copy'))]
@@ -63,7 +63,7 @@ const draw = memo(d => {
 
 async function copy() {
   const v = data.version, host = data.host;
-  const text = `Refract ${v.hash} (${join(v.branch, v.date)})${v.dirty ? `, ${v.dirty} uncommitted` : ''}\n${host.os} · Python ${host.python}`;
+  const text = `Refract ${data.release} ${v.hash} (${join(v.branch, v.date)})${v.dirty ? `, ${v.dirty} uncommitted` : ''}\n${host.os} · Python ${host.python}`;
   const word = await navigator.clipboard.writeText(text).then(() => 'copied', () => 'copyFail');
   setText('aboutcopy', t(word));
   setTimeout(() => setText('aboutcopy', t('about.copy')), 1200);
