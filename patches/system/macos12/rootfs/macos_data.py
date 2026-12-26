@@ -61,15 +61,6 @@ class MacosData(Patch):
                 continue
             source, target = line.split("\t", 1)
             src, dst = f"/mnt6{source}", f"/mnt7/{target.strip()}"
-            # --keep-data 且 System 上的 firmlink 已生效时，/mnt6<source> 就是 /mnt7/<target>；
-            # 按设备上的设备号/节点号认出后跳过，否则 cp 复制到自己身上、紧接着 rm -rf 会清空保留的 Data。
-            same = session.sh(f'a=$(/usr/bin/stat -f %d:%i "{src}" 2>/dev/null); '
-                              f'b=$(/usr/bin/stat -f %d:%i "{dst}" 2>/dev/null); '
-                              f'[ -n "$a" ] && [ "$a" = "$b" ] && echo yes || true',
-                              check=False).strip() == b"yes"
-            if same:
-                log.log(f"{source} 已指向 Data（firmlink 已生效），跳过搬移")
-                continue
             # 目标目录不存在时 APFS 缝 firmlink 查不到（vnode_lookupat ENOENT），空的源目录（如 /Volumes）也要建；
             # ramdisk 的 umask 是 0，属主和权限照 macOS 原版的源目录（/Users、/Applications 是 root:admin，/cores 1775）
             origin = os.path.join(ctx.mount_userland(), source.lstrip("/"))
@@ -79,6 +70,18 @@ class MacosData(Patch):
             session.sh(f'umask 022; mkdir -p "{dst}" && '
                        f'(/usr/sbin/chown {st.st_uid}:{st.st_gid} "{dst}" 2>/dev/null || true) && '
                        f'/bin/chmod {stat.S_IMODE(st.st_mode):o} "{dst}"')
+            # 在删除源内容前，用标记文件确认 src 与 dst 不是同一目录（firmlink 已生效时
+            # 设备的 stat 两侧可能不一致；依赖 stat 会误判并把 Data 连同 /Users、/Library
+            # 等一起 rm -rf 清空）。标记触到 dst 却在 src 也能看到，说明是同一个目录。
+            state = session.sh(f'm="{dst}/.refract-same-dir"; touch "$m" 2>/dev/null; '
+                               f'if [ ! -e "$m" ]; then echo error; '
+                               f'elif [ -e "{src}/.refract-same-dir" ]; then echo same; else echo different; fi; '
+                               f'/bin/rm -f "$m"', check=False).strip()
+            if state == b"same":
+                log.log(f"{source} 已指向 Data（标记互相可见），跳过搬移")
+                continue
+            if state != b"different":
+                log.die(f"无法确认 {source} 是否已指向 Data，中止，不删除任何内容：{state.decode(errors='replace') or '(空)'}")
             if session.sh(f'test -d "{src}" && [ -n "$(/bin/ls -A "{src}" 2>/dev/null)" ] && echo yes || true',
                           check=False).strip() != b"yes":
                 continue

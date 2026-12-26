@@ -15,20 +15,19 @@ CP_TEMPLATE = "cp -Rpn /mnt6/System/Library/Templates/Data/. /mnt6/"
 
 
 class FakeSsh:
-    def __init__(self, stat_pair=("", ""), firmlinks="", tool_out=b"0 failed\n",
+    def __init__(self, same_dir=False, firmlinks="", tool_out=b"0 failed\n",
                  keep_paths=()):
         self.calls = []
         self.deployed = []
-        self.stat_pair = stat_pair
+        self.same_dir = same_dir
         self.firmlinks = firmlinks
         self.tool_out = tool_out
         self.keep_paths = set(keep_paths)
 
     def sh(self, cmd, data=None, check=True, timeout=120):
         self.calls.append((cmd, dict(data=data, check=check, timeout=timeout)))
-        if "stat -f %d:%i" in cmd:
-            a, b = self.stat_pair
-            return b"yes\n" if a and a == b else b""
+        if ".refract-same-dir" in cmd:
+            return b"same\n" if self.same_dir else b"different\n"
         for path in self.keep_paths:
             if cmd == f'test -e "/mnt7/{path}" && echo yes || true':
                 return b"yes\n"
@@ -107,11 +106,11 @@ class KeepDataFirstbootTests(unittest.TestCase):
 
 
 class MacosDataSameDirTests(unittest.TestCase):
-    def _apply(self, stat_pair, keep_data=False, keep_paths=()):
+    def _apply(self, same_dir=False, keep_data=False, keep_paths=()):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "userland" / "private").mkdir(parents=True)
-            ssh = FakeSsh(stat_pair=stat_pair, firmlinks="/private\tprivate\n",
+            ssh = FakeSsh(same_dir=same_dir, firmlinks="/private\tprivate\n",
                           keep_paths=keep_paths)
             ctx = mock.Mock(dry_run=False, keep_data=keep_data, ssh=ssh,
                             installation=FakeInstallation())
@@ -124,19 +123,41 @@ class MacosDataSameDirTests(unittest.TestCase):
                 macos_data.MacosData().apply(ctx)
             return ssh
 
-    def test_same_dev_inode_does_not_wipe_data(self):
-        ssh = self._apply(("1:10", "1:10"))
+    def test_same_dir_mark_does_not_wipe_data(self):
+        ssh = self._apply(same_dir=True)
         self.assertFalse(any("/bin/cp -Rp" in cmd or "/bin/rm -rf" in cmd for cmd, _ in ssh.calls))
 
     def test_different_dirs_still_moved(self):
-        ssh = self._apply(("1:10", "1:11"))
+        ssh = self._apply(same_dir=False)
         self.assertTrue(any("/bin/cp -Rp" in cmd for cmd, _ in ssh.calls))
         self.assertTrue(any("/bin/rm -rf" in cmd for cmd, _ in ssh.calls))
+
+    def test_unconfirmable_same_dir_aborts_before_rm(self):
+        class DieSsh(FakeSsh):
+            def sh(self, cmd, data=None, check=True, timeout=120):
+                if ".refract-same-dir" in cmd:
+                    return b"error\n"
+                return super().sh(cmd, data=data, check=check, timeout=timeout)
+
+        ssh = DieSsh(same_dir=False, firmlinks="/private\tprivate\n")
+        root = Path(tempfile.mkdtemp())
+        (root / "userland" / "private").mkdir(parents=True)
+        ctx = mock.Mock(dry_run=False, keep_data=False, ssh=ssh,
+                        installation=FakeInstallation())
+        ctx.mount_userland.return_value = str(root / "userland")
+        with mock.patch("patches.lib.systembag.ensure_systembag"), \
+                mock.patch("patches.system.macos12.impl.rootfs.data_volume.build_firmlinks",
+                           return_value=root / "tool"), \
+                mock.patch("patches.system.macos12.impl.rootfs.data_volume.build",
+                           return_value=(root / "layer", [])):
+            with self.assertRaises(SystemExit):
+                macos_data.MacosData().apply(ctx)
+        self.assertFalse(any("/bin/rm -rf" in cmd for cmd, _ in ssh.calls))
 
     def test_keep_data_restores_sudoers_after_move(self):
         paths = ("private/etc/sudoers", "private/etc/sudoers.d",
                  "private/var/db/dslocal/nodes/Default", "private/var/db/.AppleSetupDone")
-        ssh = self._apply(("1:10", "1:11"), keep_data=True, keep_paths=paths)
+        ssh = self._apply(same_dir=False, keep_data=True, keep_paths=paths)
         cmds = [cmd for cmd, _ in ssh.calls]
         read_at = cmds.index("read_tar -C /mnt7 " + " ".join(paths))
         restore_at = next(i for i, c in enumerate(cmds) if c.startswith("deploy_tar_bytes /mnt7"))
@@ -148,13 +169,13 @@ class MacosDataSameDirTests(unittest.TestCase):
         self.assertEqual(restore_kw["data"], b"SUDOERS-TAR")
 
     def test_skip_move_does_not_rewrite_sudoers(self):
-        ssh = self._apply(("1:10", "1:10"), keep_data=True,
+        ssh = self._apply(same_dir=True, keep_data=True,
                           keep_paths=("private/etc/sudoers",))
         self.assertTrue(any("read_tar" in cmd for cmd, _ in ssh.calls))
         self.assertFalse(any("deploy_tar_bytes" in cmd for cmd, _ in ssh.calls))
 
     def test_fresh_install_does_not_touch_sudoers_backup(self):
-        ssh = self._apply(("1:10", "1:11"), keep_data=False,
+        ssh = self._apply(same_dir=False, keep_data=False,
                           keep_paths=("private/etc/sudoers",))
         self.assertFalse(any("read_tar" in cmd or "deploy_tar_bytes" in cmd for cmd, _ in ssh.calls))
 
