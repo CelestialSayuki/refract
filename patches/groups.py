@@ -43,7 +43,7 @@ MACOS = {
     "kc.core": ("内核底子和必要的小改：系统卷可写、VM 卷、挂载、JIT 与签名查询、USB 限制、CPU 分账等",
                 "j81_clean macos_syscalls gethostuuid_open iopolicy_darwin_bg task_role root_auth root_rw apfs_unenc "
                 "apfs_vm_role mount_policy nand_format_capacities amfi_map_jit multiple_jit amfi_trustcache_query "
-                "usb_unrestricted precise_cpu_time"),
+                "usb_unrestricted precise_cpu_time anon_exec"),
     "kc.drivers": ("驱动：搬入 macOS 的 HID、Sandbox 等，IOSurface 改名，显示模式表，Wi-Fi",
                    "macos_kextport macos_iosurface adbe_digital_modes wlan"),
     "kc.emul": ("补指令：LSE、CAS、RCPC2、PAC、FP16 等由内核模拟", "macos_lse_emul"),

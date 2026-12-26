@@ -30,8 +30,8 @@ object+0x74：internal 第 16 位；map+0x94：cs_enforcement 第 14 位；proc+
 import struct
 
 from core.patch import Patch
-from patches.lib.cave import allocate_prelink
-from patches.lib.kernel import Kernel
+from patches.lib.kernel.cave import allocate_prelink
+from patches.lib.kernel.image import Kernel
 
 SITE = 0xfffffff007213964
 #           ldr w9, [x22, #0x48]; and w11, w10, #~0xe; orr w10, w10, #8; mov w12, #0x4800000; tst x9, x12; csel w9, w11, w10, eq
