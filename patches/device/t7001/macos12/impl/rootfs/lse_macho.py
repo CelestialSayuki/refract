@@ -11,6 +11,7 @@ __DETOURS 插在 __LINKEDIT 前面：地址、文件偏移、加载命令都是�
 import struct
 
 from patches.device.t7001.macos12.impl.rootfs import lse_tramp as L
+from patches.lib.epitaxy import isa
 
 SEGMENT = b"__DETOURS"
 PAGE = 0x4000
@@ -104,7 +105,7 @@ def convert(source):
         blob = bytearray(length)
         for site, asm, o in plan:
             blob[o:o + 4 * len(asm.items)] = struct.pack(f"<{len(asm.items)}I", *asm.words(base + o, site + 4))
-            put(site, L.enc_b(site, base + o))
+            put(site, isa.b(site, base + o))
     finally:
         L._c, L._md = saved
     for cmd, o in commands:
