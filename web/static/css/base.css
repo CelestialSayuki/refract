@@ -38,7 +38,7 @@
 }
 :root:lang(zh-TW) { --serif: "Songti TC", "Noto Serif CJK TC", PMingLiU, serif; --sans: -apple-system, BlinkMacSystemFont, "PingFang TC", "Segoe UI", "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif; }
 :root:lang(ja) { --serif: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif; --sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", "Noto Sans CJK JP", "Yu Gothic UI", sans-serif; }
-:root:lang(en) { --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
+:root:lang(en), :root:lang(fr) { --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
 
 *, ::before, ::after { box-sizing: border-box; }
 [hidden] { display: none !important; }

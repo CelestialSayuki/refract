@@ -1,6 +1,6 @@
 // 左栏：当前系统、选中的步骤（现在做什么）、步骤列表
 import { $, btn, calm, h, icon, join, narrow, save, saved, setText } from './dom.js';
-import { lang, memo, t } from './i18n.js';
+import { lang, memo, spaced, t } from './i18n.js';
 import { openOptions } from './options.js';
 import { KEEP_STAGES, blocked, bootsAlone, canRun, deviceAction, looking, needsAlloc, run, runQueue } from './run.js';
 import { FEATURE_STAGES, FLOW, SYSTEM_STAGES, info, label, meta, sequence, title } from './stages.js';
@@ -103,7 +103,7 @@ function renderAlloc() {
     victim() && !keeping && t('alloc.replaceNote', { name: victim().names.system }),
     overwriting() && !S.vs.donor_ready && !S.vs.s1_native && t('alloc.needDonor'),
     $('allocDp').value === 'none' && t('alloc.noneDp'),
-  ].filter(Boolean).join(lang === 'en' ? ' ' : ''));
+  ].filter(Boolean).join(spaced(lang) ? ' ' : ''));
 }
 // 新系统的选择随创建提交；已建未装的直接改记录
 function allocChanged() {
@@ -126,7 +126,7 @@ const drawBoot = memo((list, choice, busy) => {
 });
 $('bootsel').addEventListener('change', e => sys.pickBoot(e.target.value));
 // 默认进 DFU 的副作用
-const dfuNote = () => t('llbMode.dfuNote') + (S.vs?.a7 ? (lang === 'en' ? ' ' : '') + t('llbMode.a7Note') : '');
+const dfuNote = () => t('llbMode.dfuNote') + (S.vs?.a7 ? (spaced(lang) ? ' ' : '') + t('llbMode.a7Note') : '');
 const drawLlb = memo((backup, busy, note) => {
   setText('llbbadge', t(backup ? 'vol.llbOk' : 'vol.llbNo'));
   const act = (action, note) => btn(t('vol.' + action), () => deviceAction({ action }, note && { title: t('vol.' + action), note }),

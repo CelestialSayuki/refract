@@ -16,7 +16,7 @@ The day support ended, these devices' stories were not finished. A newer system 
 
 So we call it Refract.
 
-[简体中文](README.md) · English · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
+[简体中文](README.md) · English · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Français](README.fr.md)
 
 ![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
@@ -98,7 +98,7 @@ flowchart LR
 > [!IMPORTANT]
 > - The first time it sends the boot chain, Refract writes a random marker `refract-id` into NVRAM from iBEC. Restoring the device clears it; the next time the chain is sent, Refract sees the marker is gone, moves the device's old records to `state/<device>/stale/` and starts fresh, so run `extract-im4m`, the snapshot and the install again. Boot bundles are re-signed automatically when the IM4M changes.
 > - Multiple systems, partitions, booting and donor snapshots are covered in [docs/volumes.md](docs/volumes.md) (Chinese).
-> - The web UI supports Simplified Chinese, English, Traditional Chinese and Japanese, switchable in the top bar. Console logs come from the command line and stay in Chinese.
+> - The web UI supports Simplified Chinese, English, Traditional Chinese, Japanese and French, switchable in the top bar. Console logs come from the command line and stay in Chinese.
 
 ### Local directories
 
