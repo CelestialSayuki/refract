@@ -4,7 +4,8 @@
  *
  * 1. 补 oglCodeGenServiceGenerateIRWithPluginData / …AndPluginReturnData：macOS 的 OpenGL（AppleMetalOpenGLRenderer）是桌面 GL，
  *    MTLCompiler 对桌面 GL 不检查就调这两个（iOS 插件只服务 GLES，没有）。pluginData 是 GLES 没有的那部分管线状态，iOS 插件
- *    没有接收它的入口，由本文件自己补进生成的 AIR，见 add_state()：alpha test、用户裁剪面、点的大小。
+ *    没有接收它的入口，由本文件自己补进生成的 AIR，见 add_state()、flip_point_coord()：
+ *    alpha test、用户裁剪面、点的大小、gl_PointCoord 的原点。
  * 2. 入口函数：iOS 插件命名为 "#main"（GLES），macOS 的 OpenGL 按 "__main" 找。
  * 3. 参数名：AppleMetalOpenGLRenderer 按反射里的名字决定绑定什么——下标 0 的 uniform 缓冲叫 vs_/fs_uniform_buffer，纹理
  *    vs_/fs_tex_N，采样器 vs_/fs_smp_N（与 Apple Silicon 上实测的反射一致）。iOS 插件不给名字，渲染器就不送 uniform，
@@ -154,6 +155,7 @@ static int is_fragment(const char *text)
  *   列表：u16 个数，下一个 4 字节起每项 u32 = 种类（低 4 位）| 字节偏移 << 4
  * 渲染器 setRenderProgramUniforms 按这个列表把值接在程序的 uniform 后面，放进下标 0 的缓冲：
  *   0 点的大小（float）  1 打开的裁剪面（各 float4，按位从低到高）  3 alpha 参考值（float）；其余种类这里用不到。 */
+enum { POINT_LOWER_LEFT = 4 };               /* 片元 +1 u8 的位 2：gl_PointCoord 的原点在左下 */
 struct state {
     int alpha_func, alpha_at;                /* *_at 为 -1：没有 */
     int planes, planes_at;
@@ -460,6 +462,44 @@ static char *add_state(const char *text, struct state st, char stage)
     return b.p;
 }
 
+/* gl_PointCoord 的原点改到左下（GL_POINT_SPRITE_COORD_ORIGIN = GL_LOWER_LEFT）：入口处算出 (x, 1 - y)，函数体里原来的参数都换成它。
+ * 没有这个输入、或格式不认识时返回 NULL。 */
+static char *flip_point_coord(const char *text)
+{
+    const char *def = strstr(text, "\ndefine {"), *body = def ? strchr(def + 1, '\n') : NULL, *stop = body ? strstr(body, "\n}") : NULL;
+    const char *sig = stop ? strstr(stop, "* @__main, !") : NULL;
+    int outputs, inputs, index;
+    if (!sig || sscanf(sig, "* @__main, !%d, !%d", &outputs, &inputs) != 2 || (index = find_in(text, inputs, "\"air.point_coord\"", NULL)) < 0)
+        return NULL;
+    const char *own = node(text, inputs);
+    for (int i = 0; i < index; i++)
+        own = strchr(own, ',') + 1;
+    own = node(text, atoi(strchr(own, '!') + 1));
+    const char *own_end = strchr(own, '\n');
+    if (!own_end || !memmem(own, (size_t)(own_end - own), "!\"float2\"", 9))
+        return NULL;
+    char arg[16];
+    int n = snprintf(arg, sizeof arg, "%%%d", atoi(own + 4));      /* 参数没有名字，按次序编号 */
+    /* 第一个基本块带标号时，要放在标号后面 */
+    const char *first = strchr(body + 1, '\n');
+    if (first && memchr(body + 1, ':', (size_t)(first - body - 1)) && body[1] != ' ')
+        body = first;
+
+    struct buf b = {0};
+    addn(&b, text, (size_t)(body + 1 - text));
+    add(&b, "  %%rspc.y = extractelement <2 x float> %s, i32 1\n  %%rspc.f = fsub float 1.000000e+00, %%rspc.y\n"
+            "  %%rspc = insertelement <2 x float> %s, float %%rspc.f, i32 1\n", arg, arg);
+    const char *from = body + 1;
+    for (const char *p = from; p < stop; p++)
+        if (*p == '%' && !strncmp(p, arg, (size_t)n) && !(p[n] >= '0' && p[n] <= '9')) {
+            addn(&b, from, (size_t)(p - from));
+            add(&b, "%%rspc");
+            from = p + n;
+        }
+    addn(&b, from, strlen(from));
+    return b.p;
+}
+
 /* 解析成功返回新模块；失败返回 NULL */
 static void *parse(void *context, const char *text, size_t length)
 {
@@ -523,6 +563,22 @@ static void *adapt(void *context, void *module, const void *data, size_t data_si
     *o = 0;
     if (dispose_message)
         dispose_message(text);
+    if (stage == 'f' && data && data_size > 1 && ((const uint8_t *)data)[1] & POINT_LOWER_LEFT) {
+        full = flip_point_coord(out);
+        if (full) {
+            fresh = parse(context, full, strlen(full));       /* 先确认解析得了，才拿它接着补 */
+            if (fresh) {
+                if (dispose_module)
+                    dispose_module(fresh);
+                fresh = NULL;
+                free(out);
+                out = full;
+                o = out + strlen(out);
+            } else {
+                free(full);
+            }
+        }
+    }
     full = add_state(out, read_state(data, data_size, stage), stage);
     if (full) {
         fresh = parse(context, full, strlen(full));

@@ -6,8 +6,9 @@
  * 画面与原格式一致，代价是显存：BC1 占 8 倍，BC2/BC3 4 倍，BC4/BC5 2 倍。
  * 上传有两条路：纹理的 replaceRegion:，和编码器的 copyFromBuffer:…toTexture:（像素缓冲对象）。后者在编码那一刻就要读缓冲内容，
  * 而 glBufferSubData 是由 GPU 从暂存缓冲拷进去的，这时多半还没执行：记下没执行完的缓冲间拷贝，读的时候叠上去（见 bc_read_pending）。
- * 内容由 GPU 算出来的（glReadPixels、transform feedback 写进缓冲再当压缩数据上传）不支持。
- * 把这种纹理拷回缓冲（glGetCompressedTexImage）要重新压缩，不做：缓冲填 0，不把没初始化的内存交给程序。
+ * 内容由 GPU 算出来、这时还没算完的，读到的是旧内容。glReadPixels 读进缓冲再当压缩数据上传是对的（上机验证过）。
+ * 读回（glGetCompressedTexImage）：重新压缩得不到原来的数据，所以 OpenGL 程序上传时留一份原来的块（占解码后的 1/8–1/2，平时没人碰，
+ * 可以换出），读回时拷出去；没有留的（例如从没上传过）填 0，不把没初始化的内存交给程序。
  * BC6H/BC7 不管，OpenGL 4.1 没有报它们。
  */
 typedef struct { uint64_t x, y, z; } bc_point;
@@ -245,6 +246,68 @@ static uint8_t *bc_read_pending(id buffer, uint64_t offset, uint64_t length)
     return out;
 }
 
+/* ---- 原来的压缩块 ----
+ * 挂在最底层的纹理上：NSMutableDictionary {级 | 层 << 8: NSMutableData（这一级全部的块，z 层连着放）} */
+typedef struct { uint8_t *data; uint64_t line, plane, rows, depth; } bc_blocks;
+static char bc_blocks_key;
+
+/* 持锁调用。create 为 0 且没有留过时 data 为 0 */
+static bc_blocks bc_kept(id texture, const bc_format *f, uint64_t level, uint64_t slice, int create)
+{
+    for (id parent; (parent = ((id (*)(id, SEL))objc_msgSend)(texture, sel_registerName("parentTexture"))); texture = parent) {
+        level += bc_get(texture, "parentRelativeLevel");
+        slice += bc_get(texture, "parentRelativeSlice");
+    }
+    uint64_t w = bc_get(texture, "width") >> level, h = bc_get(texture, "height") >> level, d = bc_get(texture, "depth") >> level;
+    bc_blocks b = {0, ((w ? w : 1) + 3) / 4 * f->block, 0, ((h ? h : 1) + 3) / 4, d ? d : 1};
+    b.plane = b.line * b.rows;
+    id kept = objc_getAssociatedObject(texture, &bc_blocks_key);
+    if (!kept && create) {
+        kept = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("NSMutableDictionary"), sel_registerName("dictionary"));
+        objc_setAssociatedObject(texture, &bc_blocks_key, kept, OBJC_ASSOCIATION_RETAIN);
+    }
+    if (!kept)
+        return b;
+    id key = ((id (*)(id, SEL, uint64_t))objc_msgSend)((id)objc_getClass("NSNumber"), sel_registerName("numberWithUnsignedLongLong:"),
+                                                       level | slice << 8);
+    id data = ((id (*)(id, SEL, id))objc_msgSend)(kept, sel_registerName("objectForKey:"), key);
+    if (!data && create) {
+        data = ((id (*)(id, SEL, uint64_t))objc_msgSend)((id)objc_getClass("NSMutableData"), sel_registerName("dataWithLength:"),
+                                                        b.plane * b.depth);
+        if (data)
+            ((void (*)(id, SEL, id, id))objc_msgSend)(kept, sel_registerName("setObject:forKey:"), data, key);
+    }
+    b.data = data ? ((uint8_t *(*)(id, SEL))objc_msgSend)(data, sel_registerName("mutableBytes")) : 0;
+    return b;
+}
+
+/* 在 [origin, size) 这一块与 bytes 之间逐行拷贝；超出这一级的裁掉。each(块内地址, 对方的偏移, 字节数) */
+static void bc_rows(const bc_blocks *b, const bc_format *f, bc_point origin, mtl_size size, uint64_t row, uint64_t image,
+                    void (^each)(uint8_t *block, uint64_t offset, uint64_t length))
+{
+    uint64_t at = origin.x / 4 * f->block, y0 = origin.y / 4, line = (size.width + 3) / 4 * f->block, rows = (size.height + 3) / 4;
+    if (!row)
+        row = line;
+    if (!b->data || at >= b->line)
+        return;
+    if (line > b->line - at)
+        line = b->line - at;
+    for (uint64_t z = 0; z < size.depth && origin.z + z < b->depth; z++)
+        for (uint64_t y = 0; y < rows && y0 + y < b->rows; y++)
+            each(b->data + (origin.z + z) * b->plane + (y0 + y) * b->line + at, z * image + y * row, line);
+}
+
+static void bc_keep(const bc_format *f, id texture, uint64_t level, uint64_t slice, bc_point origin, mtl_size size, const uint8_t *in,
+                    uint64_t row, uint64_t image)
+{
+    if (!bc_tracking)
+        return;
+    os_unfair_lock_lock(&bc_lock);
+    bc_blocks b = bc_kept(texture, f, level, slice, 1);
+    bc_rows(&b, f, origin, size, row, image, ^(uint8_t *block, uint64_t offset, uint64_t length) { memcpy(block, in + offset, length); });
+    os_unfair_lock_unlock(&bc_lock);
+}
+
 static IMP bc_copy_orig, bc_copy_options_orig, bc_read_orig, bc_read_options_orig, bc_replace_orig, bc_replace_slice_orig;
 static IMP bc_view_orig, bc_view_range_orig, bc_view_swizzle_orig;
 typedef struct { uint8_t red, green, blue, alpha; } bc_swizzle;
@@ -258,6 +321,8 @@ static int bc_copy(id self, IMP orig, SEL cmd, id buffer, uint64_t offset, uint6
     uint64_t w = size.width, h = size.height;
     uint64_t line = row ? row : (w + 3) / 4 * f->block, plane_in = (h + 3) / 4 * line;
     uint8_t *in = size.depth ? bc_read_pending(buffer, offset, (size.depth - 1) * image + plane_in) : 0;
+    if (in)
+        bc_keep(f, texture, level, slice, origin, size, in, line, image);
     uint8_t *out = in ? bc_unpack(f, texture, level, origin, &w, &h, size.depth, in, line, image) : 0;
     free(in);
     if (!out)
@@ -307,13 +372,78 @@ static void bc_blank(id self, const bc_format *f, mtl_size size, id buffer, uint
             (bc_range){offset, length < total - offset ? length : total - offset}, 0);
 }
 
+/* 把留着的块拷到 buffer（按编码顺序由 GPU 执行）；没有留过返回 0 */
+static int bc_return(id self, const bc_format *f, id texture, uint64_t slice, uint64_t level, bc_point origin, mtl_size size, id buffer,
+                     uint64_t offset, uint64_t row, uint64_t image)
+{
+    os_unfair_lock_lock(&bc_lock);
+    bc_blocks b = bc_kept(texture, f, level, slice, 0);
+    id staging = b.data ? bc_upload_buffer(texture, b.data, b.plane * b.depth) : 0;
+    os_unfair_lock_unlock(&bc_lock);
+    if (!staging)
+        return 0;
+    uint64_t total = bc_get(buffer, "length");
+    bc_rows(&b, f, origin, size, row, image, ^(uint8_t *block, uint64_t at, uint64_t length) {
+        if (offset + at + length <= total)
+            ((void (*)(id, SEL, id, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
+                (self, SELECTOR("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), staging, (uint64_t)(block - b.data), buffer,
+                 offset + at, length);
+    });
+    id commands = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("commandBuffer"));
+    ((void (*)(id, SEL, void (^)(id)))objc_msgSend)(commands, sel_registerName("addCompletedHandler:"), ^(id done) {
+        (void)done;
+        bc_release(staging);
+    });
+    return 1;
+}
+
+/* 纹理间拷贝（渲染器重建纹理、glCopyImageSubData）：留着的块跟着走 */
+static IMP bc_texture_copy_orig, bc_texture_copy_options_orig;
+static void bc_follow(id from, uint64_t from_slice, uint64_t from_level, bc_point from_origin, mtl_size size, id to, uint64_t slice,
+                      uint64_t level, bc_point origin)
+{
+    const bc_format *f = bc_of(from), *g = bc_of(to);
+    if (!bc_tracking || !f || !g || f->block != g->block)
+        return;
+    os_unfair_lock_lock(&bc_lock);
+    bc_blocks a = bc_kept(from, f, from_level, from_slice, 0);
+    if (a.data) {
+        bc_blocks b = bc_kept(to, g, level, slice, 1);
+        uint64_t line = (size.width + 3) / 4 * f->block, plane = (size.height + 3) / 4 * line;
+        uint8_t *middle = calloc(size.depth ? size.depth : 1, plane ? plane : 1);
+        if (middle) {
+            bc_rows(&a, f, from_origin, size, line, plane, ^(uint8_t *block, uint64_t at, uint64_t length) { memcpy(middle + at, block, length); });
+            bc_rows(&b, g, origin, size, line, plane, ^(uint8_t *block, uint64_t at, uint64_t length) { memcpy(block, middle + at, length); });
+        }
+        free(middle);
+    }
+    os_unfair_lock_unlock(&bc_lock);
+}
+
+static void bc_texture_copy(id self, SEL cmd, id from, uint64_t from_slice, uint64_t from_level, bc_point from_origin, mtl_size size, id to,
+                            uint64_t slice, uint64_t level, bc_point origin)
+{
+    bc_follow(from, from_slice, from_level, from_origin, size, to, slice, level, origin);
+    ((void (*)(id, SEL, id, uint64_t, uint64_t, bc_point, mtl_size, id, uint64_t, uint64_t, bc_point))bc_texture_copy_orig)
+        (self, cmd, from, from_slice, from_level, from_origin, size, to, slice, level, origin);
+}
+
+static void bc_texture_copy_options(id self, SEL cmd, id from, uint64_t from_slice, uint64_t from_level, bc_point from_origin, mtl_size size,
+                                    id to, uint64_t slice, uint64_t level, bc_point origin, uint64_t options)
+{
+    bc_follow(from, from_slice, from_level, from_origin, size, to, slice, level, origin);
+    ((void (*)(id, SEL, id, uint64_t, uint64_t, bc_point, mtl_size, id, uint64_t, uint64_t, bc_point, uint64_t))bc_texture_copy_options_orig)
+        (self, cmd, from, from_slice, from_level, from_origin, size, to, slice, level, origin, options);
+}
+
 static void bc_copy_out(id self, SEL cmd, id texture, uint64_t slice, uint64_t level, bc_point origin, mtl_size size, id buffer,
                         uint64_t offset, uint64_t row, uint64_t image)
 {
     const bc_format *f = bc_of(texture);
-    if (f)
-        bc_blank(self, f, size, buffer, offset, row, image);
-    else
+    if (f) {
+        if (!bc_return(self, f, texture, slice, level, origin, size, buffer, offset, row, image))
+            bc_blank(self, f, size, buffer, offset, row, image);
+    } else
         ((void (*)(id, SEL, id, uint64_t, uint64_t, bc_point, mtl_size, id, uint64_t, uint64_t, uint64_t))bc_read_orig)
             (self, cmd, texture, slice, level, origin, size, buffer, offset, row, image);
 }
@@ -322,9 +452,10 @@ static void bc_copy_out_options(id self, SEL cmd, id texture, uint64_t slice, ui
                                 uint64_t offset, uint64_t row, uint64_t image, uint64_t options)
 {
     const bc_format *f = bc_of(texture);
-    if (f)
-        bc_blank(self, f, size, buffer, offset, row, image);
-    else
+    if (f) {
+        if (!bc_return(self, f, texture, slice, level, origin, size, buffer, offset, row, image))
+            bc_blank(self, f, size, buffer, offset, row, image);
+    } else
         ((void (*)(id, SEL, id, uint64_t, uint64_t, bc_point, mtl_size, id, uint64_t, uint64_t, uint64_t, uint64_t))bc_read_options_orig)
             (self, cmd, texture, slice, level, origin, size, buffer, offset, row, image, options);
 }
@@ -332,6 +463,8 @@ static void bc_copy_out_options(id self, SEL cmd, id texture, uint64_t slice, ui
 static void bc_replace(id self, SEL cmd, bc_region region, uint64_t level, const void *bytes, uint64_t row)
 {
     const bc_format *f = bc_of(self);
+    if (f)
+        bc_keep(f, self, level, 0, region.origin, region.size, bytes, row, 0);
     uint8_t *out = f ? bc_unpack(f, self, level, region.origin, &region.size.width, &region.size.height, 1, bytes, row, 0) : 0;
     if (!f || out)
         ((void (*)(id, SEL, bc_region, uint64_t, const void *, uint64_t))bc_replace_orig)
@@ -342,12 +475,52 @@ static void bc_replace(id self, SEL cmd, bc_region region, uint64_t level, const
 static void bc_replace_slice(id self, SEL cmd, bc_region region, uint64_t level, uint64_t slice, const void *bytes, uint64_t row, uint64_t image)
 {
     const bc_format *f = bc_of(self);
+    if (f)
+        bc_keep(f, self, level, slice, region.origin, region.size, bytes, row, image);
     uint8_t *out = f ? bc_unpack(f, self, level, region.origin, &region.size.width, &region.size.height, region.size.depth, bytes, row, image) : 0;
     if (!f || out)
         ((void (*)(id, SEL, bc_region, uint64_t, uint64_t, const void *, uint64_t, uint64_t))bc_replace_slice_orig)
             (self, cmd, region, level, slice, f ? out : bytes, f ? region.size.width * f->pixel : row,
              f ? region.size.width * region.size.height * f->pixel : image);
     free(out);
+}
+
+/* 渲染器读回共享的纹理走这里。驱动会给解码后的像素，比调用方按压缩格式留的地方大，写出界：给原来的块，没有就填 0 */
+static IMP bc_get_orig, bc_get_slice_orig;
+static void bc_bytes(const bc_format *f, id texture, void *bytes, uint64_t row, uint64_t image, bc_region region, uint64_t level, uint64_t slice)
+{
+    os_unfair_lock_lock(&bc_lock);
+    bc_blocks b = bc_kept(texture, f, level, slice, 0);
+    int kept = b.data != 0;
+    uint8_t none = 0;
+    if (!kept)
+        b.data = &none;                                   /* 只借它算行，不读 */
+    bc_rows(&b, f, region.origin, region.size, row, image, ^(uint8_t *block, uint64_t at, uint64_t length) {
+        if (kept)
+            memcpy((uint8_t *)bytes + at, block, length);
+        else
+            memset((uint8_t *)bytes + at, 0, length);
+    });
+    os_unfair_lock_unlock(&bc_lock);
+}
+
+static void bc_get_bytes(id self, SEL cmd, void *bytes, uint64_t row, bc_region region, uint64_t level)
+{
+    const bc_format *f = bc_of(self);
+    if (f)
+        bc_bytes(f, self, bytes, row, 0, region, level, 0);
+    else
+        ((void (*)(id, SEL, void *, uint64_t, bc_region, uint64_t))bc_get_orig)(self, cmd, bytes, row, region, level);
+}
+
+static void bc_get_slice(id self, SEL cmd, void *bytes, uint64_t row, uint64_t image, bc_region region, uint64_t level, uint64_t slice)
+{
+    const bc_format *f = bc_of(self);
+    if (f)
+        bc_bytes(f, self, bytes, row, image, region, level, slice);
+    else
+        ((void (*)(id, SEL, void *, uint64_t, uint64_t, bc_region, uint64_t, uint64_t))bc_get_slice_orig)
+            (self, cmd, bytes, row, image, region, level, slice);
 }
 
 /* 视图：压缩格式之间（线性 ↔ sRGB）的转换跟着换；GL 也会按原格式要视图 */
@@ -404,7 +577,14 @@ static int bc_override(Class cls, const char *name, IMP imp, IMP *orig)
 static int bc_enabled;
 
 /* 设备上的 refractDecodesBC：gl_window_shim.m 在渲染器加载时问一次，问过才开始记缓冲间拷贝 */
-static BOOL bc_decodes(id self, SEL cmd) { bc_tracking = 1; return YES; }
+static void point_install(void);                          /* agx_shim.c */
+static BOOL bc_decodes(id self, SEL cmd)
+{
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, point_install);
+    bc_tracking = 1;
+    return YES;
+}
 
 static void bc_install(Class blit, Class texture)
 {
@@ -418,8 +598,14 @@ static void bc_install(Class blit, Class texture)
                           "destinationBytesPerRow:destinationBytesPerImage:", (IMP)bc_copy_out, &bc_read_orig) &&
         bc_override(blit, "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:"
                           "destinationBytesPerRow:destinationBytesPerImage:options:", (IMP)bc_copy_out_options, &bc_read_options_orig) &&
+        bc_override(blit, "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:"
+                          "destinationOrigin:", (IMP)bc_texture_copy, &bc_texture_copy_orig) &&
+        bc_override(blit, "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:"
+                          "destinationOrigin:options:", (IMP)bc_texture_copy_options, &bc_texture_copy_options_orig) &&
         bc_override(texture, "replaceRegion:mipmapLevel:withBytes:bytesPerRow:", (IMP)bc_replace, &bc_replace_orig) &&
         bc_override(texture, "replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:", (IMP)bc_replace_slice, &bc_replace_slice_orig) &&
+        bc_override(texture, "getBytes:bytesPerRow:fromRegion:mipmapLevel:", (IMP)bc_get_bytes, &bc_get_orig) &&
+        bc_override(texture, "getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:", (IMP)bc_get_slice, &bc_get_slice_orig) &&
         bc_override(texture, "newTextureViewWithPixelFormat:", (IMP)bc_view, &bc_view_orig) &&
         bc_override(texture, "newTextureViewWithPixelFormat:textureType:levels:slices:", (IMP)bc_view_range, &bc_view_range_orig) &&
         bc_override(texture, "newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:", (IMP)bc_view_swizzle, &bc_view_swizzle_orig);

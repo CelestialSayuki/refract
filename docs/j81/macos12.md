@@ -219,7 +219,11 @@ mdfind -name Safari | head -3     # App 仍能搜到
   - S3TC/RGTC 压缩纹理：A8X 硬件没有，建纹理时换成不压缩的格式，上传时在 CPU 上解码（`agx_bc.c`），画面与 Mac 一致，显存占 2–8 倍；`gl_window_shim.m` 给渲染器补上块大小（iPadOS 的 Metal 答 0，渲染器会写出界）；
   - 立方体贴图（天空盒、反射）：没开 `GL_TEXTURE_CUBE_MAP_SEAMLESS` 时六个面全错，改为一律无缝采样（`GLD_FORCE_SEAMLESS_CUBEMAP`）。
   - 几何着色器、变换反馈：iPadOS 的编译器编不了，退回 CPU 处理顶点。原来几何着色器会崩（一次设 16 个 viewport，驱动写出界），不崩之后又画到屏幕外，变换反馈要先等 30 多秒；三处都修了，画面与 Mac 一致，但顶点多时慢。
-- **仍然不行的**（软件渲染没有这些问题）：压缩纹理读回（`glGetCompressedTexImage` 得到全 0），以及用 GPU 写出来的缓冲当压缩数据上传；`glVertexAttribDivisor` 大于 1（画面丢失，纯 Metal 的 `stepRate` 也一样）；着色器不写 `gl_PointSize` 时 `glPointSize` 不起作用，点总是 1 像素。
+  - 压缩纹理读回（`glGetCompressedTexImage`）：OpenGL 程序上传时留一份原来的块（平时没人碰，可以换出），读回逐字节相同；
+  - `glVertexAttribDivisor` 大于 1（Metal 的 `stepRate`）：驱动取错地址，整个命令缓冲作废，纯 Metal 也一样。第三方程序里建管线时改成 1，画之前在 CPU 上把数据展开（`agx_base_draw.c`，每次绘制约 0.05 毫秒）；
+  - `gl_PointCoord` 的方向：驱动不看 `pointCoordYFlipEnabled`，窗口里的点精灵上下颠倒，`GL_POINT_SPRITE_COORD_ORIGIN` 也不起作用；由 `glvm_relay.c` 改着色器，窗口里画点换用另一份管线（`agx_shim.c`）。
+- 比 Mac 慢的：线框和点模式（`glPolygonMode`）、几何着色器、变换反馈的顶点由 CPU 处理，画面与 Mac 一致；`stepRate` 大于 1 的展开只在第三方程序里启用，实例数据在 CPU 读不到的缓冲里时那次不画。
+- 改过 `glvm_relay.c` 之后，编过的着色器仍从用户的 Metal 缓存（`$(getconf DARWIN_USER_CACHE_DIR)/com.apple.metal`）里取：要看到新结果先把它移走，系统会重建。
 - 之前构建时打过 `gl_renderer` 的：增量构建只会在已打过的缓存上补打，不会撤掉已打的补丁。要去掉它，先删掉构建目录里的 `macos-userland.json`，让用户态改写层从原版整套重做，再重装 rootfs。
 
 ## 摄像头
