@@ -26,9 +26,9 @@
  *      （按 IOSurfaceID 比，-[MTLCommandBuffer renderCommandEncoderWithDescriptor:] 处记下）。认不出时（渲染器
  *      改用 blit 拷进表面、或在别的线程编码）退回计数：第 1 帧画在 0 号，之后每次 flushBuffer 交替；每次
  *      setDrawableSurface（建缓冲、resize、重新 attach）与 NSCGLSurface 重新 attach 时归零；认出时计数随之校正。
- *      单缓冲的像素格式始终是 0 号。
+ *      单缓冲的像素格式只画一块，但不一定是 0 号（上机看到 NSOpenGLView 是 1 号），认不出时才当 0 号。
  *    - 单缓冲的程序（系统屏保 Flurry）只调 glFlush、不调 flushBuffer：命令缓冲在 flushBuffer 之外提交、又画在当前 context
- *      的 0 号表面上时，同样等它排上 GPU 就显示（single_frame）。可能看到画了一半的一帧，单缓冲本来如此。
+ *      的表面上时，同样等它排上 GPU 就显示（single_frame）。可能看到画了一半的一帧，单缓冲本来如此。
  *    - 这一帧的绘制排上 GPU 之后才交给 Core Animation（不撕裂），但不阻塞渲染线程（glFinish 会让 PPSSPP 从 60 帧掉到 37 帧）：
  *      flushBuffer 期间提交的 Metal 命令缓冲挂上 scheduled 回调（同 presentDrawable），这一帧的命令缓冲都已排上 GPU
  *      且 flush 已返回时，在最后一个回调的线程上换上这一帧（帧号只增不减）。不能等主线程，也不能换上旧帧：见 Frame 前的说明。
@@ -572,7 +572,7 @@ static __thread Frame *flushing;
 static IMP o_commit;
 static atomic_ulong g_numbers;               /* 全进程递增的帧号 */
 
-/* flushBuffer 之外提交的命令缓冲：当前 context 是单缓冲、画的又是它的 0 号表面，就返回要显示的一帧（计数 1，由命令缓冲的
+/* flushBuffer 之外提交的命令缓冲：当前 context 是单缓冲、画的又是它的表面，就返回要显示的一帧（计数 1，由命令缓冲的
  * 回调释放），否则返回 NULL。双缓冲的 t_targets 留给 flushBuffer 用，不能清。 */
 static Frame *single_frame(void)
 {
@@ -588,7 +588,8 @@ static Frame *single_frame(void)
         }
         RefractGLDrawableState *st = drawable ? state_of(drawable) : nil;
         if (st) @synchronized(st) {
-            if (rendered_index(st->bufs) == 0) surface = [[st->bufs objectAtIndex:0] retain];
+            NSUInteger index = rendered_index(st->bufs);
+            if (index < st->bufs.count) surface = [[st->bufs objectAtIndex:index] retain];
         }
         [drawable release];
         if (surface) {
@@ -724,7 +725,8 @@ static void context_flush(id self, SEL cmd)
         @synchronized(st) {
             NSUInteger count = st->bufs.count;
             if (count) {
-                NSUInteger index = single ? 0 : rendered_index(st->bufs);
+                NSUInteger index = rendered_index(st->bufs);
+                if (single && index == NSNotFound) index = 0;
                 if (index == NSNotFound) index = st->frames % count;
                 st->frames = index + 1;      /* 计数跟上认出来的那块 */
                 f->surface = [[st->bufs objectAtIndex:index] retain];   /* 快照：之后 resize 换掉缓冲也不受影响 */
