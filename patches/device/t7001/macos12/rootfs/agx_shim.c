@@ -29,7 +29,8 @@
  * baseVertex/baseInstance，驱动一律抛 APINotSupported；macOS 的 OpenGL（AppleMetalOpenGLRenderer）不看
  * supportsBaseVertexInstanceDrawing，每次画都走这两个方法（参数为 0）。为 0 时改调不带这两个参数的同名方法，结果相同；
  * 非 0 时在第三方程序里平移顶点缓冲偏移来画（见 agx_base_draw.c；Chrome/Electron 的 Graphite 会用到），
- * 做不到等价的仍交给原实现（照旧抛异常，不静默画错）。
+ * 只有 baseVertex 时还可以把它加进每个索引（shift_indices），系统程序和自己读 vertex_id 的着色器走这条；
+ * 都做不到的仍交给原实现（照旧抛异常，不静默画错）。
  *
  * macOS 的 OpenGL 渲染器按管线反射里的名字找 uniform 缓冲（vs_uniform_buffer、vs_ubo_N……），找不到就不绑。iPadOS 的编译器
  * 把 uniform block 和固定管线的 uniform 缓冲的名字留空，画的时候读到没绑的缓冲，整个命令缓冲以 Invalid Resource 失败、
@@ -264,12 +265,45 @@ static void draw_base(id self, SEL cmd, uint64_t type, uint64_t start, uint64_t 
     point_end(self, pipeline);
 }
 
+/* 新建一个索引缓冲，内容是原索引加 base（+1）；16 位装不下就换成 32 位（改 *index_type）。读不到原索引时返回 0。
+ * 索引在编码时由 CPU 读：还没执行完的 glBufferSubData 会叠上去（bc_read_pending），着色器写出来的索引会读到旧值。 */
+static id shift_indices(id device, uint64_t type, uint64_t count, uint64_t *index_type, id buffer, uint64_t offset, int64_t base)
+{
+    enum { LINE_STRIP = 2, TRIANGLE_STRIP = 4 };
+    int narrow = *index_type == 0, strip = type == LINE_STRIP || type == TRIANGLE_STRIP, wide = !narrow;
+    uint64_t size = narrow ? 2 : 4, length = buffer ? bc_get(buffer, "length") : 0;
+    if (!count || offset > length || count > (length - offset) / size)
+        return 0;
+    uint8_t *data = bc_read_pending(buffer, offset, count * size);
+    if (!data)
+        return 0;
+    const uint16_t *in16 = (const uint16_t *)data;
+    const uint32_t *in32 = (const uint32_t *)data;
+#define RESTART(i) (strip && (narrow ? in16[i] == UINT16_MAX : in32[i] == UINT32_MAX))      /* 条带的重启标记不动 */
+    for (uint64_t i = 0; !wide && i < count; i++)
+        wide = !RESTART(i) && (in16[i] + base < 0 || in16[i] + base >= UINT16_MAX);
+    id fresh = ((id (*)(id, SEL, uint64_t, uint64_t))objc_msgSend)
+        (device, sel_registerName("newBufferWithLength:options:"), count * (wide ? 4 : 2), 0);       /* shared */
+    void *out = fresh ? (void *)bc_contents(fresh) : 0;
+    for (uint64_t i = 0; out && i < count; i++) {
+        uint32_t v = RESTART(i) ? UINT32_MAX : (uint32_t)((narrow ? in16[i] : in32[i]) + base);
+        if (wide)
+            ((uint32_t *)out)[i] = v;
+        else
+            ((uint16_t *)out)[i] = (uint16_t)v;
+    }
+#undef RESTART
+    free(data);
+    *index_type = wide;
+    return fresh;
+}
+
 static void draw_indexed_base(id self, SEL cmd, uint64_t type, uint64_t count, uint64_t index_type, id buffer, uint64_t offset,
                               uint64_t instances, int64_t base_vertex, uint64_t base_instance)
 {
     vb_state *shifted;
     uint32_t moved;
-    id pipeline = point_begin(self, type);
+    id indices, pipeline = point_begin(self, type);
     if (base_vertex == 0 && base_instance == 0)
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
             (self, SELECTOR("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
@@ -279,6 +313,15 @@ static void draw_indexed_base(id self, SEL cmd, uint64_t type, uint64_t count, u
             (self, SELECTOR("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
              type, count, index_type, buffer, offset, instances);
         vb_restore(self, shifted, moved);
+    } else if ((indices = base_instance ? 0 : shift_indices((id)bc_get(self, "device"), type, count, &index_type, buffer, offset, base_vertex))) {
+        /* 命令缓冲不一定持有资源（OpenGL 用的就不持有），等 GPU 用完再放 */
+        ((void (*)(id, SEL, void (^)(id)))objc_msgSend)((id)bc_get(self, "commandBuffer"), sel_registerName("addCompletedHandler:"), ^(id done) {
+            (void)done;
+            bc_release(indices);
+        });
+        ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
+            (self, SELECTOR("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
+             type, count, index_type, indices, 0, instances);
     } else
         CALL_ORIG(1, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t, int64_t, uint64_t),
                   self, cmd, type, count, index_type, buffer, offset, instances, base_vertex, base_instance);
