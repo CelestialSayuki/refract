@@ -23,7 +23,7 @@ from struct import error as struct_error
 
 from core import decmpfs, log, rootread
 from patches.lib.userland import arm64e
-from patches.system.macos12.impl.rootfs import akd_identity, apsd, biometrickit, coremedia, diskarbitration, fips, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock, universal_control
+from patches.system.macos12.impl.rootfs import akd_identity, apsd, biometrickit, coremedia, diskarbitration, fips, hid_activity, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock, universal_control
 
 DYLD = "System/Library/dyld"
 DSC = "dyld_shared_cache_arm64e"
@@ -156,7 +156,7 @@ IOS_ENTITLEMENTS = {
 # 按路径的定点修补（改写前、原 arm64e 切片上做）
 FIXUPS = {**akd_identity.FIXUPS, **apsd.FIXUPS, **ios_storage.FIXUPS, **fips.FIXUPS, **securityd.FIXUPS, **mobileactivationd.FIXUPS,
           **biometrickit.FIXUPS, **touchid_unlock.FIXUPS, **oobe_keyboard.FIXUPS, **touchid_enroll.FIXUPS,
-          **diskarbitration.FIXUPS}
+          **diskarbitration.FIXUPS, **hid_activity.FIXUPS}
 
 # single_volume 时排除的定点修补（如 sbin/mount 走原生单卷可写根）；默认空集，不影响卷组目标
 _EXCLUDE = set()
