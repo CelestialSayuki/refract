@@ -12,6 +12,9 @@ checkm8 设备的启动链也无法保护，拿到设备的人能读出 Data—�
 手指抬得快：指纹匹配后 45–80 毫秒（忙时 1 秒）PAM 才核对授权，那时手指已离开传感器就被 iOS 的 sepOS 拒绝。
 给 loginwindow 插一条弱依赖 unlockfix.dylib（tools/touchid_enroll/unlockfix.m，由 touchid_enroll 构建安装），
 收到匹配事件就先做同样的核对。
+
+认出但没拿到授权：授权对话框里手指抬得更快时，SEP 报匹配却不给授权，对话框当成功关掉，实际什么也没解开。
+给 MechTouchId.bundle 插弱依赖 retryfix.dylib，当成没认出来：对话框晃一下，继续等手指。
 """
 import struct
 
@@ -19,6 +22,7 @@ from patches.system.macos12.impl.rootfs import ios_binary
 
 BASE = 0x100000000
 UNLOCKFIX_PATH = "/usr/libexec/unlockfix.dylib"
+RETRYFIX_PATH = "/usr/libexec/retryfix.dylib"
 SITES = (
     (0x100064CA4, 0x940168CF, 0x52800000),   # bl _MKBLockDeviceNow → mov w0, #0
     (0x100064D50, 0x940168A0, 0x52800000),   # bl _MKBLockDevice → mov w0, #0
@@ -34,4 +38,10 @@ def loginwindow(data):
     ios_binary.insert_weak_dylib(data, UNLOCKFIX_PATH, "loginwindow")
 
 
-FIXUPS = {"System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow": loginwindow}
+def mechanism(data):
+    ios_binary.insert_weak_dylib(data, RETRYFIX_PATH, "MechTouchId")
+
+
+FIXUPS = {"System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow": loginwindow,
+          "System/Library/Frameworks/LocalAuthentication.framework/Support/MechanismPlugins/MechTouchId.bundle/Contents/MacOS/"
+          "MechTouchId": mechanism}

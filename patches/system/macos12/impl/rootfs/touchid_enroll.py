@@ -49,6 +49,7 @@ SRC_DIR = Path(REPO) / "tools/touchid_enroll"
 DYLIB_PATH = "/usr/libexec/bkenrollfix.dylib"          # 面板弱依赖指向这里，dylib 的 install_name 也用它
 DYLIB_REL = "usr/libexec/bkenrollfix.dylib"
 UNLOCKFIX_REL = touchid_unlock.UNLOCKFIX_PATH[1:]      # loginwindow 弱依赖它（见 touchid_unlock.py）
+RETRYFIX_REL = touchid_unlock.RETRYFIX_PATH[1:]        # MechTouchId.bundle 弱依赖它（同上）
 BKTOK_REL = "usr/libexec/refract-bktok"
 PREFPANE_REL = ("System/Library/PreferencePanes/TouchID.prefPane/Contents/MacOS/TouchID")
 
@@ -130,20 +131,26 @@ def build(ctx):
     subprocess.run([*common, "-fobjc-arc", "-dynamiclib", "-install_name", touchid_unlock.UNLOCKFIX_PATH,
                     str(SRC_DIR / "unlockfix.m"), "-framework", "Foundation", "-framework", "LocalAuthentication",
                     "-o", str(unlockfix)], check=True)
+    retryfix = root / RETRYFIX_REL
+    subprocess.run([*common, "-fobjc-arc", "-dynamiclib", "-install_name", touchid_unlock.RETRYFIX_PATH,
+                    str(SRC_DIR / "retryfix.m"), "-framework", "Foundation", "-o", str(retryfix)], check=True)
     kbtoken = root / KBTOKEN_REL
     subprocess.run([*common, str(SRC_DIR / "kbtoken.c"), "-framework", "IOKit", "-framework", "CoreFoundation", "-o", str(kbtoken)], check=True)
     bktok.chmod(0o755)
     dylib.chmod(0o755)
     unlockfix.chmod(0o755)
+    retryfix.chmod(0o755)
     kbtoken.chmod(0o755)
     cdhashes = [ios_binary.sign(bktok, entitlements=BKTOK_ENT, identifier="com.refract.bktok"),
                 ios_binary.sign(dylib, identifier="com.refract.bkenrollfix"),
                 ios_binary.sign(unlockfix, identifier="com.refract.unlockfix"),
+                ios_binary.sign(retryfix, identifier="com.refract.retryfix"),
                 ios_binary.sign(kbtoken, entitlements=KBTOKEN_ENT, identifier="com.refract.kbtoken")]
     for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
         d.chmod(0o755)
     report.write_text(json.dumps({"src": digest, "cdhashes": cdhashes}) + "\n")
-    log.log(f"Touch ID 录入层：bktok {cdhashes[0]} / dylib {cdhashes[1]} / unlockfix {cdhashes[2]} / kbtoken {cdhashes[3]}")
+    log.log(f"Touch ID 录入层：bktok {cdhashes[0]} / dylib {cdhashes[1]} / unlockfix {cdhashes[2]} / "
+            f"retryfix {cdhashes[3]} / kbtoken {cdhashes[4]}")
     return root, cdhashes
 
 
