@@ -12,7 +12,7 @@ DT_TOUCH = ("multi-touch,n61", 16, "multi-touch,n61")
 COMMCENTER_13 = (18, "0102")
 MOTION_SHIFT = 4          # 枚举相邻 +4（未核实；before 字节会在写入前核对）
 TELEPHONY_16_READY = True   # A8 共用 Mav10 与整套 product 值；DIAG HSIC 位置沿用 N56（只影响 USB 诊断）
-MOTION_16_READY = False   # 16 的 motion 值还没从 N61 固件取出
+MOTION_16_READY = True    # 16.7.16 实测：motion.N61_EDITS 补齐硬件类型后旋转、指南针、相机方向正常
 
 THERMAL = dict(
     config='System/Library/Watchdog/ThermalMonitor.bundle/N61AP.bundle/Info.plist',

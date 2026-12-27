@@ -19,6 +19,7 @@ class DyldCache(Patch):
     # READY_MODELS 也要算进去：某机型从"跳过"变成"支持"时 EDITS 没变，但模块集变了，必须重打。
     checkpoint_version = hashlib.sha256(repr([
         [m.EDITS for m in (telephony, avgestalt, gpu_compat, motion)],
+        [getattr(m, "N61_EDITS", ()) for m in (telephony, motion)],
         sorted(all_models()),
         sorted(getattr(m, "READY_MODELS", ()) for m in (telephony, motion)),
     ]).encode()).hexdigest()[:16]

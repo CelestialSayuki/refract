@@ -71,6 +71,16 @@ EDITS = (
 )
 
 
+# N61：CoreLocation/CoreMotion 的派发按硬件类型全局值分支，N61 上读出来不是 N56 的 0x34，
+# 四条加载指令直接改成 N56 的常量（20H392 的 .05 缓存；N61 实测转屏、指南针、相机方向正常）
+N61_EDITS = (
+    (0x1919bd7a0, bytes.fromhex("14114db9"), bytes.fromhex("94068052")),   # ldr w20,[x8,#0xd10] → mov w20,#0x34
+    (0x1919c4ce4, bytes.fromhex("14114db9"), bytes.fromhex("94068052")),   # ldr w20,[x8,#0xd10] → mov w20,#0x34
+    (0x191d8dbb0, bytes.fromhex("145944b9"), bytes.fromhex("94068052")),   # ldr w20,[x8,#0x458] → mov w20,#0x34
+    (0x191df1bd4, bytes.fromhex("155944b9"), bytes.fromhex("b5068052")),   # ldr w21,[x8,#0x458] → mov w21,#0x35
+)
+
+
 def _file_edits(data, edits):
     off, count = struct.unpack_from("<II", data, 0x10)
     maps = [struct.unpack_from("<QQQ", data, off + 32 * i) for i in range(count)]
@@ -82,21 +92,22 @@ def _file_edits(data, edits):
     return out
 
 
-# 机型值已确定的机型。N61 的枚举/表项还没从它自己的固件里取出来，
-# 打补丁时会被跳过（见 dsc_resign / dsc_deploy），不会套用 N56 的值。
+# 机型值已确定的机型（见 device/<型号>/model.py 的 MOTION_16_READY）。
+# 未就绪的机型会被跳过（见 dsc_resign / dsc_deploy），不会套用 N56 的值。
 READY_MODELS = tuple(m for m in all_models() if hw(m).MOTION_16_READY)
 
 
 def _model_values_ready(model):
-    """N61 的相关值还没从它自己的固件里取出来，先只放行 N56。"""
-    if model != "N56":
+    """只放行 READY_MODELS：N56，以及 MOTION_16_READY 打开后的 N61。"""
+    if model not in READY_MODELS:
         raise NotImplementedError(
-            f"motion: {model} 的机型值尚未确定（现只有 N56），拒绝打半套补丁")
+            f"motion: {model} 的机型值尚未确定（现只有 {READY_MODELS}），拒绝打半套补丁")
 
 
 def file_edits(data, model="N56"):
     _model_values_ready(model)
-    return _file_edits(data, EDITS)
+    edits = EDITS + (N61_EDITS if model == "N61" else ())
+    return _file_edits(data, edits)
 
 
 def legacy_bytes(data):
