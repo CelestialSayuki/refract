@@ -6,6 +6,7 @@ from unittest import mock
 from core import llb, target
 from core.context import load_target
 from patches.device.s5l8960x.ios15.impl.rootfs import bluetoothd
+from patches.device.s5l8960x.ios14.rootfs import motion as motion14
 from patches.device.s5l8960x.ios15.rootfs import motion
 from patches.device.s5l8960x.ios15.rootfs.camera_config import CameraConfig
 
@@ -20,10 +21,10 @@ class SharedA7Patches(unittest.TestCase):
         self.j72, self.j85 = Ctx("j72-ios15"), Ctx("j85-ios15")
 
     def test_motion_uses_own_table_entry(self):
-        a, b = motion.cache_edits(self.j72), motion.cache_edits(self.j85)
-        moved = [(y[0] - x[0]) // 4 for x, y in zip(a, b) if x[0] != y[0]]
-        self.assertEqual(moved, [0x2b - 0x26] * 4)
-        self.assertEqual([x[1:] for x in a], [y[1:] for y in b])
+        for module, size in ((motion14, 1), (motion, 4)):
+            a, b = module.cache_edits(self.j72), module.cache_edits(self.j85)
+            self.assertEqual([y[0] - x[0] for x, y in zip(a, b) if x[0] != y[0]], [(0x2b - 0x26) * size] * 4)
+            self.assertEqual([x[1:] for x in a], [y[1:] for y in b])
 
     def test_bluetooth_product_id(self):
         for ctx in (self.j72, self.j85):

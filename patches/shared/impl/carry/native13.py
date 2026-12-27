@@ -2,6 +2,8 @@
 
 地址都是 12.5.8 内核里的，除非另写。
 """
+import os
+
 from core import firmware
 from patches.shared.impl.carry import kernel12
 from patches.lib.kernel.image import Kernel
@@ -10,6 +12,9 @@ from patches.lib.epitaxy.classes.enums import Enum
 NAME = "j72-ios13"
 K12_PATH = "j72-16H88/kernel.raw"
 K13_PATH = "j96-17H35/kernel.raw"
+# 哪台 A7：驱动代码都从 J72 的内核搬（地址按它写的），别的机型的内核只差触摸参数这类匹配信息，从它自己的内核取
+BOARD = os.environ.get("REFRACT_BOARD", "j72")
+PERSONALITY_SOURCE = None if BOARD == "j72" else f"{BOARD}-16H88/kernel.raw"
 CTOR12 = 0xfffffff007bdcaac
 CTOR13 = 0xfffffff0075b846c
 PURE12 = 0xfffffff007c0740c

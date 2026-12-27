@@ -21,7 +21,7 @@ from patches.shared.impl.carry import wifi_stats                      # noqa: E4
 from patches.shared.impl.carry.common import ROOT, USB, new              # noqa: E402
 from core.target import device                                   # noqa: E402
 from patches.device.s5l8960x.impl.kc import wifi_abi                    # noqa: E402
-from patches.device.s5l8960x.impl.kc.native import BOARD               # noqa: E402
+from patches.shared.impl.carry.native13 import BOARD                   # noqa: E402
 from patches.system.ios16.impl.kc import strip_tv                 # noqa: E402
 from patches.lib.epitaxy import isa                                      # noqa: E402
 from patches.lib.kernel import kc_expand                                       # noqa: E402

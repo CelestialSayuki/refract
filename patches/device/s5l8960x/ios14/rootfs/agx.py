@@ -90,7 +90,7 @@ def _cache_edits(ctx, cache):
     from patches.device.s5l8960x.ios14.rootfs import motion
     from patches.shared.impl.rootfs import regulatory_image
     enabled = "baseband" in ctx.t.get("features", ())
-    return [NO_COMPRESSION, agx.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7, *camera.cache_edits(cache), *motion.CACHE_EDITS, *regulatory_image.cache_edits(14), *(baseband.cache_edits(cache, baseband.IOS14) if enabled else ())]
+    return [NO_COMPRESSION, agx.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7, *camera.cache_edits(cache), *motion.cache_edits(ctx), *regulatory_image.cache_edits(14), *(baseband.cache_edits(cache, baseband.IOS14) if enabled else ())]
 
 
 IOS14 = agx.Release(DRIVER_EDITS, 0x11761c, _cache_edits, compiler_path=False, flags=("-DIOS14",), adapt=_adapt,

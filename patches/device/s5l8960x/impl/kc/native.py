@@ -5,8 +5,6 @@
 - 目标事实：common.py、display.py 里那些，加上 kernel12.py（内核函数在新内核里是哪个）。地址是 12 的，槽号和偏移写的是 13 的，
   这里按 12→13 的版本差异表（versions.py 生成）换回 12 的。
 """
-import os
-
 from core import firmware
 from patches.shared.impl.carry import common as C, kernel12, versions
 from patches.device.s5l8960x.impl.kc import display, native_calls, native_wifi
@@ -30,10 +28,6 @@ POWER_STATE = (0x394b8008, 0x6b08003f, 0x54000041, 0xd65f03c0, 0x390b8001, 0xf94
 PTMF = "__ZN15OSMetaClassBase9_ptmf2ptfEPKS_MS_FvvEm"                                     # 最后一个参数的类型各版不同
 
 
-# 哪台 A7：驱动代码都从 J72 的内核搬（地址按它写的），别的机型的内核只差触摸参数这类匹配信息，从它自己的内核取
-BOARD = os.environ.get("REFRACT_BOARD", "j72")
-
-
 def slot(cls, new):
     """13 的槽号 → 12 的。"""
     return next(i for i, j in steps.slot_map(_STEP13["slots"][cls]).items() if j == new)
@@ -54,7 +48,6 @@ def facts(version):
         NAME=f"j72-ios{version}-native", K13_PATH=C.new(version), CTOR13=C.CTOR13[version], DEEP_NEW=True,
         STEPS=steps.load(tables), KEPT_VSLOTS=KEPT.get(version, {}), FACTS={},
         RENAMED={FB: C.LEGACY}, SAME_AS={k: v for k, v in C.SAME_AS.items() if version < 16 or "WLAN" not in k},
-        PERSONALITY_SOURCE=None if BOARD == "j72" else f"{BOARD}-16H88/kernel.raw",
         ORDER=[b for b in source.ORDER if b != "com.apple.driver.AppleMAX98711Amp"],                   # 14 起用底座内核自带的
         DIRECT={**{("IOSurface", slot("IOSurface", s)): a for s, a in C.SURFACE[version].items()}, **{("IOSurface", s): a for s, a in SURFACE.get(version, {}).items()},
                 ("IOSurfaceRoot", slot("IOSurfaceRoot", 172)): C.LOOKUP[version],

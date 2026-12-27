@@ -2,25 +2,29 @@
 
 设备 `j85`：J85AP / iPad4,4（A1489），A7（S5L8960X）。原机系统 iOS 12.5.8（16H88）。
 
-**状态：iPadOS 15.8.8 实验性。已在一台 A1489 上启动，触摸、Wi-Fi、蓝牙、扬声器、前后相机、旋转正常；睡眠唤醒还没核对。** 做法全部沿用 [J72](../j72/README.md)，见 [15.md](../j72/15.md)、[15-17.md](../j72/15-17.md)。
+**状态：iPadOS 15.8.8 实验性。已在一台 A1489 上启动，触摸、Wi-Fi、蓝牙、扬声器、前后相机、旋转正常；睡眠唤醒还没核对。iPadOS 13.7、14.8 只离线构建过，没有上机。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[15-17.md](../j72/15-17.md)。
 
-    python3 refract.py all --target j85-ios15 --system new:15 --allow-experimental
+    python3 refract.py all --target j85-ios15 --system new:15 --allow-experimental      # 13、14 换掉两处数字
 
 `ipsw/` 里需要：
 
 ```text
 ipsw/iPad_64bit_12.5.8_16H88_Restore.ipsw             # 原机，和 J72 同一份
 ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw    # J96，同时提供 J97 的设备树
+ipsw/iPad_64bit_TouchID_14.8_18H17_Restore.ipsw       # 装 14 时用
+ipsw/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw       # 装 13 时用
 ```
+
+14、15 只用 13.7 的内核搬驱动，没有整包会自动单独下载那一个文件。
 
 ## 和 J72 不同的地方
 
 - 内核：两台的 12.5.8 内核各有 178 个 kext，只差两个。驱动代码仍从 J72 的内核搬（移植配置里的地址按它写），所以两台共用一套配置。
   - 触摸参数：`AppleMultitouchSPIC1F14`（`multi-touch,j85`），从 J85 自己的内核取（`PERSONALITY_SOURCE`）。
-  - 扬声器功放：CS35L19，15.8.8 自带驱动，剥驱动时按机型定义的 `amp` 留下。J72 是 MAX98711。
+  - 扬声器功放：CS35L19，13.7、14.8、15.8.8 都自带驱动，剥驱动时按机型定义的 `amp` 留下。J72 是 MAX98711。
 - 没有基带，不装基带相关的补丁。
 - 蓝牙、相机能力、机型文件按 `devices/j85.py` 的机型名和 `product_id` 取。
-- 运动传感器：CoreLocation 的硬件枚举是 0x2b（J72 是 0x26），12.5.8 和 15.8.8 按 product-id 都是这个值；12.5.8 的 locationd 给两台的能力掩码相同。
+- 运动传感器：CoreLocation 的硬件枚举是 0x2b（J72 是 0x26），12.5.8 到 15.8.8 按 product-id 都是这个值；12.5.8 和 13.7 的 locationd 给两台的能力掩码相同，14、15 要补表里自己那一格。
 
 ## 上机已核对
 
@@ -39,6 +43,7 @@ ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw    # J96，同时提供 J97 �
 
 ## 上机要看
 
-- 睡眠唤醒（只试过短暂锁屏）、录像。
+- 15：睡眠唤醒（只试过短暂锁屏）、录像。
+- 13、14：全部，先看能不能进桌面，再看触摸、扬声器、自动旋转、前后相机。
 
 J86（蜂窝版）、J87 没有适配。

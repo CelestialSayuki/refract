@@ -19,5 +19,5 @@ class KcA7Kexts(Patch):
     def apply(self, ctx, art):
         out = ctx.wk("a7_kexts")
         subprocess.run([sys.executable, "-m", "patches.lib.epitaxy.classes.family_port", "--input", str(wifi_stats.install(art, 13, out)), "--out", out], cwd=REPO, check=True,
-                       env={**os.environ, "REFRACT_PORT": "patches.shared.impl.carry.native13"})
+                       env={**os.environ, "REFRACT_PORT": "patches.shared.impl.carry.native13", "REFRACT_BOARD": ctx.t["device"]["id"]})
         return os.path.join(out, "kernelcache.a7_kexts.raw")

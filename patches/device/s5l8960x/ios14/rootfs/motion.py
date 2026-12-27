@@ -11,7 +11,6 @@ from core.overlay import SourceItem, SourceOverlay
 from patches.device.s5l8960x.ios13.rootfs import motion_replies
 from patches.device.s5l8960x.ios13.rootfs.motion_replies import SOURCE
 
-HARDWARE = 0x26
 HOST, HOST_END = 0x3200, 0x35f0                                             # 加载命令之后、__text 之前
 HOOKS = ((0xb8ca4c, 0x71019c5f, "motion_state"), (0xb8ca60, 0x7101045f, "pedometer_state"),    # cmp w2, #0x67 / #0x41
          (0xb833c4, 0x52800622, "configure"))                                                 # mov w2, #0x31
@@ -19,17 +18,19 @@ TYPE = bytes.fromhex("e0028052"), bytes.fromhex("e0008052")                 # mo
 MASK = bytes.fromhex("ca10a072"), bytes.fromhex("4a00a072")                 # movk w10, #0x86, lsl #16 → #2
 
 
-def _platform(kind, type_table, mask, mask_table, group):
-    """kind / mask = 两处常数；*_table = 分组表；group = 表 2 里枚举 0x3b 的那一组（表 1 里 J96 那组三份都是 0x1c）。"""
-    return ((kind, *TYPE), (type_table + HARDWARE, b"\x00", b"\x1c"), (mask, *MASK), (mask_table + HARDWARE, b"\x00", bytes([group])))
+def _platform(ctx, kind, type_table, mask, mask_table, group):
+    """kind / mask = 两处常数；*_table = 分组表，按机型枚举取一格；group = 表 2 里枚举 0x3b 的那一组（表 1 里 J96 那组三份都是 0x1c）。"""
+    hardware = ctx.t["device"]["cl_platform"]
+    return ((kind, *TYPE), (type_table + hardware, b"\x00", b"\x1c"), (mask, *MASK), (mask_table + hardware, b"\x00", bytes([group])))
 
 
-CACHE_EDITS = (*_platform(0x185f77140, 0x185fa814e, 0x185f77748, 0x185fa8200, 0xa7),       # CoreLocation
-               *_platform(0x18ac3146c, 0x18ad43a86, 0x18ac31a74, 0x18ad43b38, 0xa7))       # CoreMotion
+def cache_edits(ctx):
+    return (*_platform(ctx, 0x185f77140, 0x185fa814e, 0x185f77748, 0x185fa8200, 0xa7),       # CoreLocation
+            *_platform(ctx, 0x18ac3146c, 0x18ad43a86, 0x18ac31a74, 0x18ad43b38, 0xa7))       # CoreMotion
 
 
 def build_locationd(ctx):
-    return motion_replies.build(ctx, [*_platform(0x300eec, 0xfdcbbf, 0x301524, 0xfdcc71, 0xa3),
+    return motion_replies.build(ctx, [*_platform(ctx, 0x300eec, 0xfdcbbf, 0x301524, 0xfdcc71, 0xa3),
                                       *motion_replies.edits(HOST, HOST_END, HOOKS, IOS14=None)])
 
 
