@@ -29,7 +29,7 @@ IOS = {
     "rootfs.model": ("机型文件、A8 部件、内存上限和温控", "model_files a8_parts jetsam thermal thermal_platform"),
     "rootfs.wifi": ("Wi-Fi/蓝牙固件", "b1_firmware wifi_firmware"),
     "rootfs.bluetooth": ("蓝牙", "bluetooth bluetoothd bluetooth_userland"),
-    "rootfs.baseband": ("基带", "baseband_firmware baseband_product baseband_compatibility factorydata"),
+    "rootfs.baseband": ("基带", "baseband_firmware baseband_product baseband_compatibility factorydata commcenter"),
     "rootfs.motion": ("运动数据", "motion oscar motion_platform motion_replies"),
     "rootfs.camera": ("相机", "camera camera_config"),
     "rootfs.video": ("视频编解码", "media venc"),

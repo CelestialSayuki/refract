@@ -46,6 +46,16 @@ EDITS = (
     # Mav10 回 QMI_ERR_ENCODING → postponement kError → Setup 激活报 BBError。+0xb1 是同组的基带设置驱动开关。
     # 两个都按 Mav10 取 0；+0x166（isAbleToMakeCalls）等 iPhone 能力字段仍是 D21 的值。
     (0x1f03645c4, bytes.fromhex("e9220079"), bytes.fromhex("ff220079")),
+    # 16 CommCenter 在 carrier bundle 推送里发的新 QMI 命令（PLMN 列表 push / CRC 校验 / WiFi 网络信息）
+    # Mav10 12.5.8 固件不支持，回 QMI_ERR_INVALID_QMI_CMD (0x47)，文件事务汇总成 kTransactionFailed →
+    # kBasebandWillBeReset → 每 15 秒左右 SoftReset 一次（N61 实测，sim-fix6.log）。
+    # 把响应处理里的错误码读改成 mov 0，走成功分支；libCommCenterMCommandDrivers（.31 缓存）
+    (0x1f1997178, bytes.fromhex("740640b9"), bytes.fromhex("14008052")),   # PLMN 列表 push: ldr w20,[x19,#4] → mov w20,#0
+    (0x1f1a301c8, bytes.fromhex("340440b9"), bytes.fromhex("14008052")),   # 同上: ldr w20,[x1,#4] → mov w20,#0
+    (0x1f199645c, bytes.fromhex("950640b9"), bytes.fromhex("15008052")),   # PLMN 列表 CRC: ldr w21,[x20,#4] → mov w21,#0
+    (0x1f1a2fe50, bytes.fromhex("340440b9"), bytes.fromhex("14008052")),   # CRC: ldr w20,[x1,#4] → mov w20,#0
+    (0x1f19ec868, bytes.fromhex("350440b9"), bytes.fromhex("15008052")),   # 发 WiFi 网络信息: ldr w21,[x1,#4] → mov w21,#0
+    (0x1f19ec900, bytes.fromhex("680640b9"), bytes.fromhex("08008052")),   # WiFi 结果标志: ldr w8,[x19,#4] → mov w8,#0
 )
 
 
