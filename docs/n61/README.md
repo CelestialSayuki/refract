@@ -59,10 +59,10 @@ ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw  # 15，J96
 
 见 [16.md](16.md)。
 
-- 可用：开机、显示、GPU、触屏、前后摄像头、USB、激活、越狱、基带通话、Wi-Fi 2.4 / 5 GHz、蓝牙、充电、音频、震动、NFC、ALS。
-- 不可用：运动传感器。`MOTION_16_READY` 为 False，dyld cache 阶段会跳过并告警，不套用 N56 的值。要补需从 N61 固件取 provider、caps 表项与硬件枚举。
+- 可用：开机、显示、GPU、触屏、USB、激活、越狱、基带通话、Wi-Fi 2.4 / 5 GHz、蓝牙、充电、音频、震动、NFC、ALS。
+- 已修、还没上机：运动传感器、相机和手电筒，见 [16.md](16.md)。
 - 未回归：iCloud 备份，它是 N56 的补丁，N61 没单独测。
-- 不可用：iOS 16 的 Touch ID（没有 SEP 收发桥，见 [16.md](16.md)）；13–15 未验证。iOS 16 相机、手电筒有不可用的报告（issue #79）。
+- 不可用：iOS 16 的 Touch ID（没有 SEP 收发桥，见 [16.md](16.md)）；13–15 未验证。
 - 沿用 N56 的值：`telephony` 的 DIAG HSIC 位置，只影响 USB 诊断。相机能力位按 N56 写，iPhone 6 无 OIS，需按 N61 原生表核。
 
 ### iOS 15.8.8

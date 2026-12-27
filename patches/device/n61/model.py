@@ -10,9 +10,9 @@ DT_TOUCH = ("multi-touch,n61", 16, "multi-touch,n61")
 # 13 的 CommCenter：TelephonyRadiosGetProduct 对 N61AP 返回 0x1a，表按 product-0x11 索引；
 # 把第 9 项（字节 18..20）从未知机型改成已有的 Mav10 分支（未核实）
 COMMCENTER_13 = (18, "0102")
-MOTION_SHIFT = 4          # 枚举相邻 +4（未核实；before 字节会在写入前核对）
+MOTION_SHIFT = 4          # 硬件枚举 0x35，紧跟 N56 的 0x34：分派表里后一格（int32）
 TELEPHONY_16_READY = True   # A8 共用 Mav10 与整套 product 值；DIAG HSIC 位置沿用 N56（只影响 USB 诊断）
-MOTION_16_READY = False   # 16 的 motion 值还没从 N61 固件取出
+MOTION_16_READY = True
 
 THERMAL = dict(
     config='System/Library/Watchdog/ThermalMonitor.bundle/N61AP.bundle/Info.plist',

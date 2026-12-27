@@ -1,7 +1,10 @@
-"""20H392 的 locationd、CoreLocation、CoreMotion 识别 N56 并启用原有 M8 能力。
+"""20H392 的 locationd、CoreLocation、CoreMotion 识别 N56、N61 并启用原有 M8 能力。
 
 locationd 通过 refract-closcar.dylib 创建 CLOscar，原有 SPU 分支保留。
 CoreLocation、CoreMotion 的能力表由 dsc_resign / dsc_deploy 更新。
+
+三处都按 product-id 得到硬件枚举（N56 是 0x34，N61 是 0x35），再查 provider、caps 两张 int32 表。
+两台都是 A8 + M8，指向同样的分支和能力桩；N61 改的是表里后一格（device/n61/model.py 的 MOTION_SHIFT）。
 """
 import struct
 import subprocess
@@ -9,7 +12,7 @@ from pathlib import Path
 
 from core.patch import Patch
 from patches.shared.impl.model import all_models, hw
-from patches.system.ios16.impl.rootfs.common import put, sign, source, system
+from patches.system.ios16.impl.rootfs.common import device_model, put, sign, source, system
 from patches.system.ios16.impl.rootfs.activation import _add_library
 from patches.lib.userland import macho_patch
 
@@ -71,6 +74,16 @@ EDITS = (
 )
 
 
+# 分派表里按硬件枚举排的项（上面写的是 N56 那一格）
+TABLES = {0x3b64fc, 0x3b6f10,                                        # locationd
+          0x191df1784, 0x191df2218, 0x191ba6e30, 0x191ba7304}        # CoreLocation、CoreMotion
+
+
+def for_model(edits, model):
+    shift = hw(model).MOTION_SHIFT
+    return tuple((at + shift if at in TABLES else at, old, new) for at, old, new in edits)
+
+
 def _file_edits(data, edits):
     off, count = struct.unpack_from("<II", data, 0x10)
     maps = [struct.unpack_from("<QQQ", data, off + 32 * i) for i in range(count)]
@@ -82,21 +95,19 @@ def _file_edits(data, edits):
     return out
 
 
-# 机型值已确定的机型。N61 的枚举/表项还没从它自己的固件里取出来，
-# 打补丁时会被跳过（见 dsc_resign / dsc_deploy），不会套用 N56 的值。
+# 机型值已确定的机型；其他机型打补丁时会被跳过（见 dsc_resign / dsc_deploy），不会套用 N56 的值。
 READY_MODELS = tuple(m for m in all_models() if hw(m).MOTION_16_READY)
 
 
 def _model_values_ready(model):
-    """N61 的相关值还没从它自己的固件里取出来，先只放行 N56。"""
-    if model != "N56":
+    if model not in READY_MODELS:
         raise NotImplementedError(
-            f"motion: {model} 的机型值尚未确定（现只有 N56），拒绝打半套补丁")
+            f"motion: {model} 的机型值尚未确定（现支持 {READY_MODELS}），拒绝打半套补丁")
 
 
 def file_edits(data, model="N56"):
     _model_values_ready(model)
-    return _file_edits(data, EDITS)
+    return _file_edits(data, for_model(EDITS, model))
 
 
 def legacy_bytes(data):
@@ -163,8 +174,9 @@ class Motion(Patch):
     feature = "core"
     requires = ("rootfs.base_stream",)
     note = "locationd + CLOscar"
+    checkpoint_version = "product-table"      # N61 的表项改了位置，断点要重做
 
     def apply(self, ctx, art=None):
         src = source(ctx)
-        ctx.patch_reports[self.id] = build(src)
+        ctx.patch_reports[self.id] = build(src, for_model(LOCATIOND_EDITS, device_model(ctx)))
         deploy(ctx.ssh, system(ctx), src)

@@ -110,8 +110,8 @@ PORTS = {
         # 机型值已落实：thermal（类名 tmc29ddb… / 产品 0x43a35 / b.ne / 2 个滤波字）、
         # AVGestalt（_devices 名字换 N61）、Wi-Fi（tempranillo）、触控、蓝牙、输入。
         # telephony 已按 N61 启用（DIAG HSIC 位置沿用 N56）。
-        # 仍待定：motion（MOTION_16_READY=False，dyld cache 阶段跳过并告警）：provider/caps 表项与硬件枚举（N56 是 0x34）；
-        #   AVGestalt 相机能力位沿用 N56，iPhone 6 无 OIS，需按 N61 原生表核。
+        # motion 已按 N61 的硬件枚举 0x35 启用。
+        # 仍待定：AVGestalt 相机能力位沿用 N56，iPhone 6 无 OIS，需按 N61 原生表核。
         "features": ["core", "wifi", "bluetooth", "baseband", "palera1n", "rootless"],
     },
 }
