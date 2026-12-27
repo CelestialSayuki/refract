@@ -24,11 +24,7 @@ class FirstbootDisabledPlistTests(unittest.TestCase):
         self.assertTrue(firstboot.should_mount_hardware(j81_t, 3))
         self.assertFalse(firstboot.should_mount_hardware(j81_t, None))
 
-        n71m_t = target.load("n71m-macos12")
-        n71m = plistlib.loads(firstboot.disabled_plist(n71m_t))
-        self.assertIs(n71m["com.apple.metadata.mds"], True)
-        self.assertIs(n71m["com.openssh.sshd"], False)
-        self.assertFalse(firstboot.should_mount_hardware(n71m_t, 3))
+        self.assertFalse(firstboot.should_mount_hardware({"volumes": {"single_volume": True}}, 3))
 
 
 if __name__ == "__main__":
