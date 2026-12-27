@@ -104,7 +104,7 @@ def systems_payload():
     return {
         "device_id": device_id,
         "donor_ready": donor_ready(state),
-        "a7": target.device(target.current())["soc"] == "s5l8960x",
+        "llb_dfu_blocked": bool(target.device(target.current()).get("llb_dfu_blocked")),
         "llb_backup": bool(device_id) and os.path.exists(
             os.path.join(target.generation_dir(), "llb", device_id, "llb.img4")),
         "session_identified": identified is not None,

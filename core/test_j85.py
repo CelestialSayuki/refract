@@ -3,7 +3,7 @@ import struct
 import unittest
 from unittest import mock
 
-from core import llb
+from core import llb, target
 from core.context import load_target
 from patches.device.s5l8960x.ios15.impl.rootfs import bluetoothd
 from patches.device.s5l8960x.ios15.rootfs import motion
@@ -47,9 +47,9 @@ class SharedA7Patches(unittest.TestCase):
         with self.assertRaises(SystemExit):
             llb.Llb(self.j85, rd).dfu()
         self.assertEqual(rd.mock_calls, [])
-        with self.assertRaises(SystemExit):
-            llb.check_dfu_allowed(self.j85.t["device"])
-        llb.check_dfu_allowed(self.j72.t["device"])
+        for name in target.devices():
+            device = target.device(name)
+            self.assertEqual(bool(device.get("llb_dfu_blocked")), device["soc"] == "s5l8960x", name)
 
 
 if __name__ == "__main__":

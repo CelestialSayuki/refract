@@ -35,5 +35,8 @@ DEVICE = {
     # 覆盖 s1 前要快照下来的原机文件
     "donor_whitelist": "patches.device.j72.donor_whitelist",
 
+    # A7 都不能默认进 DFU，见 devices/j85.py
+    "llb_dfu_blocked": "改完后 iBEC 起不来，ramdisk 也进不去，无法写回原版 LLB",
+
     "ramdisk": {"version": "12.5.8", "password": "alpine", "port": 2223},
 }

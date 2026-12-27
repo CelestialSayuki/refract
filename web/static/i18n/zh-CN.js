@@ -56,7 +56,7 @@ export default {
   "llbMode.dfu": "进 DFU",
   "llbMode.restore": "正常开机",
   "llbMode.dfuNote": "开机和睡眠唤醒都会进 DFU，所有系统都要用本工具启动。",
-  "llbMode.a7Note": "A7 有 bug：这样进的 DFU 不能直接启动系统。",
+  "llbMode.a7Note": "A7 不能默认进 DFU：改完后系统和 ramdisk 都起不来，也写不回原版 LLB。",
   "dlg.llb": "开机方式",
   "diy.clear": "清空",
   "diy.title": "自定义管线",

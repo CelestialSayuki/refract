@@ -56,7 +56,7 @@ export default {
   "llbMode.dfu": "DFU に入る",
   "llbMode.restore": "通常起動",
   "llbMode.dfuNote": "起動時もスリープ解除時も DFU に入り、すべてのシステムを本ツールから起動する必要があります。",
-  "llbMode.a7Note": "A7 には不具合があり、この方法で入った DFU からは直接起動できません。",
+  "llbMode.a7Note": "A7 では既定で DFU に入る設定は使えません。設定するとシステムも ramdisk も起動できず、純正 LLB に戻せなくなります。",
   "dlg.llb": "起動方法",
   "diy.clear": "クリア",
   "diy.title": "カスタムパイプライン",

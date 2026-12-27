@@ -56,7 +56,7 @@ export default {
   "llbMode.dfu": "Passer en DFU",
   "llbMode.restore": "Démarrer normalement",
   "llbMode.dfuNote": "L’allumage et la sortie de veille mènent tous deux au DFU, et chaque système doit être démarré avec cet outil.",
-  "llbMode.a7Note": "L’A7 a un défaut : on ne peut pas démarrer un système directement depuis un DFU atteint de cette façon.",
+  "llbMode.a7Note": "Le DFU par défaut n’est pas disponible sur A7 : ni les systèmes ni le ramdisk ne démarrent ensuite, et la LLB d’origine ne peut plus être rétablie.",
   "dlg.llb": "Allumage",
   "diy.clear": "Effacer",
   "diy.title": "Enchaînement personnalisé",

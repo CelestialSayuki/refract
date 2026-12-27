@@ -35,7 +35,7 @@ ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw    # J96，同时提供 J97 �
 - 此后 iBSS、iBEC 都能发过去，但设备一直停在 DFU，没有出现 Recovery。15 的启动包和之前能用的 12.5.8 ramdisk 都一样。
 - 写回原版 LLB 要先进 ramdisk，这条路走不通。换 logo 时起不来，恢复原版 LLB 后重装 15 一次就启动成功，所以问题出在 LLB 换成 logo；具体机理未确认。
 - 能恢复的办法：按 Home + 电源强制重启一次（清掉 gaster 状态，否则 Finder 报 2005），再用 Finder 恢复 12.5.8。会清空设备，已实机验证。
-- 因此 `llb dfu` 在 J85 上已禁用（`devices/j85.py` 的 `llb_dfu_blocked`），`llb restore` 仍可用。
+- 因此 `llb dfu` 在 A7 机型上都已禁用（机型定义里的 `llb_dfu_blocked`），`llb restore` 仍可用。
 
 ## 上机要看
 

@@ -125,13 +125,12 @@ const drawBoot = memo((list, choice, busy) => {
   $('bootsel').disabled = busy || !list.length;
 });
 $('bootsel').addEventListener('change', e => sys.pickBoot(e.target.value));
-// 默认进 DFU 的副作用
-const dfuNote = () => t('llbMode.dfuNote') + (S.vs?.a7 ? (spaced(lang) ? ' ' : '') + t('llbMode.a7Note') : '');
-const drawLlb = memo((backup, busy, note) => {
+const drawLlb = memo((backup, busy, blocked) => {
   setText('llbbadge', t(backup ? 'vol.llbOk' : 'vol.llbNo'));
   const act = (action, note) => btn(t('vol.' + action), () => deviceAction({ action }, note && { title: t('vol.' + action), note }),
-    { disabled: busy || action === 'llb-restore' && !backup });
-  $('llbacts').replaceChildren(act('llb-status'), act('llb-dfu', note), act('llb-restore', t('vol.llbRestoreConfirm')));
+    { disabled: busy || action === 'llb-restore' && !backup || action === 'llb-dfu' && blocked });
+  $('llbacts').replaceChildren(act('llb-status'), act('llb-dfu', t('llbMode.dfuNote')), act('llb-restore', t('vol.llbRestoreConfirm')));
+  setText('llbblocked', blocked ? t('llbMode.a7Note') : '');
 });
 $('keep').addEventListener('change', e => { S.opt.keep = e.target.checked; render(); });
 $('llbmodesel').value = S.opt.llbMode;
@@ -184,9 +183,12 @@ function renderFocus() {
   // 跑起来以后收起表单和按钮，只留说明和各步进度
   const boots = bootsAlone(ids);
   $('bootpick').hidden = !boots || !!S.active;
-  if (boots) { drawBoot(sys.bootEntries(), sys.bootChoice(), isBusy()); drawLlb(S.vs.llb_backup, isBusy(), dfuNote()); }
+  if (boots) { drawBoot(sys.bootEntries(), sys.bootChoice(), isBusy()); drawLlb(S.vs.llb_backup, isBusy(), S.vs.llb_dfu_blocked); }
   $('bootstale').hidden = S.vs.session_identified || !sys.systemIds().length;
-  setText('llbnote', S.opt.llbMode === 'dfu' ? dfuNote() : '');
+  const dfuBlocked = !!S.vs?.llb_dfu_blocked;
+  $('llbmodesel').querySelector('[value=dfu]').disabled = dfuBlocked;
+  if (dfuBlocked && S.opt.llbMode === 'dfu') $('llbmodesel').value = S.opt.llbMode = '';
+  setText('llbnote', dfuBlocked ? t('llbMode.a7Note') : S.opt.llbMode === 'dfu' ? t('llbMode.dfuNote') : '');
   $('keepbox').hidden = !ids.some(s => KEEP_STAGES.includes(s)) || !!S.active || look || !sys.oldData();
   $('keep').checked = S.opt.keep;
   $('llbmode').hidden = id !== 'all' || !!S.active || look;

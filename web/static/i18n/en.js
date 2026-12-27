@@ -56,7 +56,7 @@ export default {
   "llbMode.dfu": "Enter DFU",
   "llbMode.restore": "Boot normally",
   "llbMode.dfuNote": "Power-on and waking from sleep both land in DFU, and every system must be booted with this tool.",
-  "llbMode.a7Note": "A7 has a bug: systems can’t be booted directly from a DFU entered this way.",
+  "llbMode.a7Note": "Default to DFU isn’t available on A7: afterwards neither the systems nor the ramdisk can start, so the stock LLB can’t be restored.",
   "dlg.llb": "Power-on",
   "diy.clear": "Clear",
   "diy.title": "Custom pipeline",
