@@ -167,36 +167,28 @@ def build_plugin(src, pad):
     setup()
     from patches.lib.userland.dsc_derive import derive
     from patches.lib.userland.dsc_derive.cache import CacheIndex
-    import functools
-    import runtime_libraries
 
     work = src.out / "camera/plugin"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     tool = derive.extractor(work)
-    # 15 → 16 跨版本：非导出指针按最近导出符号绑定（C++ typeinfo 虚表 +0x10 等）
-    original_rebuild = getattr(runtime_libraries.rebuild, "func", runtime_libraries.rebuild)
     results = {}
-    try:
-        source_cache = pad / "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
-        with CacheIndex(source_cache) as source, CacheIndex(src.shared_cache) as target:
-            for path, skip in LIBRARIES:
-                missing = [l["path"] for l in source.images[path].loads if l["path"] not in target.images]
-                if missing:
-                    raise ValueError(f"{path}: 16 cache 缺依赖 {missing}")
-                runtime_libraries.rebuild = functools.partial(original_rebuild, skip_sections=skip,
-                                                              nearest_export=True)
-                extracted = derive.extract(source_cache, tool, path, work / "extracted")
-                entry = derive.build_one(path, extracted, work / "libraries", work,
-                                         source, target, derive.Resolver(source))
-                binary = _local(src, path)
-                shutil.copy2(work / "libraries" / path.lstrip("/"), binary)
-                binary.chmod(0o755)
-                _fix(path, binary)
-                results[path] = dict(cdhash=_sign(binary), bindings=entry.get("binding_records"),
-                                     branches=entry.get("branches"), unresolved=entry["runtime"]["unresolved"])
-    finally:
-        runtime_libraries.rebuild = original_rebuild
+    source_cache = pad / "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
+    with CacheIndex(source_cache) as source, CacheIndex(src.shared_cache) as target:
+        for path, skip in LIBRARIES:
+            missing = [l["path"] for l in source.images[path].loads if l["path"] not in target.images]
+            if missing:
+                raise ValueError(f"{path}: 16 cache 缺依赖 {missing}")
+            extracted = derive.extract(source_cache, tool, path, work / "extracted")
+            # 15 → 16 跨版本：非导出指针按最近导出符号绑定（C++ typeinfo 虚表 +0x10 等）
+            entry = derive.build_one(path, extracted, work / "libraries", work, source, target, derive.Resolver(source),
+                                     nearest_export=True, skip_sections=skip)
+            binary = _local(src, path)
+            shutil.copy2(work / "libraries" / path.lstrip("/"), binary)
+            binary.chmod(0o755)
+            _fix(path, binary)
+            results[path] = dict(cdhash=_sign(binary), bindings=entry.get("binding_records"),
+                                 branches=entry.get("branches"), unresolved=entry["runtime"]["unresolved"])
     (src.out / "camera.cdhashes").write_text("".join(r["cdhash"] + "\n" for r in results.values()))
     return results
 
@@ -234,7 +226,7 @@ class Camera(Patch):
     note = "15 H6ISP/HDR/SIS 插件 + N56 能力表"
     # 能力表目录按机型不同（N56/N61），改了路径配置断点就失效，补丁自动重做。
     checkpoint_version = hashlib.sha256(
-        repr(sorted(CONFIG_BY_MODEL.items()) +
+        repr(["nearest-export", LIBRARIES] + sorted(CONFIG_BY_MODEL.items()) +
              sorted(NATIVE_BY_MODEL.items())).encode()).hexdigest()[:16]
 
     def apply(self, ctx, art=None):
