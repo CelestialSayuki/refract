@@ -8,10 +8,17 @@ pam_aks 起 LocalAuthentication 的 lastatus 查钥匙包状态：锁着就退�
 
 代价（设计如此）：锁屏后用户包仍是解开的，设备包口令又明文存在 /private/var/db/refract-kbtoken，
 checkm8 设备的启动链也无法保护，拿到设备的人能读出 Data——这台机器的 macOS 不提供数据静态保护。
+
+手指抬得快：指纹匹配后 45–80 毫秒（忙时 1 秒）PAM 才核对授权，那时手指已离开传感器就被 iOS 的 sepOS 拒绝。
+给 loginwindow 插一条弱依赖 unlockfix.dylib（tools/touchid_enroll/unlockfix.m，由 touchid_enroll 构建安装），
+收到匹配事件就先做同样的核对。
 """
 import struct
 
+from patches.system.macos12.impl.rootfs import ios_binary
+
 BASE = 0x100000000
+UNLOCKFIX_PATH = "/usr/libexec/unlockfix.dylib"
 SITES = (
     (0x100064CA4, 0x940168CF, 0x52800000),   # bl _MKBLockDeviceNow → mov w0, #0
     (0x100064D50, 0x940168A0, 0x52800000),   # bl _MKBLockDevice → mov w0, #0
@@ -24,6 +31,7 @@ def loginwindow(data):
         if struct.unpack_from("<I", data, at)[0] != old:
             raise ValueError("loginwindow 不是 21G115 版本")
         struct.pack_into("<I", data, at, new)
+    ios_binary.insert_weak_dylib(data, UNLOCKFIX_PATH, "loginwindow")
 
 
 FIXUPS = {"System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow": loginwindow}
