@@ -108,7 +108,7 @@ def _retire(base, src, label):
     _move_items(src, dst)
     for system_id in systems:
         work = workdir_of(system_id)
-        for name in (".checkpoints", "boot.json"):
+        for name in (".checkpoints", "boot.json", "layout.json"):  # layout.json 里有旧卷的 UUID
             if os.path.lexists(os.path.join(work, name)):
                 os.makedirs(os.path.join(dst, "workdirs", system_id), exist_ok=True)
                 shutil.move(os.path.join(work, name), os.path.join(dst, "workdirs", system_id, name))

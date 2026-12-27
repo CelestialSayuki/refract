@@ -14,7 +14,7 @@ KEYS = ("CFBundleExecutable", "CFBundleIdentifier", "CFBundleName", "XPCService"
 
 
 def edit(ctx, cache):
-    native, daemons = Path(ctx.mount_rootfs("j72")), cache["LaunchDaemons"]
+    native, daemons = Path(ctx.mount_rootfs(ctx.native)), cache["LaunchDaemons"]
     if "wifi" in ctx.t["features"]:
         del daemons[mrm.STOCK_WIFI_LOADER]
         daemons["/" + mrm.WIFI_LOADER_PLIST] = plistlib.loads((native / mrm.WIFI_LOADER_PLIST).read_bytes())

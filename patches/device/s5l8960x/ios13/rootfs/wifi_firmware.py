@@ -15,8 +15,8 @@ class WifiFirmware(SourceOverlay):
     note = "本机 4324b5 Wi-Fi 固件目录与 12.5.8 的 wifiFirmwareLoaderLegacy"
     items = (
         SourceItem(source="device_s1:" + DIRECTORY, dest=DIRECTORY, op="copy", depends_on_signing=True),
-        SourceItem(source="ipsw:j72:" + WIFI_LOADER, dest=WIFI_LOADER, op="copy",
+        SourceItem(source="ipsw:native:" + WIFI_LOADER, dest=WIFI_LOADER, op="copy",
                    depends_on_signing=True, mode=0o755, uid=0, gid=0),
-        SourceItem(source="ipsw:j72:" + WIFI_LOADER_PLIST, dest=WIFI_LOADER_PLIST, op="copy",
+        SourceItem(source="ipsw:native:" + WIFI_LOADER_PLIST, dest=WIFI_LOADER_PLIST, op="copy",
                    depends_on_signing=True, mode=0o644, uid=0, gid=0),
     )

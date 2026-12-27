@@ -272,6 +272,9 @@ def make_flow(args):
         ctx.donor_dir, ctx.donor_auto = system_binding(sid, record, state, args.stage)
         ctx.keep_data = bool(getattr(args, "keep_data", False))
         ctx.llb_mode = getattr(args, "llb", None)
+        if ctx.llb_mode == "dfu":           # 装之前就拦下，别等装完才报错
+            from core import llb
+            llb.check_dfu_allowed(ctx.t["device"])
         ctx.t["features"] = list(config["features"])
         overrides = target.apply_settings(ctx.t, config.get("settings"))
         if overrides:

@@ -95,7 +95,7 @@ class DeviceTree(Patch):
     disk = "disk0s1s"                  # 16 起卷名是 disk1sN
 
     def apply(self, ctx, art=None):
-        binary = build(self.version, ctx.donor("j72_dt"), ctx.donor("j97_dt"), ctx.wk("DeviceTree.jsonc"), ctx.wk("DeviceTree.raw"),
+        binary = build(self.version, ctx.donor("native_dt"), ctx.donor("j97_dt"), ctx.wk("DeviceTree.jsonc"), ctx.wk("DeviceTree.raw"),
                      ctx.tool("devicetree-repack"), ctx.t["device"]["memory"], bool(ctx.t["slices"].get("baseband")))
         # J97 的卷表不带卷号，内核按 vol.fs_spec 挂 System / Data（原机系统和新装的角色相同，按角色找会挂错卷）
         jsonc, mounts = Path(ctx.wk("DeviceTree.jsonc")), ctx.t["mounts"]

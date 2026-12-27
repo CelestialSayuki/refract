@@ -28,13 +28,13 @@ class RootfsJ72ModelFiles(SourceOverlay):
                              op="copy-if-missing", depends_on_signing=False)
                   for path in PATHS) + (
         # 一代 M7 的 Oscar 固件：13 只带 oscar2 的，缺了方向传感器全部 device offline。原版系统文件，直接取自 IPSW
-        SourceItem(source="ipsw:j72:" + OSCAR, dest=OSCAR, op="copy-if-missing", depends_on_signing=False,
+        SourceItem(source="ipsw:native:" + OSCAR, dest=OSCAR, op="copy-if-missing", depends_on_signing=False,
                    mode=0o644, uid=0, gid=0),
         SourceItem(source="device_s1:" + IMAGES,
                    dest=IMAGES,
                    op="copy", depends_on_signing=False),
         *(SourceItem(source=f"derive:{name}", dest=f"{IMAGES}/{name}", op="copy", depends_on_signing=False, mode=0o644, uid=0, gid=0)
-          for name in (regulatory_image.NAME, regulatory_image.DARK)),
+          for name in regulatory_image.names("J72")),
         SourceItem(source="device_s1:System/Library/Watchdog/ThermalMonitor.bundle/J72AP.bundle/Info.plist",
                    dest="System/Library/ThermalMonitor/J72AP-Info.plist",
                    op="copy-if-missing", depends_on_signing=False,
@@ -43,5 +43,5 @@ class RootfsJ72ModelFiles(SourceOverlay):
 
     def derive(self, ctx, name, item):
         out = Path(ctx.wk("regulatory"))
-        regulatory_image.build(Path(ctx.mount_rootfs("j72")) / IMAGES, out, int(ctx.t["build"][:2]) - 4)
+        regulatory_image.build(Path(ctx.mount_rootfs(ctx.native)) / IMAGES, out, int(ctx.t["build"][:2]) - 4)
         return str(out / name)

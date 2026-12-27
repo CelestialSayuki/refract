@@ -18,7 +18,7 @@ def parse_source(value):
     kind = parts[0]
     if kind == "device_s1" and len(parts) == 2:
         return kind, None, parts[1]
-    if kind == "ipsw" and len(parts) == 3 and parts[1] in ("n66", "j96", "j72"):
+    if kind == "ipsw" and len(parts) == 3 and parts[1] in ("n66", "j96", "native"):
         return kind, parts[1], parts[2]
     if kind == "derive" and len(parts) == 2:
         return kind, parts[1], None
@@ -103,7 +103,7 @@ class SourceOverlay(Patch):
                     ctx.verify_device_system(ssh)
                     source = os.path.join(ctx.donor_dir, path)
                 elif kind == "ipsw":
-                    source = os.path.join(ctx.mount_rootfs(profile), path)
+                    source = os.path.join(ctx.mount_rootfs(ctx.native if profile == "native" else profile), path)
                 elif kind == "derive":
                     source = self.derive(ctx, profile, item)
                 elif kind == "patch":

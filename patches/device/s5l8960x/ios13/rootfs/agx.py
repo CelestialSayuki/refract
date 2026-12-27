@@ -155,7 +155,7 @@ def build(ctx, release=IOS13):
     from patches.lib.userland.dsc_derive import derive
     from patches.lib.userland.dsc_derive.cache import CacheIndex
 
-    native = Path(ctx.mount_rootfs("j72"))
+    native = Path(ctx.mount_rootfs(ctx.native))
     system = release.system(ctx) if release.system else Path(ctx.mount_rootfs("j96"))
     work, out = Path(ctx.wk("agx")), Path(ctx.wk("agx")) / "root"
     stamp = _stamp(native / CACHE, system / CACHE, release)

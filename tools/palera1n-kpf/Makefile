@@ -14,15 +14,15 @@ HEADERS = $(shell find vendor host -name '*.h')
 all: palera1n-kpf.macos
 
 .build/prepared: scripts/prepare.py upstream-manifest.json $(shell find vendor -type f)
-	$(PYTHON) scripts/prepare.py
+	"$(PYTHON)" scripts/prepare.py
 	touch $@
 .build/kpf-main.c .build/xnu.c: .build/prepared
 
 .build/shellcode.host.S: $(KPF)/shellcode.S scripts/gen_blob.py .build/prepared
-	$(PYTHON) scripts/gen_blob.py $< $@ .build $(INC)
+	"$(PYTHON)" scripts/gen_blob.py $< $@ .build $(INC)
 
 .build/xnu.host.S: $(V)/src/drivers/xnu/xnu.S scripts/gen_blob.py .build/prepared
-	$(PYTHON) scripts/gen_blob.py $< $@ .build $(INC)
+	"$(PYTHON)" scripts/gen_blob.py $< $@ .build $(INC)
 
 palera1n-kpf.macos: Makefile $(SOURCES) $(HEADERS) .build/prepared
 	$(CC) $(FLAGS) $(INC) $(SOURCES) -o $@

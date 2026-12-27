@@ -33,9 +33,10 @@ def _cache_edits(ctx, cache):
     from patches.device.s5l8960x.ios14.impl.rootfs.baseband import cache_edits
     from patches.device.s5l8960x.ios15.impl.rootfs import baseband, camera
     from patches.device.s5l8960x.ios15.rootfs import motion
+    from patches.shared.impl.model import device_model
     from patches.shared.impl.rootfs import j72_regulatory_image
     enabled = "baseband" in ctx.t.get("features", ())
-    return [NO_COMPRESSION, MPS_ACCEPTS_A7, SWITCHER_WITH_TRANSITIONS, *camera.cache_edits(cache), *motion.CACHE_EDITS, *j72_regulatory_image.cache_edits(15), *(cache_edits(cache, baseband.IOS15) if enabled else ())]
+    return [NO_COMPRESSION, MPS_ACCEPTS_A7, SWITCHER_WITH_TRANSITIONS, *camera.cache_edits(cache, device_model(ctx)), *motion.cache_edits(ctx), *j72_regulatory_image.cache_edits(15), *(cache_edits(cache, baseband.IOS15) if enabled else ())]
 
 
 IOS15 = agx.Release(DRIVER_EDITS, 0x1dcdb0, _cache_edits, compiler_path=False, flags=("-DIOS14",), adapt=ios14._adapt,

@@ -10,8 +10,12 @@ import struct
 
 MARGIN, TOP = 300, 32                                           # 点；上下边距原来是默认的 16
 WIDTHS = {13: 590, 14: 2016, 15: 2016}                          # 像素；其余 895
-NAME, DARK = "RegulatoryInfo-J72AP_2only_@2x~ipad.png", "RegulatoryInfo-J72AP_dark_2only_@2x~ipad.png"
 COLORS = ((0, 102, 179), (236, 28, 35), (245, 34, 52))         # 图里用到的纯色
+
+
+def names(model):
+    """（浅色, 深色）两张图的文件名。"""
+    return f"RegulatoryInfo-{model}AP_2only_@2x~ipad.png", f"RegulatoryInfo-{model}AP_dark_2only_@2x~ipad.png"
 
 
 def _dark(image):
@@ -31,18 +35,19 @@ def _dark(image):
     return Image.fromarray(np.dstack([out, pixels[..., 3]]).round().clip(0, 255).astype("uint8"), "RGBA")
 
 
-def build(source, directory, version):
+def build(source, directory, version, model="J72"):
     """source = 12.5.8 的 RegulatoryImages 目录；把两张图写进 directory，返回路径。"""
     from PIL import Image
-    image = Image.open(Path(source) / NAME).convert("RGBA")
+    name, dark = names(model)
+    image = Image.open(Path(source) / name).convert("RGBA")
     canvas = Image.new("RGBA", (WIDTHS.get(version, 895), image.height), (0, 0, 0, 0))
     canvas.paste(image, ((canvas.width - image.width) // 2, 0))
     image = canvas
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    for name, picture in ((NAME, image), (DARK, _dark(image))):
-        picture.save(directory / name, optimize=True)
-    return [directory / NAME, directory / DARK]
+    for file, picture in ((name, image), (dark, _dark(image))):
+        picture.save(directory / file, optimize=True)
+    return [directory / name, directory / dark]
 
 
 # LegalAndRegulatorySettingsPrivate 里 padding(.vertical)：(bl Edge.Set.vertical.getter, 它的目标, movi v0, 0, 写“没给边距”标志的 sturb 和它的寄存器, 头部空位)

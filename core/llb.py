@@ -48,6 +48,13 @@ def _write_atomic(path, data):
     os.replace(tmp, path)
 
 
+def check_dfu_allowed(device):
+    """机型定义里写了 llb_dfu_blocked（原因）就不许把开机改成默认进 DFU。写回原版不受影响。"""
+    reason = device.get("llb_dfu_blocked")
+    if reason:
+        log.die(f"{device['name']} 不能设成开机默认进 DFU：{reason}")
+
+
 class Llb:
     def __init__(self, ctx, rd):
         self.ctx, self.rd = ctx, rd
@@ -155,6 +162,7 @@ class Llb:
 
     def dfu(self):
         """LLB 位置写入固件区里的 logo，此后开机默认进 DFU。"""
+        check_dfu_allowed(self.ctx.t["device"])
         kind, img4 = self.current()
         if kind == "logo":
             log.log("LLB 位置已经是 logo，无需再写")

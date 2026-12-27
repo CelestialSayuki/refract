@@ -16,6 +16,8 @@ DEVICE = {
     "kernel_chip": "s5l8960x",      # 内核版本串里的芯片名：原机 12.5.8 官方写 S5L8960X（13 的内核底子是 A8 的 T7000）
     "model": "j72ap",
     "product": "iPad4,2",
+    "product_id": "c2558dbe6773c46dc78f8f7e424baf1a6699b6cf",      # 设备树 /product 的 product-id
+    "cl_platform": 0x26,            # CoreLocation 的硬件枚举
     "pmu": "d2089",
     "touch": "multi-touch,j72",
     "codec": "cs42l81",

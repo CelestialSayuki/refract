@@ -45,7 +45,7 @@ def deployed(ctx):
         paths += [build_bluetoothd(ctx), os.path.join(ctx.donor_dir, "usr/sbin/BlueTool")]
     if "wifi" in ctx.t.get("features", ()):
         from patches.device.s5l8960x.ios13.impl.rootfs.mrm import WIFI_LOADER
-        paths.append(os.path.join(ctx.mount_rootfs("j72"), WIFI_LOADER))
+        paths.append(os.path.join(ctx.mount_rootfs(ctx.native), WIFI_LOADER))
     if "checkra1n" in ctx.t.get("features", ()):
         from patches.system.ios13.impl.rootfs.checkra1n import prepare
         paths += prepare(ctx)["machos"]

@@ -39,7 +39,7 @@ class DtBase(Patch):
         # 卷表搬运与 role 改写沿用 A8 的实现（System=1、Data=64，Baseband-Data 看设备有没有这个卷）
         from patches.shared.impl.dt.boot_volumes import bind_tree
         from patches.shared.impl.dt.dt_patch import port_filesystems
-        tree = load_jsonc(ctx.donor("j72_dt"))
+        tree = load_jsonc(ctx.donor("native_dt"))
         root = tree["device-tree"]
         chosen = find_node_by_path(root, ["chosen"])
         for name, value, length, disp in CHOSEN:
