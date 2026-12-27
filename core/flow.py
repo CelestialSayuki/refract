@@ -128,13 +128,13 @@ class Flow:
         if not getattr(self.ctx, "donor_auto", False) or self.ctx.donor_dir:
             return
         from . import slots_device
-        from .slots_cli import SOURCE_BUILDS, _donor_dir, _state, donor_ready
+        from .slots_cli import SOURCE_BUILD, _donor_dir, _state, donor_ready
         state = _state()
         dest = _donor_dir(state)
         from . import donors
         log.log("这一代还没有原机快照：先从 s1 的原机系统抓取…")
         try:
-            slots_device.snapshot_device(self.ctx, self.rd, dest, state["device_id"], SOURCE_BUILDS)
+            slots_device.snapshot_device(self.ctx, self.rd, dest, state["device_id"], SOURCE_BUILD)
         except donors.DonorError as exc:
             log.die(f"自动抓原机快照失败（s1 上可能已不是原机系统）：{exc}")
         if not donor_ready(_state()):
@@ -149,14 +149,14 @@ class Flow:
         if not donor or getattr(self.ctx, "_donor_checked", False):
             return
         from . import donors, slots
-        from .slots_cli import SOURCE_BUILDS, _state
+        from .slots_cli import SOURCE_BUILD, _state
         if slots.content_of(_state(), slots.ORIGINAL_SLICES[0]) != slots.purpose(slots.NATIVE, "Sys"):
             # s1 上已不是原机系统（覆盖 s1s2 安装后是这个系统自己）：没有可比对的，沿用快照
             self.ctx._donor_checked = True
             return
         try:
             donors.refresh_if_stale(self.rd, self.ctx.t["mounts"]["native"], donor,
-                                    os.path.basename(donor), SOURCE_BUILDS)
+                                    os.path.basename(donor), SOURCE_BUILD)
         except donors.DonorError as exc:
             log.die(f"原机快照更新失败：{exc}")
         self.ctx._donor_checked = True

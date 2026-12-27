@@ -99,7 +99,7 @@ class DonorSnapshotTests(unittest.TestCase):
         with mock.patch("core.donors.tempfile.mkdtemp", side_effect=spy_mkdtemp), \
              mock.patch("core.donors.subprocess.Popen", side_effect=RuntimeError("stop-early")):
             with self.assertRaises(RuntimeError):
-                donors.snapshot_device(DummySession(), 1, self.dest, "ECID-TEST", ("16H88",),
+                donors.snapshot_device(DummySession(), 1, self.dest, "ECID-TEST", "16H88",
                                        entries=("System/Library/CoreServices/SystemVersion.plist",))
         self.assertEqual(captured["dir"], os.path.dirname(os.path.abspath(self.dest)))
 
@@ -149,7 +149,7 @@ class RefreshFromPrebootTests(unittest.TestCase):
     def test_same_preboot_sep_is_not_stale(self):
         session, calls = self.session(b"sep-v1", self.version)
         with mock.patch.object(donors, "snapshot_device") as snap:
-            self.assertFalse(donors.refresh_if_stale(session, 1, self.dest, "ECID", ("19H422", "19H384")))
+            self.assertFalse(donors.refresh_if_stale(session, 1, self.dest, "ECID", "19H384"))
         snap.assert_not_called()
         self.assertTrue(any("mount_apfs -o ro /dev/disk0s1s4 /mnt8" in c for c in calls))
 
@@ -157,13 +157,13 @@ class RefreshFromPrebootTests(unittest.TestCase):
         session, _ = self.session(b"sep-v2", self.version)
         with mock.patch.object(donors, "snapshot_device") as snap, mock.patch.object(donors.log, "warn"), \
                 mock.patch.object(donors.log, "log"):
-            self.assertTrue(donors.refresh_if_stale(session, 1, self.dest, "ECID", ("19H422", "19H384")))
+            self.assertTrue(donors.refresh_if_stale(session, 1, self.dest, "ECID", "19H384"))
         snap.assert_called_once()
 
     def test_s1_no_longer_native_skips_preboot(self):
         session, calls = self.session(b"sep-v2", b"")       # s1 上读不到原机 SystemVersion
         with mock.patch.object(donors, "snapshot_device") as snap:
-            self.assertFalse(donors.refresh_if_stale(session, 1, self.dest, "ECID", ("19H422", "19H384")))
+            self.assertFalse(donors.refresh_if_stale(session, 1, self.dest, "ECID", "19H384"))
         snap.assert_not_called()
         self.assertFalse(any("/mnt8" in c for c in calls))
 

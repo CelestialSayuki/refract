@@ -43,7 +43,7 @@ Refract 把为新机型发布的系统移植到老设备上：iPhone 上的新�
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md) |
 | iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) |
 | iPad Air（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8 | [docs/j72](docs/j72/README.md) |
-| iPhone 6s（`n71m`） | A9 | iOS 15.8.8、15.8.2 | macOS 12.6 | [docs/n71m](docs/n71m/macos12.md) |
+| iPhone 6s（`n71m`） | A9 | iOS 15.8.8 | macOS 12.6 | [docs/n71m](docs/n71m/macos12.md) |
 
 目前标为已验证的只有 J72 的 iPadOS 13.7、14.8、15.8.8。其他目标都是实验性的：除 `list` 外各阶段要加 `--allow-experimental`，可用与不可用的功能见各自文档。
 

@@ -1,6 +1,6 @@
 # iPhone 6s（N71m）
 
-设备 `n71m`：N71mAP / iPhone8,1，A9（S8003）。原机系统 iOS 15.8.8 或 15.8.2，macOS 12.6 装在原机分区（s1–s7）之外的独立 APFS 卷上，原机 iOS 保留可启动。
+设备 `n71m`：N71mAP / iPhone8,1，A9（S8003）。原机系统 iOS 15.8.8（19H422），macOS 12.6 装在原机分区（s1–s7）之外的独立 APFS 卷上，原机 iOS 保留可启动。
 
 默认从 iOS 15.8.8（19H422）内核重建 KC，同时生成 iBSS、iBEC、DeviceTree、TrustCache 启动镜像。设备专属补丁位于 `patches/device/n71m/macos12/`。
 

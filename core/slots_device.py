@@ -195,9 +195,9 @@ def write_data_marker(ssh, system_id):
     ssh.sh(f"rm -f /mnt7{DATA_MARKER}; echo {system_id} > /mnt7{DATA_MARKER} && sync")          # 有锁屏密码时旧文件改不了，只能删了重建
 
 
-def snapshot_device(ctx, rd, dest, device_id, expected_builds):
+def snapshot_device(ctx, rd, dest, device_id, expected_build):
     from . import donors
-    return donors.snapshot_device(rd, ctx.t["mounts"]["native"], dest, device_id, expected_builds)
+    return donors.snapshot_device(rd, ctx.t["mounts"]["native"], dest, device_id, expected_build)
 
 
 __all__ = ["slot_volume_name", "volume_name", "validate_slot_volume_names", "rename_volumes",

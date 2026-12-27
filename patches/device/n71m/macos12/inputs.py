@@ -7,7 +7,6 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from core.target import native_builds
 from devices.n71m import DEVICE
 from ports.n71m import MACOS12
 from systems.macos12 import SYSTEM
@@ -18,15 +17,14 @@ MAC = MACOS12["source_profiles"]["mac"]
 
 def check_phone(info):
     expected = {"ProductType": DEVICE["product"], "HardwareModel": DEVICE["model"],
-                "ChipID": DEVICE["chip_id"], "BoardId": DEVICE["board_id"]}
+                "ChipID": DEVICE["chip_id"], "BoardId": DEVICE["board_id"],
+                "ProductVersion": IOS["os_version"], "BuildVersion": IOS["build"]}
     for key, value in expected.items():
         actual = info.get(key)
         if key == "HardwareModel":
             actual = str(actual).lower()
         if actual != value:
             raise ValueError(f"{key} 不匹配，预期 {value}，读到 {actual}")
-    if info.get("BuildVersion") not in native_builds(IOS):
-        raise ValueError(f"BuildVersion 不匹配，预期 {' 或 '.join(native_builds(IOS))}，读到 {info.get('BuildVersion')}")
 
 
 def matches_phone(identity):

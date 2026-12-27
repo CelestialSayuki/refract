@@ -163,7 +163,7 @@ def _read_preboot(session, preboot, rel):
         session.sh("/sbin/umount /mnt8", check=False)
 
 
-def snapshot_device(session, system_slice, dest, device_id, expected_builds, entries=None):
+def snapshot_device(session, system_slice, dest, device_id, expected_build, entries=None):
     """从设备 SystemA（s1，只读挂载在 /mnt1）通过 ssh 流式拷出白名单，生成快照。
 
     真机路径，需要 ramdisk 会话。快照生成后校验 SystemVersion 的 build。
@@ -203,8 +203,8 @@ def snapshot_device(session, system_slice, dest, device_id, expected_builds, ent
         version_path = os.path.join(staging, "System/Library/CoreServices/SystemVersion.plist")
         with open(version_path, "rb") as stream:
             build = plistlib.load(stream).get("ProductBuildVersion", "")
-        if build not in expected_builds:
-            raise DonorError(f"设备 SystemA 为 build {build}，期望 {' 或 '.join(expected_builds)}，不生成快照")
+        if build != expected_build:
+            raise DonorError(f"设备 SystemA 为 build {build}，期望 {expected_build}，不生成快照")
         return finalize(staging, dest, device_id, build, entries)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
@@ -274,19 +274,19 @@ def _native_build(session):
         return None
 
 
-def refresh_if_stale(session, system_slice, dest, device_id, expected_builds):
+def refresh_if_stale(session, system_slice, dest, device_id, expected_build):
     """设备上的原机系统还在时，比对个性化文件；与快照不一致说明快照来自上一次刷机，重新生成。
     原机系统已被覆盖（读不到 SEP 固件）时沿用现有快照。返回 True 表示快照已更新。
 
     SEP 固件和 snapshot_device 取法一致：iOS 12 机型在 s1 的 System 卷上；原机是 iOS 15 的机型（j81）
     不在 System 卷，在 Preboot 的 <boot-manifest-hash>/ 下，s1 上是原机系统（SystemVersion 的 build
-    在 expected_builds 里）时从 Preboot 读。调用方（Flow._refresh_donor）只在记录说 s1 仍是原机系统时才调用。"""
+    等于 expected_build）时从 Preboot 读。调用方（Flow._refresh_donor）只在记录说 s1 仍是原机系统时才调用。"""
     session.mount(system_slice, "/mnt1", ro=True)
     try:
         stale = []
         for rel in personalized():
             data = session.sh(f'cat "/mnt1/{rel}" 2>/dev/null', check=False)
-            if not data and rel == SEP_FIRMWARE and _preboot_slice() and _native_build(session) in expected_builds:
+            if not data and rel == SEP_FIRMWARE and _preboot_slice() and _native_build(session) == expected_build:
                 data = _read_preboot(session, _preboot_slice(), rel)
             if not data:
                 if rel == SEP_FIRMWARE:
@@ -307,7 +307,7 @@ def refresh_if_stale(session, system_slice, dest, device_id, expected_builds):
     aside = dest + ".stale-" + time.strftime("%Y%m%d-%H%M%S")
     os.replace(dest, aside)
     try:
-        snapshot_device(session, system_slice, dest, device_id, expected_builds)
+        snapshot_device(session, system_slice, dest, device_id, expected_build)
     except BaseException:
         if not os.path.exists(dest):
             os.replace(aside, dest)

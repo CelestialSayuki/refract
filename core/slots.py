@@ -153,7 +153,7 @@ def default_slices(state, version):
 VERSION_TARGETS = target.versions()
 
 # 系统 build 到版本号的对应（用于按 SystemVersion 识别 System 卷）
-VERSION_BY_BUILD = {**dict.fromkeys(target.native_builds(_DEVICE["native"]), NATIVE),
+VERSION_BY_BUILD = {_DEVICE["native"]["build"]: NATIVE,
                     **{target.system(t.rpartition("-")[2])["build"]: v for v, t in VERSION_TARGETS.items()}}
 
 # 安装时写入 Data 卷的标记文件（内容为系统编号），用于识别 Data 卷属于哪个系统

@@ -244,11 +244,6 @@ def generation_dir(device_name=None):
     return path
 
 
-def native_builds(native):
-    """设备上的原机系统可以是哪些 build：第一个是 IPSW 的，其余是同样能用的小版本。"""
-    return (native["build"], *native.get("accept_builds", ()))
-
-
 def split(name):
     device_name, _, system_name = name.rpartition("-")
     return device_name, system_name

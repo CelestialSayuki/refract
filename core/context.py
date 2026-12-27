@@ -272,9 +272,9 @@ class Context:
             except Exception as exc:
                 log.die(f"无法读取 SystemA 版本: {exc}")
         actual = version.get("ProductBuildVersion")
-        expected = target.native_builds(self.t["native"])
-        if actual not in expected:
-            log.die(f"SystemA build 为 {actual}，原机系统应为 {' 或 '.join(expected)}")
+        expected = self.t["native"]["build"]
+        if actual != expected:
+            log.die(f"SystemA build 为 {actual}，原机系统应为 {expected}")
         self._device_system_verified = True
 
     def mount_userland(self):

@@ -1,6 +1,6 @@
 """iPhone 6s（N71mAP，S8003，A9）机型本身，与装哪个系统无关。
 
-硬件标识取自 19H422 的 DeviceTree.n71map；内核和启动链取自 iOS 15.8.8（19H422），原机系统是 15.8.2 或 15.8.8 都行。
+硬件标识取自 19H422 的 DeviceTree.n71map；原机系统为 iOS 15.8.8（19H422）。
 slices 是原机 APFS 卷序，已按 2026-12-19 ramdisk 识别修正：1 System、2 Data、3 xART、4 Baseband Data、5 Hardware、6 Preboot、7 Update。
 """
 
@@ -31,7 +31,6 @@ DEVICE = {
         "os_version": "15.8.8",
         "profile": "n71m",
         "build": "19H422",
-        "accept_builds": ("19H384",),  # 设备上装的也可以是 15.8.2
         "ipsw": "iPhone_4.7_15.8.8_19H422_Restore.ipsw",
         "rootfs_entry": "098-68805-067.dmg",
         "dt_entry": "Firmware/all_flash/DeviceTree.n71map.im4p",

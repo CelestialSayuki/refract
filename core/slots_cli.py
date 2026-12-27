@@ -42,7 +42,7 @@ def donor_root():
 DEVICE_WORK = os.path.join(REPO, "build", "slots")
 TARGET = next(iter(slots.VERSION_TARGETS.values()))   # 设备操作（识别、删除、快照…）用的目标；slots --target 可改
 ALLOW_EXPERIMENTAL = False   # slots --allow-experimental：install / rebuild / boot 调 refract.py 各阶段时透传
-SOURCE_BUILDS = target.native_builds(target.device(target.current())["native"])   # 原机 SystemA 可以是的 build
+SOURCE_BUILD = target.device(target.current())["native"]["build"]   # 原机 SystemA 的 build
 
 
 def workdir_of(system_id):
@@ -434,7 +434,7 @@ def cmd_snapshot(args):
     try:
         device_id = _state()["device_id"]
         dest = os.path.join(donor_root(), device_id)
-        manifest = slots_device.snapshot_device(ctx, flow.rd, dest, device_id, SOURCE_BUILDS)
+        manifest = slots_device.snapshot_device(ctx, flow.rd, dest, device_id, SOURCE_BUILD)
         print(f"快照完成：{len(manifest['files'])} 个文件 → {dest}")
     finally:
         flow.close()

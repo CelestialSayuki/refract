@@ -30,7 +30,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import decmpfs, log, rootread
-from .target import native_builds
 from .tarutil import normalize_args, owner_args
 from .tools import run, wait_mode
 from .usbmux import LegacyUsbMuxd
@@ -691,7 +690,7 @@ class Ramdisk:
         preboot = self.ctx.t.get("slices", {}).get("preboot")
         if not preboot:
             return False
-        if donors._native_build(self) not in native_builds(self.ctx.t["native"]):
+        if donors._native_build(self) != self.ctx.t["native"]["build"]:
             return False
         # 之前的运行被强杀时挂载点可能还挂着（同 donors._read_preboot）
         self.sh(f"/sbin/umount {PREBOOT_MOUNT} 2>/dev/null", check=False)
