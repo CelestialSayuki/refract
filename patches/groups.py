@@ -33,7 +33,7 @@ IOS = {
     "rootfs.motion": ("运动数据", "motion oscar motion_platform motion_replies"),
     "rootfs.camera": ("相机", "camera camera_config"),
     "rootfs.video": ("视频编解码", "media venc"),
-    "rootfs.icloud": ("iCloud 登录和备份", "cdp_strings backupd_empty_snapshot"),
+    "rootfs.icloud": ("iCloud 备份", "backupd_empty_snapshot"),
     "rootfs.jailbreak": ("越狱环境", "checkra1n_bootstrap paleinfo paleinfo_runtime rootless_bootstrap rootful_bootstrap "
                                 "tweaks tweaks_rootful"),
 }

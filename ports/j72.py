@@ -9,7 +9,7 @@ PORTS = {
     # iOS 13 内核本体仍带 S5L8960X/Cyclone，只缺 A7 的 22 个 kext：KC 底子用 J96 13.7（A8，1MB L2、双核，与 A7 同），
     # A7 kext 从 12.5.8 内核移植进来（patches/device/s5l8960x/）。现在只有 base，其余功能随 kext 移植逐项加入。
     "ios13": {
-        "patch_groups": ["shared", "system/ios13", "device/s5l8960x", "device/j72", "device/s5l8960x/ios13"],
+        "patch_groups": ["shared", "system/ios13", "device/s5l8960x", "device/s5l8960x/ios13"],
         "userland": "j96",
         "ramdisk_port": 2222,
         "trustcache_builder": "patches.device.s5l8960x.ios13.impl.rootfs.trustcache",
@@ -36,7 +36,7 @@ PORTS = {
     # 14.8：同一套 J96 底子，A7 驱动从 12.5.8 直接搬。已上机
     "ios14": {
         "default_placement": "new",
-        "patch_groups": ["shared", "system/ios14", "device/j72", "device/s5l8960x/ios14"],
+        "patch_groups": ["shared", "system/ios14", "device/s5l8960x/ios14"],
         "userland": "j96",
         "ramdisk_port": 2222,
         "trustcache_builder": "patches.device.s5l8960x.ios14.impl.rootfs.trustcache",
@@ -61,7 +61,7 @@ PORTS = {
     # 15.8.8：路线同 14，越狱同 N56 的 15。已上机
     "ios15": {
         "default_placement": "new",
-        "patch_groups": ["shared", "system/ios15", "device/j72", "device/s5l8960x/ios15"],
+        "patch_groups": ["shared", "system/ios15", "device/s5l8960x/ios15"],
         "userland": "j96",
         "hooks": "patches.device.s5l8960x.ios15.hooks",
         "ramdisk_port": 2222,
