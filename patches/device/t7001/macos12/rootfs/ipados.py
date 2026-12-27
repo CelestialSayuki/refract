@@ -823,13 +823,9 @@ def _gl_renderer_binary(ctx):
     return userland.out_dir(ctx) / GL_RENDERER / "Contents/MacOS/AppleMetalOpenGLRenderer"
 
 
-# GL 渲染器按 GPU 型号写死了能力表，A8X 落在 Apple5（A12）那一张上。两处要改，各自必须恰好出现一次，否则停下：
-#   1. 几何着色器、变换反馈在 A8X 上退回 CPU 处理顶点，顶点已是窗口坐标，要关掉 GPU 的视口变换；渲染器只在能力位 5 为 1 时才关，
-#      Apple 的几张表都是 0，画面全跑到屏幕外。让 setRenderViewports 总是设这个开关（tbnz w8, #5 → b）。不能直接改能力位：
-#      glBlitFramebuffer 也看它，改了之后多重采样的结果上下颠倒。
-#   2. 点的最大尺寸：表里是 16，M1 的是 64，A8X 支持 64。
+# GL 渲染器按 GPU 型号写死了能力表，A8X 落在 Apple5（A12）那一张上。点的最大尺寸表里是 16，M1 的是 64，A8X 支持 64。
+# 每处改动必须恰好出现一次，否则停下。
 GL_RENDERER_EDITS = (
-    ("视口变换开关", bytes.fromhex("0801403988002837fd7b41a9f44fc2a8c0035fd6"), 4, bytes.fromhex("88002837"), bytes.fromhex("04000014")),
     ("点的最大尺寸", bytes.fromhex("df0c001000000000000080410000804100000000"), 8, bytes.fromhex("00008041"), bytes.fromhex("00008042")),
 )
 

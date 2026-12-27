@@ -703,6 +703,38 @@ static void case_state_lines(void)
     glEnd();
 }
 
+/* 虚线：横竖两个方向、倍数、折线上接着数、加平滑 */
+static void case_state_dashes(void)
+{
+    glEnable(GL_LINE_STIPPLE);
+    glLineWidth(9);
+    glLineStipple(3, 0x0F3F);
+    glBegin(GL_LINES);
+    for (int i = 0; i < 4; i++) {
+        glColor3f(1, 0.3f * (float)i, 0.2f);
+        glVertex2f(i & 1 ? 0.95f : -0.95f, -0.9f + 0.2f * (float)i);
+        glVertex2f(i & 1 ? -0.95f : 0.95f, -0.85f + 0.2f * (float)i);
+    }
+    glEnd();
+    glLineStipple(6, 0x7777);
+    glColor3f(0.4f, 1, 0.5f);
+    glBegin(GL_LINE_STRIP);
+    for (int i = 0; i < 6; i++)
+        glVertex2f(-0.9f + 0.35f * (float)i, i & 1 ? 0.9f : 0.1f);
+    glEnd();
+}
+
+static void case_state_polygon_stipple(void)
+{
+    GLubyte pattern[128];
+    for (int i = 0; i < 128; i++)
+        pattern[i] = (GLubyte)(i / 4 & 4 ? 0xF1 : i % 4 == 0 ? 0xFF : 0x18);      /* 左右、上下都不对称 */
+    glPolygonStipple(pattern);
+    glEnable(GL_POLYGON_STIPPLE);
+    glColor3f(0.9f, 0.7f, 0.2f);
+    immediate_quad(-0.9f, -0.9f, 0.9f, 0.9f, 0);
+}
+
 /* ColorSync 实用工具用的状态：多边形线框叠在填充面上，填充面用多边形偏移让开 */
 static void case_state_wireframe(void)
 {
@@ -1179,6 +1211,8 @@ static const struct test {
     {"state_points", case_state_points, 0, 1, "点大小"},
     {"state_points_smooth", case_state_points_smooth, 0, 5, "平滑点"},
     {"state_lines", case_state_lines, 0, 3, "线宽、折线"},
+    {"state_dashes", case_state_dashes, 0, 6, "虚线"},
+    {"state_polygon_stipple", case_state_polygon_stipple, 0, 1, "多边形点画"},
     {"state_wireframe", case_state_wireframe, 0, 5, "多边形线框"},
     {"state_stencil", case_state_stencil, 0, 1, "深度模板缓冲 + 显示列表"},
     {"ubo_vertex", case_ubo_vertex, CORE | SPLIT, 1, "拆分 glsl_ubo：只有顶点的一个 block"},

@@ -163,7 +163,7 @@ static int defines(Class cls, SEL sel)
  * 画完换回来。第一次用到才编。只管 OpenGL 的管线；接管 setRenderPipelineState: 也只在 OpenGL 渲染器加载的进程里（见 bc_decodes）。 */
 enum { POINT_PRIMITIVE = 0, POINT_ORIGIN_BYTE = 1, POINT_ORIGIN_BIT = 4, POINT_ENCODERS = 8 };
 static char point_descriptor_key, point_variant_key;
-typedef struct { id encoder, pipeline; int wanted, negative; } point_state;       /* pointCoordYFlipEnabled；viewport 高度为负 */
+typedef struct { id encoder, pipeline; int wanted, negative; float viewport[4]; } point_state;     /* pointCoordYFlipEnabled；viewport 高度为负 */
 static __thread point_state point_states[POINT_ENCODERS];                         /* GL 的编码器在一个线程上建、用、结束 */
 static __thread unsigned point_next;
 static IMP point_set_orig[2];
@@ -181,7 +181,7 @@ static void point_start(id encoder, int wanted)                /* 新编码器�
     point_state *s = point_of(encoder);
     if (!s)
         s = &point_states[point_next++ % POINT_ENCODERS];
-    *s = (point_state){encoder, 0, wanted, 0};
+    *s = (point_state){.encoder = encoder, .wanted = wanted};
 }
 
 static void point_note(id encoder, id pipeline)
@@ -196,12 +196,11 @@ static void point_set_1(id self, SEL cmd, id pipeline) { point_note(self, pipeli
 
 /* 平滑线的片元着色器要知道视口在哪，才算得出离中线多远（glvm_relay.c 的 add_coverage）。放在片元缓冲 30 号：
  * GL 渲染器自己最多用到 uniform block 那几格，碰不到它。 */
-enum { VIEWPORT_BUFFER = 30, SMOOTH_LINE_BIT = 2 };       /* 后者：片元 pluginData 第 0 字节 */
-static void share_viewport(id encoder, const double *v)
+enum { VIEWPORT_BUFFER = 30, SMOOTH_LINE_BIT = 2, DASHED_LINE_BIT = 4 };       /* 后两个：片元 pluginData 第 0 字节 */
+static void share_viewport(point_state *s)
 {
-    float bytes[4] = {(float)v[0], (float)v[1], (float)v[2], (float)v[3]};
     ((void (*)(id, SEL, const void *, uint64_t, uint64_t))objc_msgSend)
-        (encoder, SELECTOR("setFragmentBytes:length:atIndex:"), bytes, sizeof bytes, VIEWPORT_BUFFER);
+        (s->encoder, SELECTOR("setFragmentBytes:length:atIndex:"), s->viewport, sizeof s->viewport, VIEWPORT_BUFFER);
 }
 
 /* 管线描述符的副本（+1），片元程序换成 pluginData 第 byte 字节翻转 bits 之后的那一份；做不到返回 0 */
@@ -496,7 +495,7 @@ static id render_encoder(id self, SEL cmd, id desc)
     }
     if (encoder && bc_tracking && desc && class_respondsToSelector(object_getClass(desc), sel_registerName("pointCoordYFlipEnabled"))) {
         point_start(encoder, ((BOOL (*)(id, SEL))objc_msgSend)(desc, sel_registerName("pointCoordYFlipEnabled")));
-        share_viewport(encoder, (double[4]){0});              /* 设视口之前也不能空着：着色器读没绑的缓冲，整个命令缓冲作废 */
+        share_viewport(point_of(encoder));                    /* 设视口之前也不能空着：着色器读没绑的缓冲，整个命令缓冲作废 */
     }
     if (encoder && forced) {
         id mask = ((id (*)(id, SEL, uint64_t))objc_msgSend)((id)objc_getClass("NSNumber"),
@@ -604,12 +603,13 @@ static id pipeline_reflection(id self, SEL cmd, id desc, uint64_t options, id *r
     SEL gl = sel_registerName("openGLModeEnabled");
     int opengl = desc && class_respondsToSelector(object_getClass(desc), gl) && ((BOOL (*)(id, SEL))objc_msgSend)(desc, gl);
     if (!pipeline && opengl) {
-        /* 平滑线的片元程序要顶点程序多给一项（glvm_relay.c）。退回 CPU 处理顶点时顶点程序未必有，接不上：不平滑地画 */
+        /* 平滑线、虚线的片元程序要顶点程序多给一项（glvm_relay.c）。顶点程序万一没有，接不上：当普通的线画 */
         id function = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("fragmentFunction"));
         id data = function && class_respondsToSelector(object_getClass(function), sel_registerName("pluginData"))
             ? ((id (*)(id, SEL))objc_msgSend)(function, sel_registerName("pluginData")) : 0;
-        if (data && bc_get(data, "length") && *((const uint8_t *(*)(id, SEL))objc_msgSend)(data, sel_registerName("bytes")) & SMOOTH_LINE_BIT) {
-            id copy = with_fragment_state(desc, 0, SMOOTH_LINE_BIT);
+        uint8_t bits = data && bc_get(data, "length") ? *((const uint8_t *(*)(id, SEL))objc_msgSend)(data, sel_registerName("bytes")) : 0;
+        if ((bits &= SMOOTH_LINE_BIT | DASHED_LINE_BIT)) {
+            id copy = with_fragment_state(desc, 0, bits);
             if (copy) {
                 pipeline = pipeline_reflection(self, cmd, copy, options, reflection, error);          /* 位已清掉，只会递归一层 */
                 bc_release(copy);
@@ -774,11 +774,14 @@ static IMP viewports_orig, scissors_orig;
 static void set_viewports(id self, SEL cmd, const void *values, uint64_t count)
 {
     point_state *s = bc_tracking && count ? point_of(self) : 0;
-    if (s)
-        s->negative = ((const double *)values)[3] < 0;     /* MTLViewport：originX、originY、width、height、… */
+    if (s) {
+        for (int i = 0; i < 4; i++)                           /* MTLViewport：originX、originY、width、height、… */
+            s->viewport[i] = (float)((const double *)values)[i];
+        s->negative = s->viewport[3] < 0;
+    }
     ((void (*)(id, SEL, const void *, uint64_t))viewports_orig)(self, cmd, values, count > 1 ? 1 : count);
     if (s)
-        share_viewport(self, values);
+        share_viewport(s);
 }
 static void set_scissors(id self, SEL cmd, const void *values, uint64_t count)
 {
