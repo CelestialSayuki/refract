@@ -208,7 +208,8 @@ mdfind -name Safari | head -3     # App 仍能搜到
 
 ## OpenGL
 
-- **默认软件渲染**：DSC 补丁 `gl_renderer`（libGFXShared 读不到 IOGLBundleName 时改用 AppleMetalOpenGLRenderer，让 OpenGL 借 Metal 走 GPU）在 j81 上默认不打。上机实测 Photo Booth 拍照、QuickTime 录像时 GPU 固件报 firmware-detected lockup，进程被内核拉黑终止；不打时 OpenGL 用软件渲染，慢一些但不崩。要试 GPU 渲染，在 `ports/j81.py` 的 `dsc_patches` 里取消注释那一行再构建。本节其余的 GL 垫片（`gl_window_shim`、`glvm_relay`）只在打了 `gl_renderer` 时起作用。
+- **默认走 GPU**：DSC 补丁 `gl_renderer`（libGFXShared 读不到 IOGLBundleName 时改用 AppleMetalOpenGLRenderer，让 OpenGL 借 Metal 走 GPU）在 j81 上默认打。早先 Photo Booth 拍照、QuickTime 录像会让 GPU 固件报 firmware-detected lockup、进程被内核终止，所以关过一阵；原因是多重采样附件推迟决定 store action（见下），改掉后 Photo Booth 拍照、录像和 QuickTime 录像都没有再卡（原因是在 Photo Booth 上查的，QuickTime 当时的卡死没有单独复现）。只在一台 iPad Air 2 上长期用过。要退回软件渲染（慢，占 CPU）：在 `ports/j81.py` 的 `dsc_patches` 里注释掉那一行，删掉构建目录里的 `macos-userland.json`，再重新构建并重装 rootfs。本节其余的 GL 垫片（`gl_window_shim`、`glvm_relay`）只在打了 `gl_renderer` 时起作用。
+- **GLES 没有的管线状态**：iPadOS 的 GL 插件不接收 alpha test、用户裁剪面、点的大小，由中继 `glvm_relay.c` 补进生成的 AIR（值由渲染器接在程序常量后面送来）。没补时 alpha test 与裁剪面不起作用，点不显示或变成随机大小的白块（A8X 上点的大小只能由顶点函数给）。对照 Mac 上机测了 40 种组合：33 种逐像素统计一致，6 种边缘差 1–5 个像素，点与裁剪面同时用时裁法不同。Metal 会缓存编好的着色器：更新中继后要删掉 `$(getconf DARWIN_USER_CACHE_DIR)` 下各程序的 `com.apple.metal*`，否则旧结果还在。
 - **打了 `gl_renderer` 时，`agx_shim.c` 补上的几处**（A8X 或 iPadOS 编译器与 macOS 渲染器对不上）：
   - 多重采样附件推迟决定 store action 会卡死 GPU（上面说的 Photo Booth 拍照就是这个），改为一开始就保存；
   - 多重采样颜色附件的 StoreAndMultisampleResolve（要 Apple3 起才有）会让 GPU 随机卡死，拆成“保留样本”和“载入后解析”两趟。Safari 的 WebGL 一开抗锯齿加阴影就卡 5 秒，拆开后 three.js 场景（200 个物体、阴影）从约 3 帧/秒到约 50 帧/秒，22 秒内没有卡死；两个颜色附件时原来解析出来全黑，现在与 Mac 相符（误差在边缘像素的舍入）；
@@ -217,7 +218,12 @@ mdfind -name Safari | head -3     # App 仍能搜到
   - `glDrawElementsBaseVertex` 等带 base 的画法驱动会抛异常；第三方程序里平移顶点缓冲偏移来画（`agx_base_draw.c`）。
   - S3TC/RGTC 压缩纹理：A8X 硬件没有，建纹理时换成不压缩的格式，上传时在 CPU 上解码（`agx_bc.c`），画面与 Mac 一致，显存占 2–8 倍；`gl_window_shim.m` 给渲染器补上块大小（iPadOS 的 Metal 答 0，渲染器会写出界）；
   - 立方体贴图（天空盒、反射）：没开 `GL_TEXTURE_CUBE_MAP_SEAMLESS` 时六个面全错，改为一律无缝采样（`GLD_FORCE_SEAMLESS_CUBEMAP`）。
-- **仍然不行的**（软件渲染没有这些问题）：几何着色器（崩溃）；压缩纹理读回（`glGetCompressedTexImage` 得到全 0），以及用 GPU 写出来的缓冲当压缩数据上传；`glVertexAttribDivisor` 大于 1（画面丢失）；着色器不写 `gl_PointSize` 时 `glPointSize` 不起作用；变换反馈第一次编译失败三次才退回 CPU，要等约 30 秒。
+  - 几何着色器、变换反馈：iPadOS 的编译器编不了，退回 CPU 处理顶点。原来几何着色器会崩（一次设 16 个 viewport，驱动写出界），不崩之后又画到屏幕外，变换反馈要先等 30 多秒；三处都修了，画面与 Mac 一致，但顶点多时慢。
+  - 压缩纹理读回（`glGetCompressedTexImage`）：OpenGL 程序上传时留一份原来的块（平时没人碰，可以换出），读回逐字节相同；
+  - `glVertexAttribDivisor` 大于 1（Metal 的 `stepRate`）：驱动取错地址，整个命令缓冲作废，纯 Metal 也一样。第三方程序里建管线时改成 1，画之前在 CPU 上把数据展开（`agx_base_draw.c`，每次绘制约 0.05 毫秒）；
+  - `gl_PointCoord` 的方向：驱动不看 `pointCoordYFlipEnabled`，窗口里的点精灵上下颠倒，`GL_POINT_SPRITE_COORD_ORIGIN` 也不起作用；由 `glvm_relay.c` 改着色器，窗口里画点换用另一份管线（`agx_shim.c`）。
+- 比 Mac 慢的：线框和点模式（`glPolygonMode`）、几何着色器、变换反馈的顶点由 CPU 处理，画面与 Mac 一致；`stepRate` 大于 1 的展开只在第三方程序里启用，实例数据在 CPU 读不到的缓冲里时那次不画。
+- 改过 `glvm_relay.c` 之后，编过的着色器仍从用户的 Metal 缓存（`$(getconf DARWIN_USER_CACHE_DIR)/com.apple.metal`）里取：要看到新结果先把它移走，系统会重建。
 - 之前构建时打过 `gl_renderer` 的：增量构建只会在已打过的缓存上补打，不会撤掉已打的补丁。要去掉它，先删掉构建目录里的 `macos-userland.json`，让用户态改写层从原版整套重做，再重装 rootfs。
 
 ## 摄像头
@@ -225,7 +231,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
 分层仿 Mac 的 H13：DAL 插件 `AppleH6CameraInterface.plugin`（`camera_plugin.c`，跑在用摄像头的 App 里）经 XPC 找守护进程 `appleh6camerad`（`appleh6camerad.m`，借用服务名 `com.apple.appleh13camerad`），守护进程加载 iOS 15 的 `H6ISP.mediacapture`，帧以 IOSurface 发给插件。实现与构建见 `impl/rootfs/camera.py`。
 
 - **方向**：后置传感器与前置差 180°。守护进程读 `refract-rotate` 发布的 `com.refract.display-rotation`（低 16 位是 DT 风格角度 `(360-R)%360`，与触摸插件同一换算；代理还没发布时读 DT `/chosen display-rotation`），只认两个横屏：R=90（Home 键在左，开机默认）时只转后置，R=270（Home 键在右）时只转前置；竖屏（`AllowPortrait`）沿用上一个横屏的判断，不做 90° 旋转。转屏后下一帧就按新方向出。画面不做镜像：Photo Booth、FaceTime 的预览镜像由 App 自己做，录下来的文件保持不镜像。所以后置的预览在这些 App 里也是左右反的（Mac 的 App 都当摄像头朝着用户）；存下来的文件是否镜像看 App（Photo Booth 有"编辑 → 自动翻转新项目"），插件和守护进程送出的帧本身不镜像。插件给前置报 `kCMIODevicePropertyLocationBuiltInDisplay`，后置报 `…ExternalDevice`；CMIO 没有"后置"这个位置，改不了 App 的预览镜像。上机发现两颗方向整体反了时：`sudo defaults write /Library/Preferences/com.refract.camera RotationInvert -bool YES`，下次从停止状态开流时生效。
-- **拍照、录像与 OpenGL**：Photo Booth 拍照、QuickTime 录像会用到 OpenGL。上机实测 OpenGL 借 Metal 走 GPU（DSC 补丁 `gl_renderer`）时，这两个操作会让 GPU 固件报 firmware-detected lockup，进程被内核终止；不打 `gl_renderer`、让 OpenGL 用软件渲染时不会。
+- **拍照、录像与 OpenGL**：Photo Booth 拍照、QuickTime 录像会用到 OpenGL，默认走 GPU。以前这两个操作会让 GPU 固件报 firmware-detected lockup，修掉多重采样那处之后没有再出现（见“OpenGL”一节）。
 - **默认格式**：插件默认选不超过 1920×1080 的最大格式（同尺寸优先最高帧率不低于 30 里最低的那档），更大的格式仍可在 App 里选。要转 180° 的那颗每帧都在 CPU 上转（vImage），格式越大越费电。
 - **两颗不能同时开**（A8X 的 ISP 限制）：后开的优先。被停的那颗的 App 画面冻住（插件收到 `paused`），后开的那颗没人用了，守护进程按被停那颗最后一次的格式和帧率重新开流（`resumed`），冻住的画面自动恢复；恢复失败时插件把流标成停止（`stopped`）。
 - **多个 App 同时用同一颗**：格式由先开的 App 定。另一个 App 要求不同格式时，开流返回 `kCMIODevicePermissionsError`（`!hog`），不会在别人录像时改分辨率；格式相同则共享画面。帧率是整颗摄像头共用的，最后一次设置生效（按格式自身的范围夹取，上限 120）。

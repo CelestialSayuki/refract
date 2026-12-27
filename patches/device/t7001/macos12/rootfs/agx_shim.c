@@ -52,11 +52,23 @@
  */
 #include <objc/message.h>
 #include <objc/runtime.h>
+#include <pthread.h>
 #include <os/lock.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* 每次绘制都走的方法：选择子只查一次。sel_registerName 每次都要算哈希、查 dyld 共享缓存里的表（上机实测占 OpenGL 游戏主线程的 2%）。 */
+#define SELECTOR(name) ({ \
+        static SEL cached_; \
+        SEL sel_ = __atomic_load_n(&cached_, __ATOMIC_RELAXED); \
+        if (!sel_) { \
+            sel_ = sel_registerName(name); \
+            __atomic_store_n(&cached_, sel_, __ATOMIC_RELAXED); \
+        } \
+        sel_; \
+    })
 
 #define STORAGE_PRIVATE 2
 #define STORAGE_MEMORYLESS 3
@@ -72,7 +84,7 @@ static id new_texture(id self, SEL cmd, id desc)
 {
     if (bc_format_of(desc))
         return new_texture_bc(self, cmd, desc);
-    if (((uint64_t (*)(id, SEL))objc_msgSend)(desc, sel_registerName("storageMode")) != STORAGE_MEMORYLESS)
+    if (((uint64_t (*)(id, SEL))objc_msgSend)(desc, SELECTOR("storageMode")) != STORAGE_MEMORYLESS)
         return ((id (*)(id, SEL, id))new_texture_orig)(self, cmd, desc);
     id copy = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("copy"));
     ((void (*)(id, SEL, uint64_t))objc_msgSend)(copy, sel_registerName("setStorageMode:"), STORAGE_PRIVATE);
@@ -141,22 +153,115 @@ static int defines(Class cls, SEL sel)
     return found;
 }
 
-#include "agx_base_draw.c"
 #include "agx_bc.c"
+#include "agx_base_draw.c"
+
+/* gl_PointCoord 的上下方向。OpenGL 渲染器画 FBO 时 viewport 高度为负，画窗口时为正，两种都打开渲染 pass 描述符的
+ * pointCoordYFlipEnabled；macOS 的驱动据此让点精灵在 GL 看来总是正的。iPadOS 的驱动不看它，高度为正时（窗口里）上下颠倒。
+ * 这时画点换用另一份管线，它的片元程序把 pluginData 里“原点在左下”那一位取反（由 glvm_relay.c 的 flip_point_coord 实现），
+ * 画完换回来。第一次用到才编。只管 OpenGL 的管线；接管 setRenderPipelineState: 也只在 OpenGL 渲染器加载的进程里（见 bc_decodes）。 */
+enum { POINT_PRIMITIVE = 0, POINT_ORIGIN_BYTE = 1, POINT_ORIGIN_BIT = 4, POINT_ENCODERS = 8 };
+static char point_descriptor_key, point_variant_key;
+typedef struct { id encoder, pipeline; int wanted, negative; } point_state;       /* pointCoordYFlipEnabled；viewport 高度为负 */
+static __thread point_state point_states[POINT_ENCODERS];                         /* GL 的编码器在一个线程上建、用、结束 */
+static __thread unsigned point_next;
+static IMP point_set_orig[2];
+
+static point_state *point_of(id encoder)
+{
+    for (unsigned i = 0; i < POINT_ENCODERS; i++)
+        if (point_states[i].encoder == encoder)
+            return &point_states[i];
+    return 0;
+}
+
+static void point_start(id encoder, int wanted)                /* 新编码器（地址可能与以前的相同） */
+{
+    point_state *s = point_of(encoder);
+    if (!s)
+        s = &point_states[point_next++ % POINT_ENCODERS];
+    *s = (point_state){encoder, 0, wanted, 0};
+}
+
+static void point_note(id encoder, id pipeline)
+{
+    point_state *s = point_of(encoder);
+    if (s)
+        s->pipeline = pipeline;
+}
+
+static void point_set_0(id self, SEL cmd, id pipeline) { point_note(self, pipeline); ((void (*)(id, SEL, id))point_set_orig[0])(self, cmd, pipeline); }
+static void point_set_1(id self, SEL cmd, id pipeline) { point_note(self, pipeline); ((void (*)(id, SEL, id))point_set_orig[1])(self, cmd, pipeline); }
+
+static id point_variant(id pipeline)
+{
+    id variant = objc_getAssociatedObject(pipeline, &point_variant_key), desc = objc_getAssociatedObject(pipeline, &point_descriptor_key);
+    if (variant || !desc)
+        return variant;
+    id function = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("fragmentFunction"));
+    SEL create = sel_registerName("newFunctionWithPluginData:bitcodeType:");
+    id data = function && class_respondsToSelector(object_getClass(function), create)
+        ? ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)(function, sel_registerName("pluginData")), sel_registerName("mutableCopy")) : 0;
+    if (data && bc_get(data, "length") > POINT_ORIGIN_BYTE) {
+        ((uint8_t *(*)(id, SEL))objc_msgSend)(data, sel_registerName("mutableBytes"))[POINT_ORIGIN_BYTE] ^= POINT_ORIGIN_BIT;
+        uint8_t kind = ((uint8_t (*)(id, SEL))objc_msgSend)(function, sel_registerName("bitcodeType"));
+        id flipped = ((id (*)(id, SEL, id, uint8_t))objc_msgSend)(function, create, data, kind);
+        id copy = flipped ? ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("copy")) : 0;
+        if (copy) {
+            ((void (*)(id, SEL, id))objc_msgSend)(copy, sel_registerName("setFragmentFunction:"), flipped);
+            variant = ((id (*)(id, SEL, id, uint64_t, id *, id *))objc_msgSend)
+                (((id (*)(id, SEL))objc_msgSend)(pipeline, sel_registerName("device")),
+                 sel_registerName("newRenderPipelineStateWithDescriptor:options:reflection:error:"), copy, 0, 0, 0);
+            bc_release(copy);
+        }
+        if (flipped)
+            bc_release(flipped);
+    }
+    if (data)
+        bc_release(data);
+    if (variant) {
+        objc_setAssociatedObject(pipeline, &point_variant_key, variant, OBJC_ASSOCIATION_RETAIN);
+        bc_release(variant);
+    }
+    objc_setAssociatedObject(pipeline, &point_descriptor_key, 0, OBJC_ASSOCIATION_RETAIN);    /* 用过了；编不出来也不再试 */
+    return variant;
+}
+
+/* 需要换管线时换上，返回原来的（画完交给 setRenderPipelineState: 还原） */
+static id point_begin(id self, uint64_t type)
+{
+    point_state *s = type == POINT_PRIMITIVE && bc_tracking ? point_of(self) : 0;
+    if (!s || !s->wanted || s->negative)
+        return 0;
+    id pipeline = s->pipeline;
+    id variant = pipeline ? point_variant(pipeline) : 0;
+    if (!variant)
+        return 0;
+    ((void (*)(id, SEL, id))objc_msgSend)(self, SELECTOR("setRenderPipelineState:"), variant);
+    return pipeline;
+}
+
+static void point_end(id self, id pipeline)
+{
+    if (pipeline)
+        ((void (*)(id, SEL, id))objc_msgSend)(self, SELECTOR("setRenderPipelineState:"), pipeline);
+}
 
 static void draw_base(id self, SEL cmd, uint64_t type, uint64_t start, uint64_t count, uint64_t instances, uint64_t base)
 {
     vb_state *shifted;
     uint32_t moved;
+    id pipeline = point_begin(self, type);
     if (base == 0)
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t))objc_msgSend)
-            (self, sel_registerName("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
+            (self, SELECTOR("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
     else if (vb_shift(self, 0, base, &shifted, &moved)) {
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t))objc_msgSend)
-            (self, sel_registerName("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
+            (self, SELECTOR("drawPrimitives:vertexStart:vertexCount:instanceCount:"), type, start, count, instances);
         vb_restore(self, shifted, moved);
     } else
         CALL_ORIG(0, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t), self, cmd, type, start, count, instances, base);
+    point_end(self, pipeline);
 }
 
 static void draw_indexed_base(id self, SEL cmd, uint64_t type, uint64_t count, uint64_t index_type, id buffer, uint64_t offset,
@@ -164,18 +269,20 @@ static void draw_indexed_base(id self, SEL cmd, uint64_t type, uint64_t count, u
 {
     vb_state *shifted;
     uint32_t moved;
+    id pipeline = point_begin(self, type);
     if (base_vertex == 0 && base_instance == 0)
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
-            (self, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
+            (self, SELECTOR("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
              type, count, index_type, buffer, offset, instances);
     else if (vb_shift(self, base_vertex, base_instance, &shifted, &moved)) {
         ((void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t))objc_msgSend)
-            (self, sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
+            (self, SELECTOR("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
              type, count, index_type, buffer, offset, instances);
         vb_restore(self, shifted, moved);
     } else
         CALL_ORIG(1, void (*)(id, SEL, uint64_t, uint64_t, uint64_t, id, uint64_t, uint64_t, int64_t, uint64_t),
                   self, cmd, type, count, index_type, buffer, offset, instances, base_vertex, base_instance);
+    point_end(self, pipeline);
 }
 
 
@@ -196,7 +303,7 @@ static void dispatch_threads(id self, SEL cmd, mtl_size threads, mtl_size group)
     mtl_size g = {divisor_at_most(threads.width, group.width), divisor_at_most(threads.height, group.height),
                   divisor_at_most(threads.depth, group.depth)};
     mtl_size n = {threads.width / g.width, threads.height / g.height, threads.depth / g.depth};
-    ((void (*)(id, SEL, mtl_size, mtl_size))objc_msgSend)(self, sel_registerName("dispatchThreadgroups:threadsPerThreadgroup:"), n, g);
+    ((void (*)(id, SEL, mtl_size, mtl_size))objc_msgSend)(self, SELECTOR("dispatchThreadgroups:threadsPerThreadgroup:"), n, g);
 }
 
 static void hook_draws(void)
@@ -326,6 +433,8 @@ static id render_encoder(id self, SEL cmd, id desc)
         objc_setAssociatedObject(encoder, &resolve_pass_key, resolve, OBJC_ASSOCIATION_RETAIN);
         objc_setAssociatedObject(encoder, &resolve_buffer_key, self, OBJC_ASSOCIATION_RETAIN);
     }
+    if (encoder && bc_tracking && desc && class_respondsToSelector(object_getClass(desc), sel_registerName("pointCoordYFlipEnabled")))
+        point_start(encoder, ((BOOL (*)(id, SEL))objc_msgSend)(desc, sel_registerName("pointCoordYFlipEnabled")));
     if (encoder && forced) {
         id mask = ((id (*)(id, SEL, uint64_t))objc_msgSend)((id)objc_getClass("NSNumber"),
                                                             sel_registerName("numberWithUnsignedLongLong:"), forced);
@@ -432,6 +541,9 @@ static id pipeline_reflection(id self, SEL cmd, id desc, uint64_t options, id *r
     SEL gl = sel_registerName("openGLModeEnabled");
     if (pipeline && reflection && *reflection && class_respondsToSelector(object_getClass(desc), gl) &&
         ((BOOL (*)(id, SEL))objc_msgSend)(desc, gl)) {
+        id kept = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("copy"));       /* 给 point_variant 用 */
+        objc_setAssociatedObject(pipeline, &point_descriptor_key, kept, OBJC_ASSOCIATION_RETAIN);
+        bc_release(kept);
         name_buffers(((id (*)(id, SEL))objc_msgSend)(*reflection, sel_registerName("vertexArguments")), VS_UBO_BASE, "vs");
         name_buffers(((id (*)(id, SEL))objc_msgSend)(*reflection, sel_registerName("fragmentArguments")), FS_UBO_BASE, "fs");
     }
@@ -446,6 +558,17 @@ static void hook_method(Class cls, const char *name, IMP imp, IMP *orig)
     Method m = class_getInstanceMethod(cls, sel);
     *orig = method_getImplementation(m);
     method_setImplementation(m, imp);
+}
+
+static void point_install(void)
+{
+    static const char *const CLASSES[] = {"AGXA8XRenderContext", "AGXA8XSampledRenderContext"};
+    const IMP hooks[] = {(IMP)point_set_0, (IMP)point_set_1};
+    for (unsigned i = 0; i < 2; i++) {
+        Class cls = objc_getClass(CLASSES[i]);
+        if (cls)
+            hook_method(cls, "setRenderPipelineState:", hooks[i], &point_set_orig[i]);
+    }
 }
 
 static void hook_store_actions(void)
@@ -566,6 +689,41 @@ static id new_texture_bc(id self, SEL cmd, id desc)
     return bc_mark(texture, f);
 }
 
+/* A8X 只有一个 viewport / scissor（多个要 Apple5 起）。GL 渲染器在有几何着色器时一次设 16 个（GL_MAX_VIEWPORTS），驱动不检查
+ * 个数，后 15 个写出界、盖掉编码器里当前管线的指针，下一次设深度状态就崩。只留第一个。 */
+static IMP viewports_orig, scissors_orig;
+static void set_viewports(id self, SEL cmd, const void *values, uint64_t count)
+{
+    point_state *s = bc_tracking && count ? point_of(self) : 0;
+    if (s)
+        s->negative = ((const double *)values)[3] < 0;     /* MTLViewport：originX、originY、width、height、… */
+    ((void (*)(id, SEL, const void *, uint64_t))viewports_orig)(self, cmd, values, count > 1 ? 1 : count);
+}
+static void set_scissors(id self, SEL cmd, const void *values, uint64_t count)
+{
+    ((void (*)(id, SEL, const void *, uint64_t))scissors_orig)(self, cmd, values, count > 1 ? 1 : count);
+}
+
+/* GL 渲染器把几何着色器和变换反馈编成计算管线（GL IR → kernel，函数名都是 __main）。iPadOS 的编译器不会：几何着色器报
+ * "Function __main was not found"，变换反馈让编译服务崩溃，重试完要等 30 多秒。结果都是退回 CPU 处理顶点，画面正确，
+ * 所以直接报错，不去编。只在 GL 渲染器问过 refractDecodesBC 的进程里。 */
+static IMP compute_pipeline_orig;
+static id compute_pipeline(id self, SEL cmd, id desc, uint64_t options, id *reflection, id *error)
+{
+    id function = bc_tracking && desc ? ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("computeFunction")) : 0;
+    id name = function ? ((id (*)(id, SEL))objc_msgSend)(function, sel_registerName("name")) : 0;
+    const char *text = name ? ((const char *(*)(id, SEL))objc_msgSend)(name, sel_registerName("UTF8String")) : 0;
+    if (!text || strcmp(text, "__main"))
+        return ((id (*)(id, SEL, id, uint64_t, id *, id *))compute_pipeline_orig)(self, cmd, desc, options, reflection, error);
+    if (error) {
+        id domain = ((id (*)(id, SEL, const char *))objc_msgSend)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"),
+                                                                "refract-agx-shim");
+        *error = ((id (*)(id, SEL, id, long, id))objc_msgSend)((id)objc_getClass("NSError"), sel_registerName("errorWithDomain:code:userInfo:"),
+                                                             domain, 1, 0);
+    }
+    return 0;
+}
+
 __attribute__((constructor)) static void refract_agx_shim(void)
 {
     Class blit = objc_getClass("AGXA8XBlitContext");
@@ -575,6 +733,11 @@ __attribute__((constructor)) static void refract_agx_shim(void)
     }
     hook_draws();
     hook_store_actions();
+    Class render = objc_getClass("AGXA8XRenderContext");
+    if (render) {
+        hook_method(render, "setViewports:count:", (IMP)set_viewports, &viewports_orig);
+        hook_method(render, "setScissorRects:count:", (IMP)set_scissors, &scissors_orig);
+    }
     Class texture = objc_getClass("AGXA8XTexture");
     if (texture)
         class_replaceMethod(texture, sel_registerName("canGenerateMipmapLevels"), (IMP)no, "B16@0:8");
@@ -604,6 +767,7 @@ __attribute__((constructor)) static void refract_agx_shim(void)
     clamp_public_limits(cls);
     static const struct { const char *sel; IMP imp; IMP *orig; } HOOKS[] = {
         {"newTextureWithDescriptor:", (IMP)new_texture, &new_texture_orig},
+        {"newComputePipelineStateWithDescriptor:options:reflection:error:", (IMP)compute_pipeline, &compute_pipeline_orig},
         {"allocBufferSubDataWithLength:options:alignment:heapIndex:bufferIndex:bufferOffset:", (IMP)sub_data, &sub_data_orig},
     };
     for (unsigned i = 0; i < sizeof HOOKS / sizeof *HOOKS; i++) {

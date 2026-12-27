@@ -60,7 +60,7 @@ from core.patch import Patch
 from patches.lib.userland import arm64e
 from patches.system.macos12.impl.rootfs import ios_binary, userland
 
-from patches.device.t7001.macos12.impl.rootfs import camera, kernelmanagerd, powerchime, sysinfo
+from patches.device.t7001.macos12.impl.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
 
 IOS_CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 MAC_CACHE = "System/Library/dyld/dyld_shared_cache_arm64e"
@@ -823,9 +823,30 @@ def _gl_renderer_binary(ctx):
     return userland.out_dir(ctx) / GL_RENDERER / "Contents/MacOS/AppleMetalOpenGLRenderer"
 
 
+# GL 渲染器按 GPU 型号写死了能力表，A8X 落在 Apple5（A12）那一张上。两处要改，各自必须恰好出现一次，否则停下：
+#   1. 几何着色器、变换反馈在 A8X 上退回 CPU 处理顶点，顶点已是窗口坐标，要关掉 GPU 的视口变换；渲染器只在能力位 5 为 1 时才关，
+#      Apple 的几张表都是 0，画面全跑到屏幕外。让 setRenderViewports 总是设这个开关（tbnz w8, #5 → b）。不能直接改能力位：
+#      glBlitFramebuffer 也看它，改了之后多重采样的结果上下颠倒。
+#   2. 点的最大尺寸：表里是 16，M1 的是 64，A8X 支持 64。
+GL_RENDERER_EDITS = (
+    ("视口变换开关", bytes.fromhex("0801403988002837fd7b41a9f44fc2a8c0035fd6"), 4, bytes.fromhex("88002837"), bytes.fromhex("04000014")),
+    ("点的最大尺寸", bytes.fromhex("df0c001000000000000080410000804100000000"), 8, bytes.fromhex("00008041"), bytes.fromhex("00008042")),
+)
+
+
+def _patch_gl_renderer(data):
+    """按 GL_RENDERER_EDITS 改渲染器主程序（bytearray，原地）。"""
+    for name, pattern, offset, old, new in GL_RENDERER_EDITS:
+        if data.count(pattern) != 1:
+            log.die(f"GL 渲染器：找不到唯一的“{name}”位置（{data.count(pattern)} 处），系统版本变了？")
+        at = data.index(pattern) + offset
+        assert data[at:at + 4] == old
+        data[at:at + 4] = new
+
+
 def _gl_window_digest(ctx):
-    return _digest(_HERE / "gl_window_shim.m", GL_WINDOW_SHIM, "整包取系统盘", CLANG_A8, _gl_renderer_binary(ctx),
-                   *_source(_gl_window))
+    return _digest(_HERE / "gl_window_shim.m", Path(lse_macho.__file__), Path(lse_macho.L.__file__), GL_WINDOW_SHIM, "整包取系统盘",
+                   CLANG_A8, _gl_renderer_binary(ctx), repr(GL_RENDERER_EDITS), *_source(_gl_window, _patch_gl_renderer))
 
 
 def _trackpadd_digest():
@@ -964,8 +985,11 @@ def _gl_window(ctx, root, mac):
     shutil.copyfile(_gl_renderer_binary(ctx), binary)
     subprocess.run(["codesign", "--remove-signature", str(binary)], check=True, capture_output=True)
     data = bytearray(binary.read_bytes())
+    _patch_gl_renderer(data)
     binary.unlink()
-    binary.write_bytes(ios_binary.relink(data, _SamePath(), (GL_WINDOW_SHIM,)))
+    data, changed, left = lse_macho.convert(ios_binary.relink(data, _SamePath(), (GL_WINDOW_SHIM,)))
+    log.log(f"GL 渲染器：{changed} 条 LSE 指令改成原生" + (f"，{left} 条没法改" if left else ""))
+    binary.write_bytes(data)
     binary.chmod(0o755)
     shim = root / GL_WINDOW_SHIM.lstrip("/")
     shim.unlink(missing_ok=True)
