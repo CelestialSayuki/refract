@@ -335,6 +335,24 @@ class Flow:
     def rootfs_finalize(self):
         self.patch_rootfs(finalize_only=True)
 
+    def repatch(self):
+        """只重跑 --only 列出的 rootfs patch（改 impl 后快速迭代，不重跑 derive / rootfs / install），
+        完事重建 TrustCache：新补丁立刻落到已装系统上，随后 boot 即可生效。"""
+        ids = list(getattr(self, "repatch_ids", ()) or ())
+        if not ids:
+            log.die("repatch 需要 --only <patch-id[,patch-id]>（如 rootfs.dyld_cache）")
+        rootfs = {p.id: p for p in self.sel.get("rootfs", [])}
+        unknown = [i for i in ids if i not in rootfs]
+        if unknown:
+            log.die(f"repatch: 不是本次选中的 rootfs patch: {', '.join(unknown)}")
+        if any(rootfs[i].role not in ("overlay", "finalize") for i in ids):
+            log.die("repatch 只接受 overlay / finalize 的 rootfs patch")
+        log.log(f"repatch: 只重跑 {', '.join(ids)}，不重跑 derive / rootfs / install")
+        self._clear_checkpoints(only=ids)
+        self.patch_rootfs()
+        self.build(parts_ready=True)
+        log.log("repatch 完成：TrustCache 已按新 cdhash 重建，重新 boot 生效")
+
     def install(self):
         self._jailbreak_guard("install")
         self.ctx.hook("before_stage", "install")

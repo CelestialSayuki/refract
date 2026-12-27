@@ -9,6 +9,7 @@
   volumes       建 System / Data 卷
   rootfs        清空目标 System 卷并写入系统镜像
   patch-rootfs  写入 overlay 补丁、初始化 Data、设置卷 role
+  repatch       只重跑 --only 的 rootfs patch 并重建 TrustCache（改补丁后的快速迭代，不重新编译）
   rootfs-finalize  单独重试安装收尾
   install       volumes + rootfs + patch-rootfs
   build         构建 iBSS / iBEC / DeviceTree / TrustCache / KernelCache
@@ -72,7 +73,7 @@ def build_parser():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=__doc__)
     p.add_argument("stage", choices=[
-        "init", "ramdisk", "extract-im4m", "volumes", "rootfs", "patch-rootfs",
+        "init", "ramdisk", "extract-im4m", "volumes", "rootfs", "patch-rootfs", "repatch",
         "rootfs-finalize", "build", "boot", "install", "all", "list", "status"])
     from core.target import devices, names
     p.add_argument("--device", default=None, metavar="DEVICE",
@@ -111,6 +112,8 @@ def build_parser():
                    help="保留 Data：重装或升降级时只换 System，写不进旧 Data 就在动手前停下（还没上机）")
     p.add_argument("--llb", choices=("dfu", "restore"), default=None,
                    help="all：装完、启动前设置开机方式：dfu=开机默认进 DFU（仅 agent 调试用，唤醒会掉 DFU），restore=写回原版 LLB（正常开机进 iOS 12）")
+    p.add_argument("--only", default=None, metavar="IDS",
+                   help="repatch: 只重跑这些 rootfs patch（逗号分隔，如 rootfs.dyld_cache）")
     p.add_argument("--allow-experimental", action="store_true",
                    help="允许构建、安装 ports 里标为 experimental 的目标（从未构建或上机验证过）")
     p.add_argument("--no-identity-check", action="store_true", help="boot 时不校验设备身份")
@@ -120,7 +123,7 @@ def build_parser():
 
 
 # 作用于某个系统的阶段（必须 --system）
-SYSTEM_STAGES = {"volumes", "rootfs", "patch-rootfs", "rootfs-finalize", "install", "all", "build", "boot"}
+SYSTEM_STAGES = {"volumes", "rootfs", "patch-rootfs", "repatch", "rootfs-finalize", "install", "all", "build", "boot"}
 # 会读取设备端来源（SystemA）或清空分区的阶段；只有这些阶段需要 donor 门禁。
 SLOT_DEVICE_STAGES = {"volumes", "rootfs", "patch-rootfs", "rootfs-finalize", "install", "all"}
 
@@ -338,6 +341,8 @@ def make_flow(args):
         commit()
     flow = Flow(ctx, selection,
                 identity_check=not args.no_identity_check)
+    if getattr(args, "only", None):
+        flow.repatch_ids = [x.strip() for x in args.only.split(",") if x.strip()]
     return ctx, selection, flow
 
 
@@ -375,6 +380,7 @@ def main(argv=None):
         "volumes": flow.volumes,
         "rootfs": flow.rootfs,
         "patch-rootfs": flow.patch_rootfs,
+        "repatch": flow.repatch,
         "rootfs-finalize": flow.rootfs_finalize,
         "build": flow.build,
         "boot": flow.boot,
@@ -392,7 +398,7 @@ def main(argv=None):
     finally:
         flow.close()
     if ctx.slot:
-        record_stage(ctx, args.stage)
+        record_stage(ctx, "build" if args.stage == "repatch" else args.stage)
     return _backup_after(0)
 
 
