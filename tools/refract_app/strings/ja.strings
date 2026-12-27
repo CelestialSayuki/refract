@@ -131,3 +131,7 @@
 "plugged in" = "電源接続中";
 "using %.1f W" = "%.1f W 消費中";
 "Health %d %%, %d cycles" = "状態 %d %%、充放電 %d 回";
+"Continue" = "続ける";
+"Cancel" = "キャンセル";
+"Switch to “%@”?" = "「%@」に切り替えますか？";
+"Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "フローティングボタン、スクロール、回転、ウインドウのボタンの設定が置き換わります。";

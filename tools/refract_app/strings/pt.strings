@@ -131,3 +131,7 @@
 "plugged in" = "na tomada";
 "using %.1f W" = "consome %.1f W";
 "Health %d %%, %d cycles" = "Saúde %d %%, %d ciclos";
+"Continue" = "Continuar";
+"Cancel" = "Cancelar";
+"Switch to “%@”?" = "Mudar para “%@”?";
+"Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "Suas escolhas de botão flutuante, rolagem, rotação e botões das janelas serão substituídas.";

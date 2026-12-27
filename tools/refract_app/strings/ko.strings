@@ -131,3 +131,7 @@
 "plugged in" = "전원 연결됨";
 "using %.1f W" = "%.1f W 사용 중";
 "Health %d %%, %d cycles" = "성능 상태 %d %%, 사이클 %d회";
+"Continue" = "계속";
+"Cancel" = "취소";
+"Switch to “%@”?" = "‘%@’(으)로 바꿀까요?";
+"Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "플로팅 버튼, 스크롤, 회전, 윈도우 버튼에 대한 사용자 설정이 바뀝니다.";

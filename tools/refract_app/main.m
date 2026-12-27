@@ -13,6 +13,7 @@
 @interface Row : Ctl
 @property (strong) NSView *accessory, *below;   // 右边的开关等 / 下面整宽的分段、滑块
 @property (copy) void (^refresh)(Row *r);
+@property (nonatomic) BOOL off;                  // 现在不起作用：变淡、按不动
 @property (strong) NSTextField *title, *note, *value;
 @property (strong) NSImageView *icon;
 - (CGFloat)layoutForWidth:(CGFloat)w;
@@ -23,13 +24,25 @@
     [[CFill() colorWithAlphaComponent:0.6] setFill];
     [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 4, 4) xRadius:11 yRadius:11] fill];
 }
+- (void)setOff:(BOOL)o {
+    if (o == _off) return;
+    _off = o;
+    if (self.window) Animate(0.2, ^{ self.animator.alphaValue = o ? 0.38 : 1; });
+    else self.alphaValue = o ? 0.38 : 1;
+}
+- (NSView *)hitTest:(NSPoint)p { return _off ? nil : [super hitTest:p]; }
+// 手指落在开关旁边也算按开关，不算按这一行
+- (void)tapAt:(NSPoint)p {
+    if ([_accessory isKindOfClass:Ctl.class] && p.x > NSMinX(_accessory.frame) - 14) [(Ctl *)_accessory tapAt:NSZeroPoint];
+    else [super tapAt:p];
+}
 // 分段、滑块能放在标题右边、又不比放在下面高，就放右边：页面短了，尽量不用滚动
 - (CGFloat)layoutForWidth:(CGFloat)w {
     CGFloat x = 18, right = w - 18;
     if (_below) {
         CGFloat bw = floor((w - 36) * 0.64), tw = w - 36 - bw - 18, wide = w - 36;
         BOOL fits = w >= 480 && (![_below isKindOfClass:Segments.class] || [(Segments *)_below fitsWidth:bw]);
-        CGFloat th = TextHeight(_title, tw), nh = _note ? TextHeight(_note, tw) + 3 : _value ? 21 : 0, side = MAX(62, th + nh + 22);
+        CGFloat th = TextHeight(_title, tw), nh = _note ? TextHeight(_note, tw) + 3 : _value.stringValue.length ? 21 : 0, side = MAX(62, th + nh + 22);
         CGFloat stacked = MAX(56, TextHeight(_title, wide) + (_note ? TextHeight(_note, wide) + 3 : 0) + 24) + 52;
         if (fits && side <= stacked) {
             CGFloat y = round((side - th - nh) / 2);
@@ -61,7 +74,8 @@
 }
 - (NSAccessibilityRole)accessibilityRole { return self.action ? NSAccessibilityButtonRole : NSAccessibilityGroupRole; }
 - (NSString *)accessibilityLabel { return self.title.stringValue; }
-- (NSArray *)accessibilityChildren { return self.below ? @[self.below] : self.accessory ? @[self.accessory] : @[]; }
+- (BOOL)isAccessibilityEnabled { return !_off; }
+- (NSArray *)accessibilityChildren { return _off ? @[] : self.below ? @[self.below] : self.accessory ? @[self.accessory] : @[]; }
 @end
 
 // ---- 平板 / 电脑 两张大卡片 ----
@@ -334,19 +348,29 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
 - (Row *)toggle:(Card *)c title:(NSString *)t note:(NSString *)n key:(NSString *)key {
     return [self toggle:c title:t note:n key:key on:@YES off:@NO];
 }
-- (void)choice:(Card *)c title:(NSString *)t note:(NSString *)n key:(NSString *)key names:(NSArray *)names values:(NSArray *)values {
+- (Row *)choice:(Card *)c title:(NSString *)t note:(NSString *)n key:(NSString *)key names:(NSArray *)names values:(NSArray *)values {
     Row *r = [self row:c title:t note:n];
     Segments *s = [[Segments alloc] initWithTitles:names];
     r.below = s;
     [r addSubview:s];
     s.picked = ^(NSInteger i) { RSet(key, values[i]); };
+    BOOL minutes = [key hasPrefix:@"power."];   // 时间可能在别处设成了表里没有的值：写在标题下面
+    if (minutes) {
+        r.value = Txt(@"", 14, NSFontWeightRegular, NSColor.secondaryLabelColor);
+        [r addSubview:r.value];
+    }
     __weak Segments *ws = s;
+    __weak Row *wr = r;
     [_pane.refreshers addObject:^{
         NSUInteger i = [values indexOfObject:RGet(key)];
         ws.index = i == NSNotFound ? -1 : (NSInteger)i;
+        if (!minutes) return;
+        wr.value.stringValue = i == NSNotFound ? [NSString stringWithFormat:@"%d min", [RGet(key) intValue]] : @"";
+        [wr layoutForWidth:NSWidth(wr.frame)];
     }];
+    return r;
 }
-- (void)slider:(Card *)c title:(NSString *)t key:(NSString *)key min:(double)lo max:(double)hi {
+- (Row *)slider:(Card *)c title:(NSString *)t key:(NSString *)key min:(double)lo max:(double)hi {
     Row *r = [self row:c title:t note:nil];
     Slider *s = [Slider new];
     s.spoken = t;
@@ -367,6 +391,7 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
         if (final) RSet(key, @(round(fromLog(v, lo, hi) * 1000) / 1000));
     };
     [_pane.refreshers addObject:^{ ws.value = toLog([RGet(key) doubleValue], lo, hi); show(); }];
+    return r;
 }
 - (void)button:(Card *)c title:(NSString *)t note:(NSString *)n symbol:(NSString *)sym action:(void (^)(void))a {
     Row *r = [self row:c title:t note:n];
@@ -383,6 +408,15 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
     [_pane.refreshers addObject:^{ wr.value.stringValue = v(); [wr layoutForWidth:NSWidth(wr.frame)]; }];
 }
 
+- (BOOL)ask:(NSString *)question info:(NSString *)info {
+    NSAlert *a = [NSAlert new];
+    a.messageText = question;
+    a.informativeText = info;
+    [a addButtonWithTitle:L(@"Continue")];
+    [a addButtonWithTitle:L(@"Cancel")];
+    return [a runModal] == NSAlertFirstButtonReturn;
+}
+
 // ---- 各页 ----
 - (void)home {
     [_pane head:L(@"How do you use this iPad?")];
@@ -397,8 +431,13 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
         p.name = d[0]; p.title = d[1]; p.note = d[2];
         [cards addSubview:p];
         NSString *name = d[0];
-        p.action = ^{ RApply(RProfile(name)); };
         __weak ProfileCard *wp = p;
+        __weak App *me = self;
+        p.action = ^{                           // 自己调过的先问一声；两张卡片之间来回换不用问
+            if (!RActiveProfile() && ![me ask:[NSString stringWithFormat:L(@"Switch to “%@”?"), wp.title]
+                                         info:L(@"Your own choices for the floating button, scrolling, rotation and window buttons will be replaced.")]) return;
+            RApply(RProfile(name));
+        };
         [_pane.refreshers addObject:^{ wp.chosen = [RActiveProfile() isEqual:name]; }];
     }
     [_pane add:cards];
@@ -442,13 +481,19 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
     [self toggle:c title:L(@"Show the button")
             note:L(@"Drag it onto the ✕ at the bottom to hide it. The keyboard then opens from the menu bar icon.")
              key:@"osk.LauncherMode" on:@"both" off:@"menubar"];
-    [self toggle:c title:L(@"Keep it while the keyboard is open") note:nil
+    Row *keep = [self toggle:c title:L(@"Keep it while the keyboard is open") note:nil
              key:@"osk.ButtonWhileKeyboardShown"];
-    [self choice:c title:L(@"Dragging the button")
+    Row *drag = [self choice:c title:L(@"Dragging the button")
             note:L(@"As a joystick: hold still first to move it.")
              key:@"osk.ButtonDrag"
            names:@[L(@"Moves it"), L(@"Scrolls (joystick)")] values:@[@"move", @"scroll"]];
-    [self slider:c title:L(@"Joystick speed") key:@"osk.ButtonScrollSpeed" min:0.25 max:3];
+    Row *speed = [self slider:c title:L(@"Joystick speed") key:@"osk.ButtonScrollSpeed" min:0.25 max:3];
+    __weak Row *wk = keep, *wd = drag, *wv = speed;
+    [_pane.refreshers addObject:^{
+        BOOL hidden = [RGet(@"osk.LauncherMode") isEqual:@"menubar"];
+        wk.off = wd.off = hidden;
+        wv.off = hidden || ![RGet(@"osk.ButtonDrag") isEqual:@"scroll"];
+    }];
 }
 
 - (void)touch {
@@ -497,7 +542,7 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
     c = [_pane card];
     NSString *never = L(@"Never");
     [self choice:c title:L(@"On battery") note:nil key:@"power.batt"
-           names:@[@"2 min", @"5 min", @"15 min", @"30 min", never] values:@[@2, @5, @15, @30, @0]];
+           names:@[@"2 min", @"5 min", @"15 min", @"30 min", @"1 h", never] values:@[@2, @5, @15, @30, @60, @0]];
     [self choice:c title:L(@"Plugged in") note:nil key:@"power.ac"
            names:@[@"5 min", @"15 min", @"30 min", @"1 h", never] values:@[@5, @15, @30, @60, @0]];
     [self toggle:c title:L(@"Stay awake while plugged in")
@@ -570,6 +615,7 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
     [self button:c title:L(@"Put everything back")
             note:L(@"Returns to the settings found when this app was first opened, except SSH.")
           symbol:@"arrow.uturn.backward" action:^{
+        if (![me ask:L(@"Put everything back") info:L(@"Returns to the settings found when this app was first opened, except SSH.")]) return;
         RRestoreOriginal();
         [me toast:L(@"Settings restored")];
     }];
