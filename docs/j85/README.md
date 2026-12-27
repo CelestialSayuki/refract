@@ -2,9 +2,9 @@
 
 设备 `j85`：J85AP / iPad4,4（A1489），A7（S5L8960X）。原机系统 iOS 12.5.8（16H88）。
 
-**状态：iPadOS 15.8.8 实验性。已在一台 A1489 上启动，触摸、Wi-Fi、蓝牙、扬声器、前后相机、旋转正常；睡眠唤醒还没核对。iPadOS 13.7、14.8 只离线构建过，没有上机。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[15-17.md](../j72/15-17.md)。
+**状态：iPadOS 15.8.8 已在一台 A1489 上启动，触摸、Wi-Fi、蓝牙、扬声器、前后相机、旋转正常；睡眠唤醒还没核对。iPadOS 13.7、14.8 是实验性的，只离线构建过，没有上机。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[15-17.md](../j72/15-17.md)。
 
-    python3 refract.py all --target j85-ios15 --system new:15 --allow-experimental      # 13、14 换掉两处数字
+    python3 refract.py all --target j85-ios15 --system new:15      # 13、14 换掉两处数字，再加 --allow-experimental
 
 `ipsw/` 里需要：
 

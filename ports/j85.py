@@ -54,7 +54,6 @@ PORTS = {
         "features": ["core", "wifi", "bluetooth", "checkra1n"],
     },
     "ios15": {
-        "experimental": True,           # 只在一台 A1489 上启动过，见 docs/j85/README.md
         "default_placement": "new",
         "patch_groups": ["shared", "system/ios15", "device/s5l8960x/ios15"],
         "userland": "j96",
