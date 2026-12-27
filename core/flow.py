@@ -389,6 +389,8 @@ class Flow:
                 continue
             log.log(f"→ {p.id}")
             if resumable:
+                if not ran:
+                    self._trustcache_outdated()
                 self.ctx.deployed = Deployed(ckpt, p.id, fresh=not marker.exists(), owned=lambda p=p: self._written_later(p))
             try:
                 p.apply(self.ctx)
@@ -520,18 +522,32 @@ class Flow:
     def _component_file(self, name):
         return self.ctx.wk(f"boot_{name}.img4")
 
-    def _stale_components(self):
-        """输入变了或文件缺失的组件。旧 boot.json 没有指纹时按整体布局判断一次。"""
+    def _recorded_inputs(self, current):
+        """boot.json 里各组件构建时的输入指纹。旧 boot.json 没有指纹时按整体布局判断一次。"""
         path = Path(self.ctx.wk("boot.json"))
-        boot = json.loads(path.read_text()) if path.is_file() else {}
-        current = self._component_inputs()
-        recorded = boot.get("inputs")
+        recorded = json.loads(path.read_text()).get("inputs") if path.is_file() else {}
         if recorded is None:
-            recorded = current if path.is_file() and self._boot_matches_layout() else {}
+            recorded = current if self._boot_matches_layout() else {}
+        return dict(recorded)
+
+    def _trustcache_outdated(self):
+        """设备上的 rootfs 文件要变了：已有启动包的 TrustCache 作废，下次 boot 只重建它（内核等照旧复用）。"""
+        path = Path(self.ctx.wk("boot.json"))
+        if path.is_file():
+            inputs = dict(self._recorded_inputs(self._component_inputs()), TC=None)
+            path.write_text(json.dumps(dict(json.loads(path.read_text()), inputs=inputs), indent=2) + "\n")
+
+    def _stale_components(self):
+        """输入变了或文件缺失的组件。"""
+        current = self._component_inputs()
+        recorded = self._recorded_inputs(current)
         return [n for n in self.COMPONENTS
                 if not os.path.exists(self._component_file(n)) or recorded.get(n) != current[n]]
 
-    def _write_manifest(self):
+    def _write_manifest(self, built=COMPONENTS):
+        """built：这次重建了的组件；其余的指纹保持原样，过期的仍算过期。"""
+        current = self._component_inputs()
+        inputs = {**self._recorded_inputs(current), **{n: current[n] for n in built}}
         path = Path(self.ctx.wk("boot.json"))
         old = json.loads(path.read_text()) if path.is_file() else {}
         manifest = dict(target=self.ctx.t["name"], version=self.ctx.t.get("os_version", "13.7"),
@@ -539,7 +555,7 @@ class Flow:
                         data_protection=self.ctx.t.get("data_protection", "encrypted"),
                         patches={**old.get("patches", {}), **self.ctx.patch_reports},
                         selection={layer: [p.id for p in patches] for layer, patches in self.sel.items()},
-                        inputs=self._component_inputs())
+                        inputs=inputs)
         if ios_major(self.ctx.t) >= 15:
             manifest["jailbreak_mode"] = selected_mode(self.ctx.t)
         path.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -553,7 +569,7 @@ class Flow:
         for name in self.COMPONENTS:
             if name in stale:
                 builders[name](self._component_file(name))
-        self._write_manifest()
+        self._write_manifest(stale)
         self.ctx.close_source_mounts()
 
     def _bind_build_volumes(self):

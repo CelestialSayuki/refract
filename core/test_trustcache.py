@@ -1,3 +1,4 @@
+import json
 import shutil
 import struct
 import subprocess
@@ -62,6 +63,25 @@ class KeepDeployedTests(unittest.TestCase):
                 self.flow._run_patches(["overlay"])
                 self.assertEqual(self.trusted(), table(1, [(3, 2), (5, 2)]), old)
         self.patch.apply.assert_not_called()
+
+    def test_boot_rebuilds_only_trustcache_after_patching(self):
+        """patch-rootfs 换了设备上的文件，直接 boot 也要重建 TrustCache，否则新文件不被信任、进不了系统。"""
+        current = {n: "same" for n in self.flow.COMPONENTS}
+        for n in current:
+            (self.tmp / f"boot_{n}.img4").write_bytes(b"x")
+            setattr(self.flow, "_build_" + n.lower(), mock.Mock())
+        (self.tmp / "boot.json").write_text(json.dumps({"inputs": current}))
+        self.flow.ctx.t, self.flow.ctx.patch_reports = {"name": "x", "mounts": {}, "bootargs": "", "os_version": "14.8"}, {}
+        self.flow._component_inputs, self.flow._bind_build_volumes = lambda: dict(current), mock.Mock()
+        self.assertEqual(self.flow._stale_components(), [])
+        self.flow._run_patches(["overlay"])
+        self.assertEqual(self.flow._stale_components(), ["TC"])
+        self.flow._refresh_components(["KC"])                             # 只重建了内核，TrustCache 仍算过期
+        self.assertEqual(self.flow._stale_components(), ["TC"])
+        self.flow._refresh_components(["TC"])
+        self.assertEqual(self.flow._stale_components(), [])
+        self.flow._run_patches(["overlay"])                               # 没有改过的补丁：不用重建
+        self.assertEqual(self.flow._stale_components(), [])
 
 
 class CdhashTests(unittest.TestCase):
