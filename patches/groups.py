@@ -24,6 +24,7 @@ IOS = {
     # 用户态
     "rootfs.system": ("写系统、共享缓存、launchd 任务、收尾",
                       "base_stream dyld_cache launchd_cache kernelcache mount_volumes finish set_roles"),
+    "rootfs.logging": ("调试日志：开机把 os_log 开到 private_data:on + level:debug", "logging"),
     "rootfs.keys": ("密钥袋", "keybag_own"),
     "rootfs.activate": ("激活", "apticket activation activation_legacy_sep"),
     "rootfs.model": ("机型文件、A8 部件、内存上限和温控", "model_files a8_parts jetsam thermal thermal_platform"),
