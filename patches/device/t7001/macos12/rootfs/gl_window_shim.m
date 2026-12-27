@@ -28,7 +28,8 @@
  *      setDrawableSurface（建缓冲、resize、重新 attach）与 NSCGLSurface 重新 attach 时归零；认出时计数随之校正。
  *      单缓冲的像素格式只画一块，但不一定是 0 号（上机看到 NSOpenGLView 是 1 号），认不出时才当 0 号。
  *    - 单缓冲的程序（系统屏保 Flurry）只调 glFlush、不调 flushBuffer：命令缓冲在 flushBuffer 之外提交、又画在当前 context
- *      的表面上时，同样等它排上 GPU 就显示（single_frame）。可能看到画了一半的一帧，单缓冲本来如此。
+ *      的表面上时，同样等它排上 GPU 就显示（single_frame）。显示的是拷贝，不是那块表面本身：渲染器要等它
+ *      不再显示才接着画，单缓冲没有别的表面可换，会永远等下去。可能看到画了一半的一帧，单缓冲本来如此。
  *    - 这一帧的绘制排上 GPU 之后才交给 Core Animation（不撕裂），但不阻塞渲染线程（glFinish 会让 PPSSPP 从 60 帧掉到 37 帧）：
  *      flushBuffer 期间提交的 Metal 命令缓冲挂上 scheduled 回调（同 presentDrawable），这一帧的命令缓冲都已排上 GPU
  *      且 flush 已返回时，在最后一个回调的线程上换上这一帧（帧号只增不减）。不能等主线程，也不能换上旧帧：见 Frame 前的说明。
@@ -76,6 +77,7 @@ typedef struct {                             /* MTLIOAccelGLDrawable 的 _surfac
 @interface RefractGLDrawableState : NSObject {
 @public
     NSMutableArray *bufs;                    /* 两块 IOSurface */
+    NSMutableArray *copies;                  /* 单缓冲：显示用的副本，最久没用的在前（见 copy_for_display） */
     unsigned long frames;                    /* 认不出画在哪块时用的计数（自上次 setDrawableSurface 以来的帧数） */
     int interval;                            /* swap interval */
     uint64_t next;                           /* 限速：下一帧最早何时返回（mach_absolute_time） */
@@ -86,6 +88,7 @@ typedef struct {                             /* MTLIOAccelGLDrawable 的 _surfac
 - (void)dealloc
 {
     [bufs release];
+    [copies release];
     [super dealloc];
 }
 @end
@@ -264,10 +267,18 @@ static id drawable_init(id self, SEL cmd, id device)
     if (!r) return nil;
     RefractGLDrawableState *st = [[RefractGLDrawableState alloc] init];
     st->bufs = [[NSMutableArray alloc] init];
+    st->copies = [[NSMutableArray alloc] init];
     objc_setAssociatedObject(r, kState, st, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [st release];                            /* 关联对象持有 */
     patch_bind_callback();
     return r;
+}
+
+static IOSurfaceRef new_surface(size_t w, size_t h)
+{
+    NSDictionary *p = @{(id)kIOSurfaceWidth: @(w), (id)kIOSurfaceHeight: @(h), (id)kIOSurfaceBytesPerElement: @4,
+                        (id)kIOSurfacePixelFormat: @((uint32_t)'BGRA')};
+    return IOSurfaceCreate((CFDictionaryRef)p);
 }
 
 static int drawable_set(id self, SEL cmd, unsigned sid, unsigned long mode, unsigned depth, unsigned face, unsigned level,
@@ -288,10 +299,9 @@ static int drawable_set(id self, SEL cmd, unsigned sid, unsigned long mode, unsi
         @synchronized(st) {
             if (cfg->width != w || cfg->height != h || !st->bufs.count) {
                 [st->bufs removeAllObjects];
-                NSDictionary *p = @{(id)kIOSurfaceWidth: @(w), (id)kIOSurfaceHeight: @(h), (id)kIOSurfaceBytesPerElement: @4,
-                                    (id)kIOSurfacePixelFormat: @((uint32_t)'BGRA')};
+                [st->copies removeAllObjects];
                 for (int i = 0; i < 2; i++) {
-                    IOSurfaceRef s = IOSurfaceCreate((CFDictionaryRef)p);
+                    IOSurfaceRef s = new_surface(w, h);
                     if (s) { [st->bufs addObject:(id)s]; CFRelease(s); }
                 }
             }
@@ -324,6 +334,7 @@ static int drawable_clear(id self, SEL cmd)
     if (!st) return ((int (*)(id, SEL))o_clear)(self, cmd);
     @synchronized(st) {
         [st->bufs removeAllObjects];
+        [st->copies removeAllObjects];
         st->frames = 0;
         st->next = 0;
         memset((char *)self + g_config, 0, sizeof(SurfaceConfig));
@@ -574,7 +585,43 @@ static atomic_ulong g_numbers;               /* 全进程递增的帧号 */
 
 /* flushBuffer 之外提交的命令缓冲：当前 context 是单缓冲、画的又是它的表面，就返回要显示的一帧（计数 1，由命令缓冲的
  * 回调释放），否则返回 NULL。双缓冲的 t_targets 留给 flushBuffer 用，不能清。 */
-static Frame *single_frame(void)
+#define COPIES 4
+/* 单缓冲只有一块表面，渲染器每次 flush 都要等它不再显示（IOSurfaceIsInUse）才接着画：直接显示它就永远等下去。
+ * 所以在这个命令缓冲末尾把它拷进另一块，显示那一块。返回 +1，不行时返回 NULL（这一帧不显示）。调用方持有 st 的锁。 */
+static id copy_for_display(id<MTLCommandBuffer> commands, RefractGLDrawableState *st, IOSurfaceRef from)
+{
+    size_t w = IOSurfaceGetWidth(from), h = IOSurfaceGetHeight(from);
+    IOSurfaceRef to = NULL;
+    for (id s in st->copies)
+        if (!IOSurfaceIsInUse((IOSurfaceRef)s)) { to = (IOSurfaceRef)CFRetain(s); break; }
+    if (!to && st->copies.count < COPIES) to = new_surface(w, h);
+    if (!to && st->copies.count) to = (IOSurfaceRef)CFRetain([st->copies objectAtIndex:0]);   /* 都在用：宁可撕裂也不等 */
+    if (!to) return nil;
+    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:w height:h mipmapped:NO];
+    d.usage = MTLTextureUsageShaderRead;
+    id<MTLTexture> a = [commands.device newTextureWithDescriptor:d iosurface:from plane:0];
+    id<MTLTexture> b = [commands.device newTextureWithDescriptor:d iosurface:to plane:0];
+    id<MTLBlitCommandEncoder> blit = a && b ? [commands blitCommandEncoder] : nil;
+    if (!blit) {
+        [a release]; [b release]; CFRelease(to);
+        return nil;
+    }
+    [blit copyFromTexture:a sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(w, h, 1)
+                toTexture:b destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [blit endEncoding];
+    IOSurfaceIncrementUseCount(to);          /* 画完之前算在用，下一帧不会挑它；渲染器的命令缓冲不持有纹理，也留到那时 */
+    CFRetain(to);
+    [commands addCompletedHandler:^(id<MTLCommandBuffer> done) {
+        IOSurfaceDecrementUseCount(to);
+        CFRelease(to);
+        [a release]; [b release];
+    }];
+    [st->copies removeObject:(id)to];        /* 挪到最后 */
+    [st->copies addObject:(id)to];
+    return (id)to;
+}
+
+static Frame *single_frame(id commands)
 {
     if (!t_target_count) return NULL;
     Frame *f = NULL;
@@ -591,16 +638,19 @@ static Frame *single_frame(void)
             NSUInteger index = rendered_index(st->bufs);
             if (index < st->bufs.count) surface = [[st->bufs objectAtIndex:index] retain];
         }
-        [drawable release];
         if (surface) {
             id context = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("NSOpenGLContext"), sel_registerName("currentContext"));
             if (context && ((void *(*)(id, SEL))objc_msgSend)(context, sel_registerName("CGLContextObj")) == ctx)
                 view = ((id (*)(id, SEL))objc_msgSend)(context, sel_registerName("view"));
         }
-        if (view && (f = calloc(1, sizeof *f))) {
+        id shown = nil;
+        if (view) @synchronized(st) { shown = copy_for_display(commands, st, (IOSurfaceRef)surface); }
+        [drawable release];
+        if (shown && !(f = calloc(1, sizeof *f))) [shown release];
+        if (f) {
             atomic_init(&f->pending, 1);
             f->view = [view retain];
-            f->surface = [surface retain];
+            f->surface = shown;              /* 接过持有 */
             f->gen = view_generation(view);
             f->number = atomic_fetch_add(&g_numbers, 1) + 1;
             t_target_count = 0;
@@ -616,7 +666,7 @@ static void buffer_commit(id self, SEL cmd)
     if (f)
         atomic_fetch_add(&f->pending, 1);
     else
-        f = single_frame();
+        f = single_frame(self);
     if (f) {
         ((void (*)(id, SEL, void (^)(id)))objc_msgSend)(self, sel_registerName("addScheduledHandler:"), ^(id buffer) {
             frame_release(f);
@@ -705,12 +755,13 @@ static void context_flush(id self, SEL cmd)
         }
         RefractGLDrawableState *st = drawable ? state_of(drawable) : nil;
         BOOL ready = NO;
-        if (st) @synchronized(st) { ready = st->bufs.count != 0; }
+        if (st && !single) @synchronized(st) { ready = st->bufs.count != 0; }
         id view = ready ? [((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("view")) retain] : nil;
         Frame *f = ready ? calloc(1, sizeof *f) : NULL;
-        if (!f) {                            /* 不是模拟的 drawable、还没有缓冲，或内存不够（这一帧不显示） */
+        if (!f) {                            /* 不是模拟的 drawable、还没有缓冲，或内存不够（这一帧不显示）；单缓冲由 single_frame 显示 */
             ((void (*)(id, SEL))o_flush)(self, cmd);
             t_target_count = 0;
+            if (st && single) pace(st);
             [view release];
             [drawable release];
             return;
@@ -726,7 +777,6 @@ static void context_flush(id self, SEL cmd)
             NSUInteger count = st->bufs.count;
             if (count) {
                 NSUInteger index = rendered_index(st->bufs);
-                if (single && index == NSNotFound) index = 0;
                 if (index == NSNotFound) index = st->frames % count;
                 st->frames = index + 1;      /* 计数跟上认出来的那块 */
                 f->surface = [[st->bufs objectAtIndex:index] retain];   /* 快照：之后 resize 换掉缓冲也不受影响 */

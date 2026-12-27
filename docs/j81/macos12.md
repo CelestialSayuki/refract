@@ -222,7 +222,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
   - 压缩纹理读回（`glGetCompressedTexImage`）：OpenGL 程序上传时留一份原来的块（平时没人碰，可以换出），读回逐字节相同；
   - `glVertexAttribDivisor` 大于 1（Metal 的 `stepRate`）：驱动取错地址，整个命令缓冲作废，纯 Metal 也一样。第三方程序里建管线时改成 1，画之前在 CPU 上把数据展开（`agx_base_draw.c`，每次绘制约 0.05 毫秒）；
   - `gl_PointCoord` 的方向：驱动不看 `pointCoordYFlipEnabled`，窗口里的点精灵上下颠倒，`GL_POINT_SPRITE_COORD_ORIGIN` 也不起作用；由 `glvm_relay.c` 改着色器，窗口里画点换用另一份管线（`agx_shim.c`）。
-- 单缓冲的程序（如 Flurry 屏保）只调 `glFlush`：`gl_window_shim` 在命令缓冲排上 GPU 时显示。没有上机验证。
+- 单缓冲的程序（如 Flurry 屏保）只调 `glFlush`：`gl_window_shim` 在命令缓冲末尾把画面拷到另一块表面再显示。不能直接显示渲染器那一块：它每次 flush 都要等那块不再显示，会永远等下去。
 - **自检**：`tools/gl_selftest/build.sh` 编出 `build/gl_selftest`，拷到 iPad 上在登录用户的终端里跑。每个用例用软件渲染和 GPU 各画一遍、逐点比较，图片存 `/tmp/refract-gl-selftest`。A8X 上 macOS 自带的软件渲染器自己会画错，所以报“不通过”时把图片取回 Mac，用 `tools/gl_selftest/compare.py <图片目录>` 拿 Mac 的软件渲染当参考再比。`--trace` 打印 OpenGL 发给 Metal 的调用。
 - 比 Mac 慢的：线框和点模式（`glPolygonMode`）、几何着色器、变换反馈的顶点由 CPU 处理，画面与 Mac 一致；`stepRate` 大于 1 的展开只在第三方程序里启用，实例数据在 CPU 读不到的缓冲里时那次不画。
 - 改过 `glvm_relay.c` 之后，编过的着色器仍从用户的 Metal 缓存（`$(getconf DARWIN_USER_CACHE_DIR)/com.apple.metal`）里取：要看到新结果先把它移走，系统会重建。
