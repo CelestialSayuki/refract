@@ -21,6 +21,7 @@ DEVICE = {
     "pmu": "d2089",
     "touch": "multi-touch,j72",
     "codec": "cs42l81",
+    "amp": "max98711",
     "charger": "k48",
     "memory": {"base": 0x800000000, "size": 0x40000000},
 

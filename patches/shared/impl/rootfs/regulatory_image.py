@@ -1,4 +1,4 @@
-"""J72 的监管图：补一张深色版；14 起不让页面随卡片放大。
+"""A7 iPad 的监管图：补一张深色版；14 起不让页面随卡片放大。
 
 深色版 12 没有，按 J81 / J96 两张图的对应关系换颜色：黑和深灰变白，浅灰变 (73, 73, 77)，彩色不动，彩色边缘混的黑改成混白。
 图是 PNG，设置里这一页 13 按原尺寸显示，14 起拉到和卡片一样宽：590 像素宽的图横屏放大 2 倍，而且横竖屏差 1.5 倍（J81、J96 自带的也是 590 宽）。
@@ -35,7 +35,7 @@ def _dark(image):
     return Image.fromarray(np.dstack([out, pixels[..., 3]]).round().clip(0, 255).astype("uint8"), "RGBA")
 
 
-def build(source, directory, version, model="J72"):
+def build(source, directory, version, model):
     """source = 12.5.8 的 RegulatoryImages 目录；把两张图写进 directory，返回路径。"""
     from PIL import Image
     name, dark = names(model)

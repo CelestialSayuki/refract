@@ -20,7 +20,7 @@ DEVICE = {
     "pmu": "d2089",
     "touch": "multi-touch,j85",
     "codec": "cs42l81",
-    "amp": "cs35l19",               # J72 是 max98711
+    "amp": "cs35l19",
     "charger": "k48",
     "memory": {"base": 0x800000000, "size": 0x40000000},
 

@@ -17,7 +17,7 @@ ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw    # J96，同时提供 J97 �
 
 - 内核：两台的 12.5.8 内核各有 178 个 kext，只差两个。驱动代码仍从 J72 的内核搬（移植配置里的地址按它写），所以两台共用一套配置。
   - 触摸参数：`AppleMultitouchSPIC1F14`（`multi-touch,j85`），从 J85 自己的内核取（`PERSONALITY_SOURCE`）。
-  - 扬声器功放：CS35L19，15.8.8 自带驱动，剥驱动时留下（`native_build.py` 的 `AMPS`）。J72 是 MAX98711。
+  - 扬声器功放：CS35L19，15.8.8 自带驱动，剥驱动时按机型定义的 `amp` 留下。J72 是 MAX98711。
 - 没有基带，不装基带相关的补丁。
 - 蓝牙、相机能力、机型文件按 `devices/j85.py` 的机型名和 `product_id` 取。
 - 运动传感器：CoreLocation 的硬件枚举是 0x2b（J72 是 0x26），12.5.8 和 15.8.8 按 product-id 都是这个值；12.5.8 的 locationd 给两台的能力掩码相同。

@@ -19,7 +19,9 @@ port.use(f"patches.device.s5l8960x.impl.kc.native{VERSION}")
 
 from patches.shared.impl.carry import wifi_stats                      # noqa: E402
 from patches.shared.impl.carry.common import ROOT, USB, new              # noqa: E402
+from core.target import device                                   # noqa: E402
 from patches.device.s5l8960x.impl.kc import wifi_abi                    # noqa: E402
+from patches.device.s5l8960x.impl.kc.native import BOARD               # noqa: E402
 from patches.system.ios16.impl.kc import strip_tv                 # noqa: E402
 from patches.lib.epitaxy import isa                                      # noqa: E402
 from patches.lib.kernel import kc_expand                                       # noqa: E402
@@ -28,8 +30,8 @@ from patches.lib.epitaxy.classes.transplant import HOSTS_BY_KIND, _alloc, _claim
 from patches.lib.epitaxy.classes.kc import KC                       # noqa: E402
 
 # 按 J72 设备树核对过：CS42L81、SPU（触摸）、H6 相机、Oscar、TriStar、AppleUSBHostT7000（也管 s5l8960x 的 USB）都用得上，不剥
-# J85 的功放是 CS35L19，底座自带的驱动要留着
-AMPS = {"j72": r"CS35L|MAX98721", "j85": r"CS35L(?!19)|MAX98721"}[os.environ.get("REFRACT_BOARD", "j72")]
+# 功放驱动只留本机那种（机型定义的 amp）
+AMPS = rf"(?!(?i:{device(BOARD)['amp']}))(?:CS35L|MAX98721)"
 UNUSED = re.compile(r"(?<!USBHost)T7000|T7001|AGXG4|AGXFirmwareKextG4|H7ADBE|D2186|D2207|BCMWLANBusInterfacePCI|BCMWLANCore$|" + AMPS + r"|SN2400|Stockholm|Mesa|"
                     r"BiometricS|H7Camera|Baseband|SSE$|\.ApplePMGR$" + (r"|IO80211Family|corecapture|IOgPTPPlugin|IOImageLoader|AppleOLYHAL|BCMWLANFirmware" if int(VERSION) > 15 else ""))
 # 核对过不是引用：corecrypto、Libm 代码区里的数据，LSKDIOKit 的混淆死分支，还有 adrp 的寄存器后来换了值的

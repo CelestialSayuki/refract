@@ -88,9 +88,9 @@ def _cache_edits(ctx, cache):
     """关掉 IOSurface 压缩和空闲画面；MPS 认 A7；摄像头放开多路输出；CoreLocation、CoreMotion 认 J72；监管图不随卡片放大；baseband 开着时改基带。"""
     from patches.device.s5l8960x.ios14.impl.rootfs import baseband, camera
     from patches.device.s5l8960x.ios14.rootfs import motion
-    from patches.shared.impl.rootfs import j72_regulatory_image
+    from patches.shared.impl.rootfs import regulatory_image
     enabled = "baseband" in ctx.t.get("features", ())
-    return [NO_COMPRESSION, agx.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7, *camera.cache_edits(cache), *motion.CACHE_EDITS, *j72_regulatory_image.cache_edits(14), *(baseband.cache_edits(cache, baseband.IOS14) if enabled else ())]
+    return [NO_COMPRESSION, agx.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7, *camera.cache_edits(cache), *motion.CACHE_EDITS, *regulatory_image.cache_edits(14), *(baseband.cache_edits(cache, baseband.IOS14) if enabled else ())]
 
 
 IOS14 = agx.Release(DRIVER_EDITS, 0x11761c, _cache_edits, compiler_path=False, flags=("-DIOS14",), adapt=_adapt,
