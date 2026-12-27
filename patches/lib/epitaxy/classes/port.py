@@ -35,6 +35,7 @@ EMPTY = dict(
     RENAMED={},                 # 旧类名 → 新内核里的名字（原名可能被不相干的新类占用，不能按名字配）
     ORDER=(), FAMILIES={}, NO_MATCH={}, A_FAMILIES=(), VIRTUAL={}, NAME_MATCH_ALIASES=(),      # 搬哪些 kext、怎么分组
     PERSONALITIES=True,         # 新内核里代码现成、只差机型配置的驱动，把旧内核的匹配信息也搬过去（整机移植要，只搬几个驱动时关）
+    PERSONALITY_SOURCE=None,    # 匹配信息从哪份旧内核取，默认 K12_PATH；同代另一机型的内核只差匹配信息时用
     ADDED_PROPERTIES={},        # {kext: {personality: {键: 值}}}：新系统的同类驱动自己写、旧驱动没有的服务属性
     STRICT_FIELDS=False,        # 哪个类都没用过的字段访问也要有定论：小驱动开；自带大量私有结构体的（显卡、无线）误报太多，不开
     KNOWN_META={}, KEPT_VSLOTS={}, FACTS={}, MOVED_FIELDS={}, INNER_FIELDS={}, NOOP_OWNERS=frozenset(), NOOP_ADDRESSES=frozenset(),
@@ -67,7 +68,7 @@ class Port:
         self.module = module.__name__
         self.__dict__.update(EMPTY)
         self.__dict__.update({k: v for k, v in vars(module).items() if k.isupper()})
-        for key in ("K12_PATH", "K13_PATH", "NATIVE"):                    # 写成“机型-版本/名字”的，用到这份配置时才从 IPSW 取
+        for key in ("K12_PATH", "K13_PATH", "NATIVE", "PERSONALITY_SOURCE"):                    # 写成“机型-版本/名字”的，用到这份配置时才从 IPSW 取
             if isinstance(value := getattr(self, key), str):
                 setattr(self, key, firmware.get(value))
         self.derived = ROOT / "ipsw/cache/derived" / self.NAME

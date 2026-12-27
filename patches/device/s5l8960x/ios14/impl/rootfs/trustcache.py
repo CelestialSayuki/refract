@@ -26,7 +26,7 @@ def deployed(ctx):
             log.die("蓝牙程序取自 donor 快照，还没有快照：先跑 volumes（会自动抓）")
         paths += [build_bluetoothd(ctx), os.path.join(ctx.donor_dir, "usr/sbin/BlueTool")]
     if "wifi" in features:
-        paths.append(os.path.join(ctx.mount_rootfs("j72"), WIFI_LOADER))
+        paths.append(os.path.join(ctx.mount_rootfs(ctx.native), WIFI_LOADER))
     if "checkra1n" in features:
         paths += [*checkra1n.prepare(ctx)["machos"], *cydia_machos(ctx)]
     return paths

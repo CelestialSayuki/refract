@@ -1464,7 +1464,8 @@ class FamilyBuilder:
             add_name_match(Kernel(path), current, old_name, extra)
         path.write_bytes(current)
         if PORT.PERSONALITIES:
-            import_personalities(self.k12, Kernel(path), current, {m.bundle for m in self.members})
+            source = Kernel(PORT.PERSONALITY_SOURCE) if PORT.PERSONALITY_SOURCE else self.k12
+            import_personalities(source, Kernel(path), current, {m.bundle for m in self.members})
         names = "+".join(m.bundle.rsplit(".", 1)[-1] for m in self.members)
         name = f"kernelcache.{names if len(names) <= 120 else 'a7_kexts'}.raw"
         out = self.out / name

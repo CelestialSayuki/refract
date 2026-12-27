@@ -28,7 +28,9 @@ from patches.lib.epitaxy.classes.transplant import HOSTS_BY_KIND, _alloc, _claim
 from patches.lib.epitaxy.classes.kc import KC                       # noqa: E402
 
 # 按 J72 设备树核对过：CS42L81、SPU（触摸）、H6 相机、Oscar、TriStar、AppleUSBHostT7000（也管 s5l8960x 的 USB）都用得上，不剥
-UNUSED = re.compile(r"(?<!USBHost)T7000|T7001|AGXG4|AGXFirmwareKextG4|H7ADBE|D2186|D2207|BCMWLANBusInterfacePCI|BCMWLANCore$|CS35L|MAX98721|SN2400|Stockholm|Mesa|"
+# J85 的功放是 CS35L19，底座自带的驱动要留着
+AMPS = {"j72": r"CS35L|MAX98721", "j85": r"CS35L(?!19)|MAX98721"}[os.environ.get("REFRACT_BOARD", "j72")]
+UNUSED = re.compile(r"(?<!USBHost)T7000|T7001|AGXG4|AGXFirmwareKextG4|H7ADBE|D2186|D2207|BCMWLANBusInterfacePCI|BCMWLANCore$|" + AMPS + r"|SN2400|Stockholm|Mesa|"
                     r"BiometricS|H7Camera|Baseband|SSE$|\.ApplePMGR$" + (r"|IO80211Family|corecapture|IOgPTPPlugin|IOImageLoader|AppleOLYHAL|BCMWLANFirmware" if int(VERSION) > 15 else ""))
 # 核对过不是引用：corecrypto、Libm 代码区里的数据，LSKDIOKit 的混淆死分支，还有 adrp 的寄存器后来换了值的
 strip_tv.IGNORED_BRANCH_SOURCES += ("com.apple.kec.corecrypto", "com.apple.kec.Libm", "com.apple.driver.LSKDIOKit")

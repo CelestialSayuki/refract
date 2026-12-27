@@ -20,6 +20,7 @@ import plistlib
 import struct
 
 from core.overlay import SourceItem, SourceOverlay
+from patches.shared.impl.model import device_model
 
 H6ISP, MULTI_OUTPUT_GATE = "/System/Library/MediaCapture/H6ISP.mediacapture", 0x2266c      # mov w0, #8（属性条件：芯片代 != 3）
 CELESTIAL = "/System/Library/PrivateFrameworks/Celestial.framework/Celestial"
@@ -98,7 +99,7 @@ def build(ctx, template=RELATIVE, single_output=False):
     path = ctx.wk("camera/AVCaptureSession.plist")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as stream:
-        plistlib.dump(convert(load("j72", RELATIVE, "J72"), load("j96", template, "J81"), single_output), stream, fmt=plistlib.FMT_BINARY)
+        plistlib.dump(convert(load(ctx.native, RELATIVE, device_model(ctx)), load("j96", template, "J81"), single_output), stream, fmt=plistlib.FMT_BINARY)
     return path
 
 
@@ -107,8 +108,10 @@ class CameraConfig(SourceOverlay):
     feature = "core"
     requires = ("rootfs.model_files",)          # 它整目录补 MediaToolbox.framework/J72，这里再替换其中一份
     note = "J72 摄像头配置换成 13 的 MultiStream 格式"
-    items = (SourceItem(source="derive:session", dest=RELATIVE.format("J72"), op="copy", depends_on_signing=False,
-                        mode=0o644, uid=0, gid=0, check={"plist": True}),)
+
+    def items_for(self, ctx):
+        return (SourceItem(source="derive:session", dest=RELATIVE.format(device_model(ctx)), op="copy", depends_on_signing=False,
+                           mode=0o644, uid=0, gid=0, check={"plist": True}),)
 
     def derive(self, ctx, name, item):
         return build(ctx)

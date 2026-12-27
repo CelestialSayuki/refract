@@ -12,7 +12,7 @@ from patches.lib.userland import macho_patch
 def build_loader(ctx):
     output = Path(ctx.wk("wifi")) / Path(WIFI_LOADER).name
     output.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(Path(ctx.mount_rootfs("j72")) / WIFI_LOADER, output)
+    shutil.copyfile(Path(ctx.mount_rootfs(ctx.native)) / WIFI_LOADER, output)
     macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
     return str(output)
 

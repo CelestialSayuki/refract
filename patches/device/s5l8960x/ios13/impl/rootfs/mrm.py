@@ -24,7 +24,7 @@ def build_mrm(ctx):
     daemons = cache["LaunchDaemons"]
     if "wifi" in features:
         del daemons[STOCK_WIFI_LOADER]
-        with open(os.path.join(ctx.mount_rootfs("j72"), WIFI_LOADER_PLIST), "rb") as stream:
+        with open(os.path.join(ctx.mount_rootfs(ctx.native), WIFI_LOADER_PLIST), "rb") as stream:
             daemons["/" + WIFI_LOADER_PLIST] = plistlib.load(stream)
     if "checkra1n" in features:
         from patches.system.ios13.impl.rootfs.checkra1n import prepare

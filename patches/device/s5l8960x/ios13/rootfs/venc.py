@@ -36,7 +36,7 @@ def build(ctx):
     from patches.lib.userland.dsc_derive import derive
     from patches.lib.userland.dsc_derive.cache import CacheIndex
 
-    native, system = Path(ctx.mount_rootfs("j72")), Path(ctx.mount_rootfs("j96"))
+    native, system = Path(ctx.mount_rootfs(ctx.native)), Path(ctx.mount_rootfs("j96"))
     work, out = Path(ctx.wk("venc")), Path(ctx.wk("venc")) / "root"
     stamp = _stamp(native / CACHE, system / CACHE)
     receipt = work / "build.json"

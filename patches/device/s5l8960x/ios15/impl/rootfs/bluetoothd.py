@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import struct
 
-from patches.device.s5l8960x.ios14.impl.rootfs.bluetoothd import NO_MULTI_ADVERTISING, PRODUCT
+from patches.device.s5l8960x.ios14.impl.rootfs.bluetoothd import NO_MULTI_ADVERTISING
 from patches.lib.userland import macho_patch
 
 CHIPSET = 0x5d4450, "94005630427bf66340961950594dfdca", 0x26a000, "68549e52a885a272"
@@ -16,11 +16,12 @@ MODEL = 0x5d5724, "8f079bbe2ababe5158d76f2a4cd199e0", 0x2baef4, "686b8e522870a57
 MULTI_ADVERTISING = 0x4aa24c, *NO_MULTI_ADVERTISING
 
 
-def edits():
-    low, high = struct.unpack("<HH", PRODUCT[16:])
+def edits(ctx):
+    product = bytes.fromhex(ctx.t["device"]["product_id"])
+    low, high = struct.unpack("<HH", product[16:])
     tail = struct.pack("<2I", 0x52800008 | low << 5, 0x72a00008 | high << 5)       # mov / movk w8
     return [edit for slot, key, end, rest in (CHIPSET, MODEL)
-            for edit in ((slot, bytes.fromhex(key), PRODUCT[:16]), (end, bytes.fromhex(rest), tail))] + [MULTI_ADVERTISING]
+            for edit in ((slot, bytes.fromhex(key), product[:16]), (end, bytes.fromhex(rest), tail))] + [MULTI_ADVERTISING]
 
 
 def _output(ctx, name):
@@ -31,13 +32,13 @@ def _output(ctx, name):
 
 def build_bluetoothd(ctx):
     output = _output(ctx, "bluetoothd")
-    output.write_bytes(macho_patch.edit((Path(ctx.mount_rootfs("j96")) / "usr/sbin/bluetoothd").read_bytes(), edits(), "bluetoothd"))
+    output.write_bytes(macho_patch.edit((Path(ctx.mount_rootfs("j96")) / "usr/sbin/bluetoothd").read_bytes(), edits(ctx), "bluetoothd"))
     macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
     return str(output)
 
 
 def build_bluetool(ctx):
     output = _output(ctx, "BlueTool")
-    shutil.copyfile(Path(ctx.donor_dir or ctx.mount_rootfs("j72")) / "usr/sbin/BlueTool", output)
+    shutil.copyfile(Path(ctx.donor_dir or ctx.mount_rootfs(ctx.native)) / "usr/sbin/BlueTool", output)
     macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
     return str(output)

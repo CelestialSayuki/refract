@@ -22,17 +22,20 @@ UNSUPPORTED = struct.pack("<i", 16)
 PROVIDER, CAPABILITY = struct.pack("<i", 0xb4), struct.pack("<i", 0x2dc)
 
 
-def _platform(kind, provider, mask, mask_bytes, capability):
-    """kind / mask = 两处常数；provider / capability = 两张跳转表里 J72 的项。"""
+def _platform(ctx, kind, provider, mask, mask_bytes, capability):
+    """kind / mask = 两处常数；provider / capability = 两张跳转表里枚举 0x26（J72）的项，别的机型按枚举挪。"""
+    shift = (ctx.t["device"]["cl_platform"] - 0x26) * 4
+    provider, capability = provider + shift, capability + shift
     return ((kind, *TYPE), (provider, UNSUPPORTED, PROVIDER), (mask, *mask_bytes), (capability, UNSUPPORTED, CAPABILITY))
 
 
-CACHE_EDITS = (*_platform(0x187328118, 0x18737cc58, 0x18737d37c, MASK_W8, 0x18737d560),      # CoreLocation
-               *_platform(0x18cc4b3a8, 0x18cd8286c, 0x18cc52ce4, MASK_W8, 0x18cd82cec))      # CoreMotion
+def cache_edits(ctx):
+    return (*_platform(ctx, 0x187328118, 0x18737cc58, 0x18737d37c, MASK_W8, 0x18737d560),      # CoreLocation
+            *_platform(ctx, 0x18cc4b3a8, 0x18cd8286c, 0x18cc52ce4, MASK_W8, 0x18cd82cec))      # CoreMotion
 
 
 def build_locationd(ctx):
-    return motion_replies.build(ctx, [*_platform(0x363744, 0x363944, 0x3640b0, MASK_W0, 0x364260),
+    return motion_replies.build(ctx, [*_platform(ctx, 0x363744, 0x363944, 0x3640b0, MASK_W0, 0x364260),
                                       *motion_replies.edits(HOST, HOST_END, HOOKS, IOS15=None)])
 
 

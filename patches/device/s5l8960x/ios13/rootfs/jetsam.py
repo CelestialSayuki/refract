@@ -3,6 +3,7 @@ import os
 import plistlib
 
 from core.patch import Patch
+from patches.shared.impl.model import device_model
 from patches.shared.impl.rootfs.jetsam import PLIST, deploy
 
 
@@ -21,4 +22,4 @@ class Jetsam(Patch):
             base = plistlib.load(stream)
         mnt = "/mnt6"
         ctx.ssh.mount(ctx.t["mounts"]["system_b"], mnt)
-        ctx.patch_reports[self.id] = dict(native_values=deploy(ctx.ssh, mnt, base, model="J72"))
+        ctx.patch_reports[self.id] = dict(native_values=deploy(ctx.ssh, mnt, base, model=device_model(ctx)))
