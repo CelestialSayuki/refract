@@ -41,6 +41,20 @@ CI 会在 Python 3.10 和最新版本上跑编译检查和单元测试。构建�
 
 `.gitignore` 已覆盖常见路径，提交前请再看一眼 `git status`。
 
+## 署名与宣传
+
+你写的代码是你的成果，欢迎发帖、录视频展示。公开展示在 Refract 上做出来的东西时，请做到：
+
+- 写明项目名 Refract，并附上仓库链接 `https://github.com/CelestialSayuki/refract`。
+- 只说自己做的那部分。项目里已有的功能和其他贡献者的工作，不要说成自己的；“首发”“首个”之类的说法要属实。
+- 不要挂到无关项目名下。只标别的项目、不提 Refract，会让人以为成果出自那里。
+
+**明知是 Refract 的成果，却刻意不提 Refract、归到别的项目名下，或把别人的工作说成自己的，是对项目和所有贡献者的不尊重。维护者不会合并这样做的人提交的 PR，无论贡献多大，以后的也一样。** 无心漏写的，补上就好。
+
+这是本项目接受贡献的条件，不影响任何人按 GPL-3.0 使用、修改和分发代码的权利。
+
+> **English:** When you publicly show work built on Refract, name the project, link this repository, and claim only what you did. PRs from anyone who knowingly hides Refract, credits its work to another project, or passes off others' work as their own will not be merged, now or in the future, however large the contribution. Honest omissions just need a correction. This does not limit your rights under GPL-3.0.
+
 ## 提交与文档
 
 - 提交信息格式：`类型(范围): 说明`，例如 `feat(ios16): 接入接近传感器`、`fix(slots): 清空分区改为删卷重建`。类型用 `feat`、`fix`、`refactor`、`docs`、`chore`。

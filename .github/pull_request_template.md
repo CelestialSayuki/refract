@@ -14,3 +14,4 @@
 - [ ] 没有提交 IPSW、从固件提取的文件、`state/`、密钥或个人设备信息
 - [ ] core 里没有加某台设备、某个系统的判断（需要时走 ports 的 `hooks`）
 - [ ] 文档已同步（`docs/<设备>/`）
+- [ ] 已读[署名与宣传](https://github.com/CelestialSayuki/refract/blob/master/CONTRIBUTING.md#署名与宣传)：公开展示时会写明 Refract 并附仓库链接
