@@ -583,8 +583,6 @@ static __thread Frame *flushing;
 static IMP o_commit;
 static atomic_ulong g_numbers;               /* 全进程递增的帧号 */
 
-/* flushBuffer 之外提交的命令缓冲：当前 context 是单缓冲、画的又是它的表面，就返回要显示的一帧（计数 1，由命令缓冲的
- * 回调释放），否则返回 NULL。双缓冲的 t_targets 留给 flushBuffer 用，不能清。 */
 #define COPIES 4
 /* 单缓冲只有一块表面，渲染器每次 flush 都要等它不再显示（IOSurfaceIsInUse）才接着画：直接显示它就永远等下去。
  * 所以在这个命令缓冲末尾把它拷进另一块，显示那一块。返回 +1，不行时返回 NULL（这一帧不显示）。调用方持有 st 的锁。 */
@@ -592,6 +590,11 @@ static id copy_for_display(id<MTLCommandBuffer> commands, RefractGLDrawableState
 {
     size_t w = IOSurfaceGetWidth(from), h = IOSurfaceGetHeight(from);
     IOSurfaceRef to = NULL;
+    /* 取表面与拷贝之间窗口可能改了大小，留下尺寸不对的副本：扔掉，否则每帧都挑中它、都拷不成 */
+    for (NSUInteger i = st->copies.count; i--;) {
+        IOSurfaceRef s = (IOSurfaceRef)[st->copies objectAtIndex:i];
+        if (IOSurfaceGetWidth(s) != w || IOSurfaceGetHeight(s) != h) [st->copies removeObjectAtIndex:i];
+    }
     for (id s in st->copies)
         if (!IOSurfaceIsInUse((IOSurfaceRef)s)) { to = (IOSurfaceRef)CFRetain(s); break; }
     if (!to && st->copies.count < COPIES) to = new_surface(w, h);
@@ -621,6 +624,8 @@ static id copy_for_display(id<MTLCommandBuffer> commands, RefractGLDrawableState
     return (id)to;
 }
 
+/* flushBuffer 之外提交的命令缓冲：当前 context 是单缓冲、画的又是它的表面，就返回要显示的一帧（计数 1，由命令缓冲的
+ * 回调释放），否则返回 NULL。双缓冲的 t_targets 留给 flushBuffer 用，不能清。 */
 static Frame *single_frame(id commands)
 {
     if (!t_target_count) return NULL;
