@@ -31,8 +31,10 @@ from pathlib import Path
 from core.patch import Patch
 from patches.shared.impl.model import all_models
 from patches.system.ios16.impl.rootfs.common import device_model, put, source as userland, system, system_a
+from patches.system.ios16.impl.rootfs.activation import _add_library
 
 LIBRARY = "/System/Library/MediaCapture/H6ISP.mediacapture"
+STUB = "/usr/lib/libh6camfix.dylib"  # 补 16 缓存里缺的两个 flat-namespace 符号
 ADC = "System/Library/PrivateFrameworks/H6ISPServices.framework/adc-athena.bin.gz"
 CONFIG = "System/Library/PrivateFrameworks/CMCapture.framework/N56"
 NATIVE = "System/Library/Frameworks/MediaToolbox.framework/N56"     # N56 12 SystemA（s1）
@@ -161,6 +163,20 @@ def _local(src, path):
     return src.out / "camera" / Path(path).name
 
 
+def build_stub(src):
+    """libh6camfix.dylib：15 的 H6ISP 有两个 flat-namespace 绑定在 16 缓存里没有符号
+    （_CPLMasterImportSourceFromPHAssetImportSource、_$s10Foundation4DateV7NewsUI2E10startOfDay3forAcA8CalendarV_tF），
+    dlopen 报 symbol not found；桩函数返回 0，实测这两条路径不会被调到。"""
+    stub = _local(src, STUB)
+    stub.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64",
+                    "-miphoneos-version-min=16.0", "-Os", "-dynamiclib",
+                    "-install_name", STUB, "-compatibility_version", "1.0",
+                    "-current_version", "1.0",
+                    str(Path(__file__).with_name("h6camfix.c")), "-o", str(stub)], check=True)
+    return stub
+
+
 def build_plugin(src, pad):
     """pad：iPad mini 4 15.8.8 的系统卷。"""
     from patches.lib.userland.dsc_derive.toolchain import setup
@@ -193,11 +209,17 @@ def build_plugin(src, pad):
                 shutil.copy2(work / "libraries" / path.lstrip("/"), binary)
                 binary.chmod(0o755)
                 _fix(path, binary)
+                if path == LIBRARY:
+                    data = bytearray(binary.read_bytes())
+                    _add_library(data, STUB.lstrip("/"))
+                    binary.write_bytes(data)
                 results[path] = dict(cdhash=_sign(binary), bindings=entry.get("binding_records"),
                                      branches=entry.get("branches"), unresolved=entry["runtime"]["unresolved"])
     finally:
         runtime_libraries.rebuild = original_rebuild
-    (src.out / "camera.cdhashes").write_text("".join(r["cdhash"] + "\n" for r in results.values()))
+    stub = _sign(build_stub(src))
+    (src.out / "camera.cdhashes").write_text(
+        "".join(r["cdhash"] + "\n" for r in results.values()) + stub + "\n")
     return results
 
 
@@ -219,6 +241,7 @@ def deploy(ctx, rd, mnt, model, src, pad):
     local = build_config(ctx, model, src, pad)
     for path, _ in LIBRARIES:
         put(rd, _local(src, path), f"{mnt}{path}")
+    put(rd, _local(src, STUB), f"{mnt}{STUB}")
     put(rd, local / "adc-athena.bin.gz", f"{mnt}/{ADC}", 0o644)
     for name in ("AVCaptureSession.plist", "CameraSetup.plist"):
         put(rd, local / name, f"{mnt}/{config_dir}/{name}", 0o644)
