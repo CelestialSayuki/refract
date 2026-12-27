@@ -194,32 +194,50 @@ static void point_note(id encoder, id pipeline)
 static void point_set_0(id self, SEL cmd, id pipeline) { point_note(self, pipeline); ((void (*)(id, SEL, id))point_set_orig[0])(self, cmd, pipeline); }
 static void point_set_1(id self, SEL cmd, id pipeline) { point_note(self, pipeline); ((void (*)(id, SEL, id))point_set_orig[1])(self, cmd, pipeline); }
 
+/* 平滑线的片元着色器要知道视口在哪，才算得出离中线多远（glvm_relay.c 的 add_coverage）。放在片元缓冲 30 号：
+ * GL 渲染器自己最多用到 uniform block 那几格，碰不到它。 */
+enum { VIEWPORT_BUFFER = 30, SMOOTH_LINE_BIT = 2 };       /* 后者：片元 pluginData 第 0 字节 */
+static void share_viewport(id encoder, const double *v)
+{
+    float bytes[4] = {(float)v[0], (float)v[1], (float)v[2], (float)v[3]};
+    ((void (*)(id, SEL, const void *, uint64_t, uint64_t))objc_msgSend)
+        (encoder, SELECTOR("setFragmentBytes:length:atIndex:"), bytes, sizeof bytes, VIEWPORT_BUFFER);
+}
+
+/* 管线描述符的副本（+1），片元程序换成 pluginData 第 byte 字节翻转 bits 之后的那一份；做不到返回 0 */
+static id with_fragment_state(id desc, unsigned byte, uint8_t bits)
+{
+    id function = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("fragmentFunction")), copy = 0;
+    SEL create = sel_registerName("newFunctionWithPluginData:bitcodeType:");
+    id data = function && class_respondsToSelector(object_getClass(function), create)
+        ? ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)(function, sel_registerName("pluginData")), sel_registerName("mutableCopy")) : 0;
+    if (data && bc_get(data, "length") > byte) {
+        ((uint8_t *(*)(id, SEL))objc_msgSend)(data, sel_registerName("mutableBytes"))[byte] ^= bits;
+        uint8_t kind = ((uint8_t (*)(id, SEL))objc_msgSend)(function, sel_registerName("bitcodeType"));
+        id changed = ((id (*)(id, SEL, id, uint8_t))objc_msgSend)(function, create, data, kind);
+        copy = changed ? ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("copy")) : 0;
+        if (copy)
+            ((void (*)(id, SEL, id))objc_msgSend)(copy, sel_registerName("setFragmentFunction:"), changed);
+        if (changed)
+            bc_release(changed);
+    }
+    if (data)
+        bc_release(data);
+    return copy;
+}
+
 static id point_variant(id pipeline)
 {
     id variant = objc_getAssociatedObject(pipeline, &point_variant_key), desc = objc_getAssociatedObject(pipeline, &point_descriptor_key);
     if (variant || !desc)
         return variant;
-    id function = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("fragmentFunction"));
-    SEL create = sel_registerName("newFunctionWithPluginData:bitcodeType:");
-    id data = function && class_respondsToSelector(object_getClass(function), create)
-        ? ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)(function, sel_registerName("pluginData")), sel_registerName("mutableCopy")) : 0;
-    if (data && bc_get(data, "length") > POINT_ORIGIN_BYTE) {
-        ((uint8_t *(*)(id, SEL))objc_msgSend)(data, sel_registerName("mutableBytes"))[POINT_ORIGIN_BYTE] ^= POINT_ORIGIN_BIT;
-        uint8_t kind = ((uint8_t (*)(id, SEL))objc_msgSend)(function, sel_registerName("bitcodeType"));
-        id flipped = ((id (*)(id, SEL, id, uint8_t))objc_msgSend)(function, create, data, kind);
-        id copy = flipped ? ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("copy")) : 0;
-        if (copy) {
-            ((void (*)(id, SEL, id))objc_msgSend)(copy, sel_registerName("setFragmentFunction:"), flipped);
-            variant = ((id (*)(id, SEL, id, uint64_t, id *, id *))objc_msgSend)
-                (((id (*)(id, SEL))objc_msgSend)(pipeline, sel_registerName("device")),
-                 sel_registerName("newRenderPipelineStateWithDescriptor:options:reflection:error:"), copy, 0, 0, 0);
-            bc_release(copy);
-        }
-        if (flipped)
-            bc_release(flipped);
+    id copy = with_fragment_state(desc, POINT_ORIGIN_BYTE, POINT_ORIGIN_BIT);
+    if (copy) {
+        variant = ((id (*)(id, SEL, id, uint64_t, id *, id *))objc_msgSend)
+            (((id (*)(id, SEL))objc_msgSend)(pipeline, sel_registerName("device")),
+             sel_registerName("newRenderPipelineStateWithDescriptor:options:reflection:error:"), copy, 0, 0, 0);
+        bc_release(copy);
     }
-    if (data)
-        bc_release(data);
     if (variant) {
         objc_setAssociatedObject(pipeline, &point_variant_key, variant, OBJC_ASSOCIATION_RETAIN);
         bc_release(variant);
@@ -476,8 +494,10 @@ static id render_encoder(id self, SEL cmd, id desc)
         objc_setAssociatedObject(encoder, &resolve_pass_key, resolve, OBJC_ASSOCIATION_RETAIN);
         objc_setAssociatedObject(encoder, &resolve_buffer_key, self, OBJC_ASSOCIATION_RETAIN);
     }
-    if (encoder && bc_tracking && desc && class_respondsToSelector(object_getClass(desc), sel_registerName("pointCoordYFlipEnabled")))
+    if (encoder && bc_tracking && desc && class_respondsToSelector(object_getClass(desc), sel_registerName("pointCoordYFlipEnabled"))) {
         point_start(encoder, ((BOOL (*)(id, SEL))objc_msgSend)(desc, sel_registerName("pointCoordYFlipEnabled")));
+        share_viewport(encoder, (double[4]){0});              /* 设视口之前也不能空着：着色器读没绑的缓冲，整个命令缓冲作废 */
+    }
     if (encoder && forced) {
         id mask = ((id (*)(id, SEL, uint64_t))objc_msgSend)((id)objc_getClass("NSNumber"),
                                                             sel_registerName("numberWithUnsignedLongLong:"), forced);
@@ -582,8 +602,24 @@ static id pipeline_reflection(id self, SEL cmd, id desc, uint64_t options, id *r
 {
     id pipeline = ((id (*)(id, SEL, id, uint64_t, id *, id *))pipeline_reflection_orig)(self, cmd, desc, options, reflection, error);
     SEL gl = sel_registerName("openGLModeEnabled");
-    if (pipeline && reflection && *reflection && class_respondsToSelector(object_getClass(desc), gl) &&
-        ((BOOL (*)(id, SEL))objc_msgSend)(desc, gl)) {
+    int opengl = desc && class_respondsToSelector(object_getClass(desc), gl) && ((BOOL (*)(id, SEL))objc_msgSend)(desc, gl);
+    if (!pipeline && opengl) {
+        /* 平滑线的片元程序要顶点程序多给一项（glvm_relay.c）。退回 CPU 处理顶点时顶点程序未必有，接不上：不平滑地画 */
+        id function = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("fragmentFunction"));
+        id data = function && class_respondsToSelector(object_getClass(function), sel_registerName("pluginData"))
+            ? ((id (*)(id, SEL))objc_msgSend)(function, sel_registerName("pluginData")) : 0;
+        if (data && bc_get(data, "length") && *((const uint8_t *(*)(id, SEL))objc_msgSend)(data, sel_registerName("bytes")) & SMOOTH_LINE_BIT) {
+            id copy = with_fragment_state(desc, 0, SMOOTH_LINE_BIT);
+            if (copy) {
+                pipeline = pipeline_reflection(self, cmd, copy, options, reflection, error);          /* 位已清掉，只会递归一层 */
+                bc_release(copy);
+                if (pipeline && error)
+                    *error = 0;
+            }
+            return pipeline;
+        }
+    }
+    if (pipeline && opengl && reflection && *reflection) {
         id kept = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("copy"));       /* 给 point_variant 用 */
         objc_setAssociatedObject(pipeline, &point_descriptor_key, kept, OBJC_ASSOCIATION_RETAIN);
         bc_release(kept);
@@ -741,6 +777,8 @@ static void set_viewports(id self, SEL cmd, const void *values, uint64_t count)
     if (s)
         s->negative = ((const double *)values)[3] < 0;     /* MTLViewport：originX、originY、width、height、… */
     ((void (*)(id, SEL, const void *, uint64_t))viewports_orig)(self, cmd, values, count > 1 ? 1 : count);
+    if (s)
+        share_viewport(self, values);
 }
 static void set_scissors(id self, SEL cmd, const void *values, uint64_t count)
 {

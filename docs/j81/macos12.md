@@ -221,6 +221,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
   - 几何着色器、变换反馈：iPadOS 的编译器编不了，退回 CPU 处理顶点。原来几何着色器会崩（一次设 16 个 viewport，驱动写出界），不崩之后又画到屏幕外，变换反馈要先等 30 多秒；三处都修了，画面与 Mac 一致，但顶点多时慢。
   - 压缩纹理读回（`glGetCompressedTexImage`）：OpenGL 程序上传时留一份原来的块（平时没人碰，可以换出），读回逐字节相同；
   - `glVertexAttribDivisor` 大于 1（Metal 的 `stepRate`）：驱动取错地址，整个命令缓冲作废，纯 Metal 也一样。第三方程序里建管线时改成 1，画之前在 CPU 上把数据展开（`agx_base_draw.c`，每次绘制约 0.05 毫秒）；
+  - 平滑点（`GL_POINT_SMOOTH`）和平滑线（`GL_LINE_SMOOTH`）：`glvm_relay.c` 在片元里算覆盖率，乘进 alpha。在 Mac 上用同一份着色器对照原生结果画了 20 个场景：线逐像素一致，点只差最外一圈（Mac 会切掉一点）。没有上机验证。虚线（`glLineStipple`）和多边形点画（`glPolygonStipple`）还没有补；
   - `gl_PointCoord` 的方向：驱动不看 `pointCoordYFlipEnabled`，窗口里的点精灵上下颠倒，`GL_POINT_SPRITE_COORD_ORIGIN` 也不起作用；由 `glvm_relay.c` 改着色器，窗口里画点换用另一份管线（`agx_shim.c`）。
 - 单缓冲的程序（如 Flurry 屏保）只调 `glFlush`：`gl_window_shim` 在命令缓冲排上 GPU 时显示。没有上机验证。
 - **自检**：`tools/gl_selftest/build.sh` 编出 `build/gl_selftest`，拷到 iPad 上在登录用户的终端里跑。每个用例用软件渲染和 GPU 各画一遍、逐点比较，图片存 `/tmp/refract-gl-selftest`。A8X 上 macOS 自带的软件渲染器自己会画错，所以报“不通过”时把图片取回 Mac，用 `tools/gl_selftest/compare.py <图片目录>` 拿 Mac 的软件渲染当参考再比。`--trace` 打印 OpenGL 发给 Metal 的调用。

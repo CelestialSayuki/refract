@@ -5,7 +5,7 @@
  * 1. 补 oglCodeGenServiceGenerateIRWithPluginData / …AndPluginReturnData：macOS 的 OpenGL（AppleMetalOpenGLRenderer）是桌面 GL，
  *    MTLCompiler 对桌面 GL 不检查就调这两个（iOS 插件只服务 GLES，没有）。pluginData 是 GLES 没有的那部分管线状态，iOS 插件
  *    没有接收它的入口，由本文件自己补进生成的 AIR，见 add_state()、flip_point_coord()：
- *    alpha test、用户裁剪面、点的大小、gl_PointCoord 的原点。
+ *    alpha test、用户裁剪面、点的大小、gl_PointCoord 的原点、平滑点和平滑线。
  * 2. 入口函数：iOS 插件命名为 "#main"（GLES），macOS 的 OpenGL 按 "__main" 找。
  * 3. 参数名：AppleMetalOpenGLRenderer 按反射里的名字决定绑定什么——下标 0 的 uniform 缓冲叫 vs_/fs_uniform_buffer，纹理
  *    vs_/fs_tex_N，采样器 vs_/fs_smp_N（与 Apple Silicon 上实测的反射一致）。iOS 插件不给名字，渲染器就不送 uniform，
@@ -154,17 +154,22 @@ static int is_fragment(const char *text)
  *   顶点 +0xc u8 打开的裁剪面（每位一个）；+0x7c 列表
  *   列表：u16 个数，下一个 4 字节起每项 u32 = 种类（低 4 位）| 字节偏移 << 4
  * 渲染器 setRenderProgramUniforms 按这个列表把值接在程序的 uniform 后面，放进下标 0 的缓冲：
- *   0 点的大小（float）  1 打开的裁剪面（各 float4，按位从低到高）  3 alpha 参考值（float）；其余种类这里用不到。 */
+ *   0 点的大小（float）  1 打开的裁剪面（各 float4，按位从低到高）  3 alpha 参考值（float）
+ *   7 平滑线的线宽的一半（float，在片元里）；其余种类这里用不到。
+ *   状态字（u32，片元 +0，顶点 +8）的位 0 是平滑点，位 1 是平滑线。只在画点、画线时置位。 */
 enum { POINT_LOWER_LEFT = 4 };               /* 片元 +1 u8 的位 2：gl_PointCoord 的原点在左下 */
+enum { SMOOTH_POINT = 1, SMOOTH_LINE = 2 };
+enum { VIEWPORT_BUFFER = 30 };               /* 片元的这一格由 agx_shim.c 放 Metal 的视口：x、y、宽、高（float4） */
 struct state {
     int alpha_func, alpha_at;                /* *_at 为 -1：没有 */
     int planes, planes_at;
     int point_at;
+    int smooth, line_at;
 };
 
 static struct state read_state(const uint8_t *data, size_t size, char stage)
 {
-    struct state st = {0, -1, 0, -1, -1};
+    struct state st = {0, -1, 0, -1, -1, 0, -1};
     size_t list = stage == 'f' ? 0x6c : 0x7c;
     uint16_t count, func;
 
@@ -177,6 +182,8 @@ static struct state read_state(const uint8_t *data, size_t size, char stage)
         memcpy(&item, data + list + 4 + 4 * i, 4);
         if (stage == 'f' && (item & 15) == 3)
             st.alpha_at = (int)(item >> 4);
+        if (stage == 'f' && (item & 15) == 7)
+            st.line_at = (int)(item >> 4);
         if (stage == 'v' && (item & 15) == 1)
             st.planes_at = (int)(item >> 4);
         if (stage == 'v' && (item & 15) == 0)
@@ -186,6 +193,7 @@ static struct state read_state(const uint8_t *data, size_t size, char stage)
         st.alpha_func = func;
     if (stage == 'v')
         st.planes = data[0xc] & 0x3f;
+    st.smooth = data[stage == 'f' ? 0 : 8] & (SMOOTH_POINT | SMOOTH_LINE);
     return st;
 }
 
@@ -242,19 +250,88 @@ static int find_in(const char *text, int list, const char *what, int *total)
     return found;
 }
 
+/* 列表节点 list 里带 what 的参数的编号（它的节点以 i32 编号 开头）；没有返回 -1 */
+static int argument(const char *text, int list, const char *what)
+{
+    int index = find_in(text, list, what, NULL);
+    const char *p = index < 0 ? NULL : node(text, list);
+    for (int i = 0; p && i < index; i++)
+        p = strchr(p, ',') + 1;
+    p = p ? node(text, atoi(strchr(p, '!') + 1)) : NULL;
+    return p ? atoi(p + 4) : -1;
+}
+
+/* 平滑点、平滑线在这个像素上的覆盖率 %rsc（0–1），算法与 Mac 逐像素对过：
+ *   点：半径 + 0.5 - 到圆心的距离。顶点那边已把点放大 1 像素，好画出圆边外侧的半个像素（Mac 不放大，最外一圈会被切掉一点）；
+ *       边长由 gl_PointCoord 的变化率得出。
+ *   线：半线宽 + 0.5 - 到中线的距离，偏横的线竖着量、偏竖的横着量（渲染器已把线宽加 1）。中线上的点由顶点的裁剪坐标插值得出，
+ *       带着 w 插值，换矩阵、被裁掉一截都对。 */
+static void add_coverage(struct buf *b, int line, const char *coord, const char *position, const char *value, int half_at)
+{
+    if (!line) {
+        add(b, "  %%rsc.d = call <2 x float> @air.dfdx.v2f32(<2 x float> %s)\n  %%rsc.e = extractelement <2 x float> %%rsc.d, i32 0\n"
+               "  %%rsc.g = fsub float 0.000000e+00, %%rsc.e\n  %%rsc.h = fcmp olt float %%rsc.e, 0.000000e+00\n"
+               "  %%rsc.k = select i1 %%rsc.h, float %%rsc.g, float %%rsc.e\n  %%rsc.s = fdiv float 1.000000e+00, %%rsc.k\n", coord);
+        for (int i = 0; i < 2; i++)
+            add(b, "  %%rsc.a%d = extractelement <2 x float> %s, i32 %d\n  %%rsc.b%d = fsub float %%rsc.a%d, 5.000000e-01\n"
+                   "  %%rsc.c%d = fmul float %%rsc.b%d, %%rsc.s\n  %%rsc.q%d = fmul float %%rsc.c%d, %%rsc.c%d\n", i, coord, i, i, i, i, i, i, i, i);
+        add(b, "  %%rsc.u = fadd float %%rsc.q0, %%rsc.q1\n  %%rsc.dist = call float @air.sqrt.f32(float %%rsc.u)\n"
+               "  %%rsc.edge = fmul float %%rsc.s, 5.000000e-01\n");
+    } else {
+        add(b, "  %%rsc.v = load <4 x float>, <4 x float> addrspace(2)* %%refract_viewport, align 16\n"
+               "  %%rsc.w = extractelement <4 x float> %%refract_line, i32 3\n");
+        for (int i = 0; i < 2; i++)                           /* 窗口坐标 = 起点 + 大小 × (0.5 ± 0.5 × 裁剪坐标 / w)，y 朝下 */
+            add(b, "  %%rsc.a%d = extractelement <4 x float> %%refract_line, i32 %d\n  %%rsc.b%d = fdiv float %%rsc.a%d, %%rsc.w\n"
+                   "  %%rsc.c%d = fmul float %%rsc.b%d, %s\n  %%rsc.f%d = fadd float %%rsc.c%d, 5.000000e-01\n"
+                   "  %%rsc.g%d = extractelement <4 x float> %%rsc.v, i32 %d\n  %%rsc.h%d = extractelement <4 x float> %%rsc.v, i32 %d\n"
+                   "  %%rsc.k%d = fmul float %%rsc.f%d, %%rsc.h%d\n  %%rsc.m%d = fadd float %%rsc.k%d, %%rsc.g%d\n"
+                   "  %%rsc.p%d = extractelement <4 x float> %s, i32 %d\n  %%rsc.o%d = fsub float %%rsc.p%d, %%rsc.m%d\n",
+                i, i, i, i, i, i, i ? "-5.000000e-01" : "5.000000e-01", i, i, i, i, i, i + 2, i, i, i, i, i, i, i, position, i, i, i, i);
+        add(b, "  %%rsc.n = insertelement <2 x float> undef, float %%rsc.m0, i32 0\n  %%rsc.nn = insertelement <2 x float> %%rsc.n, float %%rsc.m1, i32 1\n");
+        for (int i = 0; i < 2; i++)                           /* s：往旁边一个像素时中线怎么走 */
+            add(b, "  %%rsc.s%d = call <2 x float> @air.dfd%c.v2f32(<2 x float> %%rsc.nn)\n  %%rsc.s%d0 = extractelement <2 x float> %%rsc.s%d, i32 0\n"
+                   "  %%rsc.s%d1 = extractelement <2 x float> %%rsc.s%d, i32 1\n  %%rsc.t%d = fmul float %%rsc.s%d%d, %%rsc.s%d%d\n",
+                i, "xy"[i], i, i, i, i, i, i, i, i, i);
+        add(b, "  %%rsc.flat = fcmp oge float %%rsc.t0, %%rsc.t1\n  %%rsc.along = select i1 %%rsc.flat, float %%rsc.s00, float %%rsc.s11\n"
+               "  %%rsc.rise = select i1 %%rsc.flat, float %%rsc.s01, float %%rsc.s10\n  %%rsc.zero = fcmp oeq float %%rsc.along, 0.000000e+00\n"
+               "  %%rsc.div = select i1 %%rsc.zero, float 1.000000e+00, float %%rsc.along\n  %%rsc.slope = fdiv float %%rsc.rise, %%rsc.div\n"
+               "  %%rsc.oa = select i1 %%rsc.flat, float %%rsc.o0, float %%rsc.o1\n  %%rsc.oc = select i1 %%rsc.flat, float %%rsc.o1, float %%rsc.o0\n"
+               "  %%rsc.od = fmul float %%rsc.oa, %%rsc.slope\n  %%rsc.oe = fsub float %%rsc.oc, %%rsc.od\n  %%rsc.of = fsub float 0.000000e+00, %%rsc.oe\n"
+               "  %%rsc.neg = fcmp olt float %%rsc.oe, 0.000000e+00\n  %%rsc.dist = select i1 %%rsc.neg, float %%rsc.of, float %%rsc.oe\n");
+        add(b, "  %%rsc.ha = bitcast <4 x float> addrspace(2)* %s to float addrspace(2)*\n"
+               "  %%rsc.hb = getelementptr float, float addrspace(2)* %%rsc.ha, i64 %d\n"
+               "  %%rsc.hc = load float, float addrspace(2)* %%rsc.hb, align 4\n  %%rsc.edge = fadd float %%rsc.hc, 5.000000e-01\n", value, half_at / 4);
+    }
+    add(b, "  %%rsc.x = fsub float %%rsc.edge, %%rsc.dist\n  %%rsc.lo = fcmp ogt float %%rsc.x, 0.000000e+00\n"
+           "  %%rsc.y = select i1 %%rsc.lo, float %%rsc.x, float 0.000000e+00\n  %%rsc.hi = fcmp olt float %%rsc.y, 1.000000e+00\n"
+           "  %%rsc = select i1 %%rsc.hi, float %%rsc.y, float 1.000000e+00\n");
+}
+
+/* 输出表里第 index 项是不是颜色 */
+static int is_color(const char *text, int outputs, int index)
+{
+    const char *p = node(text, outputs), *end;
+    for (int i = 0; i < index; i++)
+        p = strchr(p, ',') + 1;
+    p = node(text, atoi(strchr(p, '!') + 1));
+    end = strchr(p, '\n');
+    return end && memmem(p, (size_t)(end - p), "\"air.render_target\"", 19) != NULL;
+}
+
 static const char *const COMPARE[] = {"false", "olt", "oeq", "ole", "ogt", "une", "oge"};
 
 /* 往 adapt() 出来的模块文本里补 GL 状态；用不着、或格式不认识时返回 NULL（照旧用原模块）。
- *   片元：每个 ret 前比较颜色 0 的 alpha，不通过就 air.discard_fragment。
+ *   片元：开了平滑时，入口处算出覆盖率，每个 ret 前乘进各个颜色的 alpha；然后比较颜色 0 的 alpha，不通过就 air.discard_fragment。
  *   顶点：返回结构末尾加 air.point_size（A8X 上点的大小只能由顶点函数给，不给是未定义值：点消失或变成一大块）、
- *         air.clip_distance（与裁剪面点积；有 air.clip_vertex 用它，否则用 air.position）。 */
+ *         air.clip_distance（与裁剪面点积；有 air.clip_vertex 用它，否则用 air.position）、平滑线要的裁剪坐标。 */
 static char *add_state(const char *text, struct state st, char stage)
 {
     static const char ENTRY[] = " @__main(";
     int alpha = stage == 'f' && st.alpha_func && (st.alpha_at >= 0 || st.alpha_func == 0x200);
     int point = stage == 'v' && st.point_at >= 0;
     int clip = stage == 'v' && st.planes && st.planes_at >= 0 ? __builtin_popcount((unsigned)st.planes) : 0;
-    if (!alpha && !point && !clip)
+    int round = st.smooth & SMOOTH_POINT, line = !round && (st.smooth & SMOOTH_LINE) && (stage == 'v' || st.line_at >= 0);
+    if (!alpha && !point && !clip && !round && !line)
         return NULL;
 
     /* define { 类型, … } @__main(参数, …) … { */
@@ -290,7 +367,8 @@ static char *add_state(const char *text, struct state st, char stage)
     int position = find_in(text, outputs, "\"air.clip_vertex\"", NULL);
     if (position < 0)
         position = find_in(text, outputs, "\"air.position\"", NULL);
-    if (fields < 1 || (alpha && color < 0) || (clip && position < 0))
+    int clipped = find_in(text, outputs, "\"air.position\"", NULL), sized = round && !point ? find_in(text, outputs, "\"air.point_size\"", NULL) : -1;
+    if (fields < 1 || (alpha && color < 0) || (clip && position < 0) || (stage == 'v' && line && clipped < 0))
         return NULL;
 
     /* 逐个字段的类型 */
@@ -310,7 +388,7 @@ static char *add_state(const char *text, struct state st, char stage)
         }
     }
 #define IS_FLOAT4(i) (type_n[i] == 11 && !memcmp(type[i], "<4 x float>", 11))
-    if (types != fields || (alpha && !IS_FLOAT4(color)) || (clip && !IS_FLOAT4(position)))
+    if (types != fields || (alpha && !IS_FLOAT4(color)) || (clip && !IS_FLOAT4(position)) || (stage == 'v' && line && !IS_FLOAT4(clipped)))
         return NULL;
 
     /* 值接在程序常量后面：GLSL/ARB 程序在下标 0（名字见 name_argument），固定功能生成的程序在下标 12（插件总会声明）。
@@ -336,12 +414,23 @@ static char *add_state(const char *text, struct state st, char stage)
     } else {
         strcpy(value, "%refract_state");
     }
+    int state = slot < 0 && (alpha || point || clip || (stage == 'f' && line));      /* 要自己加这个缓冲 */
+    /* 平滑要的片元输入：程序自己已经用了就接着用 */
+    char coord[24] = "%refract_coord", place[24] = "%refract_position";
+    int has_coord = stage == 'f' && round ? argument(text, inputs, "\"air.point_coord\"") : -1;
+    int has_place = stage == 'f' && line ? argument(text, inputs, "\"air.position\"") : -1;
+    if (has_coord >= 0)
+        snprintf(coord, sizeof coord, "%%%d", has_coord);
+    if (has_place >= 0)
+        snprintf(place, sizeof place, "%%%d", has_place);
     need = alpha ? st.alpha_at + 4 : 0;
     if (point && st.point_at + 4 > need)
         need = st.point_at + 4;
     if (clip && st.planes_at + 16 * clip > need)
         need = st.planes_at + 16 * clip;
-    need = (base + need + 15) & ~15;
+    if (stage == 'f' && line && st.line_at + 4 > need)
+        need = st.line_at + 4;
+    need = need ? (base + need + 15) & ~15 : base;
 
     struct buf b = {0}, t = {0}, a = {0};
     addn(&t, ret, ret_n - 2);
@@ -349,20 +438,51 @@ static char *add_state(const char *text, struct state st, char stage)
         add(&t, ", float");
     if (clip)
         add(&t, ", [%d x float]", clip);
+    if (stage == 'v' && line)
+        add(&t, ", <4 x float>");
     add(&t, " }");
     addn(&a, args, (size_t)(close - args));
-    if (slot < 0)
-        add(&a, "%s<4 x float> addrspace(2)*", nargs ? ", " : "");
+    /* 加的参数：类型写进签名和元数据，名字只写进定义；编号接在原来的后面 */
+    struct buf defs = {0}, list = {0}, nodes = {0};
+    int added = 0;
+    addn(&defs, args, (size_t)(close - args));
+#define ADD_ARGUMENT(type, name, id, ...) do { \
+        const char *comma = nargs + added ? ", " : ""; \
+        add(&a, "%s" type, comma); \
+        add(&defs, "%s" type " %s", comma, name); \
+        add(&list, "%s!" #id, comma); \
+        add(&nodes, "!" #id " = !{i32 %d, ", nargs + added++); \
+        add(&nodes, __VA_ARGS__); \
+    } while (0)
+    if (state)
+        ADD_ARGUMENT("<4 x float> addrspace(2)*", value, 900003,
+                     "!\"air.buffer\", !\"air.buffer_size\", i32 %d, !\"air.location_index\", i32 0, i32 1, !\"air.read\", !\"air.arg_name\", !%s}\n", need, label);
+    if (stage == 'f' && round && has_coord < 0)
+        ADD_ARGUMENT("<2 x float>", coord, 900004, "!\"air.point_coord\", !\"air.arg_type_name\", !\"float2\", !\"air.arg_name\", !\"refract_coord\"}\n");
+    if (stage == 'f' && line) {
+        if (has_place < 0)
+            ADD_ARGUMENT("<4 x float>", place, 900005, "!\"air.position\", !\"air.center\", !\"air.no_perspective\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"refract_position\"}\n");
+        ADD_ARGUMENT("<4 x float>", "%refract_line", 900006,
+                     "!\"air.fragment_input\", !\"user(refract_line)\", !\"air.center\", !\"air.perspective\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"refract_line\"}\n");
+        ADD_ARGUMENT("<4 x float> addrspace(2)*", "%refract_viewport", 900007,
+                     "!\"air.buffer\", !\"air.buffer_size\", i32 16, !\"air.location_index\", i32 %d, i32 1, !\"air.read\", !\"air.arg_type_size\", i32 16, "
+                     "!\"air.arg_type_align_size\", i32 16, !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"refract_viewport\"}\n", VIEWPORT_BUFFER);
+    }
 
     addn(&b, text, (size_t)(ret - text));
     addn(&b, t.p, t.n);
     add(&b, "%s", ENTRY);
-    addn(&b, a.p, a.n);
-    if (slot < 0)
-        add(&b, " %s", value);
+    if (defs.n)
+        addn(&b, defs.p, defs.n);
     int k = 0;
+    /* 覆盖率在入口处算（求变化率不能放在分支里）。第一个基本块带标号时，要放在标号后面 */
+    const char *start = body + 1, *second = strchr(start, '\n');
+    if (*start != ' ' && second && memchr(start, ':', (size_t)(second - start)))
+        start = second + 1;
     for (const char *p = close; p < stop;) {
         const char *end = strchr(p, '\n');
+        if (p == start && stage == 'f' && (round || line))
+            add_coverage(&b, line, coord, place, value, base + st.line_at);
         const char *x = end - p > 6 && !memcmp(p, "  ret ", 6) ? p + 6 + ret_n + 1 : NULL;
         if (!x || x >= end) {
             addn(&b, p, (size_t)(end - p) + 1);
@@ -370,15 +490,37 @@ static char *add_state(const char *text, struct state st, char stage)
             continue;
         }
         int xn = (int)(end - x), rn = (int)ret_n;
+        char shaded[32];
         k++;
+        for (int i = 0; stage == 'f' && (round || line) && i < fields; i++) {
+            const char *kind = IS_FLOAT4(i) ? "float" : type_n[i] == 10 && !memcmp(type[i], "<4 x half>", 10) ? "half" : NULL;
+            if (!kind || !is_color(text, outputs, i))
+                continue;
+            add(&b, "  %%rs%d.x%d = extractvalue %.*s %.*s, %d\n  %%rs%d.y%d = extractelement <4 x %s> %%rs%d.x%d, i32 3\n", k, i, rn, ret, xn, x, i, k, i, kind, k, i);
+            if (*kind == 'h')
+                add(&b, "  %%rs%d.f%d = fptrunc float %%rsc to half\n  %%rs%d.z%d = fmul half %%rs%d.y%d, %%rs%d.f%d\n", k, i, k, i, k, i, k, i);
+            else
+                add(&b, "  %%rs%d.z%d = fmul float %%rs%d.y%d, %%rsc\n", k, i, k, i);
+            add(&b, "  %%rs%d.v%d = insertelement <4 x %s> %%rs%d.x%d, %s %%rs%d.z%d, i32 3\n", k, i, kind, k, i, kind, k, i);
+            add(&b, "  %%rs%d.w%d = insertvalue %.*s %.*s, <4 x %s> %%rs%d.v%d, %d\n", k, i, rn, ret, xn, x, kind, k, i, i);
+            xn = snprintf(shaded, sizeof shaded, "%%rs%d.w%d", k, i);
+            x = shaded;
+        }
         if (alpha) {
             add(&b, "  %%rs%d.c = extractvalue %.*s %.*s, %d\n  %%rs%d.a = extractelement <4 x float> %%rs%d.c, i32 3\n", k, rn, ret, xn, x, color, k, k);
             add(&b, "  %%rs%d.p = bitcast <4 x float> addrspace(2)* %s to float addrspace(2)*\n", k, value);
             add(&b, "  %%rs%d.q = getelementptr float, float addrspace(2)* %%rs%d.p, i64 %d\n", k, k, (base + (st.alpha_at < 0 ? 0 : st.alpha_at)) / 4);
             add(&b, "  %%rs%d.r = load float, float addrspace(2)* %%rs%d.q, align 4\n", k, k);
             add(&b, "  %%rs%d.t = fcmp %s float %%rs%d.a, %%rs%d.r\n", k, COMPARE[st.alpha_func - 0x200], k, k);
-            add(&b, "  br i1 %%rs%d.t, label %%rs%d.ok, label %%rs%d.no\n\nrs%d.no:\n  call void @air.discard_fragment()\n  br label %%rs%d.ok\n\nrs%d.ok:\n", k, k, k, k, k, k);
-            addn(&b, p, (size_t)(end - p) + 1);
+        }
+        if (alpha && round)
+            add(&b, "  %%rs%d.m = and i1 %%rs%d.t, %%rsc.lo\n", k, k);
+        if (alpha || (stage == 'f' && round)) {               /* 圆外的像素也丢掉：没开混合时才是圆的 */
+            char keep[24] = "%rsc.lo";
+            if (alpha)
+                snprintf(keep, sizeof keep, "%%rs%d.%c", k, round ? 'm' : 't');
+            add(&b, "  br i1 %s, label %%rs%d.ok, label %%rs%d.no\n\nrs%d.no:\n  call void @air.discard_fragment()\n  br label %%rs%d.ok\n\nrs%d.ok:\n", keep, k, k, k, k, k);
+            add(&b, "  ret %.*s %.*s\n", rn, ret, xn, x);
         } else {
             char last[32] = "undef";
             for (int i = 0; i < fields; i++) {
@@ -390,7 +532,9 @@ static char *add_state(const char *text, struct state st, char stage)
                 add(&b, "  %%rs%d.p = bitcast <4 x float> addrspace(2)* %s to float addrspace(2)*\n", k, value);
                 add(&b, "  %%rs%d.q = getelementptr float, float addrspace(2)* %%rs%d.p, i64 %d\n", k, k, (base + st.point_at) / 4);
                 add(&b, "  %%rs%d.r = load float, float addrspace(2)* %%rs%d.q, align 4\n", k, k);
-                add(&b, "  %%rs%d.s = insertvalue %s %s, float %%rs%d.r, %d\n", k, t.p, last, k, fields);
+                if (round)                                    /* 圆边外侧还有半个像素，见 add_coverage */
+                    add(&b, "  %%rs%d.big = fadd float %%rs%d.r, 1.000000e+00\n", k, k);
+                add(&b, "  %%rs%d.s = insertvalue %s %s, float %%rs%d.%s, %d\n", k, t.p, last, k, round ? "big" : "r", fields);
                 snprintf(last, sizeof last, "%%rs%d.s", k);
             }
             for (int c = 0; c < clip; c++) {
@@ -408,15 +552,35 @@ static char *add_state(const char *text, struct state st, char stage)
                 add(&b, "  %%rs%d.ci%d = insertvalue %s %s, float %%rs%d.cd%d, %d, %d\n", k, c, t.p, last, k, c, fields + point, c);
                 snprintf(last, sizeof last, "%%rs%d.ci%d", k, c);
             }
+            if (sized >= 0) {                                 /* 着色器自己写了 gl_PointSize */
+                add(&b, "  %%rs%d.big = fadd float %%rs%d.g%d, 1.000000e+00\n", k, k, sized);
+                add(&b, "  %%rs%d.s = insertvalue %s %s, float %%rs%d.big, %d\n", k, t.p, last, k, sized);
+                snprintf(last, sizeof last, "%%rs%d.s", k);
+            }
+            if (stage == 'v' && line) {
+                add(&b, "  %%rs%d.l = insertvalue %s %s, <4 x float> %%rs%d.g%d, %d\n", k, t.p, last, k, clipped, fields + point + !!clip);
+                snprintf(last, sizeof last, "%%rs%d.l", k);
+            }
             add(&b, "  ret %s %s\n", t.p, last);
         }
         p = end + 1;
     }
     addn(&b, "}\n", 2);
-    if (alpha && !strstr(text, "@air.discard_fragment("))
+    if ((alpha || (stage == 'f' && round)) && !strstr(text, "@air.discard_fragment("))
         add(&b, "\ndeclare void @air.discard_fragment()\n");
     if (clip && !strstr(text, "@air.dot.v4f32("))
         add(&b, "\ndeclare float @air.dot.v4f32(<4 x float>, <4 x float>)\n");
+
+    if (stage == 'f' && round && !strstr(text, "@air.dfdx.v2f32("))
+        add(&b, "\ndeclare <2 x float> @air.dfdx.v2f32(<2 x float>)\n");
+    if (stage == 'f' && round && !strstr(text, "@air.sqrt.f32("))
+        add(&b, "\ndeclare float @air.sqrt.f32(float)\n");
+    for (int i = 0; stage == 'f' && line && i < 2; i++) {
+        char name[24];
+        snprintf(name, sizeof name, "@air.dfd%c.v2f32(", "xy"[i]);
+        if (!strstr(text, name))
+            add(&b, "\ndeclare <2 x float> %s<2 x float>)\n", name);
+    }
 
     /* 其余部分逐行照抄，只改入口签名、输出表、输入表 */
     char out_key[32], in_key[32];
@@ -431,16 +595,19 @@ static char *add_state(const char *text, struct state st, char stage)
             addn(&b, a.p, a.n);
             add(&b, ")");
             addn(&b, sig, (size_t)(p + n - sig));
-        } else if ((point || clip) && !strncmp(p, out_key, (size_t)out_n)) {
+        } else if ((point || clip || (stage == 'v' && line)) && !strncmp(p, out_key, (size_t)out_n)) {
             addn(&b, p, n - 1);
             if (point)
                 add(&b, ", !900001");
             if (clip)
                 add(&b, ", !900002");
+            if (stage == 'v' && line)
+                add(&b, ", !900008");
             add(&b, "}");
-        } else if (slot < 0 && !strncmp(p, in_key, (size_t)in_n)) {
+        } else if (added && !strncmp(p, in_key, (size_t)in_n)) {
             addn(&b, p, n - 1);
-            add(&b, "%s!900003}", nargs ? ", " : "");
+            addn(&b, list.p, list.n);
+            add(&b, "}");
         } else if (own_size > p && own_size < p + n) {
             addn(&b, p, (size_t)(own_size - p));
             add(&b, "%d", need);
@@ -455,8 +622,13 @@ static char *add_state(const char *text, struct state st, char stage)
         add(&b, "!900001 = !{!\"air.point_size\", !\"air.arg_type_name\", !\"float\"}\n");
     if (clip)
         add(&b, "!900002 = !{!\"air.clip_distance\", !\"air.clip_distance_array_size\", i32 %d, !\"air.arg_type_name\", !\"float\"}\n", clip);
-    if (slot < 0)
-        add(&b, "!900003 = !{i32 %d, !\"air.buffer\", !\"air.buffer_size\", i32 %d, !\"air.location_index\", i32 0, i32 1, !\"air.read\", !\"air.arg_name\", !%s}\n", nargs, need, label);
+    if (stage == 'v' && line)
+        add(&b, "!900008 = !{!\"air.vertex_output\", !\"user(refract_line)\", !\"air.arg_type_name\", !\"float4\"}\n");
+    if (added)
+        addn(&b, nodes.p, nodes.n);
+    free(defs.p);
+    free(list.p);
+    free(nodes.p);
     free(t.p);
     free(a.p);
     return b.p;

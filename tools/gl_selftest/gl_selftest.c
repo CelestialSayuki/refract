@@ -675,8 +675,7 @@ static void case_state_points_smooth(void)
     glEnd();
 }
 
-/* Grapher 画线用的状态：线宽、平滑、折线和闭合折线。A8X 的 GPU 上线宽和折线对，边缘不平滑，
- * 光边缘就差 6.2% 左右；少画折线约再差 1.5%，线宽失效或少画别的线差得更多 */
+/* Grapher 画线用的状态：线宽、平滑、折线和闭合折线。边缘不平滑就差 6.2% 左右 */
 static void case_state_lines(void)
 {
     glEnable(GL_LINE_SMOOTH);
@@ -1178,8 +1177,8 @@ static const struct test {
     {"state_flat_shade", case_state_flat_shade, 0, 1, "flat shading"},
     {"state_two_side", case_state_two_side, 0, 1, "双面光照"},
     {"state_points", case_state_points, 0, 1, "点大小"},
-    {"state_points_smooth", case_state_points_smooth, KNOWN, 5, "平滑点"},
-    {"state_lines", case_state_lines, 0, 7, "线宽、折线"},
+    {"state_points_smooth", case_state_points_smooth, 0, 5, "平滑点"},
+    {"state_lines", case_state_lines, 0, 3, "线宽、折线"},
     {"state_wireframe", case_state_wireframe, 0, 5, "多边形线框"},
     {"state_stencil", case_state_stencil, 0, 1, "深度模板缓冲 + 显示列表"},
     {"ubo_vertex", case_ubo_vertex, CORE | SPLIT, 1, "拆分 glsl_ubo：只有顶点的一个 block"},
