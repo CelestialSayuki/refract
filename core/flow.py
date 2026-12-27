@@ -327,6 +327,12 @@ class Flow:
                 from patches.lib.keys import bagkey
                 if bagkey.wanted(self.sel):
                     bagkey.adopt(self.ctx, self.rd, self.ctx.slot["data"])
+                if self.ctx.t["version"] == "macos12":
+                    from . import online
+                    try:
+                        online.remember(self.ctx, self.sel, self.rd)
+                    except Exception as exc:         # 只影响以后的在线更新，不算安装失败
+                        log.warn(f"没记下这次装的文件，以后在线更新要 --adopt：{exc}")
         finally:
             if self.ctx.installation:
                 self.ctx.installation.close()
@@ -425,13 +431,28 @@ class Flow:
                 paths |= {str(x).lstrip("/") for x in later.replaces(self.ctx)} if record is None else record.keys()
         return paths
 
-    def _rootfs_behind(self):
-        """设备上有没有不是现在的代码装的 rootfs 补丁。以前留下的断点（kept、没带代码指纹）说不准，也算有。"""
+    def mark_updated(self, patches, stale=()):
+        """在线更新（core/online.py）换完文件：patches 记成现在的代码装的；stale 说不准了，下次 patch-rootfs 重跑。"""
         from .patch import code_digest
         ckpt = Path(self._checkpoint_dir())
-        return any(not (ckpt / p.id).is_file()
-                   or (ckpt / p.id).read_text() != f"{self._marker_version(p)}|code={code_digest(p)}"
-                   for p in self.sel.get("rootfs", []) if p.role in ("overlay", "finalize"))
+        patches, stale = ([p for p in ps if p.role in ("overlay", "finalize") and (ckpt / p.id).is_file()] for ps in (patches, stale))
+        for p in patches:
+            (ckpt / p.id).write_text(f"{self._marker_version(p)}|code={code_digest(p)}")
+        for p in stale:
+            (ckpt / p.id).write_text("online-rollback")
+        for p in (*patches, *stale):                 # 写入记录按整文件重算，不沿用以前的
+            (ckpt / f"{p.id}.files").unlink(missing_ok=True)
+        self._trustcache_outdated()
+
+    def current(self, p):
+        """设备上的 p 确实是现在的代码装的。"""
+        from .patch import code_digest
+        marker = Path(self._checkpoint_dir(), p.id)
+        return marker.is_file() and marker.read_text() == f"{self._marker_version(p)}|code={code_digest(p)}"
+
+    def _rootfs_behind(self):
+        """设备上有没有不是现在的代码装的 rootfs 补丁。以前留下的断点（kept、没带代码指纹）说不准，也算有。"""
+        return any(not self.current(p) for p in self.sel.get("rootfs", []) if p.role in ("overlay", "finalize"))
 
     def _keep_deployed(self, raw):
         """设备上还有旧代码装的文件（改了代码还没 patch-rootfs，或只跑完一部分）：把上一份启动包的 cdhash 也留着，
