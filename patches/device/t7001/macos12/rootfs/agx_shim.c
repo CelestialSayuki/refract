@@ -408,12 +408,13 @@ static void hook_draws(void)
 }
 
 /* 多重采样附件的 Unknown 在建编码器时就改成 Store：保留内容总是对的（DontCare 只是允许丢掉），之后对这些附件的
- * set…StoreAction: 不再转给驱动。带 resolveTexture 的不动：Apple2 没有“保存并解析”，猜不出调用方最后要哪一种。
+ * set…StoreAction: 不再转给驱动。带 resolveTexture 的颜色附件见 split_resolve；深度、模板带 resolveTexture 的不动。
  * 位 0–7 是颜色附件，8 深度，9 模板；记在编码器上。 */
 enum { STORE_STORE = 1, STORE_UNKNOWN = 4, DEPTH_BIT = 8, STENCIL_BIT = 9 };
-static IMP render_encoder_orig;
+typedef struct { uint32_t forced, late, wanted; id pass, buffer; } store_plan;   /* late：以后才说要不要解析；wanted：要解析的；后两个 +1 */
+static IMP render_encoder_orig, parallel_encoder_orig;
 static struct { IMP color, depth, stencil; } store_orig[MAX_DRAW_CLASSES];
-static char forced_store_key;
+static char store_plan_key;
 
 static id attachment(id desc, unsigned bit)
 {
@@ -425,9 +426,10 @@ static id attachment(id desc, unsigned bit)
 
 /* 多重采样颜色附件的 StoreAndMultisampleResolve（一趟里既保留样本又解析）要 Apple3（A9）起才有。A8X 上照做，3D 引擎会随机锁死
  * （Guilty DM 3D）：Safari 的 WebGL 一开抗锯齿加阴影就卡 5 秒。拆成两趟，结果相同：原来那趟只保留样本，结束后紧接一趟
- * “载入样本、解析”、不画东西的。 */
+ * “载入样本、解析”、不画东西的。建编码器时还是 Unknown、又带 resolveTexture 的也这样拆：先保留样本，等 setColorStoreAction:
+ * 说了要解析，才在结束后加那一趟。并行编码器（parallelRenderCommandEncoderWithDescriptor:）同样处理。
+ * 分层的 pass 不会走到这里：renderTargetArrayLength 大于 0，Metal 的描述符校验就不让过。 */
 enum { LOAD_LOAD = 1, STORE_RESOLVE = 2, STORE_AND_RESOLVE = 3, COLORS = 8 };
-static char resolve_pass_key, resolve_buffer_key;
 
 static void copy_property(id from, id to, const char *get, const char *set)
 {
@@ -435,14 +437,15 @@ static void copy_property(id from, id to, const char *get, const char *set)
     ((void (*)(id, SEL, uint64_t))objc_msgSend)(to, sel_registerName(set), value);
 }
 
-/* 返回解析那一趟的描述（autorelease），没有要拆的返回 0；*desc 换成改过的副本（autorelease） */
-static id split_resolve(id *desc)
+/* 返回解析那一趟的描述（autorelease），没有要拆的返回 0；*desc 换成改过的副本（autorelease）。plan 里记下拆了哪些附件 */
+static id split_resolve(id *desc, store_plan *plan)
 {
     id pass = 0, copy = 0;
     for (uint64_t bit = 0; bit < COLORS; bit++) {
         id from = attachment(*desc, bit);
         id texture = ((id (*)(id, SEL))objc_msgSend)(from, sel_registerName("texture"));
-        if (!texture || ((uint64_t (*)(id, SEL))objc_msgSend)(from, sel_registerName("storeAction")) != STORE_AND_RESOLVE ||
+        uint64_t action = ((uint64_t (*)(id, SEL))objc_msgSend)(from, sel_registerName("storeAction"));
+        if (!texture || (action != STORE_AND_RESOLVE && action != STORE_UNKNOWN) ||
             ((uint64_t (*)(id, SEL))objc_msgSend)(texture, sel_registerName("sampleCount")) <= 1 ||
             !((id (*)(id, SEL))objc_msgSend)(from, sel_registerName("resolveTexture")))
             continue;
@@ -462,19 +465,24 @@ static id split_resolve(id *desc)
         id kept = attachment(copy, bit);
         ((void (*)(id, SEL, uint64_t))objc_msgSend)(kept, sel_registerName("setStoreAction:"), STORE_STORE);
         ((void (*)(id, SEL, id))objc_msgSend)(kept, sel_registerName("setResolveTexture:"), 0);
+        if (action == STORE_UNKNOWN) {
+            plan->forced |= 1u << bit;
+            plan->late |= 1u << bit;
+        } else
+            plan->wanted |= 1u << bit;
     }
     if (copy)
         *desc = copy;
     return pass;
 }
 
-static id render_encoder(id self, SEL cmd, id desc)
+static id open_pass(id self, SEL cmd, id *desc, IMP orig)
 {
-    id resolve = desc ? split_resolve(&desc) : 0;
+    store_plan plan = {0};
+    id resolve = *desc ? split_resolve(desc, &plan) : 0;
     id copy = 0;
-    uintptr_t forced = 0;
-    for (unsigned bit = 0; desc && bit <= STENCIL_BIT; bit++) {
-        id a = attachment(desc, bit);
+    for (unsigned bit = 0; *desc && bit <= STENCIL_BIT; bit++) {
+        id a = attachment(*desc, bit);
         if (((uint64_t (*)(id, SEL))objc_msgSend)(a, sel_registerName("storeAction")) != STORE_UNKNOWN)
             continue;
         id texture = ((id (*)(id, SEL))objc_msgSend)(a, sel_registerName("texture"));
@@ -482,76 +490,99 @@ static id render_encoder(id self, SEL cmd, id desc)
             ((id (*)(id, SEL))objc_msgSend)(a, sel_registerName("resolveTexture")))
             continue;
         if (!copy)                                        /* 不改调用方的描述符：它可能拿去画下一帧 */
-            copy = ((id (*)(id, SEL))objc_msgSend)(desc, sel_registerName("copy"));
+            copy = ((id (*)(id, SEL))objc_msgSend)(*desc, sel_registerName("copy"));
         ((void (*)(id, SEL, uint64_t))objc_msgSend)(attachment(copy, bit), sel_registerName("setStoreAction:"), STORE_STORE);
-        forced |= 1u << bit;
+        plan.forced |= 1u << bit;
     }
-    id encoder = ((id (*)(id, SEL, id))render_encoder_orig)(self, cmd, copy ? copy : desc);
+    id encoder = ((id (*)(id, SEL, id))orig)(self, cmd, copy ? copy : *desc);
     if (copy)
         ((void (*)(id, SEL))objc_msgSend)(copy, sel_registerName("release"));
-    if (encoder && resolve) {
-        objc_setAssociatedObject(encoder, &resolve_pass_key, resolve, OBJC_ASSOCIATION_RETAIN);
-        objc_setAssociatedObject(encoder, &resolve_buffer_key, self, OBJC_ASSOCIATION_RETAIN);
-    }
-    if (encoder && bc_tracking && desc && class_respondsToSelector(object_getClass(desc), sel_registerName("pointCoordYFlipEnabled"))) {
-        point_start(encoder, ((BOOL (*)(id, SEL))objc_msgSend)(desc, sel_registerName("pointCoordYFlipEnabled")));
-        share_viewport(point_of(encoder));                    /* 设视口之前也不能空着：着色器读没绑的缓冲，整个命令缓冲作废 */
-    }
-    if (encoder && forced) {
-        id mask = ((id (*)(id, SEL, uint64_t))objc_msgSend)((id)objc_getClass("NSNumber"),
-                                                            sel_registerName("numberWithUnsignedLongLong:"), forced);
-        objc_setAssociatedObject(encoder, &forced_store_key, mask, OBJC_ASSOCIATION_RETAIN);
+    if (encoder && (resolve || plan.forced)) {
+        if (resolve) {
+            plan.pass = ((id (*)(id, SEL))objc_msgSend)(resolve, sel_registerName("retain"));
+            plan.buffer = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("retain"));
+        }
+        id data = ((id (*)(id, SEL, const void *, uint64_t))objc_msgSend)((id)objc_getClass("NSMutableData"),
+                                                                          sel_registerName("dataWithBytes:length:"), &plan, sizeof plan);
+        objc_setAssociatedObject(encoder, &store_plan_key, data, OBJC_ASSOCIATION_RETAIN);
     }
     return encoder;
 }
 
-static int store_forced(id encoder, uint64_t bit)
+static id render_encoder(id self, SEL cmd, id desc)
 {
-    id mask = objc_getAssociatedObject(encoder, &forced_store_key);
-    return mask && bit <= STENCIL_BIT &&
-           (((uint64_t (*)(id, SEL))objc_msgSend)(mask, sel_registerName("unsignedLongLongValue")) >> bit & 1);
+    id encoder = open_pass(self, cmd, &desc, render_encoder_orig);
+    if (encoder && bc_tracking && desc && class_respondsToSelector(object_getClass(desc), sel_registerName("pointCoordYFlipEnabled"))) {
+        point_start(encoder, ((BOOL (*)(id, SEL))objc_msgSend)(desc, sel_registerName("pointCoordYFlipEnabled")));
+        share_viewport(point_of(encoder));                    /* 设视口之前也不能空着：着色器读没绑的缓冲，整个命令缓冲作废 */
+    }
+    return encoder;
+}
+
+static id parallel_encoder(id self, SEL cmd, id desc) { return open_pass(self, cmd, &desc, parallel_encoder_orig); }
+
+static store_plan *plan_of(id encoder)
+{
+    id data = objc_getAssociatedObject(encoder, &store_plan_key);
+    return data ? ((store_plan *(*)(id, SEL))objc_msgSend)(data, SELECTOR("mutableBytes")) : 0;
+}
+
+/* 返回 1：这个附件在建编码器时已经定了，不转给驱动 */
+static int store_forced(id encoder, uint64_t bit, uint64_t action)
+{
+    store_plan *plan = bit <= STENCIL_BIT ? plan_of(encoder) : 0;
+    if (!plan || !(plan->forced >> bit & 1))
+        return 0;
+    if (plan->late >> bit & 1)
+        plan->wanted = action == STORE_RESOLVE || action == STORE_AND_RESOLVE ? plan->wanted | 1u << bit : plan->wanted & ~(1u << bit);
+    return 1;
 }
 
 /* 每个编码器类各一份：子类里 [super …] 进父类那份时用的是父类自己的原实现 */
 #define STORE_HOOKS(N) \
 static void color_store_##N(id self, SEL cmd, uint64_t action, uint64_t index) \
 { \
-    if (!store_forced(self, index)) \
+    if (!store_forced(self, index, action)) \
         ((void (*)(id, SEL, uint64_t, uint64_t))store_orig[N].color)(self, cmd, action, index); \
 } \
 static void depth_store_##N(id self, SEL cmd, uint64_t action) \
 { \
-    if (!store_forced(self, DEPTH_BIT)) \
+    if (!store_forced(self, DEPTH_BIT, action)) \
         ((void (*)(id, SEL, uint64_t))store_orig[N].depth)(self, cmd, action); \
 } \
 static void stencil_store_##N(id self, SEL cmd, uint64_t action) \
 { \
-    if (!store_forced(self, STENCIL_BIT)) \
+    if (!store_forced(self, STENCIL_BIT, action)) \
         ((void (*)(id, SEL, uint64_t))store_orig[N].stencil)(self, cmd, action); \
 }
 STORE_HOOKS(0)
 STORE_HOOKS(1)
+STORE_HOOKS(2)
 
-static IMP end_orig[2];
+static IMP end_orig[3];
 static void end_encoding(id self, SEL cmd, IMP orig)
 {
-    id pass = objc_getAssociatedObject(self, &resolve_pass_key), buffer = pass ? objc_getAssociatedObject(self, &resolve_buffer_key) : 0;
-    if (pass) {                                   /* 先取下来：子类的 endEncoding 里再调父类的，不会重复 */
-        ((id (*)(id, SEL))objc_msgSend)(pass, sel_registerName("retain"));
-        ((id (*)(id, SEL))objc_msgSend)(buffer, sel_registerName("retain"));
-        objc_setAssociatedObject(self, &resolve_pass_key, 0, OBJC_ASSOCIATION_RETAIN);
-        objc_setAssociatedObject(self, &resolve_buffer_key, 0, OBJC_ASSOCIATION_RETAIN);
-    }
+    store_plan *found = plan_of(self), plan = found ? *found : (store_plan){0};
+    if (plan.pass)                                /* 先取下来：子类的 endEncoding 里再调父类的，不会重复 */
+        found->pass = found->buffer = 0;
     ((void (*)(id, SEL))orig)(self, cmd);
-    if (pass) {
-        id encoder = ((id (*)(id, SEL, id))render_encoder_orig)(buffer, sel_registerName("renderCommandEncoderWithDescriptor:"), pass);
+    if (!plan.pass)
+        return;
+    for (uint64_t bit = 0; bit < COLORS; bit++)
+        if ((plan.late & ~plan.wanted) >> bit & 1) {      /* 最后没要解析 */
+            ((void (*)(id, SEL, id))objc_msgSend)(attachment(plan.pass, bit), sel_registerName("setTexture:"), 0);
+            ((void (*)(id, SEL, id))objc_msgSend)(attachment(plan.pass, bit), sel_registerName("setResolveTexture:"), 0);
+        }
+    if (plan.wanted) {
+        id encoder = ((id (*)(id, SEL, id))render_encoder_orig)(plan.buffer, sel_registerName("renderCommandEncoderWithDescriptor:"), plan.pass);
         ((void (*)(id, SEL))objc_msgSend)(encoder, sel_registerName("endEncoding"));
-        ((void (*)(id, SEL))objc_msgSend)(pass, sel_registerName("release"));
-        ((void (*)(id, SEL))objc_msgSend)(buffer, sel_registerName("release"));
     }
+    ((void (*)(id, SEL))objc_msgSend)(plan.pass, sel_registerName("release"));
+    ((void (*)(id, SEL))objc_msgSend)(plan.buffer, sel_registerName("release"));
 }
 static void end_encoding_0(id self, SEL cmd) { end_encoding(self, cmd, end_orig[0]); }
 static void end_encoding_1(id self, SEL cmd) { end_encoding(self, cmd, end_orig[1]); }
+static void end_encoding_2(id self, SEL cmd) { end_encoding(self, cmd, end_orig[2]); }
 
 /* 反射里没有名字的缓冲参数，对照同一程序在 Mac 上的反射得出：
  *   - GLSL 程序：普通 uniform 的缓冲有名字（vs_uniform_buffer / fs_uniform_buffer），没名字的是 uniform block，次序与渲染器的
@@ -652,26 +683,32 @@ static void point_install(void)
 
 static void hook_store_actions(void)
 {
-    static const char *const CLASSES[] = {"AGXA8XRenderContext", "AGXA8XSampledRenderContext"};
-    const IMP hooks[][3] = {{(IMP)color_store_0, (IMP)depth_store_0, (IMP)stencil_store_0},
-                            {(IMP)color_store_1, (IMP)depth_store_1, (IMP)stencil_store_1}};
-    Class buffer = objc_getClass("AGXA8XCommandBuffer"), base = objc_getClass(CLASSES[0]);
-    SEL create = sel_registerName("renderCommandEncoderWithDescriptor:");
-    /* 少一个就整体不启用：只改描述符而不拦后面的 set，等于没改 */
-    if (!buffer || !base || !defines(buffer, create) || !defines(base, sel_registerName("setColorStoreAction:atIndex:")) ||
-        !defines(base, sel_registerName("setDepthStoreAction:")) || !defines(base, sel_registerName("setStencilStoreAction:")) ||
-        !defines(base, sel_registerName("endEncoding")))
-        return;
-    for (unsigned i = 0; i < 2; i++) {
+    static const char *const CLASSES[] = {"AGXA8XRenderContext", "AGXA8XSampledRenderContext", "AGXA8XThreadedRenderPass"};
+    static const char *const NAMES[] = {"setColorStoreAction:atIndex:", "setDepthStoreAction:", "setStencilStoreAction:", "endEncoding"};
+    const IMP hooks[][4] = {{(IMP)color_store_0, (IMP)depth_store_0, (IMP)stencil_store_0, (IMP)end_encoding_0},
+                            {(IMP)color_store_1, (IMP)depth_store_1, (IMP)stencil_store_1, (IMP)end_encoding_1},
+                            {(IMP)color_store_2, (IMP)depth_store_2, (IMP)stencil_store_2, (IMP)end_encoding_2}};
+    Class buffer = objc_getClass("AGXA8XCommandBuffer");
+    int complete[3];
+    for (unsigned i = 0; i < 3; i++) {                    /* 少一个就不启用：只改描述符而不拦后面的 set，等于没改 */
         Class cls = objc_getClass(CLASSES[i]);
-        if (!cls)
+        complete[i] = cls != 0;
+        for (unsigned k = 0; k < 4; k++)
+            complete[i] = complete[i] && defines(cls, sel_registerName(NAMES[k]));
+    }
+    if (!buffer || !complete[0] || !defines(buffer, sel_registerName("renderCommandEncoderWithDescriptor:")))
+        return;
+    for (unsigned i = 0; i < 3; i++) {
+        Class cls = objc_getClass(CLASSES[i]);
+        if (!cls || (i == 2 && !complete[2]))
             continue;
-        hook_method(cls, "setColorStoreAction:atIndex:", hooks[i][0], &store_orig[i].color);
-        hook_method(cls, "setDepthStoreAction:", hooks[i][1], &store_orig[i].depth);
-        hook_method(cls, "setStencilStoreAction:", hooks[i][2], &store_orig[i].stencil);
-        hook_method(cls, "endEncoding", i ? (IMP)end_encoding_1 : (IMP)end_encoding_0, &end_orig[i]);
+        IMP *orig[] = {&store_orig[i].color, &store_orig[i].depth, &store_orig[i].stencil, &end_orig[i]};
+        for (unsigned k = 0; k < 4; k++)
+            hook_method(cls, NAMES[k], hooks[i][k], orig[k]);
     }
     hook_method(buffer, "renderCommandEncoderWithDescriptor:", (IMP)render_encoder, &render_encoder_orig);
+    if (complete[2])
+        hook_method(buffer, "parallelRenderCommandEncoderWithDescriptor:", (IMP)parallel_encoder, &parallel_encoder_orig);
 }
 
 static void sync_nop(id self, SEL _cmd) {}
