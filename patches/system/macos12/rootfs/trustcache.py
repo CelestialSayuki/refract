@@ -49,6 +49,7 @@ def build(ctx):
                    "patches.system.macos12.rootfs.touchid_enroll",
                    "patches.system.macos12.rootfs.akd_identity",
                    "patches.system.macos12.rootfs.hwvol",
+                   "patches.system.macos12.rootfs.ble_hid",
                    *ctx.t.get("macos_extras", ())):
         # 系统层另加的 systembag 加载器、设置助理屏幕键盘、Touch ID 录入工具；设备层另加的文件（如显卡用户态）
         rows += [(cdhash, 2) for cdhash in importlib.import_module(module).build(ctx)[1]]
