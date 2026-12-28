@@ -1,4 +1,5 @@
 """Read classic split prelinked Mach-O images, including plist IDREFs."""
+from functools import cached_property
 from pathlib import Path
 import base64
 import copy
@@ -35,10 +36,16 @@ class Kernel:
         self.segs = self.segments(0)
         pi = next(s for s in self.segs if s['name'] == '__PRELINK_INFO')
         self.xml = self.data[pi['fo']:pi['fo'] + pi['fs']].rstrip(b'\0')
+
+    @cached_property
+    def info(self):
         root = ET.fromstring(self.xml[self.xml.find(b'<dict>'):self.xml.rfind(b'</dict>') + 7])
         self.ids = {e.attrib['ID']: e for e in root.iter() if 'ID' in e.attrib}
-        self.info = self.decode(root)
-        self.kexts = {e['CFBundleIdentifier']: e for e in self.info['_PrelinkInfoDictionary']}
+        return self.decode(root)
+
+    @cached_property
+    def kexts(self):
+        return {e['CFBundleIdentifier']: e for e in self.info['_PrelinkInfoDictionary']}
 
     def decode(self, e):
         if 'IDREF' in e.attrib:

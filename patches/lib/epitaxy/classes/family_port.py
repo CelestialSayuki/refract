@@ -9,11 +9,11 @@ import json
 import sys
 from pathlib import Path
 
-from patches.lib.epitaxy import show
+from patches.lib.epitaxy import relocate, show
+from patches.lib.epitaxy.classes import infer, prepare
 from patches.lib.epitaxy.classes.family_build import FamilyBuilder, verify
 from patches.lib.epitaxy.classes.family_spec import all_specs, superseded
-from patches.lib.epitaxy.classes.images import PORT
-from patches.lib.epitaxy.classes.prepare import ensure
+from patches.lib.epitaxy.classes.images import K12, K13, PORT, view
 
 
 class Later:
@@ -40,9 +40,16 @@ def main():
         port(args)
 
 
+def _warm():
+    for kernel, same in ((K12(), PORT.SAME_AS), (K13(), {})):
+        view(kernel, same)
+    relocate.warm()
+    return all_specs()
+
+
 def port(args):
-    ensure()
-    specs, renames, skipped = all_specs()
+    digest, (specs, renames, skipped) = prepare.staged(_warm)
+    typing = infer.ahead() if digest else {}
     strip = superseded(specs)                                           # 与合成成员重名的新内核原版（A8 的同类驱动）：剥掉，换成 A7 的
     version, _ = show.label(PORT.K13_PATH)
     for bundle, names in sorted(strip.items()):
@@ -53,9 +60,12 @@ def port(args):
     else:
         show.base(args.input, strip)
     builder = FamilyBuilder(specs, args.out, rename_bundles=renames, input_path=args.input, strip=sorted(strip))
+    builder.typing = typing
     if skipped:
         sys.exit('以下家族没能合成：\n  ' + '\n  '.join(f'{k}: {v[:300]}' for k, v in sorted(skipped.items())))
     out = builder.build()
+    if digest:
+        prepare.finish(builder.typed, digest)
     expected = args.out / 'kernelcache.ported.raw'
     if out != expected:
         out = out.replace(expected)

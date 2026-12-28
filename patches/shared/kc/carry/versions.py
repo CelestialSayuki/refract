@@ -1,15 +1,14 @@
-"""版本差异表的生成配置：相邻两版的原版内核对照，只写按类名认的事实。J72、N56、N61 共用，由 Epitaxy 的 steps.made 调用。
+"""版本差异表的生成配置：相邻两版的原版内核对照，只写按类名认的事实。J72、N56、N61 共用，由 Epitaxy 的 steps 调用。
 
-环境变量由 steps.made 设：REFRACT_STEP 是哪一段（ipad4-12-13、iphone7-12-13：原机 12.5.8 → J96 13.7；13-<版本>：J96 13.7 → 目标内核），
+环境变量由 steps 设：REFRACT_STEP 是哪一段（ipad4-12-13、iphone7-12-13：原机 12.5.8 → J96 13.7；13-<版本>：J96 13.7 → 目标内核），
 REFRACT_KERNEL12 是原机内核，REFRACT_SIBLINGS 是第一遍（siblings.py）推出来的共有基类。
 """
 import os
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from core import firmware
 from patches.shared.kc.carry import kernels as C
-from patches.lib.epitaxy.classes import siblings, steps
+from patches.lib.epitaxy.classes import pool, siblings, steps
 
 FB, DP = C.FB, C.DP
 KERNEL13 = "j96-17H35/kernel.raw"
@@ -33,14 +32,13 @@ FIELDS = {
 
 
 def tables(name, kernel, version):
-    """[12→13, 13→version] 两份差异表（见 steps.made），没算过的同时算。kernel：原机 12.5.8 内核，name 是它的型号（SOURCES12）。"""
+    """[12→13, 13→version] 两份差异表，后台同时算；返回取它们的函数（见 steps.begin）。kernel：原机 12.5.8 内核，name 是它的型号（SOURCES12）。"""
     source = Path(__file__), Path(C.__file__)
     kernel13 = firmware.get(KERNEL13)
-    todo = [(f"{name}-12-13", [kernel, kernel13], {"REFRACT_KERNEL12": str(kernel)}, False)]
+    out = [steps.begin(__name__, f"{name}-12-13", [*source, kernel, kernel13], {"REFRACT_KERNEL12": str(kernel)}, False)]
     if version > 13:
-        todo.append((f"13-{version}", [kernel13, C.new(version)], {}, True))
-    with ThreadPoolExecutor() as pool:
-        return list(pool.map(lambda row: steps.made(__name__, row[0], [*source, *row[1]], *row[2:]), todo))
+        out.append(steps.begin(__name__, f"13-{version}", [*source, kernel13, C.new(version)], {}, True))
+    return out
 
 
 def first(name):
@@ -83,6 +81,6 @@ def second(version, found):
 
 
 STEP = os.environ.get("REFRACT_STEP")
-if STEP:                                                                               # 当配置用（steps.made 开的子进程）；平时只取 tables
-    NAME, A_FAMILIES = f"steps/{STEP}", ("com.apple.driver.ApplePMGR",)
+if STEP:                                                                               # 当配置用（steps 开的子进程）；平时只取 tables
+    NAME, A_FAMILIES = pool.name(), ("com.apple.driver.ApplePMGR",)
     globals().update(first(STEP[:-6]) if STEP.endswith("-12-13") else second(int(STEP[3:]), os.environ.get("REFRACT_SIBLINGS")))

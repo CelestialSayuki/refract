@@ -5,6 +5,7 @@
 """
 import importlib
 import os
+import sys
 from pathlib import Path
 
 from core import firmware
@@ -64,6 +65,8 @@ def rehome(table, old, new):
 
 
 class Port:
+    """配置模块里的 LATER = (名字, …), 函数：这几项要等很久（版本差异表还在后台算），头一次用到其中一项才调函数取 {名字: 值}。"""
+
     def __init__(self, module):
         self.module = module.__name__
         self.__dict__.update(EMPTY)
@@ -72,6 +75,30 @@ class Port:
             if isinstance(value := getattr(self, key), str):
                 setattr(self, key, firmware.get(value))
         self.derived = ROOT / "ipsw/cache/derived" / self.NAME
+        names, self._later = getattr(module, "LATER", ((), None))
+        for name in names:
+            self.__dict__.pop(name, None)
+
+    def __getattr__(self, name):
+        if name.startswith("_") or not self._later:
+            raise AttributeError(name)
+        self.settle()
+        return self.__dict__[name]
+
+    def settle(self):
+        """LATER 那几项取齐。"""
+        if self._later:
+            later, self._later = self._later, None
+            self.__dict__.update(later())
+
+    @property
+    def staged(self):
+        """配了版本差异表没有。只看有没有，不等它算完。"""
+        return bool(self._later or self.STEPS)
+
+    def values(self, names):
+        """{名字: 值}，只要配置里有的。"""
+        return {k: getattr(self, k) for k in names if k in self.__dict__ or k in EMPTY}
 
 
 def use(module):
@@ -87,3 +114,8 @@ def current():
     if _current is None:
         _current = Port(importlib.import_module(_chosen or os.environ["REFRACT_PORT"]))
     return _current
+
+
+def reload():
+    """配置模块重新执行一遍，取值就地换掉：引擎各模块手里拿的还是同一个对象。"""
+    _current.__init__(importlib.reload(sys.modules[_current.module]))

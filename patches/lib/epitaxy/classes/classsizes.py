@@ -6,6 +6,7 @@
 import numpy as np
 
 from patches.lib.epitaxy.classes.calls import branch_arrays
+from patches.lib.epitaxy.match import distinct
 
 def mov_w3(x):
     """`mov w3,#imm` 的两种编码：movz w3,#imm，或 orr w3,wzr,#逻辑立即数（0x100、0x80 这类 2 的幂/连续位常用后者）。返回值或 None。"""
@@ -43,7 +44,11 @@ def with_movk(value, reg, words):
 
 def is_ctor(targets, ctor):
     """OSMetaClass 构造可以有几个版本：ctor 是一个地址或一组。"""
-    return np.isin(targets, np.atleast_1d(np.array(ctor, np.uint64)))
+    first, *more = np.atleast_1d(np.array(ctor, np.uint64))
+    out = targets == first
+    for one in more:
+        out |= targets == one
+    return out
 
 
 def _cstring(image, address):
@@ -63,9 +68,9 @@ def sizes(image, ctor, chunks, stub=None):
         sites, targets, link = branch_arrays(raw, base)
         sites, targets = sites[link], targets[link]
         if stub:                                                          # 桩换成真目标；同一个桩只解一次
-            unique, back = np.unique(targets, return_inverse=True)
+            unique = distinct(targets)
             real = [stub(t, chunks) for t in unique.tolist()]
-            targets = np.array([t if r is None else r for t, r in zip(unique.tolist(), real)], np.uint64)[back]
+            targets = np.array([t if r is None else r for t, r in zip(unique.tolist(), real)], np.uint64)[np.searchsorted(unique, targets)]
         for site in sites[is_ctor(targets, ctor)].tolist():
             index, size, name = (site - base) // 4, None, None
             regs = {}

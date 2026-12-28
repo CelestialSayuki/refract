@@ -17,11 +17,12 @@ SIZES = (0x300000, 0x100000, 0x100000, 0x100000)       # 代码、只读数据�
 
 
 def build(input_path, output_dir, *, model):
-    output_dir = Path(output_dir)
+    output_dir, native = Path(output_dir), f"{model.lower()}-16"
+    native_build.ahead(native)
     base = kc_expand.build(input_path, output_dir / "expand", sizes=SIZES, allow_base_move=True)["output_kernel"]
     out = show.run([sys.executable, "-m", "patches.lib.epitaxy.classes.carry_build", str(base), str(output_dir / "shared")], cwd=REPO,
                    env={**os.environ, "REFRACT_PORT": "patches.device.t7000.ios16.kc.carry", "REFRACT_NATIVE": model.lower(), "PYTHONDONTWRITEBYTECODE": "1"})
-    return dict(output_kernel=str(native_build.build(out, output_dir / "native", f"{model.lower()}-16")))
+    return dict(output_kernel=str(native_build.build(out, output_dir / "native", native)))
 
 
 class NativeDrivers(KernelStep):

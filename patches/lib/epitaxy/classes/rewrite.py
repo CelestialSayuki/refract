@@ -145,9 +145,15 @@ class Context:
 
 
 @lru_cache(maxsize=1)
+def context():
+    """本进程共用的一份。要在函数配对（pairs、match）备齐之后才取。"""
+    return Context()
+
+
+@lru_cache(maxsize=1)
 def shared():
-    """本进程共用的一份，类和槽号都先算好。要在函数配对（pairs、match）备齐之后才取。"""
-    ctx = Context()
+    """共用的那一份，类和槽号都先算好；这一步要用版本差异表。"""
+    ctx = context()
     ctx.reg.warm()
     return ctx
 
@@ -206,31 +212,38 @@ def _address_taken(code_base, raw):
 DELETED_FIELDS = {("IOMobileFramebuffer", 0xcc8)}
 
 
-def pick_scratch(code, pc, window=0x400):
-    """pc 前后 window 字节里一次都没读写过的 x16/x17（capstone 按操作数判，w/x 同算）；都用过返回 None。
-    x16/x17 是调用者保存的临时寄存器，不会跨函数存活，窗口内没出现 = 跳板里借一下不会破坏活值。"""
+_touched = {}                                               # 指令字 → 读写到的 0～17 号寄存器（位图，整数和向量寄存器都算）
+
+
+def _touch(words):
+    """这些指令字用 capstone 按操作数判一遍，记进 _touched。只和字有关、和地址无关，一个字只反汇编一次。"""
     import capstone
     from capstone import arm64 as A
     md = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
     md.detail = True
     md.skipdata = True
-    used = set()
-    lo = pc - window
-    raw = b"".join(struct.pack("<I", code.word(a)) if code.contains(a) else b"\0\0\0\0" for a in range(lo, pc + window, 4))
-    for ins in md.disasm(raw, lo):
+    _touched.update(dict.fromkeys(words, 0))
+    for ins in md.disasm(struct.pack(f"<{len(words)}I", *words), 0):
         if ins.id == 0:
             continue
         for op in ins.operands:
-            if op.type == A.ARM64_OP_REG:
-                used.add(ins.reg_name(op.reg))
-            elif op.type == A.ARM64_OP_MEM:
-                used.add(ins.reg_name(op.mem.base))
-                if op.mem.index:
-                    used.add(ins.reg_name(op.mem.index))
-    for r in (17, 16, 15, 14, 13, 12, 11, 10, 9):             # 先 IP0/IP1，其次 x9–x15（调用者保存的临时寄存器，窗口 ±0x400 字节内完全没出现过，活跃区间不会跨过这里）
-        if f"x{r}" not in used and f"w{r}" not in used and not any(n.endswith(str(r)) and n[0] in "bhsdqv" and n[1:] == str(r) for n in used):
-            return r
-    return None
+            regs = (op.reg,) if op.type == A.ARM64_OP_REG else (op.mem.base, op.mem.index) if op.type == A.ARM64_OP_MEM else ()
+            for name in (ins.reg_name(r) for r in regs if r):
+                if name[0] in "xwbhsdqv" and name[1:].isdigit():
+                    _touched[words[ins.address // 4]] |= 1 << int(name[1:])
+
+
+def pick_scratch(code, pc, window=0x400):
+    """pc 前后 window 字节里一次都没读写过的 x16/x17（w/x 同算）；都用过返回 None。
+    x16/x17 是调用者保存的临时寄存器，不会跨函数存活，窗口内没出现 = 跳板里借一下不会破坏活值。"""
+    words = {code.word(a) for a in range(pc - window, pc + window, 4) if code.contains(a)}
+    if fresh := [w for w in words if w not in _touched]:
+        _touch(fresh)
+    used = 0
+    for w in words:
+        used |= _touched[w]
+    # 先 IP0/IP1，其次 x9–x15（调用者保存的临时寄存器，窗口 ±0x400 字节内完全没出现过，活跃区间不会跨过这里）
+    return next((r for r in (17, 16, 15, 14, 13, 12, 11, 10, 9) if not used >> r & 1), None)
 
 
 def chunks_of(ctx, bundle):

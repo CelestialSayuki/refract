@@ -19,6 +19,10 @@ from patches.lib.epitaxy.classes.images import K12, K13, per_kernel
 from patches.lib.epitaxy.native import SequenceMatcher
 
 
+def _pointers(cells):
+    return cells >= np.uint64(0xfffffff000000000)
+
+
 @per_kernel()
 def vtables13(k13, bundle):
     """13 kext 代码里 adrp+add 指向的、头是 0,0 的虚表：{槽 0 地址: 槽数}。"""
@@ -37,14 +41,9 @@ def vtables13(k13, bundle):
                 try:
                     if struct.unpack("<QQ", k13.kernel.read(start, 16)) != (0, 0):
                         continue
-                    n = 0
-                    while n < 1024:
-                        a, b = struct.unpack("<QQ", k13.kernel.read(start + 16 + n * 8, 16))
-                        if (a, b) == (0, 0) or a < 0xfffffff000000000:
-                            break
-                        n += 1
                 except ValueError:
                     continue
+                n = data.run(k13.kernel, start + 16, 1024, _pointers)
                 if n:
                     out[start + 16] = n
     return out

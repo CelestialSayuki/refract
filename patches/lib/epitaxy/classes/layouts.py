@@ -75,17 +75,18 @@ def votes(reg, old, new, pairs):
         found = v12 and v13 and reg.size12(name) and reg.slot_map(name)
         if found:
             todo += [(v12[1][i], name) for i, (j, _) in found[0].items() if i < len(v12[1]) and j < len(v13[1]) and pairs.get(v12[1][i]) == v13[1][j]]
-    out, seen, memo = defaultdict(lambda: defaultdict(dict)), set(), {}
+    out, seen = defaultdict(lambda: defaultdict(dict)), set()
+    done = old.__dict__.setdefault("_compared", {}).setdefault(id(new), {})     # 对过的函数对记着：配置换一版再投票时只对变了的
     while todo:                                                         # 一轮是调用深一层；头一轮最大，并行算
-        fresh = sorted({x for x, _ in todo} - memo.keys())
+        fresh = [x for x in sorted({x for x, _ in todo}) if (x, pairs[x]) not in done]
         parts = [fresh[i::WORKERS] for i in range(WORKERS)] if len(fresh) > 1000 else []
         for part, found in zip(parts, fork_map(lambda part: [compare(old, new, x, pairs[x]) for x in part], parts)):
-            memo.update(zip(part, found))
-        memo.update((x, compare(old, new, x, pairs[x])) for x in fresh if x not in memo)
+            done.update(((x, pairs[x]), one) for x, one in zip(part, found))
+        done.update(((x, pairs[x]), compare(old, new, x, pairs[x])) for x in fresh if (x, pairs[x]) not in done)
         level, todo = set(todo) - seen, []
         seen |= level
         for x, name in level:
-            fields, calls, weight = memo[x]
+            fields, calls, weight = done[x, pairs[x]]
             for step in fields:
                 out[name][step][x] = weight
             for a, b in calls:

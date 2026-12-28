@@ -191,6 +191,16 @@ def _reads_options(code, i, t):
     return False
 
 
+def amend(found, gone, version):
+    """版本差异表 found 和删掉的槽 gone 里，协处理器基类排错的几段换成对过的。"""
+    if version > 14:
+        table = found["slots"]["AppleA7IOP"]
+        rows = {i: j for i, j in steps.slot_map(table).items() if i not in IOP_UNSURE[version]} | IOP[version]
+        found["slots"] = {**found["slots"], "AppleA7IOP": {**table, "map": [[i, j, 1] for i, j in sorted(rows.items())]}}
+    gone.setdefault("AppleA7IOP", set()).update(IOP_UNSURE[version])
+    gone["AppleA7IOP"].difference_update(IOP[version])
+
+
 def apply(out, version):
     for name in ("FIELD_SEEDS", "SLOT_RET", "EXT_RET", "SITE_SEEDS", "LOAD_SEEDS", "CALL_SEEDS", "SETTLED", "SETTLED_CALLS", "IDLE"):
         out[name] = {**out.get(name, {}), **globals()[name]}
@@ -198,14 +208,8 @@ def apply(out, version):
     for b, rows in RECEIVER_SEEDS.items():
         for f, args in rows.items():
             receivers.setdefault(b, {})[f] = {**receivers.get(b, {}).get(f, {}), **args}
-    if version > 14:                                                            # 差异表里排错的几段换成对过的
-        table = out["STEPS"]["slots"]["AppleA7IOP"]
-        rows = {i: j for i, j in steps.slot_map(table).items() if i not in IOP_UNSURE[version]} | IOP[version]
-        out["STEPS"] = {**out["STEPS"], "slots": {**out["STEPS"]["slots"], "AppleA7IOP": {**table, "map": [[i, j, 1] for i, j in sorted(rows.items())]}}}
     kept = {"AppleA7IOP": IOP[version]}
     out["KEPT_VSLOTS"] = {**out["KEPT_VSLOTS"], **{cls: {**out["KEPT_VSLOTS"].get(cls, {}), **rows} for cls, rows in kept.items()}}
-    out["GONE_SLOTS"].setdefault("AppleA7IOP", set()).update(IOP_UNSURE[version])
-    out["GONE_SLOTS"]["AppleA7IOP"].difference_update(IOP[version])
     out["DIRECT"] = {**out["DIRECT"], **{("IOSurface", s): _K | a for s, a in SURFACE[version].items()}, ("IOSurfaceRoot", 170): _K | CREATE[version]}
     out["WORDS"] = {**out["WORDS"], **WORDS.get(version, {})}
     out["HOOKS"] = {**out["HOOKS"], **{b: {**out["HOOKS"].get(b, {}), **rows} for b, rows in HOOKS.get(version, {}).items()}}

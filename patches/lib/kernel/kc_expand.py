@@ -446,7 +446,7 @@ def verify(old, new, owned, skip_stub=False, sizes=None):
                 raise ValueError(f'{start + 4 * int(diff[wrong][0]):#x} {why}')
         changed += len(diff)
     # 6. 全量逐字节：除上面核过的 adrp / KASLR 指针 / kext 头加载命令 / 桩头外，各段字节与原来相同
-    slot_bytes = np.unique((index[:, None] + np.arange(8, dtype=np.uint64)).ravel())         # 槽覆盖的全部字节
+    slots = np.sort(index)
     kmod_fields = set()
     for bundle, info in new.kexts.items():                 # kmod_info.address = 头地址（OSKext 按它遍历 load command）
         kmod = info.get('_PrelinkKmodInfo')
@@ -461,7 +461,8 @@ def verify(old, new, owned, skip_stub=False, sizes=None):
         b = np.frombuffer(new.read(so[name]['vm'], so[name]['vs']), dtype=np.uint8)
         diff = np.nonzero(a != b)[0]
         if name == '__PLK_TEXT_EXEC':
-            words = np.unique(diff & ~3)
+            words = diff & ~3
+            words = words[np.append(True, words[1:] != words[:-1])] if len(words) else words
             free = np.ones(len(words), bool)
             for s, e in owned:
                 free[np.searchsorted(words, s - so[name]['vm']):np.searchsorted(words, e - so[name]['vm'])] = False
@@ -469,7 +470,9 @@ def verify(old, new, owned, skip_stub=False, sizes=None):
         else:
             # KASLR 槽不一定 8 字节对齐（J81 com.apple.nke.ppp 的 __data 有 4 字节对齐的指针），按槽覆盖的字节放行
             at = np.uint64(so[name]['vm']) + diff.astype(np.uint64)
-            bad = [a for a in at[~np.isin(at, slot_bytes)].tolist() if a not in kmod_fields]
+            near = np.searchsorted(slots, at, side='right')                                      # 每个改动前面最近的槽；没有的算不在槽里
+            inside = (near > 0) & (at - slots[np.maximum(near, 1) - 1] < 8) if len(slots) else np.zeros(len(at), bool)
+            bad = [a for a in at[~inside].tolist() if a not in kmod_fields]
         if bad:
             raise ValueError(f'{name} 有未登记的改动，首个 {min(bad):#x}')
     pt_old = np.frombuffer(old.read(lo, hi - lo), dtype=np.uint8)

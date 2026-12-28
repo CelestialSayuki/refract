@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from patches.lib.epitaxy.classes import port
-from patches.lib.epitaxy.emit import patch_plist
+from patches.lib.epitaxy import emit
 from patches.lib.epitaxy.relocate import relocate_code
 from patches.lib.kernel import kc_expand
 from patches.lib.epitaxy import isa
@@ -110,7 +110,7 @@ class Resolver:
         raise Unresolved(address)
 
 
-TRAMP_MAX = 512 if PORT.STEPS else 48        # 每个成员最多多少个改写跳板（偏移放不进原指令的访存/add；每个 32 字节），PORT.TRAMPS 可以单独加
+TRAMP_MAX = 512 if PORT.staged else 48        # 每个成员最多多少个改写跳板（偏移放不进原指令的访存/add；每个 32 字节），PORT.TRAMPS 可以单独加
 EXTRA = 0x1000
 
 
@@ -174,6 +174,7 @@ class FamilyBuilder:
         （True 全部成员，False 不改 = 旧产物，或给一组 bundle 只改这些）。"""
         self.rewrite_offsets = rewrite_offsets
         self._rewrite_ctx = None
+        self.typing, self.typed = {}, {}                                # 还在后台推的指针类型 {bundle: Task}；推完用过的 {bundle: store}
         self._ahead, self._scout = {}, None                             # 成员 → 提前在子进程里做的分析；探路子进程里的分析回调
         self.rewrite_report = {}
         self.input_path = input_path or PORT.K13_PATH
@@ -1307,11 +1308,14 @@ class FamilyBuilder:
                 reg.set_kept_map(name, mapping, len(b12), len(b13), "family_build.kernel_map")
 
     def _analyze(self, m):
-        from patches.lib.epitaxy.classes import ledger
+        from patches.lib.epitaxy.classes import infer, ledger
         from patches.lib.epitaxy.classes.rewrite import analyze
+        store = None
+        if m.bundle in self.typing:
+            store = infer.FRESH[m.bundle] = dict(sorted(self.typing[m.bundle].result().items()))
         plan, eng = analyze(m.bundle, self._ctx())
         direct = self._adjust(m, plan)
-        return plan, ledger.collect(plan, eng, m.bundle, self._ctx().twin(m.bundle)), direct
+        return plan, ledger.collect(plan, eng, m.bundle, self._ctx().twin(m.bundle)), direct, store
 
     def _adjust(self, m, plan):
         """PORT 里按目标版本人工核对的：WORDS 登记的指令盖掉引擎的结论；不再是虚函数的调用记下来，搬好后改成直接调用（返回 {调用点: 目标}）。"""
@@ -1355,7 +1359,7 @@ class FamilyBuilder:
             return m.code, {}
         from patches.lib.epitaxy.classes.rewrite import apply
         self._keep_maps()
-        plan, items, m.direct_calls = self._ahead[m.bundle].result() if m.bundle in self._ahead else self._analyze(m)
+        plan, items, m.direct_calls, self.typed[m.bundle] = self._ahead[m.bundle].result() if m.bundle in self._ahead else self._analyze(m)
         from patches.lib.epitaxy.classes import ledger
         self.ledger = getattr(self, "ledger", {})
         self.ledger[m.bundle] = items
@@ -1450,27 +1454,24 @@ class FamilyBuilder:
         return inventory.owner(self._owner_ranges, address) in PORT.NOOP_OWNERS
 
     def finish(self, image):
-        path = self.out / "stage.raw"
         current = image
+        now = lambda: Kernel(self.out, bytes(current))
         if self.strip:
-            path.write_bytes(current)
-            strip_kexts(Kernel(path), current, [b for b in self.strip if b in self.target.kexts])      # 底座可能已经提前剥过
+            strip_kexts(now(), current, [b for b in self.strip if b in self.target.kexts])      # 底座可能已经提前剥过
+        target = now()
+        xml = emit.with_slots(target, [slot for m in self.members for slot in m.slide])
         for m in self.members:
-            path.write_bytes(current)
-            target = Kernel(path)
-            patch_plist(target, current, self._plist_info(m), m.slide, compact_added=True)
+            xml = emit.insert_entries(xml, emit.encode_entry(self._plist_info(m), True))
+        emit.store_plist(target, current, xml)
         for old_name, extra in PORT.NAME_MATCH_ALIASES:                       # 13 原版 kext 的匹配名补上 A7 的节点名（不动 DT）
-            path.write_bytes(current)
-            add_name_match(Kernel(path), current, old_name, extra)
-        path.write_bytes(current)
+            add_name_match(now(), current, old_name, extra)
         if PORT.PERSONALITIES:
             source = Kernel(PORT.PERSONALITY_SOURCE) if PORT.PERSONALITY_SOURCE else self.k12
-            import_personalities(source, Kernel(path), current, {m.bundle for m in self.members})
+            import_personalities(source, now(), current, {m.bundle for m in self.members})
         names = "+".join(m.bundle.rsplit(".", 1)[-1] for m in self.members)
         name = f"kernelcache.{names if len(names) <= 120 else 'ported'}.raw"
         out = self.out / name
         out.write_bytes(current)
-        path.unlink()
         self.audit = dict(base_moved=self.moved_base, guessed_slots={n: g for n, g in self.guesses.items() if g}, members=[dict(bundle=m.bundle, id=m.new_id, layout={n: dict(va=hex(p["va"]), size=hex(p["size"]))
                                                                       for n, p in m.pieces.items()},
                                         slide_slots=len(m.slide), code_references=len(m.refs)) for m in self.members])

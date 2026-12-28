@@ -11,7 +11,7 @@ import sys
 from collections import Counter, defaultdict
 
 from patches.lib.epitaxy.classes import port
-from patches.lib.parallel import fork_map, put
+from patches.lib.parallel import Task, fork_map, put
 
 PORT = port.current()
 
@@ -234,6 +234,19 @@ def settle(bundle, ctx):
     store, _, _ = infer(bundle, ctx)
     FRESH[bundle] = dict(sorted(store.items()))
     return store, None
+
+
+def ahead():
+    """后台推全部成员的指针类型。返回 {bundle: Task}：结果是 store，谁先推完谁先能用。"""
+    from patches.lib.epitaxy.classes import rewrite as R
+    from patches.lib.epitaxy.classes.family_spec import members
+    ctx = R.shared()
+    tasks = {b: Task() for b in members()}
+    order = sorted(tasks, key=lambda b: -sum(len(raw) for _, raw in ctx.k12.code(b)))
+    for b in order:
+        tasks[b].start(lambda b=b: infer(b, ctx)[0])
+        tasks[b]._child.close()                                             # 结果由别的子进程取：写端只留在算的那个手里，它没了读端立刻知道
+    return tasks
 
 
 def main(argv=None):

@@ -16,6 +16,7 @@ typedef uint32_t u32;
 typedef uint64_t u64;
 typedef int64_t i64;
 
+#define KINDS 256                                                       /* 指令按哈希分成这么多类 */
 #define NOP 0xd503201fu
 #define RET 0xd65f03c0u
 
@@ -53,6 +54,8 @@ typedef struct {
     Block *found; i64 found_cap, count;
     i64 *head, *next; i64 head_cap, next_cap;               /* 稀疏路径：按值串起 b 的下标 */
     i64 *len[2], *touched[2]; i64 len_cap;
+    const void *pattern; i64 *slot, slot_cap, slots, *key, key_cap;      /* common：左边那个函数每种指令出现的位置 */
+    u64 *mask, *state; i64 mask_cap, state_cap;
 } Matcher;
 
 static void *grow(void *p, i64 *cap, i64 want, i64 size) {
@@ -64,7 +67,8 @@ static void *grow(void *p, i64 *cap, i64 want, i64 size) {
 static void matcher_free(void *p) {
     Matcher *m = p;
     free(m->row[0]); free(m->row[1]); free(m->todo); free(m->found); free(m->head); free(m->next);
-    free(m->len[0]); free(m->len[1]); free(m->touched[0]); free(m->touched[1]); free(m);
+    free(m->len[0]); free(m->len[1]); free(m->touched[0]); free(m->touched[1]);
+    free(m->slot); free(m->key); free(m->mask); free(m->state); free(m);
 }
 
 /* 稠密：逐行算“以 (i,j) 结尾的相等长度”，内层循环无分支，编译成 NEON。取第一个达到最大长度的 (i,j)，与 difflib 相同。 */
@@ -221,9 +225,11 @@ i64 sweep(const u32 *w, i64 n, const i64 *known, i64 *out) {
 
 /* ---------------------------------------------------------------- 函数特征 */
 
+static u32 mix(u32 x) { return (x ^ x >> 16) * 0x9e3779b1u >> 16; }      /* 操作码在高位、低位多半是 0：先折下来 */
+
 typedef struct { u64 base; const u32 *w; i64 n; i64 module; } Chunk;
 typedef struct { u64 target; u32 at; u8 kind; } Use;                    /* kind 1 = 调用，2 = 数据引用 */
-typedef struct { u64 va; u32 n, uses; u32 *shape, *sorted; Use *use; u8 cold; } Row;
+typedef struct { u64 va; u32 n, uses; u32 *shape, *sorted; Use *use; u8 cold, full; u8 *kinds; } Row;
 typedef struct { Chunk *chunks; i64 nchunks; Row *rows; i64 count, cap; } Store;
 
 static u32 token(u32 w) {
@@ -264,7 +270,7 @@ static void extract(void *ctx, i64 index, void **scratch) {
     if (n <= 0) return;
     u64 end = va + 4 * n;
     u32 have = 0, at = 0, uses = 0, ret = 0, jump = 0, call = 0;
-    u32 *shape = malloc(n * 8);
+    u32 *shape = malloc(n * 8 + KINDS);
     Use *use = malloc(n * sizeof(Use));
     for (i64 i = 0; i < n; i++) {
         u32 x = w[i], top = x >> 26, rn = x >> 5 & 31;
@@ -290,6 +296,12 @@ static void extract(void *ctx, i64 index, void **scratch) {
     row->shape = shape, row->sorted = shape + n;
     memcpy(row->sorted, shape, at * 4);
     qsort(row->sorted, at, 4, by_value);
+    row->kinds = memset(shape + 2 * n, 0, KINDS);
+    for (u32 i = 0; i < at; i++) {
+        u8 *count = &row->kinds[mix(shape[i]) % KINDS];
+        if (*count == 255) row->full = 1;                                /* 记不下了 */
+        else ++*count;
+    }
     row->use = realloc(use, (uses ? uses : 1) * sizeof(Use));
 }
 
@@ -352,10 +364,57 @@ int constants_differ(const Store *sa, i64 a, const Store *sb, i64 b, i64 most) {
 
 /* ---------------------------------------------------------------- 相似度 */
 
+/* 最长公共子序列的长度（按位并行，一次 64 条）。difflib 配上的不会比它多，用来提前淘汰。 */
+static i64 common(Matcher *m, const Row *a, const Row *b) {
+    i64 wide = (a->n + 63) / 64;
+    if (m->pattern != a) {
+        m->pattern = a;
+        i64 want = 16, count = 0;
+        while (want < 2 * (i64)a->n) want *= 2;
+        m->slot = grow(m->slot, &m->slot_cap, want, 8);
+        m->key = grow(m->key, &m->key_cap, a->n, 8);
+        m->mask = grow(m->mask, &m->mask_cap, a->n * wide, 8);
+        m->state = grow(m->state, &m->state_cap, wide, 8);
+        m->slots = want;
+        memset(m->slot, 0xff, want * 8);
+        for (i64 i = 0; i < a->n; i++) {
+            u32 x = a->shape[i], h = mix(x) & (want - 1);
+            while (m->slot[h] >= 0 && m->key[m->slot[h]] != x) h = (h + 1) & (want - 1);
+            if (m->slot[h] < 0) {
+                memset(m->mask + count * wide, 0, wide * 8);
+                m->key[count] = x, m->slot[h] = count++;
+            }
+            m->mask[m->slot[h] * wide + i / 64] |= 1ull << i % 64;
+        }
+    }
+    u64 *v = m->state;
+    memset(v, 0xff, wide * 8);
+    for (i64 j = 0; j < b->n; j++) {
+        u32 x = b->shape[j], h = mix(x) & (m->slots - 1);
+        while (m->slot[h] >= 0 && m->key[m->slot[h]] != x) h = (h + 1) & (m->slots - 1);
+        if (m->slot[h] < 0) continue;
+        const u64 *at = m->mask + m->slot[h] * wide;
+        u64 carry = 0;
+        for (i64 k = 0; k < wide; k++) {
+            u64 u = v[k] & at[k], sum = v[k] + u, more = sum < u;
+            sum += carry, carry = more | (sum < carry);
+            v[k] = sum | (v[k] - u);
+        }
+    }
+    i64 same = 0;
+    for (i64 k = 0; k < wide; k++) same += __builtin_popcountll(~v[k] & (k == wide - 1 && a->n % 64 ? (1ull << a->n % 64) - 1 : ~0ull));
+    return same;
+}
+
 static double similarity(Matcher *m, const Row *a, const Row *b, double floor) {
     if (!a->n || !b->n) return 0;
     double total = a->n + b->n;
     if (2.0 * (a->n < b->n ? a->n : b->n) / total < floor) return 0;
+    if (floor && !(a->full && b->full)) {                                /* 先按类别数个大概，多数到这里就淘汰了 */
+        u32 most = 0;
+        for (int k = 0; k < KINDS; k++) most += a->kinds[k] < b->kinds[k] ? a->kinds[k] : b->kinds[k];
+        if (2.0 * most / total < floor) return 0;
+    }
     u32 same = 0;
     for (u32 i = 0, j = 0; i < a->n && j < b->n;) {
         u32 x = a->sorted[i], y = b->sorted[j];
@@ -363,6 +422,7 @@ static double similarity(Matcher *m, const Row *a, const Row *b, double floor) {
     }
     double upper = 2.0 * same / total;
     if (upper < 0.4 || upper < floor) return upper;
+    if (floor && (upper = 2.0 * common(m, a, b) / total) < floor) return upper;
     run_blocks(m, a->shape, a->n, b->shape, b->n, 0, 0);
     i64 hit = 0;
     for (i64 k = 0; k < m->count; k++) hit += m->found[k].n;

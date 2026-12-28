@@ -8,7 +8,7 @@ import os
 from core import firmware
 from patches.shared.kc.carry import versions
 from patches.lib.kernel.image import Kernel
-from patches.lib.epitaxy.classes import steps
+from patches.lib.epitaxy.classes import matching, steps
 
 
 BOARD, _version, *_only = os.environ.get("REFRACT_NATIVE", "n56-13").split("-")
@@ -20,7 +20,6 @@ CTOR12, PURE12 = 0xfffffff007cb0d60, 0xfffffff007cdb6c0
 CTOR13 = {13: 0xfffffff0075b846c, 14: (0xfffffff007636bb0, 0xfffffff0076373ec), 15: (0xfffffff007687bb8, 0xfffffff0076882d4),
           16: (0xfffffff0076a2d88, 0xfffffff0076a3748)}[VERSION]
 IOSERVICE_N12, SLOT_SHIFT, DEEP_NEW = 167, 1, VERSION > 13
-STEPS = steps.load(versions.tables("iphone7", K12_PATH, VERSION))
 PERSONALITIES, STRICT_FIELDS = False, True
 VIBRATOR, CHARGER, CODEC, PMU, WATCHDOG = (f"com.apple.driver.{name}" for name in (
     "AppleDRV2604Vibrator", "AppleSN2400Charger", "AppleCS42L67Audio", "AppleD2186PMU", "AppleARMWatchDogTimer"))
@@ -31,6 +30,13 @@ elif BOARD == "n56" or VERSION == 15:                           # N61 的 13、1
     ORDER.append(CODEC)
 if _only:
     ORDER = [f"com.apple.driver.{name}" for name in _only]
+
+if PMU in ORDER:
+    # 看门狗的基类 AppleARMWatchDogTimer 新内核里没有：把它在 12 的 AppleARMPlatform 里那一段当成单独的 kext 一起搬（J72 的 PMU 同样做法）
+    VIRTUAL = {WATCHDOG: dict(parent="com.apple.driver.AppleARMPlatform", lo=0xfffffff007e7f198, hi=0xfffffff007e805d0)}
+matching.ahead(K12_PATH=K12_PATH, K13_PATH=K13_PATH, VIRTUAL=globals().get("VIRTUAL", {}))        # 等差异表的工夫先把函数配起来
+_tables = versions.tables("iphone7", K12_PATH, VERSION)
+LATER = ("STEPS",), lambda: dict(STEPS=steps.load([table() for table in _tables]))
 
 if CODEC in ORDER:
     # 接收者推不出的虚调用；类和槽号对照 13 自带 AppleCS42L81Audio 的同一函数、或实机验证过的旧产物
@@ -59,8 +65,6 @@ if VERSION == 16:
                         "IOHIDEvent", "IOSkywalkInterface", "IOSkywalkPacketBufferPool", "IOSkywalkPacketQueue", "IOSlowAdaptiveClockingDomain",
                         "IOUserIterator", "OSKext"}
 if PMU in ORDER:
-    # 看门狗的基类 AppleARMWatchDogTimer 新内核里没有：把它在 12 的 AppleARMPlatform 里那一段当成单独的 kext 一起搬（J72 的 PMU 同样做法）
-    VIRTUAL = {WATCHDOG: dict(parent="com.apple.driver.AppleARMPlatform", lo=0xfffffff007e7f198, hi=0xfffffff007e805d0)}
     FAMILIES = {PMU: dict(members=[WATCHDOG, PMU], rename_classes=[], rename_bundles={}, depends={PMU: [WATCHDOG]}, suffix="A8")}
     FACTS = {"AppleARMRTC": [(0xdc, 0xe4, 4)]}                # 和 J72 的 D2089 同一个函数对照
     # kern.monotonicclock* 的 sysctl 处理函数：arg1 是注册时的 this

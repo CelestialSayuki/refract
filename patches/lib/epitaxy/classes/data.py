@@ -9,6 +9,8 @@ kext 的数据没有边界，散在内核共用的 __TEXT（字符串池）、__
 """
 import struct
 
+import numpy as np
+
 from patches.lib.kernel.merged_kc import va_of
 
 
@@ -25,16 +27,32 @@ def vtable_extent(kernel, start, limit=1024):
         return None
     if head != (0, 0):
         return None
-    slots = 0
-    while slots < limit:
-        try:
-            a, b = struct.unpack("<QQ", kernel.read(start + 16 + slots * 8, 16))
-        except ValueError:
-            break
-        if (a, b) == (0, 0) or not is_pointer(a):
-            break
-        slots += 1
-    return slots
+    return run(kernel, start + 16, limit, _pointers)
+
+
+def _pointers(cells):
+    """is_pointer 的数组版。"""
+    low = cells & np.uint64(0xfffffffff)
+    return (low >= 0x004000000) & (low < 0x0ff000000) & (cells >> np.uint64(36) != 0)
+
+
+def run(kernel, at, limit, test):
+    """at 起连续几个 8 字节过得了 test（数组 → 布尔数组），不看所在段的最后一个。每个段只整个判一遍，记在内核上。"""
+    try:
+        first = kernel.offset(at, 16)
+    except ValueError:
+        return 0
+    seg = kernel._near                                      # offset 刚找到的那个段
+    memo, key = kernel.__dict__.setdefault("_runs", {}), (test, seg["fo"], (at - seg["vm"]) % 8)
+    if key not in memo:
+        lo = seg["fo"] + key[2]
+        cells = np.frombuffer(kernel.data, "<u8", (seg["fo"] + seg["fs"] - lo) // 8, lo)
+        bad = ~test(cells)
+        bad[-1] = True
+        memo[key] = lo, np.nonzero(bad)[0]
+    lo, bad = memo[key]
+    i = (first - lo) // 8
+    return min(limit, int(bad[np.searchsorted(bad, i)]) - i)
 
 
 def secondaries(kernel, start, slots):
@@ -66,7 +84,6 @@ def secondaries(kernel, start, slots):
 
 def vtables(kc, stub, kernel):
     """kext 代码里 'adrp; add; add #0x10' 取到的虚表起点 → 槽数。"""
-    import numpy as np
     memo = kc.__dict__.setdefault("_vtables", {})
     if (stub.code, stub.size) in memo:
         return dict(memo[stub.code, stub.size])

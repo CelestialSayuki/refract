@@ -1,51 +1,42 @@
 """相邻版本之间保留类的差异，只认类名和槽号、字段偏移，可以叠加：原机末代系统 → 任意版本。直接跨太多版推不准，拿中间版本的原版内核分段推。
 
-    made(配置模块, 哪一段, 输入文件, …)      # 生成一段，存在 ipsw/cache/derived/steps/，源码和内核没变就用现成的
-    load([第一段, 第二段, …])               # 叠成一段
+    wait = begin(配置模块, 哪一段, 输入文件, …)      # 后台生成一段，按源码和内核的内容存在 ipsw/cache/derived/steps/，没变就用现成的
+    load([wait(), …])                                  # 要用了：叠成一段
 
 一段里：slots {类: {map: [[旧槽起点, 新槽起点, 个数]], n12, n13}}，layout {类: [[旧起, 旧止, 位移或 null]]}（没盖到的偏移不动）。
 """
-import fcntl
 import hashlib
 import json
 import os
-import subprocess
-import sys
 from functools import reduce
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[4]
+from patches.lib.epitaxy.classes import pool
+
 END = 1 << 40
 
 
-def made(config, step, inputs, env, kin):
-    """step 那一段差异表（JSON 文本，在锁里读：别的工作副本随时可能重算），缺了或 inputs（配置源码、两份内核）、引擎源码变了就另开进程算。kin：先跑一遍 siblings，让同源驱动给共有基类作证。"""
-    out = ROOT / "ipsw/cache/derived/steps" / step / "steps.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    stamp = out.with_suffix(".stamp")
+def begin(config, step, inputs, env, kin):
+    """后台算 step 那一段差异表，返回取它的函数（给出 JSON 文本）。inputs：配置源码、两份内核。kin：先跑一遍 siblings，让同源驱动给共有基类作证。"""
     engine = sorted(f for f in Path(__file__).parents[1].rglob("*") if f.suffix in (".py", ".c"))
-    with open(out.with_suffix(".lock"), "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        digest = hashlib.sha1(b"".join(hashlib.sha1(Path(f).read_bytes()).digest() for f in (*engine, *inputs))).hexdigest()
-        if out.exists() and stamp.exists() and stamp.read_text() == digest:
-            return out.read_text()
+    digest = hashlib.sha1(b"".join(hashlib.sha1(Path(f).read_bytes()).digest() for f in (*engine, *inputs))).hexdigest()
+    out = pool.DERIVED / "steps" / f"{step}-{digest[:12]}"
+    if not (out / "done").exists():
         print(f"[*] 生成版本差异表 {step} …", flush=True)
-        stamp.unlink(missing_ok=True)
-        env = {**os.environ, "REFRACT_PORT": config, "REFRACT_STEP": step, "PYTHONDONTWRITEBYTECODE": "1", **env}
-        run = lambda module, path: subprocess.run([sys.executable, "-m", f"{__package__}.{module}", str(path)], cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
-        if kin:
-            run("siblings", found := out.with_name("siblings.json"))
-            env["REFRACT_SIBLINGS"] = str(found)
-        run("steps", out)
-        stamp.write_text(digest)
-        return out.read_text()
+    wait = pool.begin(__name__, out, {"REFRACT_PORT": config, "REFRACT_STEP": step, "REFRACT_KIN": "1" if kin else "", **env})
+    return lambda: (wait() / "steps.json").read_text()
 
 
-def dump(output):
-    from patches.lib.epitaxy.classes import port, prepare, rewrite
+def _main():
+    from patches.lib.epitaxy.classes import port, prepare, rewrite, siblings
     PORT = port.current()
-    prepare.ensure()
-    reg = rewrite.Context().reg
+    if os.environ["REFRACT_KIN"]:
+        prepare.ensure(only=())
+        siblings.dump(found := pool.folder() / "siblings.json")
+        os.environ["REFRACT_SIBLINGS"] = str(found)
+        port.reload()                                                   # 作证的结果进了配置，内核和类不用重读
+    prepare.ensure(only=("layouts.json",))
+    reg = rewrite.shared().reg
     out = dict(slots={}, layout={})
     for name, info in sorted(reg.info12.items()):
         if info["owner"] in PORT.REPLACED or reg.ported(name):
@@ -56,7 +47,7 @@ def dump(output):
         table = reg.layout(name)[0]
         if table and any(d != 0 for _, _, d, _ in table):
             out["layout"][name] = [[lo, hi, d] for lo, hi, d, _ in table]
-    Path(output).write_text(json.dumps(out, separators=(",", ":"), sort_keys=True))
+    (pool.folder() / "steps.json").write_text(json.dumps(out, separators=(",", ":"), sort_keys=True))
 
 
 def _runs(mapping):
@@ -151,4 +142,4 @@ def load(parts):
 
 
 if __name__ == "__main__":
-    dump(sys.argv[1])
+    pool.fill(_main)

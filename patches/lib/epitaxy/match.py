@@ -18,6 +18,7 @@
 逐指令、逐对的计算都在 native.c 里（向量化 + 多线程），这里只剩投票和裁决；裁决的先后会影响结果，所以保持单线程、顺序固定。
 """
 import bisect
+import itertools
 import re
 from collections import defaultdict
 from functools import cached_property
@@ -25,6 +26,7 @@ from operator import itemgetter
 
 import numpy as np
 
+from patches.lib import parallel
 from patches.lib.epitaxy import native
 
 RET = 0xd65f03c0
@@ -65,8 +67,8 @@ class Image:
 
     def resolve_all(self, targets):
         """目标地址数组，桩换成真正目标。"""
-        unique, back = np.unique(targets, return_inverse=True)
-        return np.array([self.resolve(va) or va for va in unique.tolist()], np.uint64)[back] if len(unique) else targets
+        unique = distinct(targets)
+        return np.array([self.resolve(va) or va for va in unique.tolist()], np.uint64)[np.searchsorted(unique, targets)] if len(unique) else targets
 
     def _find_functions(self, extra):
         """顺带记下被别的模块直接调用（经桩也算）的函数，加上给定的导出符号 = public。"""
@@ -77,7 +79,7 @@ class Image:
             index = np.nonzero((w >> 26) == 0x25)[0]
             offset = (w[index] & 0x3ffffff).astype(np.int64)
             offset -= (offset >> 25) << 26
-            targets = self.resolve_all(np.unique(np.uint64(base) + (4 * (index + offset)).astype(np.uint64)))
+            targets = self.resolve_all(distinct(np.uint64(base) + (4 * (index + offset)).astype(np.uint64)))
             owner = self._owner_index(targets)
             found.append(targets[owner >= 0])
             names = np.array([c[2] == self.chunks[number][2] for c in self.chunks] + [False])
@@ -86,15 +88,15 @@ class Image:
         for _, raw in self.data:
             value = np.frombuffer(raw[:len(raw) // 8 * 8], "<u8")
             va = _code_pointer(value)
-            found.append(np.unique(va[(value != 0) & ((va & np.uint64(3)) == 0) & (self._owner_index(va) >= 0)]))
-        called = np.unique(np.concatenate(found[:calls]))
-        found = np.unique(np.concatenate(found))
+            found.append(distinct(va[(value != 0) & ((va & np.uint64(3)) == 0) & (self._owner_index(va) >= 0)]))
+        called = distinct(np.concatenate(found[:calls]))
+        found = distinct(np.concatenate(found))
         self.functions, self.end = defaultdict(list), {}
         for base, end, name in self.chunks:
             inside = found[np.searchsorted(found, np.uint64(base)):np.searchsorted(found, np.uint64(end))]
             at = ((inside - np.uint64(base)) // np.uint64(4)).astype(np.int64)
-            inside = inside[np.isin(inside, called) | (at == 0) | _ends(self.words[base][at - 1]) | _prologue(self.words[base][at])]
-            spans = native.sweep(self.words[base], np.unique((inside - np.uint64(base)) // np.uint64(4)))
+            inside = inside[_among(inside, called) | (at == 0) | _ends(self.words[base][at - 1]) | _prologue(self.words[base][at])]
+            spans = native.sweep(self.words[base], distinct((inside - np.uint64(base)) // np.uint64(4)))
             if len(spans):
                 start, stop = (base + 4 * spans.T.astype(object)).tolist()
                 self.functions[name] += start
@@ -130,7 +132,7 @@ class Image:
     @cached_property
     def pointers(self):
         """(数据段里出现过的全部代码指针, [每个数据段逐格的指针编号])；不是指针的格子编号无意义。"""
-        targets = np.unique(np.concatenate([_EMPTY, *(va[runs > 0] for va, runs in self._runs)]))
+        targets = distinct(np.concatenate([_EMPTY, *(va[runs > 0] for va, runs in self._runs)]))
         return targets, [np.searchsorted(targets, va) for va, _ in self._runs]
 
     def table(self, va, limit=700, numbers=False):
@@ -155,6 +157,19 @@ class Image:
 
 
 _EMPTY = np.empty(0, np.uint64)
+
+
+def distinct(values):
+    """排好序、去掉重复的（np.unique 对整数先走哈希，慢好几倍）。"""
+    values = np.sort(values)
+    return values[np.append(True, values[1:] != values[:-1])] if len(values) else values
+
+
+def _among(values, sorted_set):
+    """逐个判断在不在排好序的 sorted_set 里。"""
+    if not len(sorted_set):
+        return np.zeros(len(values), bool)
+    return sorted_set[np.minimum(np.searchsorted(sorted_set, values), len(sorted_set) - 1)] == values
 
 
 def _ends(w):
@@ -189,6 +204,7 @@ class Matcher:
         self.pairs, self.reverse, self.evidence = {}, {}, {}
         self.votes, self.data_votes = defaultdict(dict), defaultdict(dict)
         self._sim, self._tables, self.queue = {}, set(), []
+        self._listed, self._looked = [], 0
         self._a, self._b = old.features, new.features
         targets = old.pointers[0]                                      # 表里每个指针现在配给谁（低 32 位，一个内核不到 4GB；1 = 没配）
         self._number, self._paired, self._aligned = dict(zip(targets.tolist(), range(len(targets)))), np.ones(len(targets), np.uint32), {}
@@ -234,7 +250,7 @@ class Matcher:
 
     def _refute(self):
         """位置证据配的对里，数据引用和别处的定论矛盾的撤掉。返回撤掉的个数。"""
-        known, wrong = self.data(), []
+        known, wrong = {}, []
         for a, why in self.evidence.items():
             if not why.startswith(("源码顺序", "相邻", "调用位置")):
                 continue
@@ -246,7 +262,10 @@ class Matcher:
                 continue
             refs = dict(self._b.refs(row))
             for i, x in uses:
-                y, sure = refs.get(i), known.get(x)
+                y = refs.get(i)
+                if x not in known:
+                    known[x] = self._agreed(x)
+                sure = known[x]
                 if y and sure and sure[1] >= 2 and sure[0] != y:
                     wrong.append(a)
                     break
@@ -256,7 +275,14 @@ class Matcher:
 
     # 1. 锚点
     def anchor(self):
-        shapes, strings = zip(*((self._shape_keys(image), self._string_keys(image)) for image in (self.old, self.new)))
+        for image in (self.old, self.new):
+            image.features                                             # 先算好让子进程继承
+        task = parallel.Task()
+        process = task.start(lambda: self._string_keys(self.old))
+        shapes = [self._shape_keys(image) for image in (self.old, self.new)]
+        strings = [self._string_keys(self.new)]
+        strings.insert(0, task.result())
+        process.join()
         for module in self.modules:
             for keys, why in ((shapes, "骨架唯一相同"), (strings, "字符串集合唯一相同")):
                 sides = []
@@ -283,11 +309,11 @@ class Matcher:
         target, kind, row = store.uses
         cold, count = store.cold.astype(bool), len(store.starts)
         address, back = np.unique(target[kind == 2], return_inverse=True)
-        text = [image.string(va) for va in address.tolist()]
+        text = [text and VERSION.sub(b"", text) for text in map(image.string, address.tolist())]
         some = np.array([t is not None for t in text], bool)[back]
         own = defaultdict(set)
         for r, i in zip(row[kind == 2][some].tolist(), back[some].tolist()):
-            own[r].add(VERSION.sub(b"", text[i]))
+            own[r].add(text[i])
         found = {r: set(texts) for r, texts in own.items() if not cold[r]}
         for r, va in zip(row[kind == 1].tolist(), target[kind == 1].tolist()):
             callee = store.rows.get(va)
@@ -467,7 +493,7 @@ class Matcher:
         while True:
             self.propagate()
             self._tables.clear()                                       # 锚点变多了，表重对一遍
-            for x in set().union(*[self._vote_table(x, y) for x, (y, _, _) in self.data(self.old.is_table).items()]):
+            for x in set().union(*[self._vote_table(x, found[0]) for x in self._data_tables() if (found := self._agreed(x))]):
                 self._decide(x)
             self.propagate()
             self.progress(f"传播后 {len(self.pairs)}")
@@ -478,16 +504,22 @@ class Matcher:
                     break
         return self
 
-    def data(self, want=lambda va: True):
+    def data(self):
         """全局数据对应 {旧地址: (新地址, 票数, 次名票数)}，只给一边倒的。"""
-        out = {}
-        for x, counter in self.data_votes.items():
-            if not want(x):
-                continue
-            (y, n), (_, second) = [*_top(counter, 2), (0, 0)][:2]
-            if n >= 3 * second:
-                out[x] = (y, n, second)
-        return out
+        return {x: found for x in self.data_votes if (found := self._agreed(x))}
+
+    def _agreed(self, x):
+        counter = self.data_votes.get(x)
+        if not counter:
+            return None
+        (y, n), (_, second) = [*_top(counter, 2), (0, 0)][:2]
+        return (y, n, second) if n >= 3 * second else None
+
+    def _data_tables(self):
+        """有票的数据地址里是函数指针表的，按头一次得票的先后。"""
+        self._listed += [x for x in itertools.islice(self.data_votes, self._looked, None) if self.old.is_table(x)]
+        self._looked = len(self.data_votes)
+        return self._listed
 
     def rejected(self, x):
         """没给结论的地址：票面与相似度，供人看。"""

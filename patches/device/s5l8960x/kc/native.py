@@ -7,13 +7,13 @@
 """
 from core import firmware
 from patches.device.s5l8960x.kc import common as C, kernel_functions
-from patches.shared.kc.carry import versions
+from patches.shared.kc.carry import kernels, versions
 from patches.device.s5l8960x.kc import display, native_calls, native_wifi
 from patches.device.s5l8960x.kc import native_source as source
 from patches.lib.kernel.image import Kernel
-from patches.lib.epitaxy.classes import steps
+from patches.lib.epitaxy.classes import matching, steps
 
-_STEP13 = steps.load(versions.tables("ipad4", firmware.get(source.K12_PATH), 13))
+_STEP13 = None                                                                           # 12→13 那一段，facts 里取
 DP, DPTX, FB = C.DP, C.DPTX, C.FB
 # 版本差异表里没有、近亲作证定出来的基类槽（12 的槽号）
 KEPT = {14: {FB: {208: 258}}, 15: {FB: {208: 251}}, 16: {FB: {208: 253}}, 17: {FB: {208: 264, 338: 346}}}
@@ -39,16 +39,38 @@ def offset(cls, new):
     return next((new - d for lo, hi, d in _STEP13["layout"].get(cls, ()) if d is not None and lo + d <= new < hi + d), new)
 
 
+LATER = "STEPS", "GONE_SLOTS", "GRAFTS"
+
+
+def later(version, tables):
+    """要等 13→version 那一段的几项。"""
+    parts = [table() for table in tables]
+    found = steps.load(parts)
+    gone = {cls: set(rows) for cls, rows in found.get("gone", {}).items()}                    # 版本差异里删掉的，加上人工登记的
+    for cls, rows in {FB: C.FB_GONE[version], DP: C.DP_GONE}.items():
+        gone.setdefault(cls, set()).update(slot(cls, s) for s in rows)
+    for cls, rows in KEPT.get(version, {}).items():                                            # 差异表看着像删了，其实挪走了
+        gone.get(cls, set()).difference_update(rows)
+    native_calls.amend(found, gone, version)
+    target = steps.slot_map(steps.load(parts[1:])["slots"][DP])                                # 13 的槽号 → 目标版本的
+    grafts = {b: {**g, "slots": {cls: {target[j]: at for j, at in rows.items()} for cls, rows in g["slots"].items()}} for b, g in source.GRAFTS.items()}
+    return dict(STEPS=found, GONE_SLOTS=gone, GRAFTS=grafts)
+
+
 def facts(version):
+    global _STEP13
     out = {k: v for k, v in vars(source).items() if k.isupper()}
     merge = lambda name, more: out.__setitem__(name, {**out.get(name, {}), **more})
     zero = C.DP_ZERO[version]
+    same = {k: v for k, v in C.SAME_AS.items() if version < 16 or "WLAN" not in k}
+    matching.ahead(K12_PATH=source.K12_PATH, K13_PATH=C.new(version), VIRTUAL=source.VIRTUAL, SAME_AS=same,
+                   REPLACED=frozenset(kernels.OLD_WIFI if version > 15 else ()))              # 等差异表的工夫先把函数配起来
     tables = versions.tables("ipad4", firmware.get(source.K12_PATH), version)
-    gone = {FB: C.FB_GONE[version], DP: C.DP_GONE}
+    _STEP13 = steps.load([tables[0]()])
     out.update(
         NAME=f"j72-ios{version}-native", K13_PATH=C.new(version), CTOR13=C.CTOR13[version], DEEP_NEW=True,
-        STEPS=steps.load(tables), KEPT_VSLOTS=KEPT.get(version, {}), FACTS={},
-        RENAMED={FB: C.LEGACY}, SAME_AS={k: v for k, v in C.SAME_AS.items() if version < 16 or "WLAN" not in k},
+        LATER=(LATER, lambda: later(version, tables)), KEPT_VSLOTS=KEPT.get(version, {}), FACTS={},
+        RENAMED={FB: C.LEGACY}, SAME_AS=same,
         ORDER=[b for b in source.ORDER if b != "com.apple.driver.AppleMAX98711Amp"],                   # 14 起用底座内核自带的
         DIRECT={**{("IOSurface", slot("IOSurface", s)): a for s, a in C.SURFACE[version].items()}, **{("IOSurface", s): a for s, a in SURFACE.get(version, {}).items()},
                 ("IOSurfaceRoot", slot("IOSurfaceRoot", 172)): C.LOOKUP[version],
@@ -66,14 +88,6 @@ def facts(version):
     )
     if version in C.LOG_SLOTS:                                                                 # 成了普通函数；其余槽号在版本差异表里
         out["DIRECT"]["CCLogStream", slot("CCLogStream", 178)] = C.LOG_SLOTS[version][1]
-    out["GONE_SLOTS"] = {cls: set(rows) for cls, rows in out["STEPS"].get("gone", {}).items()}       # 版本差异里删掉的，加上人工登记的
-    for cls, rows in gone.items():
-        out["GONE_SLOTS"].setdefault(cls, set()).update(slot(cls, s) for s in rows)
-    for cls, rows in out["KEPT_VSLOTS"].items():                                               # 差异表看着像删了，其实挪走了
-        out["GONE_SLOTS"].get(cls, set()).difference_update(rows)
-    after = steps.load(tables[1:])["slots"]                             # 13 的槽号 → 目标版本的
-    target = steps.slot_map(after[DP])
-    out["GRAFTS"] = {b: {**g, "slots": {cls: {target[j]: at for j, at in rows.items()} for cls, rows in g["slots"].items()}} for b, g in source.GRAFTS.items()}
     merge("CODE_EDITS", {b: {**source.CODE_EDITS.get(b, {}), **rows} for b, rows in C.CODE_EDITS[version].items()})
     merge("SETTLED", C.CALLBACKS)
     merge("LOAD_SEEDS", C.LOADS)

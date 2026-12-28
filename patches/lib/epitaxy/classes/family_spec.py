@@ -13,7 +13,6 @@ from patches.lib.epitaxy.classes import autospec, objects
 from patches.lib.epitaxy.classes.family import metaclasses12
 from patches.lib.epitaxy.classes.family_build import DATAMAP
 from patches.lib.epitaxy.classes.images import K12, K13
-from patches.lib.epitaxy.classes.rewrite_classes import Registry
 from patches.lib.parallel import put
 
 PORT = port.current()
@@ -155,9 +154,9 @@ def _ported_classes():
     return {c["meta_object"]: (b, c) for b in sorted(_ported_bundles()) for c in _derived_of(b)["classes"]}
 
 
-@lru_cache(maxsize=1)
 def registry():
-    return Registry(K12(), K13())
+    from patches.lib.epitaxy.classes.rewrite import context
+    return context().reg
 
 
 def _base(bundle, c):
@@ -218,7 +217,7 @@ def member_specs(family, k12=None, k13=None):
         # 已有 13 对应的数据（含被保留的 13 原版类的虚表，如 IOAccelTask）不拷一份：拷出来是"12 布局 + 13 函数"的虚表，
         # 而直接读保留类虚表的代码（_kept_direct）已按 13 虚表把 ldr 偏移换成 13 槽号，两者叠加会多走一槽（实测 AGXG3 调 IOAccelTask 虚表槽 init 落到了下一槽的函数，panic）
         reg = registry()
-        kept = {vt for vt, name in reg.vt_name12.items() if PORT.STEPS and reg.info12[name]["owner"] not in _ported_bundles() and reg.vt13(name)}
+        kept = {vt for vt, name in reg.vt_name12.items() if PORT.staged and reg.info12[name]["owner"] not in _ported_bundles() and reg.vt13(name)}
         blobs = [(lo, hi) for lo, hi in o["blobs"] if not inside_vtable(lo) and f"{lo:#x}" not in datamap["pairs"] and lo not in kept]
         # datamap：内核里 8/4/16 字节字面量按值搬（引用它的是内核本体也在用的常量池）
         for a in o["kernel_refs"] + o["other_refs"]:

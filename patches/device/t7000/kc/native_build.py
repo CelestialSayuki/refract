@@ -31,6 +31,12 @@ def build(kernel, out, native):
     return Path(out) / PRODUCT
 
 
+def ahead(native):
+    """后台先备这份配置的派生数据，别的活同时做；build 用到时等它算完。"""
+    subprocess.Popen([sys.executable, "-m", "patches.lib.epitaxy.classes.prepare"], cwd=REPO, stdout=subprocess.DEVNULL,
+                     env={**os.environ, "REFRACT_PORT": "patches.device.t7000.kc.native", "REFRACT_NATIVE": native, "PYTHONDONTWRITEBYTECODE": "1"})
+
+
 def step(ctx, art, version):
     """13～15 的 kc.native_drivers。"""
     out = build(art, ctx.wk("native_drivers"), f"{ctx.native}-{version}")

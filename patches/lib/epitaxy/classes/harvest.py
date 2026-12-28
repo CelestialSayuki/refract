@@ -93,13 +93,14 @@ def similarity(k12, k13, a, b):
 def align(sequences, known, k12=None, k13=None, rounds=4, min_votes=2, min_sim=0.5):
     pairs = dict(known)
     sources = {a: "fp" for a in known}
-    taken = set(pairs.values())
+    taken, aligned = set(pairs.values()), {}
     for _ in range(rounds):
         votes = defaultdict(Counter)
-        for s12, s13 in sequences.values():
+        for bundle, (s12, s13) in sequences.items():
             mapped = [pairs.get(t, ("?", t)) for t in s12]
-            matcher = SequenceMatcher(None, mapped, s13, autojunk=False)
-            for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if aligned.get(bundle, (None,))[0] != mapped:                       # 上一轮没给它添新的对应，对齐结果就不变
+                aligned[bundle] = mapped, SequenceMatcher(None, mapped, s13, autojunk=False).get_opcodes()
+            for tag, i1, i2, j1, j2 in aligned[bundle][1]:
                 if tag == "equal":
                     continue
                 if tag == "replace" and i2 - i1 == j2 - j1:

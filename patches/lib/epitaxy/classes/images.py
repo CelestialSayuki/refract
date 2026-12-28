@@ -262,7 +262,14 @@ K12 = Split if PORT.SPLIT_OLD else Merged
 
 
 def view(kernel, same_as={}):
-    """K12/K13 → epitaxy.match.Image（全部模块的代码、可找指针和字符串的数据段、桩解析）。same_as：模块改用这个名字。"""
+    """K12/K13 → epitaxy.match.Image（全部模块的代码、可找指针和字符串的数据段、桩解析）。same_as：模块改用这个名字。同一份只建一次。"""
+    memo, key = _memo(kernel.kernel), ("view", type(kernel).__name__, tuple(sorted(same_as.items())))
+    if key not in memo:
+        memo[key] = _view(kernel, same_as)
+    return memo[key]
+
+
+def _view(kernel, same_as):
     import bisect
     from patches.lib.epitaxy.match import Image
     merged = kernel.merged
