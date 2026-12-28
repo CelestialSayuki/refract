@@ -18,7 +18,7 @@ from patches.system.macos12.kc.kextport import abi, hostvt, iosalias
 from patches.system.macos12.kc.kextport.fileset import Fileset
 from patches.system.macos12.kc.kextport.insert import insert
 from patches.system.macos12.kc.kextport.iosmap import IOSMap
-from patches.system.macos12.kc.kextport.port import Port
+from patches.system.macos12.kc.kextport.port import Port, by_size
 
 PAGE = 0x4000
 IOHIDSYSTEM = dict(
@@ -179,8 +179,13 @@ def build(input_path, output_dir, mac_kernel):
     ported = {b: _Ported(fs, b) for b in WHOLE}
     deps = _Deps(fs, host, ksyms, ported)
     items, errors = [], {}
-    for b in _order(WHOLE, fs):
-        port = Port(fs, ksyms, b, deps=deps)
+    order = _order(WHOLE, fs)
+    ports = {b: Port(fs, ksyms, b, deps=deps) for b in order}
+    funcs = [(port, o) for port in ports.values() for o in port.objs if o.kind == "func"]
+    for (port, o), refs in zip(funcs, by_size(lambda part: [port.code_refs(o) for port, o in part], funcs, lambda x: x[1].end - x[1].start)):
+        port.refs[o.start] = refs                   # 反汇编占大头，又互不相干：几个 kext 合在一起分
+    for b in order:
+        port = ports[b]
         port.plan()
         ported[b].port = port
         if port.errors:

@@ -55,7 +55,8 @@ def ptrauth_disc(name):
 def _reserved_sets(fs):
     if not hasattr(fs, "_reserved"):
         names = [n for n in fs.syms if "_RESERVED" in n]
-        fs._reserved = ({fs.syms[n][0] for n in names}, {ptrauth_disc(n[1:]) for n in names})
+        fs._reserved = ({fs.syms[n][0] for n in names}, {ptrauth_disc(n[1:]) for n in names} - {ptrauth_disc(DISPATCH[1:])},
+                        fs.syms.get(DISPATCH, (None,))[0])
     return fs._reserved
 
 
@@ -66,11 +67,8 @@ def reserved(fs, fix):
     """填充槽：目标是 _RESERVED 桩。例外：macOS kext 的 vtable 里 OSMetaClassBase 的预留槽 3 填的是
     OSMetaClassBase::Dispatch（判别值仍是 _RESERVEDOSMetaClassBase3 的），也算填充。
     （判别值只有 16 位，单靠它判断会和大量真方法撞）"""
-    addrs, discs = _reserved_sets(fs)
-    if fix.target in addrs:
-        return True
-    return fix.div in discs and fs.syms.get(DISPATCH, (None,))[0] == fix.target \
-        and fix.div != ptrauth_disc(DISPATCH[1:])
+    addrs, discs, dispatch = _reserved_sets(fs)
+    return fix.target in addrs or fix.target == dispatch and fix.div in discs
 
 
 def unpad(fs, vt):
@@ -92,9 +90,9 @@ def mac_vtables(fs):
 class DiscMap:
     """（macOS 槽字节偏移, 判别值）→ iOS 槽字节偏移；同一键映射不一致即报错。"""
 
-    def __init__(self, fs, vtables=None):
+    def __init__(self, fs):
         self.map, self.conflict = {}, set()
-        for name, (_, vt) in (vtables or mac_vtables(fs)).items():
+        for name, (_, vt) in mac_vtables(fs).items():
             for new, (old, f) in enumerate(unpad(fs, vt)):
                 key = (old * 8, f.div)
                 if self.map.setdefault(key, new * 8) != new * 8:

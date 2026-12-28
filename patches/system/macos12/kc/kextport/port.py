@@ -21,6 +21,7 @@ from capstone import CS_ARCH_ARM64, CS_MODE_ARM, Cs
 from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG, ARM64_REG_SP
 
 from patches.lib.epitaxy import isa
+from patches.lib.parallel import CORES, fork_map
 from patches.system.macos12.kc.kextport import abi, lse, shims
 
 KERNEL = "com.apple.kernel"
@@ -38,6 +39,23 @@ UNSUPPORTED = ("cas", "ldadd", "ldclr", "ldeor", "ldset", "ldsmax", "ldsmin", "l
 
 
 M64 = (1 << 64) - 1
+
+
+class _InOrder(Exception):
+    """这个函数要按次序改。"""
+
+
+def by_size(work, funcs, length, least=0x8000):
+    """work([函数…]) 分给几个子进程，每份代码量差不多；返回接起来的结果。"""
+    total = sum(map(length, funcs))
+    room, parts, size = max(least, total // (3 * CORES)), [[]], 0
+    for o in funcs:
+        if size >= room:
+            parts.append([])
+            size = 0
+        parts[-1].append(o)
+        size += length(o)
+    return [x for part in fork_map(work, parts) for x in part]
 
 
 class PortError(ValueError):
@@ -62,7 +80,7 @@ class Port:
         self.md.detail = True
         from capstone.arm64 import ARM64_REG_X0
         self._X0 = ARM64_REG_X0
-        self.disc = abi.DiscMap(fs)
+        self.disc = None                            # 虚调用换槽表（abi.DiscMap），emit 之前由调用方给
         self.segs = {s["name"]: s for s in fs.kseg[bundle] if s["name"] != "__LINKEDIT"}
         self.names = defaultdict(list)
         for n, (v, b) in fs.syms.items():
@@ -73,6 +91,8 @@ class Port:
         self._anon_vtables()
         self._objects()
         self.inc, self.ext, self.errors, self.dead_calls = set(), {}, [], []
+        self.refs = {}                              # 提前并行算好的函数引用 {函数起点: code_refs}
+        self.apart = False                          # 正在子进程里分头改写：不能往代码后面接东西
 
     # ---- 对象表
     def _objects(self):
@@ -168,7 +188,6 @@ class Port:
                 lo -= 1
             island.update(range(lo, bad[k] + 1))
             j = k + 1
-        self.islands = getattr(self, "islands", []) + [(o.start + 4 * a, 4 * len(island)) for a in [min(island)]]
         return [x for i, x in enumerate(dec) if i not in island and x is not None]
 
     def code_refs(self, o):
@@ -329,7 +348,7 @@ class Port:
         while todo:
             o = todo.pop()
             if o.kind == "func":
-                refs = self.code_refs(o)
+                refs = self.refs.pop(o.start) if o.start in self.refs else self.code_refs(o)
             elif o.kind in ("data", "got"):
                 refs = self.data_refs(o)
             else:
@@ -425,8 +444,8 @@ class Port:
         self.shim_at = {}
         self.slots = []
         code = bytearray()
-        for o in funcs:
-            code += self._rewrite(o)
+        for o, raw in zip(funcs, self._rewrite_all(funcs)):
+            code += raw or self._rewrite(o)
         blobs = []
         segs_out, sections = {}, {}
         for seg in (text, dc, da):
@@ -496,13 +515,39 @@ class Port:
         if not hasattr(self, "extra"):
             return 1
         if name not in self.shim_at:
-            at = self.code_end + len(self.extra)
+            at = self._tail()
             self.extra += shims.assemble(name, at, self.ksyms)
             self.shim_at[name] = at
         return self.shim_at[name]
 
+    def _tail(self):
+        """往代码后面接东西的位置。"""
+        if self.apart:
+            raise _InOrder
+        return self.code_end + len(self.extra)
+
+    def _rewrite_all(self, funcs):
+        """各函数改好的代码：分给几个子进程。要往代码后面接东西的（位置和先后有关）给 None，由调用者按次序就地改。"""
+        def some(part):
+            self.apart, out = True, []
+            for o in part:
+                self.errors = []
+                try:
+                    raw = bytes(self._rewrite(o))
+                except _InOrder:
+                    raw = None
+                out.append((raw, self.errors))
+            self.apart = False
+            return out
+        out = []
+        for raw, errors in by_size(some, funcs, lambda o: o.end - o.start):
+            out.append(raw)
+            if raw is not None:
+                self.errors += errors
+        return out
+
     def _veneer(self, target):
-        at = self.code_end + len(self.extra)
+        at = self._tail()
         self.extra += struct.pack("<IIQ", 0x58000050, 0xd61f0200, target)   # ldr x16, #8; br x16; .quad
         self.extra_slots.append(at + 8)
         return at
@@ -519,6 +564,7 @@ class Port:
         for i, x in enumerate(ins):
             if x.mnemonic in PAC_BR and len(x.operands) == 2:
                 self._vcall(ins, i, edits)
+        dead = {d[0] for d in self.dead_calls}
         for pc, w in edits.items():
             put(pc, w)
         # 指向代码页的 adrp：先配对
@@ -529,7 +575,7 @@ class Port:
             w = word(pc)
             if m in PAC_NOP:
                 put(pc, NOP)
-            elif m in PAC_BR and pc in {d[0] for d in self.dead_calls}:
+            elif m in PAC_BR and pc in dead:
                 put(pc, 0xd4200000 | (0xdead << 5))                  # brk #0xdead
             elif m in PAC_BR:
                 rn = (w >> 5) & 31
@@ -540,7 +586,7 @@ class Port:
                 if lse.inplace(w) is not None:
                     put(pc, lse.inplace(w))
                 elif lse.classify(w) in ("amo", "cas", "casp"):
-                    at = self.code_end + len(self.extra)
+                    at = self._tail()
                     tramp = lse.trampoline(w, at, npc + 4)
                     self.extra += struct.pack(f"<{len(tramp)}I", *tramp)
                     put(pc, isa.b(npc, at))
@@ -651,7 +697,6 @@ class Port:
                     raise PortError(f"{o.name} {x.address:#x} 新 lo12 {nt & 0xfff:#x} 不满足 {1 << sc} 对齐")
                 lows.append((x.address, (nt & 0xfff) >> sc))
             out[apc] = (npage.pop(), lows)
-            self.host_data_refs = getattr(self, "host_data_refs", 0) + (0 if code else 1)
         return out
 
     def _def(self, ins, i, reg, limit=24, skip_restore=False):
