@@ -419,7 +419,7 @@ python3 refract.py --device j81 slots rebuild macos12-1
 python3 refract.py --device j81 boot --system macos12-1
 ```
 
-补丁组按 `ports/j81.py` 的 `patch_groups`：`shared`、`system/macos12`、`device/t7001/macos12`。
+补丁在 `patches/system/macos12` 和 `patches/device/t7001/macos12`，通用的在 `patches/shared`。
 
 需要的 IPSW 放在 `ipsw/`：
 

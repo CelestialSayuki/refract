@@ -6,6 +6,7 @@ import subprocess
 from core.context import REPO
 
 ENTITLEMENTS = Path(REPO) / "patches/jailbreak/palera1n/runtime/runtime.entitlements"
+LIBSYSTEM = Path(REPO) / "patches/jailbreak/palera1n/runtime/libSystem.tbd"            # 几个小程序共用的最小存根
 
 
 def inspect(path):

@@ -89,26 +89,33 @@ class Patch:
         return f"<{self.id} {self.layer}/{self.role} feat={self.feature}>"
 
 
+PATCHES = Path(__file__).resolve().parent.parent / "patches"
+
+
+def groups(target):
+    """目标用到的补丁组（patches/ 下的目录），从通用到专门：通用 → 越狱 → 越狱在本系统 → 系统 → 芯片 → 芯片在本系统。"""
+    system, soc = target.get("version", "ios13"), target["device"]["soc"]
+    jailbreaks = [f"jailbreak/{path.name}" for path in sorted((PATCHES / "jailbreak").iterdir()) if path.is_dir() and path.name != "common"]
+    names = ["shared", *(name for each in jailbreaks for name in (each, f"{each}/{system}")), f"system/{system}", f"device/{soc}", f"device/{soc}/{system}"]
+    return [name for name in names if (PATCHES / name).is_dir()]
+
+
 def discover(target):
-    """加载目标用到的补丁组（清单的 patch_groups，即 patches/<组>/<层>/<步骤>.py；文件多的步骤是同名目录，类写在 __init__.py）。
+    """加载目标用到的补丁组（见 groups），步骤是 patches/<组>/<层>/<步骤>.py；文件多的步骤是目录，主文件和目录同名（agx/agx.py）。
     只登记文件里自己写了 id 的补丁类：同目录没写 id 的是辅助代码，不加载；从别处 import 来的不算，复用时继承它再写一遍 id。"""
     _REGISTRY.clear()
     version = target.get("version", "ios13")
-    patches_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "patches")
-    for group in target["patch_groups"]:
+    for group in groups(target):
         for layer in LAYER_ORDER:
-            ldir = os.path.join(patches_dir, group, layer)
-            if not os.path.isdir(ldir):
-                continue
-            for path in sorted([*Path(ldir).glob("*.py"), *Path(ldir).glob("*/__init__.py")]):
+            directory = PATCHES / group / layer
+            for path in sorted([*directory.glob("*.py"), *(path for path in directory.glob("*/*.py") if path.stem == path.parent.name)]):
                 if not re.search(r"^\s+id ?= ?", path.read_text(encoding="utf-8"), re.M):
                     continue
-                step = path.parent.name if path.name == "__init__.py" else path.stem
-                name = f"patches.{group.replace('/', '.')}.{layer}.{step}"
+                name = ".".join(path.relative_to(PATCHES.parent).with_suffix("").parts)
                 importlib.import_module(name)
                 _REGISTRY.extend(cls for cls in _DEFINED if cls.__module__ == name)
     _REGISTRY[:] = [cls for cls in _REGISTRY if not cls.versions or version in cls.versions]
-    # 同名补丁 id 以后加载的组为准：按加载顺序（patch_groups 次序）去重后再排序，
+    # 同名补丁 id 以后加载的组为准：按加载顺序（groups 的次序）去重后再排序，
     # 不能靠排序后 _instances 里“最后一个”（那取决于文件名，和组的先后无关）
     latest = {cls.id: cls for cls in _REGISTRY}
     _REGISTRY[:] = [cls for cls in _REGISTRY if latest[cls.id] is cls]
@@ -125,16 +132,18 @@ def _tool_sources(path):
 
 
 def code_digest(patch, tools=True):
-    """补丁自己的代码、它引用的 patches/ 里的代码、同目录和子目录的资源（.S、.c 等）和代码里写明路径的源码（patches/…、tools/…）的指纹：改了就要重跑。
+    """补丁自己的代码、它引用的 patches/ 里的代码、同目录和子目录的资源（.S、.c 等，连同它们 #include 的）和代码里写明路径的源码（patches/…、tools/…）的指纹：改了就要重跑。
     patches/lib 的 Python 是通用库、tools/bin 是下载的工具，不算；patches/lib 里的源码写明了路径才算。tools=False：以前不算 tools/ 时的指纹，用来认旧断点。"""
     root, seen, todo = Path(__file__).resolve().parent.parent, {}, [Path(sys.modules[type(patch).__module__].__file__).resolve()]
     while todo:
-        path = todo.pop()
+        path = todo.pop().resolve()
         name = str(path.relative_to(root))
         if name in seen or not name.startswith(("patches/", "tools/")) or name.startswith("tools/bin/") \
                 or name.startswith("patches/lib/") and path.suffix == ".py":
             continue
         seen[name] = path.read_bytes()
+        if path.suffix in (".S", ".c", ".m", ".h"):
+            todo += [f for f in (path.parent / m.decode() for m in re.findall(rb'^\s*#\s*include\s+"([^"]+)"', seen[name], re.M)) if f.is_file()]
         for node in ast.walk(ast.parse(seen[name])) if path.suffix == ".py" and name.startswith("patches/") else ():
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
@@ -147,7 +156,7 @@ def code_digest(patch, tools=True):
                     if tools and re.fullmatch(r"(tools/(?!bin/)|patches/)[\w./-]+", node.value):
                         todo += _tool_sources(root / node.value)
                 continue
-            todo += [f for n in names for f in (root / (n.replace(".", "/") + ".py"), root / n.replace(".", "/") / "__init__.py") if f.is_file()]
+            todo += [f for n in names for f in [root / (n.replace(".", "/") + ".py")] if f.is_file()]
     return hashlib.sha256(repr(sorted(seen.items())).encode()).hexdigest()[:16]
 
 

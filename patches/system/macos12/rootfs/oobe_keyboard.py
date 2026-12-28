@@ -20,15 +20,11 @@ MENU_BAR_ALWAYS_VISIBLE：键盘入口在菜单栏，默认让菜单栏常显（
 幕下自动隐藏和显示菜单栏"；或 defaults delete -g AppleMenuBarVisibleInFullscreen（及 _HIHideMenuBar），
 sudo defaults delete /Library/Preferences/.GlobalPreferences 同名两个键，重新登录生效。
 """
-import hashlib
-import json
-import shutil
 import struct
-import subprocess
 from pathlib import Path
 
 from core.context import REPO
-from patches.system.macos12.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary, layer
 
 SRC_DIR = Path(REPO) / "patches/system/macos12/rootfs/osk"
 MENU_BAR_ALWAYS_VISIBLE = True    # False：不改菜单栏的系统默认值（浮动圆按钮照常可用）
@@ -64,51 +60,20 @@ def language_chooser(data):
 FIXUPS = {"System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser": language_chooser}
 
 
-def build(ctx):
-    """返回 (覆盖到系统卷的目录, [cdhash])；按源码和本文件的哈希缓存。"""
-    root = Path(ctx.wk("macos-osk/layer"))
-    report = root.parent / "layer.json"
-    sources = sorted(SRC_DIR.glob("*.m"))
-    # 源码、头文件或编译参数变了就重建；文件名也算进去，增删、改名文件同样重建
-    digest = hashlib.sha256(b"".join(p.name.encode() + b"\0" + p.read_bytes() for p in sorted(SRC_DIR.glob("*.[mh]")))
-                            + Path(__file__).read_bytes()).hexdigest()
-    if root.exists() and report.exists() and json.loads(report.read_text())["src"] == digest:
-        return root, json.loads(report.read_text())["cdhashes"]
-    if root.exists():
-        shutil.rmtree(root)
-    binary = root / BINARY
-    binary.parent.mkdir(parents=True)
-    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], check=True, capture_output=True,
-                         text=True).stdout.strip()
-    subprocess.run(["clang", "-isysroot", sdk, "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2",
-                    "-fobjc-arc",   # A8X：同 t7001 ipados.CLANG_A8（系统层不反向 import 机型层）
-                    *map(str, sources), "-framework", "Cocoa", "-framework", "Carbon", "-framework", "Security",
-                    "-framework", "SystemConfiguration", "-framework", "QuartzCore",
-                    "-lsqlite3",
-                    # 登录前（登录窗口）SkyLight 只放行带这个空段的程序新建 WindowServer 连接（SecurityAgent 同样带）；
-                    # 没有它窗口能显示，但发按键时建事件连接被拒（"not permitted to connect ... before login"）
-                    "-Wl,-sectcreate,__CGPreLoginApp,__cgpreloginapp,/dev/null",
-                    "-o", str(binary)], check=True)
-    binary.chmod(0o755)
-    cdhashes = [ios_binary.sign(binary, identifier="com.refract.osk")]
+@layer.overlay("macos-osk", *sorted(SRC_DIR.glob("*.[mh]")))
+def build(ctx, root):
+    # 没有 PRE_LOGIN 窗口能显示，但发按键时建事件连接被拒（"not permitted to connect ... before login"）
+    binary = layer.compile(sorted(SRC_DIR.glob("*.m")), root / BINARY, "-fobjc-arc", "-lsqlite3", layer.PRE_LOGIN,
+                           frameworks=("Cocoa", "Carbon", "Security", "SystemConfiguration", "QuartzCore"))
     for rel, text in (LOGIN_AGENT, AGENT, DAEMON):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(text)
         (root / rel).chmod(0o644)
-    for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
-        d.chmod(0o755)                    # deploy_path 会把目录权限带到卷上（含卷根）
-    report.write_text(json.dumps({"src": digest, "cdhashes": cdhashes}) + "\n")
-    return root, cdhashes
-
-
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
+    return [ios_binary.sign(binary, identifier="com.refract.osk")]
 
 
 def install(ctx):
-    layer, _ = build(ctx)
     # 留下设备端旧程序，ramdisk 写系统卷时可随时回滚。全新安装时旧程序还不存在，跳过备份，不能让整条命令失败。
     src, bak = f"/mnt6/{BINARY}", f"/mnt6/{BINARY}.refract-backup"
     ctx.ssh.sh(f'if [ -e {src} ] && [ ! -e {bak} ]; then /bin/cp -p {src} {bak}; fi')
-    ctx.ssh.deploy_path(str(layer), "/mnt6", uid=0, gid=0)
+    ctx.ssh.deploy_path(str(build(ctx)[0]), "/mnt6", uid=0, gid=0)

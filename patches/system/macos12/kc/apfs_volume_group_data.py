@@ -13,7 +13,6 @@ from patches.lib.kernel.step import KernelStep
 from patches.system.macos12.kc import _sites
 
 HERE = Path(__file__).parent
-NOP = 0xd503201f
 KPI = ("vfs_flags", "vfs_setflags", "vfs_statfs", "vfs_fsprivate", "vfs_rootvnode", "vnode_mount",
        "vnode_put", "uuid_is_null", "uuid_compare", "lck_mtx_lock", "lck_mtx_unlock", "strcmp",
        "vfs_setmntsystem", "vfs_setmntsystemdata", "vfs_setmntswap")
@@ -55,10 +54,7 @@ def install(ctx, ed):
     code = bytearray(code)
     labels = {k.lstrip("_"): v for k, v in labels.items()}
 
-    back = labels["hk_vg_data_back"] - base
-    if struct.unpack_from("<I", code, back)[0] != NOP:
-        raise ValueError("占位 hk_vg_data_back 不是 NOP")
-    struct.pack_into("<I", code, back, isa.b(labels["hk_vg_data_back"], return_va))
+    kcc.fill(code, base, labels, {"hk_vg_data_back": isa.b(labels["hk_vg_data_back"], return_va)})
 
     hook = isa.cbz(site, labels["hk_vg_data"], 0, x=False)
     struct.pack_into("<I", data, kernel.offset(site, 4), hook)

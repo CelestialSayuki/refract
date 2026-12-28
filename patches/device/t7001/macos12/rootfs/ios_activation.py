@@ -13,18 +13,14 @@ mobileactivationd 才是这块硬件的原生激活栈（内置 FairPlay 签名�
   - 签名并入 TrustCache，装到系统卷。
 macOS 自己的 mobileactivationd 与 FairPlay 守护进程原样保留。
 """
-import hashlib
-import json
 import plistlib
 import shutil
 import struct
-import subprocess
 from pathlib import Path
 
 from core.context import REPO
-from core.patch import Patch
 from patches.device.t7001.macos12.rootfs.ipados import MAC_CACHE
-from patches.system.macos12.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary, layer
 
 SRC = Path(__file__).parent / "activation/ios_stubs.m"
 ACTIVATE_SRC = Path(__file__).parent / "activation/ios_activate.m"
@@ -145,27 +141,13 @@ def _rename_services(binary, names):
     return count
 
 
-def build(ctx):
-    """返回 (覆盖系统卷的目录, [cdhash])；按源码和本文件的哈希缓存。"""
+@layer.overlay("macos-iosact", SRC, ACTIVATE_SRC, APSID_SRC)
+def build(ctx, root):
     from core import log
     from patches.lib.userland.dsc_derive.cache import CacheIndex
-    work = Path(ctx.wk("macos-iosact"))
-    root, report = work / "layer", work / "layer.json"
-    digest = hashlib.sha256(SRC.read_bytes() + ACTIVATE_SRC.read_bytes() + APSID_SRC.read_bytes() +
-                            Path(__file__).read_bytes()).hexdigest()
-    if root.exists() and report.exists() and json.loads(report.read_text())["src"] == digest:
-        return root, json.loads(report.read_text())["cdhashes"]
-    shutil.rmtree(work, ignore_errors=True)
     ipad, mac = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(ctx.mount_userland())
-    stubs = root / STUBS
-    stubs.parent.mkdir(parents=True)
-    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], check=True, capture_output=True,
-                         text=True).stdout.strip()
-    # A8X 没有 LSE、PAC、fp16 运算：按 A8 生成代码（同 ipados.CLANG_A8）
-    subprocess.run(["clang", "-isysroot", sdk, "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O1",
-                    "-dynamiclib",
-                    "-install_name", "/" + STUBS, str(SRC), "-framework", "Foundation", "-framework", "Security", "-o", str(stubs)], check=True)
-    stubs.chmod(0o755)
+    system = ("Foundation", "Security")
+    stubs = layer.compile(SRC, root / STUBS, "-O1", "-dynamiclib", "-install_name", "/" + STUBS, frameworks=system)
     hashes = [ios_binary.sign(stubs, identifier="com.refract.ios-stubs")]
     # (源, 目标, 服务名改写, 必须改指桩库的导入, 签名标识)
     mad_need = tuple(n for n in REBIND if n not in ("_bootstrap_check_in",))
@@ -187,12 +169,8 @@ def build(ctx):
                 raise ValueError(f"{src} 里没找到要改的服务名")
             binary.chmod(0o755)
             hashes.append(ios_binary.sign(binary, entitlements, identifier=identifier))
-    for src, dst, extra in ((ACTIVATE_SRC, ACTIVATE, []), (APSID_SRC, APSID, ["-dynamiclib", "-install_name", "/" + APSID])):
-        out = root / dst
-        subprocess.run(["clang", "-isysroot", sdk, "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0",
-                        "-O1", "-fobjc-arc", *extra,
-                        str(src), "-framework", "Foundation", "-framework", "Security", "-o", str(out)], check=True)
-        out.chmod(0o755)
+    layer.compile(ACTIVATE_SRC, root / ACTIVATE, "-O1", "-fobjc-arc", frameworks=system)
+    layer.compile(APSID_SRC, root / APSID, "-O1", "-fobjc-arc", "-dynamiclib", "-install_name", "/" + APSID, frameworks=system)
     hashes.append(ios_binary.sign(root / ACTIVATE, ACTIVATE_ENTITLEMENTS, identifier="com.refract.ios-activate"))
     hashes.append(ios_binary.sign(root / APSID, identifier="com.refract.apsid"))
     (root / MAD_PLIST).parent.mkdir(parents=True)
@@ -215,16 +193,8 @@ def build(ctx):
     lockdown.mkdir(parents=True)
     for name in ("iPhoneCA.pem", "iPhoneDeviceCA.pem"):
         shutil.copy2(ipad / "System/Library/Lockdown" / name, lockdown / name)
-    for stray in root.rglob("*.entitlements"):          # ios_binary.sign 写的临时文件，不装到设备
-        stray.unlink()
-    report.write_text(json.dumps({"src": digest, "cdhashes": hashes}) + "\n")
     log.log(f"iOS 激活守护进程层：桩库 {hashes[0]} / mobileactivationd {hashes[1]} / fairplayd {hashes[2]} / activate {hashes[3]} / apsid {hashes[4]}")
-    return root, hashes
-
-
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
+    return hashes
 
 
 def install(ctx):
@@ -245,17 +215,11 @@ def install(ctx):
     ctx.ssh.sh(f"/usr/sbin/chown 0:0 {caches}/apticket.der && chmod 644 {caches}/apticket.der")
 
 
-class IosActivation(Patch):
+class IosActivation(layer.Layer):
     id = "rootfs.ios_activation"
-    layer = "rootfs"
-    role = "overlay"
-    feature = "macos"
-    requires = ("rootfs.userland",)
     note = "iPadOS 15.8.8 的 mobileactivationd 并列改名搬来（com.refract.ios.activationd，按需启动）"
 
-    def replaces(self, ctx):
-        from core.patch import files_under
-        return files_under(build(ctx)[0])
+    build = staticmethod(build)
 
     def apply(self, ctx, art=None):
         ctx.installation.mount_system()

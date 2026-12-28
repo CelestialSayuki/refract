@@ -11,8 +11,8 @@ ROOT = Path(REPO)
 SRC = ROOT / "patches/jailbreak/palera1n/runtime"
 # 布局: (源码, libSystem 存根, 设备上的路径, 另外算进来源的文件)
 MODES = {
-    "rootless": ("runtime.c", "libSystem-ios12.tbd", "/var/jb/usr/libexec/refract-rootless-runtime", ()),
-    "rootful": ("rootful-runtime.c", "rootful-libSystem-ios12.tbd", "/usr/libexec/refract-rootful-runtime",
+    "rootless": ("runtime.c", "libSystem.tbd", "/var/jb/usr/libexec/refract-rootless-runtime", ()),
+    "rootful": ("rootful-runtime.c", "libSystem.tbd", "/usr/libexec/refract-rootful-runtime",
                 ("apfs_mount_args.h", "rootful-upstream.json")),
 }
 
@@ -28,6 +28,6 @@ def prepare(work, mode):
     output = Path(work) / f"refract-{mode}-runtime"
     facts = helper.build(SRC / source, SRC / stub, output, f"com.refract.ios15.{mode}-runtime")
     cdhash, kind = TrustCache._cdhash_any(str(output))
-    sources = [Path(__file__), *(SRC / name for name in (source, "jsmn.h", "UPSTREAM.json", stub, *extra)), helper.ENTITLEMENTS]
+    sources = [Path(__file__), *(SRC / name for name in (source, "binding.h", "jsmn.h", "UPSTREAM.json", stub, *extra)), helper.ENTITLEMENTS]
     return dict(facts, path=str(output), device_path=device_path, sha256=_sha(output), cdhash=cdhash.hex(), hash_type=kind,
                 sources={str(path.relative_to(ROOT)): _sha(path) for path in sources}, signed=True)

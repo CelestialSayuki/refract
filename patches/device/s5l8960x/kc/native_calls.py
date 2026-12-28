@@ -5,7 +5,7 @@
 import struct
 
 from core import firmware
-from patches.device.s5l8960x.kc.native13 import K12_PATH
+from patches.device.s5l8960x.kc.native_source import K12_PATH
 from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy import isa
 from patches.lib.epitaxy.classes import steps

@@ -56,11 +56,9 @@ from pathlib import Path
 
 from core import log
 from core import target as targets
-from core.patch import Patch
-from patches.lib.userland import arm64e
-from patches.system.macos12.rootfs import ios_binary, userland
-
 from patches.device.t7001.macos12.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
+from patches.lib.userland import arm64e
+from patches.system.macos12.rootfs import ios_binary, layer, userland
 
 IOS_CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 MAC_CACHE = "System/Library/dyld/dyld_shared_cache_arm64e"
@@ -353,9 +351,7 @@ assert set(AGX_SELECTORS.values()) == KERNEL_PASSTHROUGH, "AGX_SELECTORS 与 iog
 # 与 macOS AGXMetalA12 的 featureProfile 相同）；limits 比 A8X 实际能力偏高，先让设备建起来。
 FEATURE_PROFILE_AT, FEATURE_PROFILE_IOS, FEATURE_PROFILE_MAC = 0x4cea8, 1, 6
 
-# 本层自己编译的程序一律按 A8 生成代码：A8X 没有 LSE/v8.1+ 指令，默认的 apple-m1 目标里原子操作要陷入内核模拟（慢），
-# v8.5 指令（CFINV/RMIF/FRINT32 等）直接 SIGILL。camera.py 有同样的一份（循环导入，不能 import）。
-CLANG_A8 = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2"]
+CLANG_A8 = [*layer.CLANG, "-O2"]
 
 # 后台 GPU 分析：A8X 遇到 MMU 缺页（驱动按伪装的 A12 上限走到它不支持的路径时）会整块 GPU 卡死，没有恢复手段，
 # WindowServer 跟着冻住。mediaanalysisd（照片/视频的 Vision、Espresso、MPS 计算）与 photoanalysisd 在空闲时
@@ -1176,28 +1172,12 @@ def build(ctx):
     return root, hashes
 
 
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
-
-
-class Ipados(Patch):
+class Ipados(layer.Layer):
     id = "rootfs.ipados"
-    layer = "rootfs"
-    role = "overlay"
-    feature = "macos"
-    requires = ("rootfs.userland",)
     settings = {"disable_background_gpu_analysis": True}
     note = "iPadOS 15.8.8 的 A8X Metal 驱动/编译器、BlueTool、触摸屏插件，改成 macOS 平台、4K 重签"
 
-    def replaces(self, ctx):
-        from core.patch import files_under
-        return files_under(build(ctx)[0])
+    build = staticmethod(build)
 
-    def apply(self, ctx, art=None):
-        root, _ = build(ctx)
-        ctx.installation.mount_system()
-        ctx.ssh.deploy_layer(root)
-        # 早先版本装上去、现在不再产出的文件（如旧的 com.refract.bluetooth-uart.plist）：覆盖层删不掉，这里显式删
-        ctx.ssh.sh("/bin/rm -f " + " ".join(f'"/mnt6/{rel}"' for rel in OBSOLETE))
-        ctx.ssh.sync()
+    def remove(self, ctx):     # 早先版本装上去、现在不再产出的文件（如旧的 com.refract.bluetooth-uart.plist）：覆盖层删不掉
+        return OBSOLETE

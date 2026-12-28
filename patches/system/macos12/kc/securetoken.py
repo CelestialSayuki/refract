@@ -17,7 +17,6 @@ from patches.system.macos12.kc.xnu.build import data_slack
 from patches.system.macos12.kc import _sites
 
 HERE = Path(__file__).parent
-NOP = 0xd503201f
 VARIABLE = 0xffffffff                                          # kIOUCVariableStructureSize
 # selector: (函数, structIn 尺寸, structOut 尺寸)，尺寸照 macOS apfs.kext
 APFS = {
@@ -73,14 +72,7 @@ def install(ctx, ed):
     code = bytearray(code)
     labels = {k.lstrip("_"): v for k, v in labels.items()}
 
-    def put(label, value):
-        at = labels[label] - base
-        if struct.unpack_from("<I", code, at)[0] != NOP:
-            raise ValueError(f"占位 {label} 不是 NOP")
-        struct.pack_into("<I", code, at, value)
-
-    put("hk_aks_orig", aks_word)
-    put("hk_aks_back", isa.b(labels["hk_aks_back"], aks_site + 4))
+    kcc.fill(code, base, labels, {"hk_aks_orig": aks_word, "hk_aks_back": isa.b(labels["hk_aks_back"], aks_site + 4)})
     struct.pack_into("<I", data, kernel.offset(aks_site, 4), isa.b(aks_site, labels["hk_aks"]))
     slots = []
     for sel, (fn, st_in, st_out) in APFS.items():

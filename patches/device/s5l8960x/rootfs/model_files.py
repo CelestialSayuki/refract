@@ -4,48 +4,33 @@ iPad 的法规图只有一张 RegulatoryInfo-<机型>AP，不像 iPhone 按型�
 """
 from pathlib import Path
 
-from core.overlay import SourceItem, SourceOverlay
-from patches.lib.model import device_model
+from core.overlay import SourceItem
 from patches.device.s5l8960x.rootfs import regulatory_image
+from patches.lib.model import device_model
+from patches.shared.rootfs import model_files
+from patches.shared.rootfs.model_files import IMAGES
 
-PATHS = (
-    "System/Library/LaunchDaemons/com.apple.jetsamproperties.{}.plist",
-    "usr/share/firmware/multitouch/{}.mtprops",
-    "Library/Audio/Tunings/{}",
-    "System/Library/Frameworks/MediaToolbox.framework/{}",
-    "System/Library/PrivateFrameworks/ACTFramework.framework/{}",
-)
-IMAGES = "System/Library/ProductDocuments/RegulatoryImages"
 OSCAR = "usr/standalone/firmware/oscar/CoreMotionOscarFirmware.image"
 
 
-class ModelFiles(SourceOverlay):
-    id = "rootfs.model_files"
-    versions = ("ios13", "ios14", "ios15")
-    feature = "core"
-    scope = "device"
-    note = "从本机 SystemA 补机型文件"
+class ModelFiles(model_files.ModelFiles):
+    regulatory_width = 895      # 法规图连透明边的宽度
+    regulatory_page = None      # 要改页边距的系统填，见 regulatory_image.cache_edits
 
     def items_for(self, ctx):
-        model = device_model(ctx)
-        paths = [path.format(model) for path in PATHS]
         return (
-            *(SourceItem(source="device_s1:" + path, dest=path, op="copy-if-missing", depends_on_signing=False) for path in paths),
+            *super().items_for(ctx),
             # 一代 M7 的 Oscar 固件：13 只带 oscar2 的，缺了方向传感器全部 device offline。原版系统文件，直接取自 IPSW
             SourceItem(source="ipsw:native:" + OSCAR, dest=OSCAR, op="copy-if-missing", depends_on_signing=False,
                        mode=0o644, uid=0, gid=0),
-            SourceItem(source="device_s1:" + IMAGES, dest=IMAGES, op="copy", depends_on_signing=False),
             *(SourceItem(source=f"derive:{name}", dest=f"{IMAGES}/{name}", op="copy", depends_on_signing=False, mode=0o644, uid=0, gid=0)
-              for name in regulatory_image.names(model)),
-            SourceItem(source=f"device_s1:System/Library/Watchdog/ThermalMonitor.bundle/{model}AP.bundle/Info.plist",
-                       dest=f"System/Library/ThermalMonitor/{model}AP-Info.plist", op="copy-if-missing", depends_on_signing=False,
-                       mode=0o644, uid=0, gid=0, check={"plist": True}),
+              for name in regulatory_image.names(device_model(ctx))),
         )
 
     def derive(self, ctx, name, item):
         out = Path(ctx.wk("regulatory"))
-        regulatory_image.build(Path(ctx.mount_rootfs(ctx.native)) / IMAGES, out, int(ctx.t["version"][3:]), device_model(ctx))
+        regulatory_image.build(Path(ctx.mount_rootfs(ctx.native)) / IMAGES, out, self.regulatory_width, device_model(ctx))
         return str(out / name)
 
     def cache_edits(self, ctx, cache):
-        return regulatory_image.cache_edits(int(ctx.t["version"][3:]))
+        return regulatory_image.cache_edits(self.regulatory_page) if self.regulatory_page else ()

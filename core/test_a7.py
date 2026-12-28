@@ -5,8 +5,9 @@ from unittest import mock
 
 from core import llb, target
 from core.context import load_target
-from patches.device.s5l8960x.rootfs.camera import Camera
-from patches.device.s5l8960x.rootfs.motion import platform_edits
+from patches.device.s5l8960x.ios14.rootfs import motion as motion14
+from patches.device.s5l8960x.ios15.rootfs import motion as motion15
+from patches.device.s5l8960x.ios15.rootfs.camera import Camera
 from patches.lib.userland import bluetoothd
 
 MODELS = {"j71": 0x25, "j72": 0x26, "j85": 0x2b}        # CoreLocation 的硬件枚举
@@ -19,10 +20,10 @@ class Ctx:
 
 class SharedA7Patches(unittest.TestCase):
     def test_motion_uses_own_table_entry(self):
-        for version, size in (("ios14", 1), ("ios15", 4)):
-            base = platform_edits(Ctx(f"j72-{version}"), "CoreLocation", "CoreMotion")
+        for version, step, size in (("ios14", motion14.Motion(), 1), ("ios15", motion15.Motion(), 4)):
+            base = step.cache_edits(Ctx(f"j72-{version}"), None)
             for model, index in MODELS.items():
-                edits = platform_edits(Ctx(f"{model}-{version}"), "CoreLocation", "CoreMotion")
+                edits = step.cache_edits(Ctx(f"{model}-{version}"), None)
                 self.assertEqual({y[0] - x[0] for x, y in zip(base, edits)}, {0, (index - MODELS["j72"]) * size})
                 self.assertEqual([x[1:] for x in base], [y[1:] for y in edits])
 

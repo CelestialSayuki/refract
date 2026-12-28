@@ -5,14 +5,5 @@ A8 iPhone 的 15 还要让 WCM 的 MWS 配置不下发（docs/n56/15.md）；BCM
 """
 import struct
 
-from patches.lib.userland import bluetoothd
-
+J97 = "8f079bbe2ababe5158d76f2a4cd199e0", "686b8e522870a572"
 NO_MULTI_ADVERTISING = struct.pack("<I", 0x1a9f17e2), struct.pack("<I", 0x52800002)      # cset w2, eq → mov w2, #0
-
-
-class Bluetooth(bluetoothd.Bluetooth):
-    id = "rootfs.bluetooth"
-    versions = ("ios14", "ios15")
-    model = bluetoothd.J97
-    model_sites = {"ios14": (0x533de4, 0x27bb44), "ios15": (0x5d5724, 0x2baef4)}
-    edits = {"ios14": ((0x41fef0, *NO_MULTI_ADVERTISING),), "ios15": ((0x4aa24c, *NO_MULTI_ADVERTISING),)}

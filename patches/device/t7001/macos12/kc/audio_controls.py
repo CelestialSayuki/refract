@@ -20,7 +20,6 @@ from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.kernel.step import KernelStep
 
 HERE = Path(__file__).parent
-NOP = 0xd503201f
 # (挂钩点, 原指令)：都在跳板里重放这一条再跳回下一条
 SITES = {
     # AppleEmbeddedAudioDevice publishControls：ldr x8, [x19]（随后 setProperty("controls", x20)）
@@ -43,7 +42,7 @@ SITES = {
 # 起始整数原是两支共用的 mov w0, #0；改成 and w0, w8, #0x60：数字麦克风支 w8 = 120 → 96，模拟支（耳机麦克风）w8 = 0 → 0。
 WORDS = {
     0xfffffff005dc400c: (0xd2dff401, 0xd2800001),   # mov x1, #-96<<32       -> mov x1, #0（起始 0 dB）
-    0xfffffff005dc4010: (0xf2ffffe1, NOP),          # movk x1, #0xffff, lsl 48 -> nop
+    0xfffffff005dc4010: (0xf2ffffe1, isa.NOP),          # movk x1, #0xffff, lsl 48 -> nop
     0xfffffff005dc4018: (0x52801002, 0x52800402),   # mov w2, #0x80           -> mov w2, #0x20（32 档）
     0xfffffff005dc4024: (0x52800000, 0x121b0500),   # mov w0, #0              -> and w0, w8, #0x60（起始整数）
 }
@@ -76,15 +75,8 @@ def install(ctx, ed):
     code = bytearray(code)
     labels = {k.lstrip("_"): v for k, v in labels.items()}
 
-    def put(label, word):
-        at = labels[label] - base
-        if struct.unpack_from("<I", code, at)[0] != NOP:
-            raise ValueError(f"占位 {label} 不是 NOP")
-        struct.pack_into("<I", code, at, word)
-
     for name, (site, word) in SITES.items():
-        put(f"hk_{name}_orig", word)
-        put(f"hk_{name}_back", isa.b(labels[f"hk_{name}_back"], site + 4))
+        kcc.fill(code, base, labels, {f"hk_{name}_orig": word, f"hk_{name}_back": isa.b(labels[f"hk_{name}_back"], site + 4)})
         struct.pack_into("<I", data, kernel.offset(site, 4), isa.b(site, labels[f"hk_{name}"]))
     for site, (old, new) in WORDS.items():
         at = kernel.offset(site, 4)

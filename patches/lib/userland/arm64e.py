@@ -622,63 +622,60 @@ def dsc_rewrite(paths):
     return total
 
 
+def dsc_signature(blob, limit, page_shift, name, hash_pages):
+    """子缓存的签名 blob 改成 1 << page_shift 的页重算（CMS / requirements 原样）；limit 是签名之前的长度。返回 (新 blob, cdhash20)。
+    hash_pages(新 blob 长度) 先把长度写进文件头（头在第 0 页，要先改再算哈希），再给出各页的 sha256。"""
+    magic, _, count = struct.unpack_from(">III", blob)
+    if magic != 0xFADE0CC0:
+        raise ValueError(f"{name}: 不是 SuperBlob")
+    blobs = []
+    for i in range(count):
+        typ, o = struct.unpack_from(">II", blob, 12 + i * 8)
+        blobs.append([typ, blob[o:o + struct.unpack_from(">I", blob, o + 4)[0]]])
+    cd = next(b for t, b in blobs if t == 0)
+    hash_off = struct.unpack_from(">I", cd, 0x10)[0]
+    n_code, covered = struct.unpack_from(">II", cd, 0x1C)
+    if (struct.unpack_from(">I", cd)[0] != 0xFADE0C02 or cd[37] != 2 or cd[36] != 32
+            or covered != limit or hash_off + n_code * 32 != len(cd)):
+        raise ValueError(f"{name}: CD 不是预期格式")
+    slots = (limit + (1 << page_shift) - 1) >> page_shift
+    length = 12 + count * 8 + sum(hash_off + slots * 32 if t == 0 else len(b) for t, b in blobs)
+    size = (length + 0x3FFF) & ~0x3FFF
+    new = bytearray(cd[:hash_off]) + b"".join(hash_pages(size))
+    struct.pack_into(">I", new, 4, len(new))
+    struct.pack_into(">I", new, 0x1C, slots)
+    new[0x27] = page_shift
+    blobs = [(t, bytes(new) if t == 0 else b) for t, b in blobs]
+    out, pos = bytearray(struct.pack(">III", 0xFADE0CC0, length, count)), 12 + count * 8
+    for typ, b in blobs:
+        out += struct.pack(">II", typ, pos)
+        pos += len(b)
+    out += b"".join(b for _, b in blobs)
+    return bytes(out).ljust(size, b"\0"), hashlib.sha256(new).digest()[:20]
+
+
 def dsc_resign(path, page_shift=12):
-    """子缓存签名改成 4K 页并重算（CMS/requirements 原样）；返回 cdhash20。"""
+    """子缓存文件原地换签名，返回 cdhash20。"""
     with open(path, "r+b") as f:
-        head = f.read(0x40)
-        off, size = struct.unpack_from("<QQ", head, 0x28)
+        off, size = struct.unpack_from("<QQ", f.read(0x40), 0x28)
         f.seek(0, 2)
         if off + size != f.tell():
             raise ValueError(f"{path}: 签名不在文件末尾")
         f.seek(off)
-        sb = f.read(size)
-        magic, _, count = struct.unpack_from(">III", sb)
-        if magic != 0xFADE0CC0:
-            raise ValueError(f"{path}: 不是 SuperBlob")
-        blobs = []
-        for i in range(count):
-            typ, o = struct.unpack_from(">II", sb, 12 + i * 8)
-            blen = struct.unpack_from(">I", sb, o + 4)[0]
-            blobs.append([typ, sb[o:o + blen]])
-        cd = next(b for b in blobs if b[0] == 0)[1]
-        hash_off = struct.unpack_from(">I", cd, 0x10)[0]
-        n_code, limit = struct.unpack_from(">II", cd, 0x1C)
-        if (struct.unpack_from(">I", cd)[0] != 0xFADE0C02 or cd[37] != 2 or cd[36] != 32
-                or limit != off or hash_off + n_code * 32 != len(cd)):
-            raise ValueError(f"{path}: CD 不是预期格式")
-        page = 1 << page_shift
-        slots = (limit + page - 1) // page
-        cd_len = hash_off + slots * 32
-        sb_len = 12 + count * 8 + sum(cd_len if t == 0 else len(b) for t, b in blobs)
-        new_size = (sb_len + 0x3FFF) & ~0x3FFF
-        f.seek(0x30)
-        f.write(struct.pack("<Q", new_size))   # 头在第 0 页，先改再算哈希
-        f.flush()
-        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-        try:
-            hashes = b"".join(hashlib.sha256(mm[p:min(p + page, limit)]).digest()
-                              for p in range(0, limit, page))
-        finally:
-            mm.close()
-        new_cd = bytearray(cd[:hash_off]) + hashes
-        struct.pack_into(">I", new_cd, 4, len(new_cd))
-        struct.pack_into(">I", new_cd, 0x1C, slots)
-        new_cd[0x27] = page_shift
-        for b in blobs:
-            if b[0] == 0:
-                b[1] = bytes(new_cd)
-        out = bytearray(struct.pack(">III", 0xFADE0CC0, sb_len, count))
-        pos = 12 + count * 8
-        for typ, b in blobs:
-            out += struct.pack(">II", typ, pos)
-            pos += len(b)
-        for _, b in blobs:
-            out += b
-        out += bytes(new_size - len(out))
+        blob = f.read(size)
+
+        def hash_pages(new_size):
+            f.seek(0x30)
+            f.write(struct.pack("<Q", new_size))
+            f.flush()
+            page = 1 << page_shift
+            with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                return [hashlib.sha256(mm[p:min(p + page, off)]).digest() for p in range(0, off, page)]
+        out, cdhash = dsc_signature(blob, off, page_shift, path, hash_pages)
         f.seek(off)
         f.write(out)
         f.truncate()
-    return hashlib.sha256(new_cd).digest()[:20]
+    return cdhash
 
 
 def macho_rewrite(data, aliases=None):

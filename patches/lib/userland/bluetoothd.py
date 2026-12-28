@@ -11,11 +11,8 @@ import struct
 from core.overlay import SourceItem, SourceOverlay
 from patches.lib.userland import macho_patch
 
-# (前 16 字节, 尾巴的两条指令)
+# 比较的原字节：(前 16 字节, 尾巴的两条指令)
 CHIPSET = "94005630427bf66340961950594dfdca", "68549e52a885a272"
-N66 = "f2281db3d48d320762314a16f0b2d337", "a81a8e52888bb572"
-J97 = "8f079bbe2ababe5158d76f2a4cd199e0", "686b8e522870a572"
-CHIPSET_SITES = {"ios14": (0x532d30, 0x238494), "ios15": (0x5d4450, 0x26a000), "ios16": (0x679eb0, 0x29ad18)}     # 文件偏移：前 16 字节、尾巴
 
 
 def identity_edits(site, before, product):
@@ -26,28 +23,28 @@ def identity_edits(site, before, product):
 
 
 class Bluetooth(SourceOverlay):
-    """各芯片继承它，写 id、versions、借用的机型和其余改动。"""
+    """各芯片继承它，写 id、借用的机型和其余改动；芯片组那处的偏移在 system/<系统>/rootfs/bluetooth.py。"""
     feature = "bluetooth"
     note = "bluetoothd 的本机机型与本机 BlueTool"
-    model = None                # 借用的机型（上面的常量）
-    model_sites = {}            # {版本: (前 16 字节, 尾巴) 的文件偏移}
-    edits = {}                  # {版本: 其余改动 (文件偏移, 原字节, 新字节)}
+    model = None                # 借用的机型的原字节，同上
+    chipset_site = model_site = None    # 两处的文件偏移：(前 16 字节, 尾巴)
+    edits = ()                  # 其余改动 (文件偏移, 原字节, 新字节)
+    resign_tool = True          # 16H88 的 BlueTool 签名只有 XML entitlements、没有 DER，15 起的 AMFI 拒绝执行；重签会补出 DER
     items = tuple(SourceItem(source=f"patch:{name}", dest=f"usr/sbin/{name}", op="copy", depends_on_signing=True,
                              mode=0o755, uid=0, gid=0) for name in ("bluetoothd", "BlueTool"))
 
     def patch(self, ctx, name, item):
-        version, output = ctx.t["version"], Path(ctx.wk("bluetooth")) / name
+        output = Path(ctx.wk("bluetooth")) / name
         output.parent.mkdir(parents=True, exist_ok=True)
         if name == "BlueTool":
             shutil.copyfile(Path(ctx.donor_dir or ctx.mount_rootfs(ctx.native)) / item.dest, output)
-            if version == "ios14":
+            if not self.resign_tool:
                 return str(output)
-            # 16H88 的签名只有 XML entitlements、没有 DER，15 起的 AMFI 拒绝执行；重签会补出 DER
         else:
             product = ctx.t["device"]["product_id"]
             output.write_bytes(macho_patch.edit(
                 (Path(ctx.mount_userland()) / item.dest).read_bytes(),
-                (*identity_edits(CHIPSET_SITES[version], CHIPSET, product),
-                 *identity_edits(self.model_sites[version], self.model, product), *self.edits.get(version, ())), name))
+                (*identity_edits(self.chipset_site, CHIPSET, product),
+                 *identity_edits(self.model_site, self.model, product), *self.edits), name))
         macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
         return str(output)

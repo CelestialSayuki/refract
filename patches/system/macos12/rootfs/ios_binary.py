@@ -128,6 +128,8 @@ def sign(binary, entitlements=None, identifier=None):
         ent = binary.with_name(binary.name + ".entitlements")
         ent.write_bytes(entitlements)
     macho_patch.sign(binary, *macho_patch.PAGE_4K, *macho_patch.SHA256, entitlements=ent, identifier=identifier)
+    if ent:
+        ent.unlink()
     return macho_patch.cdhash(binary)
 
 

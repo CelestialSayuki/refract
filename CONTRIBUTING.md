@@ -6,7 +6,7 @@
 
 - 目标 = 设备 × 系统。机型写在 `devices/`，系统写在 `systems/`，设备装各系统的移植配置写在 `ports/`，补丁写在 `patches/`（分层见 `docs/patch-layout.md`）。
 - `core/` 与设备、系统无关，不写某台设备或某个版本的判断。某个系统需要额外步骤时，在 `systems/` 的 `hooks` 指向的模块里实现，core 在固定时机调用。
-- 能复用别的设备的补丁组时，直接写进 `patch_groups`；确实跨设备通用的实现才提到 `patches/lib/`。不要预先拆出用不到的层。
+- 补丁组按设备的芯片和系统自动组合；确实跨设备通用的工具才提到 `patches/lib/`。不要预先拆出用不到的层。
 - 实现里定位仓库根目录时，向上找 `core/target.py`，不写死 `parents[N]`。
 - 新增第三方 Python 依赖时，在 `requirements.txt` 固定版本，并保证 Python 3.10 可用。上游工具作为 submodule 放在 `tools/`，固定提交，并登记到 [tools/UPSTREAM.md](tools/UPSTREAM.md)。
 

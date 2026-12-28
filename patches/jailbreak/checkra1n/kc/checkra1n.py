@@ -1,4 +1,4 @@
-"""checkra1n 0.12.4 的离线 KPF 与 kerninfo（13/14 共用）。
+"""checkra1n 0.12.4 的离线 KPF 与 kerninfo，各系统的地址在 checkra1n/<系统>/kc/checkra1n.py。
 
 KPF 在原版 J96 内核上按特征匹配，再叠上已有的通用启动补丁；kerninfo 是用户态要读的 offsetcache，由
 bsd_init 里插的一小段代码在运行时按 KASLR 重建后挂到 kernel_task 的 all_image_info 上。
@@ -34,16 +34,6 @@ class Layout:
     hook: int                   # bsd_init 里 publishResource("IOBSD") 之前的 mov x1, #0
     kernel_slide: int = 0       # vm_kernel_slide 变量；0 表示用 adr 现算
     remount: tuple = ()         # APFS 允许用户态重新挂根：(地址, 原指令, 新指令)
-
-
-LAYOUTS = {
-    "ios13": Layout(0xfffffff007091ab8, (0x3c8, 0x3d0), data=0xfffffff0076ea700, code=0xfffffff0076aa828,
-                    hook=0xfffffff007490e78, kernel_slide=0xfffffff007096268),
-    "ios14": Layout(0xfffffff0070ab030, (0x3f0, 0x3f8), data=0xfffffff007764040, code=0xfffffff0070f8ac4,
-                    hook=0xfffffff0074fe784,
-                    remount=((0xfffffff00686f1c8, 0xeb08001f, 0xeb00001f),      # cmp x0, x8 (kernel_task) → cmp x0, x0
-                             (0xfffffff00686f210, 0x37701280, isa.NOP))),       # tbnz w0, #14 (MNT_ROOTFS)
-}
 
 
 def _kpf(ctx, stock):
@@ -141,8 +131,7 @@ def _code(layout, offsets, entries):
     return struct.pack(f"<{len(words) + 5}I", *words, *POP, 0xd2800001, isa.RET)     # 补上被换掉的 mov x1, #0
 
 
-def build(ctx, stock, generic, version):
-    layout = LAYOUTS[version]
+def build(ctx, stock, generic, layout):
     kpf = _kpf(ctx, stock)
     Path(kpf).write_bytes(_merge(stock, generic, kpf))
     ed = Editor(Kernel(kpf))
@@ -156,12 +145,11 @@ def build(ctx, stock, generic, version):
 
 
 class Checkra1n(KernelStep):
-    id = "kc.checkra1n"
     feature = "checkra1n"
-    versions = tuple(LAYOUTS)
     after = ("kc.kernel64patcher",)
     note = "checkra1n KPF 与 bsd_init 里的 kerninfo"
+    layout = None               # Layout，各系统填
 
     def build(self, ctx, source, work):
         # KPF 要在没改过的原版内核上匹配
-        return dict(output_kernel=build(ctx, ctx.wk("kc.stock.raw"), source, ctx.t["version"]))
+        return dict(output_kernel=build(ctx, ctx.wk("kc.stock.raw"), source, self.layout))

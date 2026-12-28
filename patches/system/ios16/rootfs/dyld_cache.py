@@ -10,6 +10,7 @@ import struct
 import tempfile
 
 from core.patch import Patch, select
+from patches.lib.userland import arm64e
 from patches.lib.userland.dsc_derive.toolchain import setup
 from patches.system.ios16.rootfs.common import record, recorded, source, system
 
@@ -38,46 +39,12 @@ def resign(data, name):
     off, size = struct.unpack_from("<QQ", data, 0x28)
     if off + size != len(data):
         raise ValueError(f"{name}: 签名不在文件末尾")
-    sb = bytes(data[off:off + size])
-    magic, _, count = struct.unpack_from(">III", sb)
-    if magic != 0xfade0cc0:
-        raise ValueError(f"{name}: 不是 SuperBlob")
-    blobs = []
-    for i in range(count):
-        typ, o = struct.unpack_from(">II", sb, 12 + i * 8)
-        blen = struct.unpack_from(">I", sb, o + 4)[0]
-        blobs.append([typ, sb[o:o + blen]])
-    cd = next(b for b in blobs if b[0] == 0)[1]
-    hash_off = struct.unpack_from(">I", cd, 0x10)[0]
-    n_code, limit = struct.unpack_from(">II", cd, 0x1c)
-    if (struct.unpack_from(">I", cd)[0] != 0xfade0c02 or cd[37] != 2 or cd[36] != 32
-            or limit != off or hash_off + n_code * 32 != len(cd)):
-        raise ValueError(f"{name}: CD 不是预期格式")
-    slots = (limit + PAGE - 1) // PAGE
-    # 新签名大小先按最终长度算好写进头（头在第 0 页，要先改再算哈希）
-    cd_len = hash_off + slots * 32
-    sb_len = 12 + count * 8 + sum(cd_len if t == 0 else len(b) for t, b in blobs)
-    new_size = (sb_len + 0x3fff) & ~0x3fff
-    struct.pack_into("<Q", data, 0x30, new_size)
-    hashes = b"".join(hashlib.sha256(data[p:min(p + PAGE, limit)]).digest() for p in range(0, limit, PAGE))
-    new_cd = bytearray(cd[:hash_off]) + hashes
-    struct.pack_into(">I", new_cd, 4, len(new_cd))
-    struct.pack_into(">I", new_cd, 0x1c, slots)
-    new_cd[0x27] = 12
-    for b in blobs:
-        if b[0] == 0:
-            b[1] = bytes(new_cd)
-    out = bytearray(struct.pack(">III", 0xfade0cc0, sb_len, count))
-    pos = 12 + count * 8
-    for typ, b in blobs:
-        out += struct.pack(">II", typ, pos)
-        pos += len(b)
-    for _, b in blobs:
-        out += b
-    out += bytes(new_size - len(out))
-    del data[off:]
-    data += out
-    return hashlib.sha256(new_cd).digest()[:20]
+
+    def hash_pages(new_size):
+        struct.pack_into("<Q", data, 0x30, new_size)
+        return [hashlib.sha256(data[p:min(p + PAGE, off)]).digest() for p in range(0, off, PAGE)]
+    data[off:], cdhash = arm64e.dsc_signature(bytes(data[off:]), off, PAGE.bit_length() - 1, name, hash_pages)
+    return cdhash
 
 
 def subcaches(src):

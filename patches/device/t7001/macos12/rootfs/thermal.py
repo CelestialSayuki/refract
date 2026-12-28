@@ -39,8 +39,7 @@ import shutil
 from pathlib import Path
 
 from core import log
-from core.patch import Patch
-from patches.system.macos12.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary, layer, userland
 
 SETTING = "ios_thermalmonitord"
 DAEMON = "usr/libexec/thermalmonitord"
@@ -67,67 +66,45 @@ def _missing(dependencies, mac):
     return [d for d in dependencies if not present(d)]
 
 
-def build(ctx):
-    """返回 (覆盖层根目录, cdhash 列表)。没开或依赖不全时为空层。"""
-    cached = getattr(ctx, "_refract_thermal", None)
-    if cached:
-        return cached
-    work = Path(ctx.wk("macos-thermal"))
-    root = work / "root"
-    shutil.rmtree(work, ignore_errors=True)
-    root.mkdir(parents=True)
-    hashes = []
-    if enabled(ctx):
-        ipad, mac = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(ctx.mount_userland())
-        source = ipad / DAEMON
-        missing = _missing(ios_binary.loads(source), mac) if source.exists() else [f"/{DAEMON}"]
-        if missing:
-            log.warn(f"ios_thermalmonitord：macOS 缺 {', '.join(missing)}，不装 iPadOS 的 thermalmonitord")
-        else:
-            binary = root / DAEMON
-            binary.parent.mkdir(parents=True)
-            shutil.copy2(source, binary)
-            ios_binary.retarget(binary, {p: p for p in ios_binary.loads(binary)})
-            binary.chmod(0o755)
-            hashes.append(ios_binary.sign(binary, ios_binary.entitlements(source)))
-            (root / PLIST).parent.mkdir(parents=True)
-            job = plistlib.loads((ipad / PLIST).read_bytes())
-            (root / PLIST).write_bytes(plistlib.dumps(job))
-            if (ipad / CONFIG_DIR).is_dir():
-                shutil.copytree(ipad / CONFIG_DIR, root / CONFIG_DIR)
-            log.log(f"ios_thermalmonitord：已搬 iPadOS 的 thermalmonitord（{hashes[0]}）")
-    ctx._refract_thermal = (root, hashes)
-    return root, hashes
-
-
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
+@layer.overlay("macos-thermal")
+def build(ctx, root):
+    """没开或依赖不全时为空层。"""
+    if not enabled(ctx):
+        return []
+    ipad, mac = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(ctx.mount_userland())
+    source, binary = ipad / DAEMON, root / DAEMON
+    missing = _missing(ios_binary.loads(source), mac) if source.exists() else [f"/{DAEMON}"]
+    if missing:
+        log.warn(f"ios_thermalmonitord：macOS 缺 {', '.join(missing)}，不装 iPadOS 的 thermalmonitord")
+        return []
+    binary.parent.mkdir(parents=True)
+    shutil.copy2(source, binary)
+    ios_binary.retarget(binary, {p: p for p in ios_binary.loads(binary)})
+    binary.chmod(0o755)
+    (root / PLIST).parent.mkdir(parents=True)
+    (root / PLIST).write_bytes(plistlib.dumps(plistlib.loads((ipad / PLIST).read_bytes())))
+    if (ipad / CONFIG_DIR).is_dir():
+        shutil.copytree(ipad / CONFIG_DIR, root / CONFIG_DIR)
+    cdhash = ios_binary.sign(binary, ios_binary.entitlements(source))
+    log.log(f"ios_thermalmonitord：已搬 iPadOS 的 thermalmonitord（{cdhash}）")
+    return [cdhash]
 
 
 MARKER = "/mnt6/usr/libexec/.refract-ios-thermalmonitord"
 
 
-class IosThermal(Patch):
+class IosThermal(layer.Layer):
     """温控（端口配置 ios_thermalmonitord；补丁默认关，ports/j81.py 已开启、未上机验证）：iPadOS 15.8.8 自带 J81 模型的
     thermalmonitord 顶替 macOS 版。见 rootfs/thermal.py。
     """
     id = "rootfs.thermal"
-    layer = "rootfs"
-    role = "overlay"
-    feature = "macos"
-    requires = ("rootfs.userland",)
     after = ("rootfs.userland",)
     settings = {"ios_thermalmonitord": False}
     note = "ios_thermalmonitord=True 时搬 iPadOS 的 thermalmonitord（J81 原生温控模型；j81 已开启，未上机验证）；关时恢复 macOS 原版"
 
-    def replaces(self, ctx):
-        from core.patch import files_under
-        return files_under(build(ctx)[0])
+    build = staticmethod(build)
 
     def apply(self, ctx, art=None):
-        from pathlib import Path
-        from patches.system.macos12.rootfs import userland
         root, hashes = build(ctx)
         ctx.patch_reports[self.id] = dict(installed=bool(hashes))
         ctx.installation.mount_system()

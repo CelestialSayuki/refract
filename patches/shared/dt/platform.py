@@ -3,25 +3,14 @@ import struct
 
 from patches.lib.devicetree import DeviceTreeStep, add_prop, decode, encode, find_node_by_path, props
 
-# 15 起 AppleSEPManager 按 rom-panic-bytes / 8 建 SEPROMPanicBuffer，0 会触发 "REQUIRE fail: length > 0"。
-# J96 出厂是 48；A7 的 SEPROM 是否写这么多没验证
-SEP_ROM_PANIC_BYTES = 48
 
-
-def configure(root, memory, version):
+def configure(root, memory):
     find = lambda *path: find_node_by_path(root, list(path))
     chosen = find("chosen")
     nvram = next(p["length"] for p in chosen if isinstance(p, dict) and p["name"] == "nvram-proxy-data")
     add_prop(chosen, "dram-base", memory["base"], 8, 1)
     add_prop(chosen, "dram-size", memory["size"], 8, 1)
     add_prop(chosen, "nvram-total-size", nvram, 4, 1)
-    if version >= 15:
-        # 没有 nvram-bank-size，xnu 不装 NVRAM 处理对象，随后空指针；处理对象按它拷贝，不能超过 proxy 的大小
-        add_prop(chosen, "nvram-bank-size", nvram, 4, 1)
-        add_prop(find("arm-io", "sep", "iop-sep-nub"), "rom-panic-bytes", SEP_ROM_PANIC_BYTES, 4, 1)
-    if version >= 16:
-        add_prop(chosen, "nvram-bank-count", 1, 4, 1)
-        add_prop(chosen, "nvram-current-bank", 0, 4, 1)
 
     add_prop(find("arm-io", "gpio"), "role", "AP", 3, 3)
     for node in find("arm-io"):
@@ -37,8 +26,8 @@ def configure(root, memory, version):
 
 class Platform(DeviceTreeStep):
     id = "dt.platform"
-    versions = ("ios14", "ios15", "ios16")
+    versions = ("ios14",)              # 之后的系统要的更多，见 system/<系统>/dt/platform.py
     note = "内存范围、GPIO、DART、NVRAM"
 
     def edit(self, ctx, tree):
-        configure(tree, ctx.t["device"]["memory"], int(ctx.t["version"][3:]))
+        configure(tree, ctx.t["device"]["memory"])

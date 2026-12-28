@@ -26,18 +26,6 @@ class WifiFirmware(SourceOverlay):
         ),
     )
 
-    def items_for(self, ctx):
-        prefix = hw(ctx)["wifi_firmware"]
-        if ctx.t["version"] != "ios13" or prefix == "barbera":
-            return self.items
-        # iOS 13 内核按 barbera 名查固件；板上是别的名字（如 N61 的 tempranillo）时，字节不变另存一份 barbera 名
-        base = "usr/share/firmware/wifi/C-4345__s-B1/"
-        alias = tuple(
-            SourceItem(source="device_s1:" + base + name, dest=base + name.replace(prefix, "barbera"),
-                       op="copy", depends_on_signing=False)
-            for name in b1_files(ctx))
-        return self.items + alias
-
     def apply(self, ctx, art=None):
         ctx.verify_device_system(ctx.ssh)
         names = b1_files(ctx)

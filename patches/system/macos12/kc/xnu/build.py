@@ -21,7 +21,6 @@ from patches.lib.epitaxy import isa
 from patches.system.macos12.kc.syscalls import ENTRY, spawn_port_actions, sysent
 
 HERE = Path(__file__).parent
-NOP = 0xd503201f
 SYSCALLS = {351: "refract_audit_auditon", 353: "refract_audit_getauid", 354: "refract_audit_setauid",
             357: "refract_audit_getaudit_addr", 358: "refract_audit_setaudit_addr",
             428: "refract_audit_session_self", 429: "refract_audit_session_join",
@@ -99,21 +98,13 @@ def build(input_path, output_dir, sites):
         raise ValueError("两次链接的可写区大小不一致")
     labels = {k.lstrip("_"): v for k, v in labels.items()}
 
-    def put(label, word):
-        at = labels[label] - base
-        if struct.unpack_from("<I", code, at)[0] != NOP:
-            raise ValueError(f"占位 {label} 不是 NOP")
-        struct.pack_into("<I", code, at, word)
-
     data = bytearray(kernel.data)
     report = dict(cave=hex(base), code_size=len(code), data=hex(data_base), data_size=data_size, sites={})
     for name, s in sites.SITES.items():
         stub, site = labels[f"hk_{name}"], s["site"]
-        if s["replay"]:
-            put(f"hk_{name}_orig", s["words"][0])
-            put(f"hk_{name}_back", isa.b(labels[f"hk_{name}_back"], site + 4))
-        else:
-            put(f"hk_{name}_back", isa.b(labels[f"hk_{name}_back"], site + 4 * len(s["words"])))
+        replayed = 1 if s["replay"] else len(s["words"])
+        kcc.fill(code, base, labels, {**({f"hk_{name}_orig": s["words"][0]} if s["replay"] else {}),
+                                      f"hk_{name}_back": isa.b(labels[f"hk_{name}_back"], site + 4 * replayed)})
         struct.pack_into("<I", data, kernel.offset(site, 4), isa.b(site, stub))
         report["sites"][name] = hex(site)
 
@@ -121,8 +112,7 @@ def build(input_path, output_dir, sites):
         struct.pack_into("<I", data, kernel.offset(va, 4), new)
     report["words"] = {name: hex(va) for name, (va, _, _) in sites.WORDS.items()}
 
-    put("hk_spawn_next", isa.b(labels["hk_spawn_next"], sp["next"]))
-    put("hk_spawn_done", isa.b(labels["hk_spawn_done"], sp["done"]))
+    kcc.fill(code, base, labels, {label: isa.b(labels[label], sp[key]) for label, key in (("hk_spawn_next", "next"), ("hk_spawn_done", "done"))})
     table, call = sysent(kernel)
     switch = spawn_port_actions(kernel, call)
     if _word(kernel, sp["restore"]) != sp["restore_word"]:

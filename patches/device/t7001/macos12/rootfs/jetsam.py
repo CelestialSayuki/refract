@@ -48,11 +48,10 @@ Finder：LaunchAgent 的 Label 是 com.apple.Finder，plist 里另有 CFBundleId
 """
 import copy
 import plistlib
-import shutil
 from pathlib import Path
 
 from core import log
-from core.patch import Patch
+from patches.system.macos12.rootfs import layer
 
 LAUNCH_DAEMONS = "System/Library/LaunchDaemons"
 PREFIX = "com.apple.jetsamproperties."
@@ -235,47 +234,32 @@ def source(mac):
     return f"{LAUNCH_DAEMONS}/{found[0].name}"
 
 
-def work_dir(ctx):
-    return Path(ctx.wk("macos-jetsam"))
-
-
-def build(ctx):
-    """返回 (覆盖层根目录, 档位改动, 上限改动)，格式见 compose。plist 不是 Mach-O，不进信任缓存。"""
-    root = work_dir(ctx) / "root"
-    shutil.rmtree(root, ignore_errors=True)
-    root.mkdir(parents=True)
+@layer.overlay("macos-jetsam")
+def build(ctx, root):
+    """返回 (档位改动, 上限改动)，格式见 compose。"""
     mac = Path(ctx.mount_userland())
     rel = source(mac)
     if rel is None:
-        return root, [], []
+        return [], []
     table, changes, limits, rescaled = compose(plistlib.loads((mac / rel).read_bytes()))
     if rescaled:
         log.warn(f"jetsam：{rel} 是 0–210 刻度，已整表折回内核的 0–21")
     (root / rel).parent.mkdir(parents=True, exist_ok=True)
     (root / rel).write_bytes(plistlib.dumps(table, fmt=plistlib.FMT_BINARY))
-    return root, changes, limits
+    return changes, limits
 
 
-class Jetsam(Patch):
+class Jetsam(layer.Layer):
     id = "rootfs.jetsam"
-    layer = "rootfs"
-    role = "overlay"
-    feature = "macos"
-    requires = ("rootfs.userland",)
     note = ("jetsam 表：WindowServer/hidd/触摸/屏幕键盘/watchdogd 19，登录与关键守护进程 18，音频蓝牙 Wi-Fi 12，Dock 等 11；"
             "显示、输入、登录、看门狗另给 1536 MB 非致命软上限（max_task_pmem 的 1024 MB 系统级上限是致命的）；"
             "系统设置面板等界面服务的软上限 15 → 300 MB、档位与 App 相同")
 
     checkpoint_version = "panes-300mb-v1"      # 改了表就换一个值，已装的系统上 patch-rootfs 才会重写（只写系统卷上这一份 plist）
 
-    def replaces(self, ctx):
-        from core.patch import files_under
-        return files_under(build(ctx)[0])
+    build = staticmethod(build)
 
-    def apply(self, ctx, art=None):
-        root, changes, limits = build(ctx)
-        ctx.patch_reports[self.id] = dict(raised=[f"{c}/{label}: {old}→{new}" for c, label, old, new in changes],
-                                          limits=[f"{c}/{label}: {old}→{new}" for c, label, old, new in limits])
-        ctx.installation.mount_system()
-        ctx.ssh.deploy_layer(root)
-        ctx.ssh.sync()
+    def report(self, ctx):
+        changes, limits = build(ctx)[1]
+        return dict(raised=[f"{c}/{label}: {old}→{new}" for c, label, old, new in changes],
+                    limits=[f"{c}/{label}: {old}→{new}" for c, label, old, new in limits])

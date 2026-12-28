@@ -1,66 +1,26 @@
-/* Native 16H88 Mesa mailbox inside the guarded 19H422 GenericTransfer ABI. */
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef unsigned long u64;
-typedef int i32;
-typedef short i16;
-
-#ifndef MESA_DATA
-#define MESA_DATA __attribute__((section("__TEXT,__text"), aligned(4)))
-#endif
-#include "mesa_commands.h"
-
-enum { IDLE, DIRECT_REPLY, SENDING, RECEIVING, COMPLETE };
-enum { PHASE = 255, OWNED = 256 };
-#define BAD_ARGUMENT ((i32)0xe00002c2)
-#define UNSUPPORTED ((i32)0xe00002c7)
-#define OFFLINE ((i32)0xe00002c9)
-#define NO_MEMORY ((i32)0xe00002bd)
-#define INVALID_REPLY 22
-#define CHUNK 0x1000
-#define MAX_TRANSFER 0x4b000
-#define COOKIE_CONTEXT 0x80000000U
-#define COOKIE_QUERY 0x40000000U
+/* Native 16H88 Mesa mailbox inside the guarded 19H422 GenericTransfer ABI.
+ * 19H422 Mesa's flattened operations -> 16H88 mailbox types.
+ * Stable 13/14 operations retained by 15; SeaCookie subtype travels separately.
+ * GT init 0x73 returns 0 at once: native 12 has no initSbioCommunication handshake.
+ * Undefined slots still fail; cookie 8..10 preserve wire subtype and SEP errors.
+ * SUB framing is native type 0x16/0x17/0x18, not modern GT type 0xfc/0xfd.
+ */
+#define MESA_SYSTEM_COMMANDS \
+    [0x27] = { 0x2d, SESSION_PARAMETERS, 0 }, \
+    [0x45] = FIXED(0x4b, 4), \
+    [0x46] = FIXED(0x4b, 7), \
+    [0x51] = FIXED(0x4c, 4), \
+    [0x52] = FIXED(0x4c, 7), \
+    [0x76] = FIXED(0x4d, 8), \
+    [0x77] = FIXED(0x4c, 9), \
+    [0x78] = FIXED(0x4b, 10),
+#include "../../kc/mesa_transport.h"
 
 /* 19H422 GT context: +0x80..+0xb7; owner at +0xb8 MUST remain intact.
- * Our state uses only +0x80..+0xaf; constructor/native ABI are fingerprinted. */
-typedef struct {
-    u8 *data;
-    u64 total, offset;
-    u16 sequence, command;
-#ifndef MESA_COMPACT_STATE
-    u32 requested;
-#endif
-    i32 status;
-    u32 flags;
-    u32 wire;
-#ifndef MESA_COMPACT_STATE
-    u32 reserved;
-#endif
-} Transfer;
-#ifdef MESA_COMPACT_STATE
-_Static_assert(sizeof(Transfer) == 0x28, "AppleBiometricSEP state size");
-#else
-_Static_assert(sizeof(Transfer) == 0x30, "GenericTransfer state size");
-#endif
-
-extern void *mesa_get_endpoint(void *);
-extern i32 mesa_lock(void *, u32);
-extern void mesa_unlock(void *);
-extern i32 mesa_wait(void *, u32);
-extern void mesa_wake(void *);
-extern void *mesa_alloc(u64);
-extern void mesa_free(void *, u64);
-extern void mesa_copy(void *, const void *, u64);
-extern void mesa_zero(void *, int, u64);
-extern void mesa_log(const char *, ...);
-/* Addresses are linked ONLY from a checked GT v2 report, never hardcoded. */
+ * Our state uses only +0x80..+0xaf; constructor/native ABI are fingerprinted.
+ * Addresses are linked ONLY from a checked GT v2 report, never hardcoded. */
 extern i32 mesa_gt_transact_wire(void *, u32, const u8 *, u64, u8 **, u64 *, u32);
 extern u64 mesa_gt_receive_dispatch(void *, void *, const u64 *, void *);
-
-static const char log_format[] MESA_DATA = "Mesa12 cmd=%#x type=%#x ret=%#x in=%lu out=%lu\n";
-
 
 static i32 normalize(MesaCommand *command, const u8 **data, u64 *size) {
     const u8 *input = *data;
@@ -112,7 +72,6 @@ static i32 normalize(MesaCommand *command, const u8 **data, u64 *size) {
     *size = length;
     return 0;
 }
-
 
 /* IOBiometricFamily expiry callers carry context ID in data (not cookie type).
  * 14/15 0x26 clears unlock token, 0x72 additionally resets retained biometric

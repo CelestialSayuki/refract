@@ -1,5 +1,8 @@
-/* iOS 14 operation -> iOS 12 mailbox type and argument encoding. */
-enum { RAW, PARAMETER, SESSION, SUBCOMMAND, ENROLL_PARAMETERS, MATCH_PARAMETERS };
+/* 13～15 的 Mesa 操作号 → 原机 12 的邮箱类型和参数编码。各系统不同的几项由 MESA_SYSTEM_COMMANDS 给（15 见 ios15/kc/mesa_transport.c）。 */
+#ifndef MESA_SYSTEM_COMMANDS
+#define MESA_SYSTEM_COMMANDS [0x27] = DIRECT(0x2d),
+#endif
+enum { RAW, PARAMETER, SESSION, SUBCOMMAND, ENROLL_PARAMETERS, MATCH_PARAMETERS, SESSION_PARAMETERS };
 typedef struct { unsigned char type, encoding; unsigned short parameter; } MesaCommand;
 #define DIRECT(type) { type, RAW, 0 }
 #define FIXED(type, value) { type, RAW, value }
@@ -42,7 +45,6 @@ static const MesaCommand commands[0x79] MESA_DATA = {
     [0x23] = DIRECT(0x28),
     [0x24] = DIRECT(0x29),
     [0x25] = MATCH_ARGS,
-    [0x27] = DIRECT(0x2d),
     [0x28] = DIRECT(0x2e),
     [0x29] = DIRECT(0x2f),
     [0x2a] = FIXED(0x2f, 1),
@@ -104,4 +106,5 @@ static const MesaCommand commands[0x79] MESA_DATA = {
     [0x6d] = SUB(0x19),
     [0x6e] = SUB(0x1a),
     [0x6f] = SUB(0x1b),
+    MESA_SYSTEM_COMMANDS
 };

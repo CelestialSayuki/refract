@@ -51,7 +51,7 @@ INLINE = {14: {0xfffffff007fc69c8: 0x91038000}}
 # 15 里只剩内联的：改省电状态（0x2e0 和虚槽 0x580 都没变，照抄）；取接口名字（this+0xd8 → [0x88]+0x38）
 WRITTEN = {15: {0xfffffff007fbcff0: 11, 0xfffffff007fc69c8: (0xf9404400, 0x9100e000, 0xd65f03c0)}}
 
-# tvOS 内核里没有、J72 设备树用得上的（16、17）。前一组 A8X 的 15.8.8 里也有，用 sharedNN.py（J81 那份配置改清单）先搬进底座；
+# tvOS 内核里没有、J72 设备树用得上的（16、17）。前一组 A8X 的 15.8.8 里也有，用 <系统>/kc/shared.py（J81 那份配置改清单）先搬进底座；
 SHARED = [
     "com.apple.driver.AppleIPAppender",
     "com.apple.driver.usb.hsic.cellular",

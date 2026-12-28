@@ -16,9 +16,6 @@ A7 不满足时会去要 IntermediateTap（A7 应该没有），实测管线建�
 
 14 起由 CMCapture 从自己的框架目录读这份表，Celestial 的管线也搬到了 CMCapture，两处代码的改动相同。
 14 起只要开第二路，前置拍照和前后置录像也在第 1 帧报 SIF Irq 0x400（13 只有后置全尺寸会），所以每种格式都只开一路，和 12 一样。
-
-15 的相机能力改查 AVGestalt 的机型表（_devices），里面没有 A7 iPad：相机 App 只剩前置，也不能录像（A8 iPhone 的 15 同样）。
-借 J81 那一项：名字换成本机，能力改成本机的（iPad Air 没有连拍和慢动作；取自实机 MobileGestalt）。
 """
 import copy
 from pathlib import Path
@@ -31,19 +28,7 @@ from patches.lib.model import device_model
 H6ISP = "/System/Library/MediaCapture/H6ISP.mediacapture"
 CELESTIAL = "/System/Library/PrivateFrameworks/Celestial.framework/Celestial"
 CMCAPTURE = "/System/Library/PrivateFrameworks/CMCapture.framework/CMCapture"
-SITES = {       # (库, 库内偏移, 原指令, 新指令)：属性条件“芯片代 != 3”；共用主输出的附加条件
-    "ios13": ((H6ISP, 0x2266c, 0x52800100, 0x52800000), (CELESTIAL, 0xc6810, 0x0a0802c8, 0x2a0803e8)),     # mov w0, #8；and w8, w22, w8 → mov w8, w8
-    "ios14": ((H6ISP, 0x22684, 0x52800100, 0x52800000), (CMCAPTURE, 0x1248fc, 0x0a090289, 0xd503201f)),    # and w9, w20, w9
-    "ios15": ((H6ISP, 0x1fbdc, 0x52800100, 0x52800000), (CMCAPTURE, 0x8c240, 0x0a1b02c8, 0x2a1b03e8)),     # and w8, w22, w27
-}
-_J81, _MAX = 0x1a387bcb0, (2**63 - 1).to_bytes(8, "little")
-AVGESTALT = (
-    (_J81 + 0x15, b"\1", b"\0"),                                    # FrontFacingCameraBurstCapability
-    (_J81 + 0x1f, b"\1", b"\0"),                                    # MedusaOverlayAppCapability
-    (_J81 + 0x26, b"\1", b"\0"),                                    # RearFacingCameraBurstCapability
-    (_J81 + 0x2b, b"\1", b"\0"),                                    # RearFacingCameraHFRCapability
-    (_J81 + 0xa8, (120).to_bytes(8, "little"), _MAX),               # RearFacingCameraHFRVideoCapture720pMaxFPS
-)
+
 FILENAME = "AVCaptureSession.plist"
 NATIVE = "System/Library/Frameworks/MediaToolbox.framework/{}"
 CMCAPTURE_CONFIG = "System/Library/PrivateFrameworks/CMCapture.framework/{}"
@@ -109,18 +94,16 @@ def convert(native, template, single_output=False):
 
 
 class Camera(SourceOverlay):
-    id = "rootfs.camera"
-    versions = tuple(SITES)
     requires = ("rootfs.model_files",)          # 它整目录补 MediaToolbox.framework/<机型>，13 在这里再替换其中一份
     note = "本机摄像头配置换成 MultiStream 格式"
-
-    def _directory(self, ctx):
-        return NATIVE if ctx.t["version"] == "ios13" else CMCAPTURE_CONFIG
+    sites = ()                  # 各系统填，(库, 库内偏移, 原指令, 新指令)：属性条件“芯片代 != 3”；共用主输出的附加条件
+    directory = CMCAPTURE_CONFIG        # 能力表放在哪；13 还在 MediaToolbox，见 ios13
+    single_output = True        # 所有格式都只开一路输出
 
     def items_for(self, ctx):
         model = device_model(ctx)
-        directory, plist = self._directory(ctx).format(model), dict(op="copy", depends_on_signing=False, mode=0o644, uid=0, gid=0, check={"plist": True})
-        setup = () if ctx.t["version"] == "ios13" else (
+        directory, plist = self.directory.format(model), dict(op="copy", depends_on_signing=False, mode=0o644, uid=0, gid=0, check={"plist": True})
+        setup = () if self.directory == NATIVE else (
             SourceItem(source=f"device_s1:{NATIVE.format(model)}/CameraSetup.plist", dest=f"{directory}/CameraSetup.plist", **plist),)
         return (SourceItem(source="derive:session", dest=f"{directory}/{FILENAME}", **plist), *setup)
 
@@ -129,13 +112,10 @@ class Camera(SourceOverlay):
             return plistlib.loads((Path(ctx.mount_rootfs(profile)) / directory.format(model) / FILENAME).read_bytes())
         output = Path(ctx.wk("camera")) / FILENAME
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(plistlib.dumps(convert(load(ctx.native, NATIVE, device_model(ctx)), load("j96", self._directory(ctx), "J81"),
-                                                  single_output=ctx.t["version"] != "ios13"), fmt=plistlib.FMT_BINARY))
+        output.write_bytes(plistlib.dumps(convert(load(ctx.native, NATIVE, device_model(ctx)), load("j96", self.directory, "J81"),
+                                                  single_output=self.single_output), fmt=plistlib.FMT_BINARY))
         return str(output)
 
     def cache_edits(self, ctx, cache):
-        edits = [(cache.images[image].address + offset, struct.pack("<I", old), struct.pack("<I", new))
-                 for image, offset, old, new in SITES[ctx.t["version"]]]
-        if ctx.t["version"] == "ios15":
-            edits += [(0x1a3888b75, b"J81-J82\0", f"{device_model(ctx)}-J82\0".encode()), *AVGESTALT]       # _devices 名字
-        return edits
+        return [(cache.images[image].address + offset, struct.pack("<I", old), struct.pack("<I", new))
+                for image, offset, old, new in self.sites]

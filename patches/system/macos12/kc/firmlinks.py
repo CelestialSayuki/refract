@@ -13,7 +13,6 @@ from patches.system.macos12.kc.xnu.build import data_slack
 from patches.system.macos12.kc import _sites
 
 HERE = Path(__file__).parent
-NOP = 0xd503201f
 B, BL = isa.b, isa.bl
 KPI = ("vnode_setasfirmlink", "vnode_getfirmlink", "vnode_update_identity", "vnode_ref", "vnode_rele_ext",
        "vnode_get", "vnode_put", "vnode_recycle", "cache_purge", "lck_rw_lock_exclusive", "lck_rw_lock_shared",
@@ -78,11 +77,7 @@ def install(ctx, ed):
     code = bytearray(code)
     labels = {k.lstrip("_"): v for k, v in labels.items()}
 
-    for label, target in backs.items():
-        at = labels[label] - base
-        if struct.unpack_from("<I", code, at)[0] != NOP:
-            raise ValueError(f"占位 {label} 不是 NOP")
-        struct.pack_into("<I", code, at, isa.b(labels[label], target))
+    kcc.fill(code, base, labels, {label: isa.b(labels[label], target) for label, target in backs.items()})
 
     for va, (op, label) in sites.items():
         struct.pack_into("<I", data, kernel.offset(va, 4), op(va, labels[label]))

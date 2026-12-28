@@ -4,7 +4,7 @@
 改写前是透明压缩的文件，改写后压回原类型（系统卷全是 LZVN），写入时由 core/decmpfs 原样搬运；
 改写后的文件全部写进 cdhashes.txt，由 rootfs/trustcache 并入 TrustCache。
 
-本组与设备无关：设备的 ports 把 "system/macos12" 加进 patch_groups，写 kernel_family（借哪个 iOS
+本组与设备无关：设备的 ports 写 kernel_family（借哪个 iOS
 内核）和 source_profiles["mac"]，再补一个设备自己的 finalize（固件/Preboot + firstboot）。
 设备侧的例子见 ports/j81.py 与 patches/device/t7001/macos12。
 内核侧见 patches/system/macos12/kc。

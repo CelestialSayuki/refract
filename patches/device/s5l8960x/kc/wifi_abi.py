@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 
 from core import firmware
-from patches.device.s5l8960x.kc.native13 import K12_PATH
+from patches.device.s5l8960x.kc.native_source import K12_PATH
 from patches.lib.kernel import kcc
 from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy import isa

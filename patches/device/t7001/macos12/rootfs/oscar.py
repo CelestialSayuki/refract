@@ -11,11 +11,9 @@ com.refract.display-rotation 的状态，触摸插件（touch_plugin.c）据此�
 """
 import plistlib
 import shutil
-import subprocess
 from pathlib import Path
 
-from core.patch import Patch
-from patches.system.macos12.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary, layer
 
 DAEMON = "usr/libexec/oscard"
 PLIST = "System/Library/LaunchDaemons/com.apple.oscard.plist"
@@ -26,53 +24,26 @@ ROTATE_AGENT = dict(Label="com.refract.rotate", ProgramArguments=["/" + ROTATE],
                     LimitLoadToSessionType=["Aqua", "LoginWindow"])
 
 
-def build(ctx):
-    """返回 (改写层根目录, cdhash 列表)。"""
-    work = Path(ctx.wk("macos-oscar"))
-    root = work / "root"
-    shutil.rmtree(work, ignore_errors=True)
-    ipad = Path(ctx.mount_rootfs(ctx.t["gpu_source"]))
-    (root / DAEMON).parent.mkdir(parents=True)
-    shutil.copy2(ipad / DAEMON, root / DAEMON)
+@layer.overlay("macos-oscar")
+def build(ctx, root):
+    ipad, here = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(__file__).parent
+    binary = root / DAEMON
+    binary.parent.mkdir(parents=True)
+    shutil.copy2(ipad / DAEMON, binary)
     (root / PLIST).parent.mkdir(parents=True)
     shutil.copyfile(ipad / PLIST, root / PLIST)
     shutil.copytree(ipad / FIRMWARE, root / FIRMWARE)
-    binary = root / DAEMON
     ios_binary.retarget(binary, {path: path for path in ios_binary.loads(binary)})
     binary.chmod(0o755)
-    hashes = [ios_binary.sign(binary, ios_binary.entitlements(ipad / DAEMON))]
-    agent = root / ROTATE
-    subprocess.run(["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2",   # 同 ipados.CLANG_A8
-                    "-fobjc-arc", "-framework", "CoreFoundation", "-framework", "CoreGraphics", "-framework", "IOKit",
-                    "-framework", "AppKit", "-framework", "QuartzCore",   # 转屏遮罩（rotate_overlay.m）
-                    "-Wl,-sectcreate,__CGPreLoginApp,__cgpreloginapp,/dev/null",
-                    str(Path(__file__).parent / "rotate/rotate.c"), str(Path(__file__).parent / "rotate/rotate_overlay.m"),
-                    "-o", str(agent)], check=True)
-    hashes.append(ios_binary.sign(agent))
+    # QuartzCore：转屏遮罩（rotate_overlay.m）
+    agent = layer.compile([here / "rotate/rotate.c", here / "rotate/rotate_overlay.m"], root / ROTATE, "-fobjc-arc", layer.PRE_LOGIN,
+                          frameworks=("CoreFoundation", "CoreGraphics", "IOKit", "AppKit", "QuartzCore"))
     (root / ROTATE_PLIST).parent.mkdir(parents=True, exist_ok=True)
     (root / ROTATE_PLIST).write_bytes(plistlib.dumps(ROTATE_AGENT))
-    return root, hashes
+    return [ios_binary.sign(binary, ios_binary.entitlements(ipad / DAEMON)), ios_binary.sign(agent)]
 
 
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
-
-
-class Oscar(Patch):
+class Oscar(layer.Layer):
     id = "rootfs.oscar"
-    layer = "rootfs"
-    role = "overlay"
-    feature = "macos"
-    requires = ("rootfs.userland",)
     note = "iPadOS 15.8.8 的 oscard、Oscar 固件（coremotion-oscar2-ipad5b）与启动项"
-
-    def replaces(self, ctx):
-        from core.patch import files_under
-        return files_under(build(ctx)[0])
-
-    def apply(self, ctx, art=None):
-        root, _ = build(ctx)
-        ctx.installation.mount_system()
-        ctx.ssh.deploy_layer(root)
-        ctx.ssh.sync()
+    build = staticmethod(build)

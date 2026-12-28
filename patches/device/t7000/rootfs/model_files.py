@@ -1,34 +1,11 @@
 """从本机 SystemA 补 A8 的机型文件。iPhone 的法规图按型号分 A/B，要读出物理型号换成对应的一张。"""
-from core.overlay import SourceItem, SourceOverlay
 from patches.lib.model import device_model, hw
-
-PATHS = (
-    "System/Library/LaunchDaemons/com.apple.jetsamproperties.{}.plist",
-    "usr/share/firmware/multitouch/{}.mtprops",
-    "Library/Audio/Tunings/{}",
-    "System/Library/Frameworks/MediaToolbox.framework/{}",
-    "System/Library/PrivateFrameworks/ACTFramework.framework/{}",
-)
-IMAGES = "System/Library/ProductDocuments/RegulatoryImages"
+from patches.shared.rootfs import model_files
+from patches.shared.rootfs.model_files import IMAGES
 
 
-class ModelFiles(SourceOverlay):
+class ModelFiles(model_files.ModelFiles):
     id = "rootfs.model_files"
-    feature = "core"
-    scope = "device"
-    note = "从本机 SystemA 补机型文件"
-
-    def items_for(self, ctx):
-        model = device_model(ctx)
-        return (
-            *(SourceItem(source="device_s1:" + path.format(model), dest=path.format(model),
-                         op="copy-if-missing", depends_on_signing=False) for path in PATHS),
-            SourceItem(source="device_s1:" + IMAGES, dest=IMAGES, op="copy", depends_on_signing=False),
-            SourceItem(source=f"device_s1:System/Library/Watchdog/ThermalMonitor.bundle/{model}AP.bundle/Info.plist",
-                       dest=f"System/Library/ThermalMonitor/{model}AP-Info.plist",
-                       op="copy-if-missing", depends_on_signing=False,
-                       mode=0o644, uid=0, gid=0, check={"plist": True}),
-        )
 
     def apply(self, ctx, art=None):
         super().apply(ctx, art)

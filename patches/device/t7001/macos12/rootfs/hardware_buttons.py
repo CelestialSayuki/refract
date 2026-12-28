@@ -16,20 +16,15 @@ Home 单击显示桌面、双击调度中心、长按启动台（只在桌面）
   同 ipados.TRACKPAD_ENTITLEMENTS 的做法。
 """
 import plistlib
-import shutil
-import subprocess
 from pathlib import Path
 
-from core.patch import Patch
-from patches.system.macos12.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary, layer
 
 SRC = Path(__file__).with_name("homed.m")
 DAEMON = "usr/libexec/refract-homed"
 PLIST = "System/Library/LaunchAgents/com.refract.homed.plist"
 LABEL = "com.refract.homed"
 SETTING = "hardware_buttons"
-# 同 ipados.CLANG_A8（那边 import 链较重，这里不引）
-CLANG_A8 = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2"]
 ENTITLEMENTS = {
     "com.apple.private.hid.client.event-monitor": True,
     "com.apple.private.tcc.allow": ["kTCCServiceListenEvent", "kTCCServicePostEvent", "kTCCServiceAppleEvents"],
@@ -45,66 +40,25 @@ def enabled(ctx):
     return bool(ctx.t.get(SETTING, True))
 
 
-def build(ctx):
-    """返回 (覆盖层根目录, cdhash 列表)；同一次运行里只编一次。"""
-    cached = getattr(ctx, "_refract_homed", None)
-    if cached:
-        return cached
-    work = Path(ctx.wk("macos-homed"))
-    root = work / "root"
-    shutil.rmtree(work, ignore_errors=True)
-    root.mkdir(parents=True)
-    hashes = []
-    if enabled(ctx):
-        # 在层外编译、签名（ios_binary.sign 会在二进制旁边留 .entitlements 文件），签好再拷进层里
-        stage = work / "stage" / "refract-homed"
-        stage.parent.mkdir(parents=True)
-        sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], check=True, capture_output=True,
-                             text=True).stdout.strip()
-        # __CGPreLoginApp：登录窗口会话里也能连 WindowServer（同 autobrightness、oscar 的 refract-rotate）
-        subprocess.run([*CLANG_A8, "-isysroot", sdk, "-fobjc-arc",
-                        "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "CoreServices",
-                        "-framework", "CoreGraphics", "-framework", "IOKit",
-                        "-Wl,-sectcreate,__CGPreLoginApp,__cgpreloginapp,/dev/null",
-                        str(SRC), "-o", str(stage)], check=True)
-        stage.chmod(0o755)
-        hashes.append(ios_binary.sign(stage, plistlib.dumps(ENTITLEMENTS), identifier=LABEL))
-        binary = root / DAEMON
-        binary.parent.mkdir(parents=True)
-        shutil.copy2(stage, binary)
-        (root / PLIST).parent.mkdir(parents=True)
-        (root / PLIST).write_bytes(plistlib.dumps(AGENT))
-        for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
-            d.chmod(0o755)
-        (root / PLIST).chmod(0o644)
-    ctx._refract_homed = (root, hashes)
-    return root, hashes
+@layer.overlay("macos-homed")
+def build(ctx, root):
+    if not enabled(ctx):
+        return []
+    binary = layer.compile(SRC, root / DAEMON, "-fobjc-arc", layer.PRE_LOGIN, frameworks=("AppKit", "ApplicationServices", "CoreServices", "CoreGraphics", "IOKit"))
+    (root / PLIST).parent.mkdir(parents=True)
+    (root / PLIST).write_bytes(plistlib.dumps(AGENT))
+    return [ios_binary.sign(binary, plistlib.dumps(ENTITLEMENTS), identifier=LABEL)]
 
 
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
-
-
-class HardwareButtons(Patch):
+class HardwareButtons(layer.Layer):
     id = "rootfs.hardware_buttons"
-    layer = "rootfs"
-    role = "overlay"
-    feature = "macos"
-    requires = ("rootfs.userland",)
     settings = {"hardware_buttons": True}
     note = "refract-homed：旁听 AppleM68Buttons 的 Home（0x0C/0x40）与电源键（0x0C/0x30），不拦截事件"
 
-    def replaces(self, ctx):
-        from core.patch import files_under
-        return files_under(build(ctx)[0])
+    build = staticmethod(build)
 
-    def apply(self, ctx, art=None):
-        root, _ = build(ctx)
-        install = enabled(ctx)
-        ctx.patch_reports[self.id] = dict(installed=install)
-        ctx.installation.mount_system()
-        ctx.ssh.deploy_layer(root)
-        if not install:     # 之前装过、这次关掉：删掉旧的代理
-            ctx.ssh.sh(f"/bin/rm -f /mnt6/{DAEMON} /mnt6/{PLIST}")
-        ctx.ssh.sync()
+    def report(self, ctx):
+        return dict(installed=enabled(ctx))
+
+    def remove(self, ctx):
+        return () if enabled(ctx) else (DAEMON, PLIST)

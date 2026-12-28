@@ -1,15 +1,15 @@
 """J72：原机末代内核（12.5.8）直接搬到更新的内核，不经过 13.7 的合成内核。
 
 事实分两层：
-- 来源事实：关于 12 那些驱动代码本身的（接收者类型等），就是 native13.py，按 12 地址写；
-- 目标事实：common.py、display.py 里那些，加上 kernel12.py（内核函数在新内核里是哪个）。地址是 12 的，槽号和偏移写的是 13 的，
+- 来源事实：关于 12 那些驱动代码本身的（接收者类型等），就是 native_source.py，按 12 地址写；
+- 目标事实：common.py、display.py 里那些，加上 kernel_functions.py（内核函数在新内核里是哪个）。地址是 12 的，槽号和偏移写的是 13 的，
   这里按 12→13 的版本差异表（versions.py 生成）换回 12 的。
 """
 from core import firmware
-from patches.device.s5l8960x.kc import common as C, kernel12
+from patches.device.s5l8960x.kc import common as C, kernel_functions
 from patches.shared.kc.carry import versions
 from patches.device.s5l8960x.kc import display, native_calls, native_wifi
-from patches.device.s5l8960x.kc import native13 as source
+from patches.device.s5l8960x.kc import native_source as source
 from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy.classes import steps
 
@@ -89,7 +89,7 @@ def facts(version):
     mine[0xfffffff008215eac] = {**mine.get(0xfffffff008215eac, {}), 0: "AppleDisplayPipe"}
     out["RECEIVER_SEEDS"] = receivers
     names = Kernel(C.new(version)).symbols()
-    out["MANUAL"] = {**{b: rows for b, rows in source.MANUAL.items() if isinstance(b, str)}, **kernel12.found(version, {**{PTMF: a for n, a in names.items() if n.startswith(PTMF[:-1])}, **names}), **C.MANUAL.get(version, {}), **display.manual(version)}       # 整数键：旧函数 → 新内核里的函数
+    out["MANUAL"] = {**source.MANUAL, **kernel_functions.found(version, {**{PTMF: a for n, a in names.items() if n.startswith(PTMF[:-1])}, **names}), **C.MANUAL.get(version, {}), **display.manual(version)}       # 整数键：旧函数 → 新内核里的函数
     native_calls.apply(out, version)
     if version > 15:
         native_wifi.apply(out, version)

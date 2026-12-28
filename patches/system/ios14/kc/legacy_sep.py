@@ -1,13 +1,30 @@
 """14.8 特有的 SEP 改动：SKS 请求改走内核保留的 v0 编码器，APFS 用旧式媒体密钥。"""
 from pathlib import Path
 
-from patches.shared.kc.sep import install_endpoints
+from patches.shared.kc.sep import REQUEST_1, REQUEST_4, SIZE_1000, SIZE_4000, Layout, install_endpoints
 from patches.lib.kernel.step import KernelStep
 from core.assembly import assemble_labels
 from patches.lib.kernel.cave import allocate_hook
 from patches.lib.epitaxy import isa
 
 HERE = Path(__file__).parent
+ENDPOINTS = Layout(
+    dict(SKS_INPUT=0x138, SKS_OUTPUT=0x140, SKS_ENDPOINT=0x148, SKS_REPLY=0x150, MANAGER_STATE=0xcc,
+         MANAGER_WAKE=0x168, MANAGER_PAGE_SIZE=0x17c, TRANSPORT_MMIO=0xa8),
+    sks_init=0xfffffff0066f1110, sks_callback=0xfffffff0066f14dc,
+    calls=dict(sks_enabled=0xfffffff0066f0ed0, sks_manager=0xfffffff0066f1008, sks_protocol=0xfffffff0066f1618,
+               sks_input_alloc_failed=0xfffffff006714070, sks_input_bind_failed=0xfffffff0067140b0,
+               sks_output_alloc_failed=0xfffffff006714084, sks_output_bind_failed=0xfffffff006714098,
+               sep_assert_wait=0xfffffff006444c08, sep_thread_block=0xfffffff006444ec0,
+               sep_thread_wakeup=0xfffffff006444f08, sep_service_factory=0xfffffff0064161e8),
+    log=0xfffffff006444860,
+    wake=0xfffffff00642ec60, irq=0xfffffff00642d048, services=0xfffffff00642cc14,
+    words=((0xfffffff0069a42a8, REQUEST_4, REQUEST_1),          # 凭据请求号
+           (0xfffffff0069a617c, SIZE_4000, SIZE_1000),          # 凭据收 / 发缓冲
+           (0xfffffff0069a61d4, SIZE_4000, SIZE_1000),
+           (0xfffffff006449aa0, SIZE_4000, SIZE_1000),          # SSE 收 / 发缓冲
+           (0xfffffff006449af8, SIZE_4000, SIZE_1000)),
+    aks_tail=True)
 V0 = {
     "media_create": 0xfffffff0066fff2c,
     "media_unwrap": 0xfffffff0067003bc,
@@ -65,4 +82,4 @@ class LegacySep(KernelStep):
         work = ctx.wk("legacy_sep")
         install_rpc(ed, work)
         install_controls(ed)
-        return dict(service_count=hex(install_endpoints(ed, "ios14", work)))
+        return dict(service_count=hex(install_endpoints(ed, ENDPOINTS, work)))

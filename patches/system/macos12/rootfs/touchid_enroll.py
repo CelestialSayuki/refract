@@ -36,14 +36,10 @@ GUI 会话里的进程(面板本身、它 spawn 的子进程)才算得出，全�
 匹配，免去 arm64e.rewrite）；并入 TrustCache、装到系统卷 /usr/libexec，随收尾部署。
 相关：[[macos12-touchid]]、biometrickit.py（EnrollMode/SU 那层）。
 """
-import hashlib
-import json
-import shutil
-import subprocess
 from pathlib import Path
 
 from core.context import REPO
-from patches.system.macos12.rootfs import ios_binary, touchid_unlock
+from patches.system.macos12.rootfs import ios_binary, layer, touchid_unlock
 
 SRC_DIR = Path(REPO) / "patches/system/macos12/rootfs/touchid"
 DYLIB_PATH = "/usr/libexec/bkenrollfix.dylib"          # 面板弱依赖指向这里，dylib 的 install_name 也用它
@@ -99,64 +95,20 @@ def insert_load_dylib(data):
 FIXUPS = {PREFPANE_REL: insert_load_dylib}
 
 
-def _sdk():
-    return subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"],
-                          check=True, capture_output=True, text=True).stdout.strip()
+def _dylib(root, source, relative, *frameworks):
+    return layer.compile(SRC_DIR / source, root / relative, "-O1", "-fobjc-arc", "-dynamiclib", "-install_name", f"/{relative}", frameworks=frameworks)
 
 
-def build(ctx):
-    """返回 (覆盖系统卷的目录, [cdhash])；按源码+本文件哈希缓存。"""
-    from core import log
-    root = Path(ctx.wk("macos-touchid/layer"))
-    report = root.parent / "layer.json"
-    srcs = sorted(SRC_DIR.glob("*.c")) + sorted(SRC_DIR.glob("*.m"))
-    digest = hashlib.sha256(b"".join(p.read_bytes() for p in srcs) +
-                            Path(__file__).read_bytes()).hexdigest()
-    if root.exists() and report.exists() and json.loads(report.read_text())["src"] == digest:
-        return root, json.loads(report.read_text())["cdhashes"]
-    if root.exists():
-        shutil.rmtree(root)
-    sdk = _sdk()
-    bktok = root / BKTOK_REL
-    dylib = root / DYLIB_REL
-    bktok.parent.mkdir(parents=True)
-    # -mcpu=apple-a8：A8X 没有 LSE（kbtoken 用了 C11 原子操作），默认的 arm64 目标会生成 LSE 指令
-    common = ["clang", "-isysroot", sdk, "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O1"]
-    subprocess.run([*common, str(SRC_DIR / "bktok.c"), "-framework", "IOKit",
-                    "-o", str(bktok)], check=True)
-    subprocess.run([*common, "-fobjc-arc", "-dynamiclib", "-install_name", DYLIB_PATH,
-                    str(SRC_DIR / "bkenrollfix.m"), "-framework", "Foundation", "-framework", "AppKit",
-                    "-o", str(dylib)], check=True)
-    unlockfix = root / UNLOCKFIX_REL
-    subprocess.run([*common, "-fobjc-arc", "-dynamiclib", "-install_name", touchid_unlock.UNLOCKFIX_PATH,
-                    str(SRC_DIR / "unlockfix.m"), "-framework", "Foundation", "-framework", "LocalAuthentication",
-                    "-o", str(unlockfix)], check=True)
-    retryfix = root / RETRYFIX_REL
-    subprocess.run([*common, "-fobjc-arc", "-dynamiclib", "-install_name", touchid_unlock.RETRYFIX_PATH,
-                    str(SRC_DIR / "retryfix.m"), "-framework", "Foundation", "-o", str(retryfix)], check=True)
-    kbtoken = root / KBTOKEN_REL
-    subprocess.run([*common, str(SRC_DIR / "kbtoken.c"), "-framework", "IOKit", "-framework", "CoreFoundation", "-o", str(kbtoken)], check=True)
-    bktok.chmod(0o755)
-    dylib.chmod(0o755)
-    unlockfix.chmod(0o755)
-    retryfix.chmod(0o755)
-    kbtoken.chmod(0o755)
-    cdhashes = [ios_binary.sign(bktok, entitlements=BKTOK_ENT, identifier="com.refract.bktok"),
-                ios_binary.sign(dylib, identifier="com.refract.bkenrollfix"),
-                ios_binary.sign(unlockfix, identifier="com.refract.unlockfix"),
-                ios_binary.sign(retryfix, identifier="com.refract.retryfix"),
-                ios_binary.sign(kbtoken, entitlements=KBTOKEN_ENT, identifier="com.refract.kbtoken")]
-    for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
-        d.chmod(0o755)
-    report.write_text(json.dumps({"src": digest, "cdhashes": cdhashes}) + "\n")
-    log.log(f"Touch ID 录入层：bktok {cdhashes[0]} / dylib {cdhashes[1]} / unlockfix {cdhashes[2]} / "
-            f"retryfix {cdhashes[3]} / kbtoken {cdhashes[4]}")
-    return root, cdhashes
-
-
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
+@layer.overlay("macos-touchid", *sorted([*SRC_DIR.glob("*.c"), *SRC_DIR.glob("*.m")]))
+def build(ctx, root):
+    bktok = layer.compile(SRC_DIR / "bktok.c", root / BKTOK_REL, "-O1", frameworks=("IOKit",))
+    enroll = _dylib(root, "bkenrollfix.m", DYLIB_REL, "Foundation", "AppKit")
+    unlock = _dylib(root, "unlockfix.m", UNLOCKFIX_REL, "Foundation", "LocalAuthentication")
+    retry = _dylib(root, "retryfix.m", RETRYFIX_REL, "Foundation")
+    kbtoken = layer.compile(SRC_DIR / "kbtoken.c", root / KBTOKEN_REL, "-O1", frameworks=("IOKit", "CoreFoundation"))
+    return [ios_binary.sign(bktok, BKTOK_ENT, "com.refract.bktok"), ios_binary.sign(enroll, identifier="com.refract.bkenrollfix"),
+            ios_binary.sign(unlock, identifier="com.refract.unlockfix"), ios_binary.sign(retry, identifier="com.refract.retryfix"),
+            ios_binary.sign(kbtoken, KBTOKEN_ENT, "com.refract.kbtoken")]
 
 
 def kbtoken_policy(ctx):

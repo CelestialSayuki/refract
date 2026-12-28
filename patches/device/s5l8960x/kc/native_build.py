@@ -15,13 +15,14 @@ from patches.lib.epitaxy import show
 from patches.lib.epitaxy.classes import port
 
 VERSION = next((a for a in sys.argv[1:] if a in ("14", "15", "16", "17")), "14")
-port.use(f"patches.device.s5l8960x.kc.native{VERSION}")
+PORT = f"patches.device.s5l8960x.ios{VERSION}.kc."
+port.use(PORT + "native")
 
 from patches.device.s5l8960x.kc import wifi_stats                      # noqa: E402
 from patches.device.s5l8960x.kc.common import ROOT, USB, new              # noqa: E402
 from core.target import device                                   # noqa: E402
 from patches.device.s5l8960x.kc import wifi_abi                    # noqa: E402
-from patches.device.s5l8960x.kc.native13 import BOARD                   # noqa: E402
+from patches.device.s5l8960x.kc.native_source import BOARD              # noqa: E402
 from patches.lib.epitaxy import isa                                      # noqa: E402
 from patches.lib.kernel import kc_expand, strip                                 # noqa: E402
 from patches.lib.kernel.image import Kernel                                   # noqa: E402
@@ -205,14 +206,14 @@ def shared(kernel, output_dir):
     if int(VERSION) < 16:
         return kernel
     return show.run([sys.executable, "-m", "patches.lib.epitaxy.classes.carry_build", "--keep-going", str(kernel), str(output_dir / "shared")],
-                    cwd=ROOT, env={**os.environ, "REFRACT_PORT": f"patches.device.s5l8960x.kc.shared{VERSION}"})
+                    cwd=ROOT, env={**os.environ, "REFRACT_PORT": PORT + "shared"})
 
 
 def direct(prepare, output_dir):
     """从 12.5.8 直接搬（另一份移植配置，要另开进程）。触摸的参数也一起搬了。
     派生数据和布局计划只看原版内核，所以先开工；底座（prepare 做）和共用驱动好了，再把路径从标准输入递过去。"""
     command = [sys.executable, "-m", "patches.lib.epitaxy.classes.family_port", "--input", "-", "--out", str(output_dir / "native")]
-    with subprocess.Popen(command, cwd=ROOT, env={**os.environ, "REFRACT_PORT": f"patches.device.s5l8960x.kc.native{VERSION}"}, stdin=subprocess.PIPE, text=True) as process:
+    with subprocess.Popen(command, cwd=ROOT, env={**os.environ, "REFRACT_PORT": PORT + "native"}, stdin=subprocess.PIPE, text=True) as process:
         try:
             kernel = shared(prepare(), output_dir)
         except BaseException:

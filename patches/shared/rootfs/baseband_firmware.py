@@ -18,6 +18,7 @@ class BasebandFirmware(SourceOverlay):
     feature = "baseband"
     after = ("rootfs.finish",)
     note = "本机基带固件与票据"
+    preboot = True              # 13 只读系统卷上的，见 system/ios13
 
     def items_for(self, ctx):
         name = hw(ctx)["baseband"]
@@ -31,7 +32,7 @@ class BasebandFirmware(SourceOverlay):
         ssh.sh(f'test -s "{self.mount}/{firmware}/bbticket.der" && test -s "{self.mount}/{firmware}/sbl1.mbn"')
         for item in self.items_for(ctx):
             ssh.sh(f'/usr/sbin/chown -R 0:0 "{self.mount}/{item.dest}"')
-        if ctx.t["version"] != "ios13":
+        if self.preboot:
             preboot = f"{self.mount}/private/preboot/{hashlib.sha1(Path(ctx.im4m()).read_bytes()).hexdigest().upper()}"
             ssh.sh(f'rm -rf "{preboot}/usr/standalone/firmware/Baseband"')
             ssh.sh(f'mkdir -p "{preboot}/{firmware}" && cp -a "{self.mount}/{firmware}/." "{preboot}/{firmware}/" && '

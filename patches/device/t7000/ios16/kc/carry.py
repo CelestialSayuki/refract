@@ -6,8 +6,8 @@ import os
 
 from core import firmware
 from patches.device.t7000.kc import native_build
-from patches.shared.kc.carry import a8x_16 as air2
-from patches.shared.kc.carry.a8x_16 import *                      # noqa: F401,F403
+from patches.system.ios16.kc import carry_a8x as air2
+from patches.system.ios16.kc.carry_a8x import *                      # noqa: F401,F403
 from patches.lib.epitaxy.classes.port import rehome
 
 BOARD = os.environ.get("REFRACT_NATIVE", "n56").split("-")[0]

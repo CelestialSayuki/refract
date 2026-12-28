@@ -67,43 +67,6 @@ exec /binpack/usr/sbin/dropbear -F -E @SSH_FLAGS@-p 127.0.0.1:44 -S /binpack/bin
 """
 
 
-# 首次开机完成 Cydia 安装的命令
-CYDIA = {
-    "ios13": """\
-        export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
-        sleep 30
-        mount -uw /
-        # Data 是独立卷，包里 /private/var 的内容不会进来，补 dpkg/apt 要用的；Cydia 以 mobile 运行，得能读。
-        umask 022
-        mkdir -p /private/var/lib/apt/lists/partial /private/var/lib/apt/periodic /private/var/lib/cydia
-        mkdir -p /private/var/cache/apt/archives/partial /private/var/log/apt /private/var/log/dpkg /private/var/backups
-        mkdir -p /private/var/mobile/Library/Caches/com.saurik.Cydia/lists
-        chown -R mobile:mobile /private/var/mobile/Library/Caches/com.saurik.Cydia
-        [ -e /private/var/lib/dpkg ] || ln -s /Library/dpkg /private/var/lib/dpkg
-        # 先登记虚拟包 firmware，多数包依赖它
-        /usr/libexec/firmware.sh > /var/log/refract-cydia.log 2>&1 &&
-            /usr/bin/dpkg --configure -a >> /var/log/refract-cydia.log 2>&1 &&
-""",
-    "ios14": """\
-        export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
-        sleep 30
-        mount -uw /
-        /usr/libexec/firmware.sh > /var/log/refract-cydia.log 2>&1 &&
-            /usr/bin/dpkg --configure -a >> /var/log/refract-cydia.log 2>&1 &&
-""",
-}
-# 14 的 Loader 图标要在首次开机时登记
-LOADER_ICON = {"ios14": """\
-if [ -d /Applications/loader.app ] && [ ! -e /private/var/.refract-loader-registered ]; then
-    (
-        sleep 30
-        /binpack/usr/bin/uicache -p /Applications/loader.app >> /var/log/refract-checkra1n.log 2>&1 &&
-            touch /private/var/.refract-loader-registered
-    ) &
-fi
-"""}
-
-
 def build_helper(source, helper, min_version, entitlements=None):
     """编译 source（相对仓库，写全路径才会算进补丁指纹）并 ad-hoc 签名。"""
     build_macho(Path(REPO) / source, helper, min_version=min_version, optimize="-Os")
@@ -129,8 +92,8 @@ def install_ssh_key(root, assets):
     dest.chmod(0o644)
 
 
-def prepare(ctx):
-    """准备要写进系统卷的目录树，返回 {"root": str, "machos": [str], "daemons": {str: dict}}。"""
+def prepare(ctx, cydia_script, loader_script):
+    """准备要写进系统卷的目录树（两段脚本见 Checkra1nBootstrap），返回 {"root": str, "machos": [str], "daemons": {str: dict}}。"""
     if hasattr(ctx, "_checkra1n_overlay"):
         return ctx._checkra1n_overlay
     version = ctx.t["version"]
@@ -145,7 +108,7 @@ def prepare(ctx):
     if (assets / "loader.app").is_dir():
         shutil.copytree(assets / "loader.app", root / "Applications/loader.app", symlinks=True)
     script = root / "binpack/refract-init.sh"
-    script.write_text(INIT.replace("@CYDIA@", CYDIA[version]).replace("@LOADER@", LOADER_ICON.get(version, ""))
+    script.write_text(INIT.replace("@CYDIA@", cydia_script).replace("@LOADER@", loader_script)
                       .replace("@SSH_FLAGS@", "-s " if ssh_access.usb_only(ctx) else ""))
     script.chmod(0o755)
     install_ssh_key(root, assets)
@@ -185,26 +148,30 @@ def prepare(ctx):
 
 
 class Checkra1nBootstrap(Patch):
-    id = "rootfs.checkra1n_bootstrap"
     layer = "rootfs"
     role = "overlay"
-    versions = ("ios13", "ios14")
     feature = "checkra1n"
     requires = ("rootfs.base_stream", "rootfs.launchd_cache")
     settings = ssh_access.SETTINGS
     note = "checkra1n Loader、binpack 工具、USB SSH（端口 44）与 Cydia"
+    # 各系统填
+    cydia_script = ""           # 首次开机完成 Cydia 安装的命令
+    loader_script = ""          # 首次开机登记 Loader 图标的命令
+
+    def files(self, ctx):
+        return prepare(ctx, self.cydia_script, self.loader_script)
 
     def fetch(self, ctx):
         cydia.download()
 
     def signing_inputs(self, ctx):
-        return {"paths": [*prepare(ctx)["machos"], *cydia.machos(ctx)]}
+        return {"paths": [*self.files(ctx)["machos"], *cydia.machos(ctx)]}
 
     def launchd_edit(self, ctx, cache):
-        cache["LaunchDaemons"].update(prepare(ctx)["daemons"])
+        cache["LaunchDaemons"].update(self.files(ctx)["daemons"])
 
     def apply(self, ctx, art=None):
         ctx.ssh.mount(ctx.t["mounts"]["system_b"], "/mnt6")
-        ctx.ssh.deploy_path(prepare(ctx)["root"], "/mnt6", uid=0, gid=0)
+        ctx.ssh.deploy_path(self.files(ctx)["root"], "/mnt6", uid=0, gid=0)
         cydia.install(ctx)
         ctx.ssh.sync()

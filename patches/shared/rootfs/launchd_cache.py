@@ -7,8 +7,8 @@ from patches.lib.userland import macho_patch
 
 
 def path(ctx):
-    return ("System/Library/Caches/com.apple.xpc.launchd/mrm.plist" if ctx.t["version"] == "ios13"
-            else "System/Library/xpc/launchd.plist")
+    """本系统的任务缓存在系统卷上的位置。"""
+    return next(step for step in select(ctx.t)["rootfs"] if step.id == LaunchdCache.id).file
 
 
 def build(ctx):
@@ -32,15 +32,15 @@ class LaunchdCache(Patch):
     requires = ("rootfs.base_stream",)
     resumable = False            # 别的步骤改了内容也要重写
     note = "launchd 任务缓存：写入各步骤增删的任务"
+    file, owner = "System/Library/xpc/launchd.plist", "0:0"         # 13 的位置和属主不同，见 system/ios13
 
     def signing_inputs(self, ctx):
         return {"detached": [build(ctx)]}
 
     def apply(self, ctx, art=None):
-        ssh, target = ctx.ssh, "/mnt6/" + path(ctx)
+        ssh, target = ctx.ssh, "/mnt6/" + self.file
         ssh.mount(ctx.t["mounts"]["system_b"], "/mnt6")
         for source, dest in zip(build(ctx), (target, target + ".sig")):
             ssh.deploy_path(source, dest)
-            # 属主照原来那份：13 是 0:80，之后是 0:0
-            ssh.sh(f'chmod 644 "{dest}" && /usr/sbin/chown {"0:80" if ctx.t["version"] == "ios13" else "0:0"} "{dest}"')
+            ssh.sh(f'chmod 644 "{dest}" && /usr/sbin/chown {self.owner} "{dest}"')
         ssh.sync()

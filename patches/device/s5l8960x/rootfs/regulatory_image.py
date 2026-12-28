@@ -9,7 +9,6 @@ from pathlib import Path
 import struct
 
 MARGIN, TOP = 300, 32                                           # 点；上下边距原来是默认的 16
-WIDTHS = {13: 590, 14: 2016, 15: 2016}                          # 像素；其余 895
 COLORS = ((0, 102, 179), (236, 28, 35), (245, 34, 52))         # 图里用到的纯色
 
 
@@ -35,12 +34,12 @@ def _dark(image):
     return Image.fromarray(np.dstack([out, pixels[..., 3]]).round().clip(0, 255).astype("uint8"), "RGBA")
 
 
-def build(source, directory, version, model):
-    """source = 12.5.8 的 RegulatoryImages 目录；把两张图写进 directory，返回路径。"""
+def build(source, directory, width, model):
+    """source = 12.5.8 的 RegulatoryImages 目录，width = 图连透明边的宽度（像素）；把两张图写进 directory，返回路径。"""
     from PIL import Image
     name, dark = names(model)
     image = Image.open(Path(source) / name).convert("RGBA")
-    canvas = Image.new("RGBA", (WIDTHS.get(version, 895), image.height), (0, 0, 0, 0))
+    canvas = Image.new("RGBA", (width, image.height), (0, 0, 0, 0))
     canvas.paste(image, ((canvas.width - image.width) // 2, 0))
     image = canvas
     directory = Path(directory)
@@ -50,16 +49,10 @@ def build(source, directory, version, model):
     return [directory / name, directory / dark]
 
 
-# LegalAndRegulatorySettingsPrivate 里 padding(.vertical)：(bl Edge.Set.vertical.getter, 它的目标, movi v0, 0, 写“没给边距”标志的 sturb 和它的寄存器, 头部空位)
-PAGES = {14: (0x1a2867c04, 0x1a286c5a4, 0x1a2867c34, 0x1a2867c40, 22, 0x1a2861740),
-         15: (0x1af2be758, 0x1af2c3480, 0x1af2be778, 0x1af2be788, 8, 0x1af2b7740)}
-
-
-def cache_edits(version):
-    """padding(.vertical) → padding(EdgeInsets(top: TOP, leading: -MARGIN, bottom: TOP, trailing: -MARGIN))。"""
-    if version not in PAGES:
-        return ()
-    call, target, zero, flag, register, spare = PAGES[version]
+def cache_edits(page):
+    """padding(.vertical) → padding(EdgeInsets(top: TOP, leading: -MARGIN, bottom: TOP, trailing: -MARGIN))。page 是 LegalAndRegulatorySettingsPrivate 里
+    padding(.vertical) 的 (bl Edge.Set.vertical.getter, 它的目标, movi v0, 0, 写“没给边距”标志的 sturb 和它的寄存器, 头部空位)。"""
+    call, target, zero, flag, register, spare = page
     word = lambda value: struct.pack("<I", value)
     return [(call, word(0x94000000 | (target - call >> 2 & 0x3ffffff)), word(0x528001e0)),          # mov w0, #0xf（四边）
             (zero, word(0x4f00e400), word(0x9c000000 | (spare - zero >> 2 & 0x7ffff) << 5)),        # ldr q0, spare

@@ -11,14 +11,10 @@ AuthKit 构造设备串（X-MMe-Client-Info）用 +[AKDevice _hardwareModel] 等
   3. dylib 并入 TrustCache、随收尾装到系统卷 /usr/libexec；配置文件写系统卷 /private/var/db（随 firmlink 搬进 Data）。
 纯 arm64 的 dylib（akd 经 as_arm64_process 按 arm64 进程跑）。相关：[[macos12-appleid-baa-mobileactivationd]]。
 """
-import hashlib
-import json
 import plistlib
-import shutil
-import subprocess
 from pathlib import Path
 
-from patches.system.macos12.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary, layer
 
 SRC = Path(__file__).with_name("akid.m")
 DYLIB_PATH = "/usr/libexec/refract-akid.dylib"
@@ -35,41 +31,13 @@ def akd(data):
 FIXUPS = {AKD_REL: akd}
 
 
-def build(ctx):
-    """返回 (覆盖系统卷的目录, [cdhash])；按源码和本文件的哈希缓存。"""
-    from core import log
-    root = Path(ctx.wk("macos-akd/layer"))
-    report = root.parent / "layer.json"
-    digest = hashlib.sha256(SRC.read_bytes() + Path(__file__).read_bytes()).hexdigest()
-    if root.exists() and report.exists() and json.loads(report.read_text())["src"] == digest:
-        return root, json.loads(report.read_text())["cdhashes"]
-    if root.exists():
-        shutil.rmtree(root)
-    dylib = root / DYLIB_REL
-    dylib.parent.mkdir(parents=True)
-    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], check=True, capture_output=True,
-                         text=True).stdout.strip()
-    # A8X 没有 LSE、PAC、fp16 运算：按 A8 生成代码（同 t7001 ipados.CLANG_A8；系统层不反向 import 机型层）
-    subprocess.run(["clang", "-isysroot", sdk, "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0",
-                    "-O1", "-fobjc-arc",
-                    "-dynamiclib", "-install_name", DYLIB_PATH, str(SRC), "-framework", "Foundation",
-                    "-o", str(dylib)], check=True)
-    dylib.chmod(0o755)
-    cdhashes = [ios_binary.sign(dylib, identifier="com.refract.akid")]
-    for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
-        d.chmod(0o755)
-    report.write_text(json.dumps({"src": digest, "cdhashes": cdhashes}) + "\n")
-    log.log(f"akd 身份层：refract-akid.dylib {cdhashes[0]}")
-    return root, cdhashes
-
-
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
+@layer.overlay("macos-akd", SRC)
+def build(ctx, root):
+    dylib = layer.compile(SRC, root / DYLIB_REL, "-O1", "-fobjc-arc", "-dynamiclib", "-install_name", DYLIB_PATH, frameworks=("Foundation",))
+    return [ios_binary.sign(dylib, identifier="com.refract.akid")]
 
 
 def install(ctx):
-    layer, _ = build(ctx)
-    ctx.ssh.deploy_path(str(layer), "/mnt6", uid=0, gid=0)
+    ctx.ssh.deploy_path(str(build(ctx)[0]), "/mnt6", uid=0, gid=0)
     ctx.ssh.sh(f"mkdir -p /mnt6/private/var/db && cat > {CONFIG} && /usr/sbin/chown 0:0 {CONFIG} && chmod 644 {CONFIG}",
                data=plistlib.dumps(IDENTITY))

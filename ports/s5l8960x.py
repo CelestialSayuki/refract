@@ -15,7 +15,6 @@ def ports(baseband, tested):
     for system, build in BUILDS.items():
         port = table[system] = {
             "default_placement": "new",
-            "patch_groups": ["shared", "jailbreak/checkra1n", "jailbreak/palera1n", f"system/{system}", "device/s5l8960x", f"device/s5l8960x/{system}"],
             "userland": "j96",
             "jetsam_base": "J81",                       # 同为 2048x1536 的 iPad
             "source_profiles": {"j96": donor("j96", build), "j97": donor("j97", build)},

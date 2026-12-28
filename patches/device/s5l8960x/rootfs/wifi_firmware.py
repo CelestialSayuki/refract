@@ -21,6 +21,9 @@ class WifiFirmware(SourceOverlay):
     versions = ("ios13", "ios14", "ios15")
     feature = "wifi"
     note = "本机 4324b5 Wi-Fi 固件目录与 12.5.8 的 wifiFirmwareLoaderLegacy"
+    # 12.5.8 的签名只有 XML entitlements、没有 DER，15 起的 AMFI 拒绝执行（崩溃报告写的是 EXEC、Bad Mach-O，每 10 秒一次；
+    # 蓝牙也在等 Wi-Fi 节点，跟着不可用）；重签会补出 DER
+    resign = True
     items = (
         SourceItem(source="device_s1:" + DIRECTORY, dest=DIRECTORY, op="copy", depends_on_signing=False),
         SourceItem(source="patch:loader", dest=LOADER, op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),
@@ -31,9 +34,7 @@ class WifiFirmware(SourceOverlay):
         output = Path(ctx.wk("wifi")) / Path(LOADER).name
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(ctx.mount_rootfs(ctx.native)) / LOADER, output)
-        if ctx.t["version"] not in ("ios13", "ios14"):
-            # 12.5.8 的签名只有 XML entitlements、没有 DER，15 的 AMFI 拒绝执行（崩溃报告写的是 EXEC、Bad Mach-O，
-            # 每 10 秒一次；蓝牙也在等 Wi-Fi 节点，跟着不可用）；重签会补出 DER
+        if self.resign:
             macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
         return str(output)
 

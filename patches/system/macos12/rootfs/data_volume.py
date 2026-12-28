@@ -17,7 +17,6 @@ systembag 放在 Data 卷根下的 keybags/（iOS 的位置）。macOS 的 keyba
 keybags/systembag.kb 时，再用 create_systembag 的 macOS 版（macos12-21G115，按 macOS DSC 的 MobileKeyBag 偏移）
 --load 加载。加载器在系统卷 /usr/libexec，不在 firmlink 目录里，并入 TrustCache。
 """
-import json
 import os
 import shutil
 import stat
@@ -27,7 +26,7 @@ from pathlib import Path
 from core import log
 from core.context import REPO
 from core.patch import Patch
-from patches.system.macos12.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary, layer
 
 BOOT_UTIL = "System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_boot_util"
 BOOT_UTIL_ORIG = BOOT_UTIL + ".refract-orig"
@@ -36,6 +35,7 @@ LOADER = "usr/libexec/refract-systembag"
 LOG = "/dev/console"
 FIRMLINKS = "/mnt6/usr/share/firmlinks"
 TOOL = "/mnt6/.refract-firmlinks"
+KEYS = Path(REPO) / "patches/lib/keys"
 FIRMLINKS_SRC = Path(__file__).with_name("refract-firmlinks.c")
 
 WRAPPER = f"""#!/bin/sh
@@ -63,41 +63,18 @@ def build_firmlinks(ctx):
     return output
 
 
-def build(ctx):
-    """返回 (覆盖到系统卷的目录, [cdhash])；加载器 4K 页重签。TrustCache 和安装各调一次，结果复用。"""
+@layer.overlay("macos-data/system", *KEYS.glob("create_systembag.*"), KEYS / "systembag.py")
+def build(ctx, root):
+    """加载器 4K 页重签；apfs_boot_util 的包装是脚本。"""
     from patches.lib.keys.systembag import build_helper
-    import hashlib
-    root = Path(ctx.wk("macos-data/layer"))
-    report = root.parent / "layer.json"
-    # 加载器源码 / 权限 / 构建参数变了要重编（之前只看 layer.json 在不在，改了 create_systembag.c 也沿用旧二进制）
-    sources = [Path(REPO) / "patches/lib/keys/create_systembag.c",
-               Path(REPO) / "patches/lib/keys/create_systembag.entitlements",
-               Path(REPO) / "patches/lib/keys/systembag.py", Path(__file__)]
-    digest = hashlib.sha256(b"".join(p.read_bytes() for p in sources)).hexdigest()
-    cached = json.loads(report.read_text()) if report.exists() else {}
-    if root.exists() and cached.get("src") == digest:
-        cdhashes = cached["cdhashes"]
-    else:
-        if root.exists():
-            shutil.rmtree(root)
-        loader = root / LOADER
-        loader.parent.mkdir(parents=True)
-        shutil.copyfile(build_helper(ctx, "macos12-21G115"), loader)
-        loader.chmod(0o755)
-        entitlements = (Path(REPO) / "patches/lib/keys/create_systembag.entitlements").read_bytes()
-        cdhashes = [ios_binary.sign(loader, entitlements, identifier="com.refract.systembag")]
-        loader.with_name(loader.name + ".entitlements").unlink()
-        report.write_text(json.dumps({"src": digest, "cdhashes": cdhashes}) + "\n")
-    wrapper = root / BOOT_UTIL                    # 脚本不进 TrustCache，每次按当前内容重写
-    wrapper.parent.mkdir(parents=True, exist_ok=True)
+    loader, wrapper = root / LOADER, root / BOOT_UTIL
+    loader.parent.mkdir(parents=True)
+    shutil.copyfile(build_helper(ctx, "macos12-21G115"), loader)
+    wrapper.parent.mkdir(parents=True)
     wrapper.write_text(WRAPPER)
-    wrapper.chmod(0o755)
-    return root, cdhashes
-
-
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
+    for path in (loader, wrapper):
+        path.chmod(0o755)
+    return [ios_binary.sign(loader, (KEYS / "create_systembag.entitlements").read_bytes(), "com.refract.systembag")]
 
 
 class DataVolume(Patch):

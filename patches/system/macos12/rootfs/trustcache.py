@@ -51,7 +51,7 @@ def build(ctx):
                    "patches.system.macos12.rootfs.hwvol",
                    *ctx.t.get("macos_extras", ())):
         # 系统层另加的 systembag 加载器、设置助理屏幕键盘、Touch ID 录入工具；设备层另加的文件（如显卡用户态）
-        rows += importlib.import_module(module).cdhashes(ctx)
+        rows += [(cdhash, 2) for cdhash in importlib.import_module(module).build(ctx)[1]]
     for cdhash, kind in rows:
         entries[bytes.fromhex(cdhash)] = bytes([int(kind), 0])
     keys = sorted(entries)

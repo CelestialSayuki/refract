@@ -15,5 +15,5 @@ class NativeDrivers(KernelStep):
 
     def build(self, ctx, source, work):
         subprocess.run([sys.executable, "-m", "patches.lib.epitaxy.classes.family_port", "--input", str(wifi_stats.install(source, 13, work)), "--out", work], cwd=REPO, check=True,
-                       env={**os.environ, "REFRACT_PORT": "patches.device.s5l8960x.kc.native13", "REFRACT_BOARD": ctx.t["device"]["id"]})
+                       env={**os.environ, "REFRACT_PORT": "patches.device.s5l8960x.ios13.kc.native", "REFRACT_BOARD": ctx.t["device"]["id"]})
         return dict(output_kernel=os.path.join(work, "kernelcache.ported.raw"))

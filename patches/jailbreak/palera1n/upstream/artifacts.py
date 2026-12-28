@@ -107,6 +107,12 @@ def fetch(sources=PROFILE):
     return records
 
 
+def fetch_rootful():
+    """rootful 要两份：binpack（工具、tweak 注入）在 rootless 那份清单里。"""
+    fetch()
+    fetch(ROOTFUL_PROFILE)
+
+
 def _fetched(record, temp):
     try:
         _download(record['url'], temp)

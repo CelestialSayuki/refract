@@ -10,8 +10,9 @@ DAL 插件（camera_plugin.c；capture_controls.c 让 QuickTime 录像窗口的�
 """
 import plistlib
 import shutil
-import subprocess
 from pathlib import Path
+
+from patches.system.macos12.rootfs import layer
 
 H6ISP = "/System/Library/MediaCapture/H6ISP.mediacapture"
 H6ISP_SKIP = {("__DATA", "__data")}           # ISP 固件编在 __data 里，不当指针扫
@@ -38,8 +39,6 @@ PLUGIN_INFO = dict(
     CMIOHardwarePlugInLazyLoadingInfo=[dict(IONameMatch="isp,s5l8960x", IOProviderClass="AppleARMIODevice")],
 )
 SOURCES = ("h6camera/appleh6camerad.m", "h6camera/camera_plugin.c", "h6camera/capture_controls.c", "h6camera/movie_order.c")
-# 与 ipados.CLANG_A8 相同（不能 import：ipados 顶层就 import 本模块，循环导入）。A8X 没有 LSE 等 v8.1+ 指令，按 A8 生成代码
-CLANG = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2"]
 
 
 def build(ipad, mac, root, sign, entitlements):
@@ -52,11 +51,9 @@ def build(ipad, mac, root, sign, entitlements):
     daemon = root / DAEMON
     daemon.parent.mkdir(parents=True, exist_ok=True)
     daemon.unlink(missing_ok=True)
-    # IOKit：界面角度在 refract-rotate 发布之前取 DT /chosen display-rotation
-    subprocess.run([*CLANG, "-fobjc-arc", *(f for n in ("Foundation", "CoreMedia", "CoreVideo", "IOSurface", "Accelerate",
-                                                      "Security", "IOKit")
-                                            for f in ("-framework", n)), "-lbsm",   # 来访者校验：SecTask、audit_token_to_*
-                    str(here / "h6camera/appleh6camerad.m"), "-o", str(daemon)], check=True)
+    # IOKit：界面角度在 refract-rotate 发布之前取 DT /chosen display-rotation；-lbsm：来访者校验（SecTask、audit_token_to_*）
+    layer.compile(here / "h6camera/appleh6camerad.m", daemon, "-fobjc-arc", "-lbsm",
+                  frameworks=("Foundation", "CoreMedia", "CoreVideo", "IOSurface", "Accelerate", "Security", "IOKit"))
     rights = plistlib.loads(entitlements(mac / H13_DAEMON))
     rights["com.apple.security.iokit-user-client-class"].append(H6_USER_CLIENT)
     hashes = [sign(daemon, plistlib.dumps(rights), DAEMON_ID)]
@@ -68,10 +65,8 @@ def build(ipad, mac, root, sign, entitlements):
     contents = root / PLUGIN / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Info.plist").write_bytes(plistlib.dumps(PLUGIN_INFO))
-    subprocess.run([*CLANG, "-bundle", "-Wno-deprecated-declarations",
-                    *(f for n in ("CoreFoundation", "CoreMediaIO", "CoreMedia", "CoreVideo", "IOSurface")
-                      for f in ("-framework", n)),
-                    "-lobjc", str(here / "h6camera/camera_plugin.c"), str(here / "h6camera/capture_controls.c"), str(here / "h6camera/movie_order.c"),
-                    "-o", str(contents / "MacOS/AppleH6CameraInterface")], check=True)
+    layer.compile([here / "h6camera" / name for name in ("camera_plugin.c", "capture_controls.c", "movie_order.c")],
+                  contents / "MacOS/AppleH6CameraInterface", "-bundle", "-Wno-deprecated-declarations", "-lobjc",
+                  frameworks=("CoreFoundation", "CoreMediaIO", "CoreMedia", "CoreVideo", "IOSurface"))
     hashes.append(sign(root / PLUGIN))
     return hashes

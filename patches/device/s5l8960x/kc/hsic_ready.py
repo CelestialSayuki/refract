@@ -13,29 +13,28 @@ import struct
 from core.patch import Patch
 from patches.lib.epitaxy import isa
 
-# 版本: (setProperties 调用的虚表槽, DEVICE_READY 的当前值，中断处理时更新)
-FIELDS = {"ios13": (0x788, 0x428), "ios14": (0x790, 0x418), "ios15": (0x788, 0x420)}
+
 READ_LINE = (0xB85CC3A8, 0x7100011F, 0x1A9F07E8)          # deviceReadyInterrupt：ldur w8,[x29,#-0x34]; cmp w8,#0; cset w8,ne
 MOV0, MOV1, RET0 = 0x52800001, 0x52800021, 0x52800014      # mov w1,#0; mov w1,#1; mov w20,#0
 START, DONE = 0x30, 0x220       # 相对 StopDevice 分支：StartDevice 分支、"返回成功"
 
 
 class KcHsicReady(Patch):
-    id = "kc.hsic_ready"
     layer = "kc"
     feature = "baseband"
-    versions = tuple(FIELDS)
     after = ("kc.native_drivers",)
     note = "DEVICE_READY 之前不拉高 HOST_READY（Mav7 HSIC）"
+    fields = None               # 各系统填：(setProperties 调用的虚表槽, DEVICE_READY 的当前值（中断处理时更新）)
+    own_port = False            # 端口驱动是 12.5.8 搬来的，中断处理函数的写法不同，不核对
 
     def apply(self, ctx, art):
-        data, version = bytearray(open(art, "rb").read()), ctx.t["version"]
-        slot, device_ready = FIELDS[version]
+        data = bytearray(open(art, "rb").read())
+        slot, device_ready = self.fields
         load = (0xF9400268, 0xF9400103 | slot >> 3 << 10, 0xAA1303E0)      # ldr x8,[x19]; ldr x3,[x8,#slot]; mov x0,x19
         stop = struct.pack("<5I", *load, MOV0, isa.b(0x10, 0x40))          # 末条跳到两个分支共用的尾部
         ready = struct.pack("<4I", *READ_LINE, 0x39000268 | device_ready << 10)       # strb w8,[x19,#device_ready]
         at = data.find(stop)
-        if (data.count(stop) != 1 or version != "ios13" and data.count(ready) != 1
+        if (data.count(stop) != 1 or not self.own_port and data.count(ready) != 1
                 or data[at + START:at + START + 16] != struct.pack("<4I", *load, MOV1)
                 or struct.unpack_from("<I", data, at + DONE)[0] != RET0):
             raise ValueError("AppleUSBHSICPort 与预期不符")
