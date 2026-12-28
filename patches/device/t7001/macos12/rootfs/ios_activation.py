@@ -4,7 +4,7 @@
 mobileactivationd 才是这块硬件的原生激活栈（内置 FairPlay 签名，SEP 的 UCRT/BAA，设备身份密钥）。
 做法（改动可控）：
   - 二进制 refract-ios-mad / refract-ios-fairplayd：iPadOS 15.8.8 的原件，依赖改成 macOS 的路径，缺的 liblockdown、
-    libReverseProxyDevice、ManagedConfiguration、FindMyDevice 等用桩 dylib（tools/ios_activation/stubs.m）顶；
+    libReverseProxyDevice、ManagedConfiguration、FindMyDevice 等用桩 dylib（ios_stubs.m）顶；
     独立出现的 Mach 服务名（com.apple.mobileactivationd、com.apple.fairplayd*）换成同长度的 com.refract.* 私有名；
   - LaunchAgent（gui/501，只在有客户端连时拉起）：SEP 引用密钥（SecKeyCreateRandomKey + AppleKeyStore）只在用户会话域里能建，
     系统域会 -26276，所以以登录用户身份运行，状态目录归 501，需要有人登录；
@@ -26,9 +26,9 @@ from core.patch import Patch
 from patches.device.t7001.macos12.rootfs.ipados import MAC_CACHE
 from patches.system.macos12.impl.rootfs import ios_binary
 
-SRC = Path(REPO) / "tools/ios_activation/stubs.m"
-ACTIVATE_SRC = Path(REPO) / "tools/ios_activation/activate.m"
-APSID_SRC = Path(REPO) / "tools/apsd_identity/apsid.m"
+SRC = Path(__file__).with_name("ios_stubs.m")
+ACTIVATE_SRC = Path(__file__).with_name("ios_activate.m")
+APSID_SRC = Path(REPO) / "patches/system/macos12/impl/rootfs/apsid.m"
 ACTIVATE = "usr/libexec/refract-ios-activate"
 APSID = "usr/libexec/refract-apsid.dylib"
 ACTIVATE_PLIST = "System/Library/LaunchAgents/com.refract.ios.activate.plist"

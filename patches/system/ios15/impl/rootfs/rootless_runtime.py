@@ -13,7 +13,8 @@ import subprocess
 from core.trustcache import TrustCache
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())
-TOOLS = ROOT / 'tools/rootless-runtime'
+SRC = ROOT / 'patches/system/ios15/impl/rootfs/rootless-runtime'
+ENTITLEMENTS = ROOT / 'patches/shared/impl/rootfs/paleinfo/runtime.entitlements'
 DEVICE_PATH = '/var/jb/usr/libexec/refract-rootless-runtime'
 
 
@@ -67,10 +68,10 @@ def _inspect(path):
 
 def prepare(ctx):
     manifest_sources = {str(p.relative_to(ROOT)): _sha(p) for p in [Path(__file__),
-        TOOLS / 'runtime.c', TOOLS / 'jsmn.h', TOOLS / 'UPSTREAM.json',
-        TOOLS / 'libSystem-ios12.tbd', TOOLS / 'runtime.entitlements']}
-    upstream = json.loads((TOOLS / 'UPSTREAM.json').read_text())
-    if upstream['sha256'] != _sha(TOOLS / 'jsmn.h'):
+        SRC / 'runtime.c', SRC / 'jsmn.h', SRC / 'UPSTREAM.json',
+        SRC / 'libSystem-ios12.tbd', ENTITLEMENTS]}
+    upstream = json.loads((SRC / 'UPSTREAM.json').read_text())
+    if upstream['sha256'] != _sha(SRC / 'jsmn.h'):
         raise ValueError('pinned JSON parser changed')
     root = Path(ctx.wk('rootless-runtime'))
     root.mkdir(parents=True, exist_ok=True)
@@ -84,14 +85,14 @@ def prepare(ctx):
     obj = root / 'runtime.arm64.o'
     subprocess.run(['xcrun', '--sdk', 'macosx', 'clang', '-target', 'arm64-apple-ios12.0',
         '-isysroot', sdk, '-Wno-incompatible-sysroot', '-march=armv8-a', '-mno-outline-atomics',
-        '-O2', '-Wall', '-Wextra', '-Werror', '-c', str(TOOLS / 'runtime.c'), '-o', str(obj)], check=True)
+        '-O2', '-Wall', '-Wextra', '-Werror', '-c', str(SRC / 'runtime.c'), '-o', str(obj)], check=True)
     subprocess.run(['xcrun', '--sdk', 'macosx', 'clang', '-target', 'arm64-apple-ios12.0',
-        '-nostdlib', '-Wno-incompatible-sysroot', str(obj), str(TOOLS / 'libSystem-ios12.tbd'),
+        '-nostdlib', '-Wno-incompatible-sysroot', str(obj), str(SRC / 'libSystem-ios12.tbd'),
         '-Wl,-e,_main', '-Wl,-platform_version,ios,12.0,12.0', '-o', str(output)], check=True)
     report = _inspect(output)
     subprocess.run(['codesign', '-s', '-', '-f', '--timestamp=none',
                     '--identifier', 'com.refract.ios15.rootless-runtime', '--entitlements',
-                    str(TOOLS / 'runtime.entitlements'), str(output)], check=True, capture_output=True)
+                    str(ENTITLEMENTS), str(output)], check=True, capture_output=True)
     subprocess.run(['codesign', '--verify', '--strict', str(output)], check=True, capture_output=True)
     output.chmod(0o755)
     cdhash, hash_type = TrustCache._cdhash_any(str(output))

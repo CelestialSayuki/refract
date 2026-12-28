@@ -1,7 +1,7 @@
 """macOS 加密 Data 用到的两件东西：ramdisk 上设 firmlink 的工具，开机挂上 Data 后加载 systembag 的包装。
 
 firmlink：ramdisk 的 GNU tar 不带扩展属性，IPSW 系统卷目录上的 com.apple.fs.firmlink 铺卷时丢了；
-APFS 不让 setxattr 直接写，tools/firmlinks 走 FSIOC_FIRMLINK_CTL（要求卷 role 已是 System）。
+APFS 不让 setxattr 直接写，refract-firmlinks.c 走 FSIOC_FIRMLINK_CTL（要求卷 role 已是 System）。
 
 systembag：macOS 的 keybagd --init 是空壳，Data 的类密钥只能照 iOS 的路子由 systembag 提供。
 launchd 的 mount-phase-2 调 `apfs_boot_util 2` 把 Data 挂到 /System/Volumes/Data；原程序改名，
@@ -23,7 +23,7 @@ BOOT_UTIL_ORIG = BOOT_UTIL + ".refract-orig"
 LOADER = "usr/libexec/refract-systembag"
 # 不能写 Data：加载前类密钥还没有，在 Data 上建文件 AKS new_key 失败（e00002e2），重定向失败 sh 就不执行加载器
 LOG = "/dev/console"
-FIRMLINKS_SRC = Path(REPO) / "tools/firmlinks/refract-firmlinks.c"
+FIRMLINKS_SRC = Path(__file__).with_name("refract-firmlinks.c")
 
 WRAPPER = f"""#!/bin/sh
 # Refract：Data 挂上后加载 systembag（patches/system/macos12/impl/rootfs/data_volume.py）
@@ -57,8 +57,8 @@ def build(ctx):
     root = Path(ctx.wk("macos-data/layer"))
     report = root.parent / "layer.json"
     # 加载器源码 / 权限 / 构建参数变了要重编（之前只看 layer.json 在不在，改了 create_systembag.c 也沿用旧二进制）
-    sources = [Path(REPO) / "tools/systembag/create_systembag.c",
-               Path(REPO) / "tools/systembag/create_systembag.entitlements",
+    sources = [Path(REPO) / "patches/lib/keys/create_systembag.c",
+               Path(REPO) / "patches/lib/keys/create_systembag.entitlements",
                Path(REPO) / "patches/lib/keys/systembag.py", Path(__file__)]
     digest = hashlib.sha256(b"".join(p.read_bytes() for p in sources)).hexdigest()
     cached = json.loads(report.read_text()) if report.exists() else {}
@@ -71,7 +71,7 @@ def build(ctx):
         loader.parent.mkdir(parents=True)
         shutil.copyfile(build_helper(ctx, "macos12-21G115"), loader)
         loader.chmod(0o755)
-        entitlements = (Path(REPO) / "tools/systembag/create_systembag.entitlements").read_bytes()
+        entitlements = (Path(REPO) / "patches/lib/keys/create_systembag.entitlements").read_bytes()
         cdhashes = [ios_binary.sign(loader, entitlements, identifier="com.refract.systembag")]
         loader.with_name(loader.name + ".entitlements").unlink()
         report.write_text(json.dumps({"src": digest, "cdhashes": cdhashes}) + "\n")

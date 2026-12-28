@@ -1,6 +1,6 @@
 """各版本共用的 tweak 注入底料（搬 palera1n systemhook 的核心逻辑）。
 
-- build_systemhook(work, jb_prefix, sign)：编译 tools/refract-systemhook（DYLD_INTERPOSE 钩
+- build_systemhook(work, jb_prefix, sign)：编译 systemhook.c（DYLD_INTERPOSE 钩
   posix_spawn 传播 DYLD_INSERT，按进程 Filter 懒加载 <jb_prefix>/usr/lib/TweakInject 下的
   tweak，refract_safe=1 时惰性），4K 签名。jb_prefix：rootless="/var/jb"，rootful=""。
 - stage_ellekit(work, jb_prefix, sign)：从已固定校验的 palera1n binpack 取 libellekit.dylib
@@ -17,8 +17,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-REPO = next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())
-SRC = REPO / "tools/refract-systemhook/systemhook.c"
+SRC = Path(__file__).with_name("systemhook.c")
 SYSTEMHOOK_SYS = "usr/lib/refract-systemhook.dylib"       # System 卷路径（= 注入路径）
 LC_LOAD_WEAK_DYLIB = 0x80000018
 

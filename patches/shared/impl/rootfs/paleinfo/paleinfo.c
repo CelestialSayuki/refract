@@ -13,7 +13,7 @@
 #include <sys/syscall.h>
 #include <sys/utsname.h>
 #include <unistd.h>
-#include "../palera1n-kpf/include/paleinfo-user.h"
+#include "paleinfo-user.h"
 
 #define REFRACT_PALEINFO_SELECTOR 0x1000
 #define REFRACT_PALEINFO_PATH "/private/var/run/refract-paleinfo"

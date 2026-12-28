@@ -121,7 +121,7 @@ def prepare(ctx, cydia, loader_icon="", min_version="14.0"):
                       .replace("@SSH_FLAGS@", "-s " if ssh_access.usb_only(ctx) else ""))
     script.chmod(0o755)
     install_ssh_key(root, assets)
-    for source in ("tools/refract-bootarg.c", "tools/refract-show-apps.c"):
+    for source in ("patches/shared/impl/rootfs/refract-bootarg.c", "patches/shared/impl/rootfs/refract-show-apps.c"):
         build_helper(source, root / "binpack/usr/bin" / Path(source).stem, min_version)
     daemon = {
         "Label": LABEL,

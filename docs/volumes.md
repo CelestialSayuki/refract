@@ -55,7 +55,7 @@ python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
 2. 重建 System，卷名和记录改成新系统，密钥标签照常迁移。
 3. 新系统的 `/private/var` 里 Data 上没有的才补进去。越狱环境按旧系统装的，会清掉重装，插件要重新装。
 
-有锁屏密码也不用先关：根目录、`mobile/Library` 等目录里新建的文件默认要首次解锁后才能写，补文件时把这些目录临时改成开机就能写（`tools/systembag/dprotect.c`），补完改回去，不用输密码。J72 的 14.8 上只试过写临时文件，带密码的完整升级还没上机。
+有锁屏密码也不用先关：根目录、`mobile/Library` 等目录里新建的文件默认要首次解锁后才能写，补文件时把这些目录临时改成开机就能写（`patches/lib/keys/dprotect.c`），补完改回去，不用输密码。J72 的 14.8 上只试过写临时文件，带密码的完整升级还没上机。
 
 **升级后走不走完整设置**，只看 Data 里 `com.apple.purplebuddy.plist` 的 `SetupDone`：有，最多问几个新选项；没有，就从头设置。苹果升级时既不写也不清它。所以升级前要在旧系统里走完设置、进到桌面，再正常关机。J72 上 13 → 14 走了完整设置：14 认出了是升级（`didUpgrade=1`），文件也读得出来，但里面没有 `SetupDone`、`SetupVersion`；13 上为什么没留下还没查清。
 

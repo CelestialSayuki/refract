@@ -5,7 +5,7 @@ AuthKit 构造设备串（X-MMe-Client-Info）用 +[AKDevice _hardwareModel] 等
 要 iPad 身份得用 iOS 平台重配 anisette，不做）。折中：akd 单独报 J81AP 才能登录；登录后别的守护进程
 （iCloud/accountsd 等）按 hw.model=iPad5,3 刷新账户里的设备记录，设备列表显示"此 iPad"。
 做法：
-  1. refract-akid.dylib（tools/akd_identity/akid.m）：只在 akd 进程里换 AKDevice 的四个类方法，值读
+  1. refract-akid.dylib（同目录的 akid.m）：只在 akd 进程里换 AKDevice 的四个类方法，值读
      /private/var/db/refract-akd-identity.plist，文件不存在就什么都不改；
   2. akd 的 arm64e 切片插一条弱依赖指向 /usr/libexec/refract-akid.dylib（FIXUP，dylib 缺失时 akd 照常起）；
   3. dylib 并入 TrustCache、随收尾装到系统卷 /usr/libexec；配置文件写系统卷 /private/var/db（随 firmlink 搬进 Data）。
@@ -18,10 +18,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from core.context import REPO
 from patches.system.macos12.impl.rootfs import ios_binary
 
-SRC = Path(REPO) / "tools/akd_identity/akid.m"
+SRC = Path(__file__).with_name("akid.m")
 DYLIB_PATH = "/usr/libexec/refract-akid.dylib"
 DYLIB_REL = "usr/libexec/refract-akid.dylib"
 AKD_REL = "System/Library/PrivateFrameworks/AuthKit.framework/Versions/A/Support/akd"

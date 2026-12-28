@@ -34,7 +34,7 @@ docs/<设备>/             设备文档（README.md）与各系统结论（<版�
 
 ## 补丁组
 
-补丁组目录按 `ibss/`、`ibec/`、`kc/`、`dt/`、`rootfs/` 分层，一个补丁一个文件：实现在前，`Patch` 子类在后，用到的 `.c`、`.S` 放在旁边。`impl/<层>/` 只放多处共用、自己不是补丁的代码。**`device/` 下的目录之间不能互相引用**：第二个芯片也要用的，挪到 `system/<系统>`（绑定系统版本）或 `shared`（不绑定），`lib/`、`shared/`、`system/` 也不能反过来引用 `device/`（`core/test_patch_layout.py` 会查）。只有部分芯片登记的补丁，实现放 `impl/`，在 `device/` 下写一行 `from … import X  # noqa: F401  登记`。目标只加载 `patch_groups` 列出的组，按 `shared` → `system/<系统>` → `device/<SoC>` → `device/<设备>` → `device/<SoC>/<系统>` 组合（没有的组不写），ID 相同的补丁以后面的组为准。补丁放在能放的最通用的一层：不依赖本机材料与 donor 的进 `shared` 或 `system`，只和机型有关的进 `device/<设备>`，两者都绑的才进组合层。补丁 ID 按功能命名（如 `kc.audio`），依赖与顺序由 `requires`、`after` 描述；共享组里的补丁只适用部分系统时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
+补丁组目录按 `ibss/`、`ibec/`、`kc/`、`dt/`、`rootfs/` 分层，一个补丁一个文件：实现在前，`Patch` 子类在后，用到的 `.c`、`.S` 放在旁边，编到设备上跑的程序也一样（文件多的单独一个子目录）；只有 `core/` 自己用的设备程序在 `core/device/`。`impl/<层>/` 只放多处共用、自己不是补丁的代码。**`device/` 下的目录之间不能互相引用**：第二个芯片也要用的，挪到 `system/<系统>`（绑定系统版本）或 `shared`（不绑定），`lib/`、`shared/`、`system/` 也不能反过来引用 `device/`（`core/test_patch_layout.py` 会查）。只有部分芯片登记的补丁，实现放 `impl/`，在 `device/` 下写一行 `from … import X  # noqa: F401  登记`。目标只加载 `patch_groups` 列出的组，按 `shared` → `system/<系统>` → `device/<SoC>` → `device/<设备>` → `device/<SoC>/<系统>` 组合（没有的组不写），ID 相同的补丁以后面的组为准。补丁放在能放的最通用的一层：不依赖本机材料与 donor 的进 `shared` 或 `system`，只和机型有关的进 `device/<设备>`，两者都绑的才进组合层。补丁 ID 按功能命名（如 `kc.audio`），依赖与顺序由 `requires`、`after` 描述；共享组里的补丁只适用部分系统时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
 
 每个 `Patch` 子类是一个步骤；`patches/groups.py` 按用途把步骤收成补丁（如 `kc.drivers`、`rootfs.system`），`list`、`--patches`、`--exclude` 认补丁名也认步骤名，同名时指步骤。执行、断点和启动包指纹仍按步骤，先后不变。加新步骤时记得写进这张表。
 

@@ -40,8 +40,8 @@ fi
 
 def helper(out,source,name):
     root=out/'legacy-helpers';root.mkdir(parents=True,exist_ok=True)
-    dest=root/name;stub=a.REPO/'tools/rootless-runtime/legacy-libSystem-ios12.tbd'
-    ent=a.REPO/'tools/rootless-runtime/runtime.entitlements'
+    dest=root/name;stub=a.REPO/'patches/system/ios15/impl/rootfs/rootless-runtime/legacy-libSystem-ios12.tbd'
+    ent=a.REPO/'patches/shared/impl/rootfs/paleinfo/runtime.entitlements'
     sdk=subprocess.check_output(['xcrun','--sdk','macosx','--show-sdk-path'],text=True).strip()
     obj=root/(name+'.o')
     subprocess.run(['xcrun','clang','-target','arm64-apple-ios12.0','-isysroot',sdk,
@@ -63,7 +63,7 @@ def material(out,public_key=None):
         if a.sha(source)!=expected:raise ValueError('iOS14 SSH source pin changed: '+rel)
         data,_=macho.device_slice(source.read_bytes())
         path=out/'legacy-ssh'/rel;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data);path.chmod(0o755)
-        ent=a.REPO/'tools/rootless-runtime/runtime.entitlements'
+        ent=a.REPO/'patches/shared/impl/rootfs/paleinfo/runtime.entitlements'
         # iOS14's packager likewise gives its shipped binpack a real ad-hoc seal.
         subprocess.run(['codesign','-s','-','-f','--timestamp=none','--digest-algorithm=sha256',
             '--identifier','com.refract.ios15.ssh.'+path.name,'--entitlements',str(ent),str(path)],check=True,capture_output=True)
@@ -87,7 +87,7 @@ def material(out,public_key=None):
     files.update({'private/var/root/.ssh/authorized_keys':((text+'\n').encode(),0o600),
                   BASE.lstrip('/')+'/setup-ssh.sh':(SETUP.encode(),0o755),
                   BASE.lstrip('/')+'/ssh.plist':(plistlib.dumps(daemon,fmt=plistlib.FMT_BINARY),0o644)})
-    random=helper(out,a.REPO/'tools/rootless-runtime/random-secret.c','refract-random-secret')
+    random=helper(out,a.REPO/'patches/system/ios15/impl/rootfs/rootless-runtime/random-secret.c','refract-random-secret')
     files['usr/libexec/refract-random-secret']=(random.read_bytes(),0o755)
     report=dict(baseline='ios14 dropbear loopback service',port=44,listen_address='127.0.0.1',
         authentication='publickey-only',public_key_sha256=a.sha(public_key),private_client_key=str(private) if private else None,

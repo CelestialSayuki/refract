@@ -11,7 +11,8 @@ from core.trustcache import TrustCache
 from patches.system.ios15.impl.rootfs.rootless_runtime import _inspect
 
 ROOT=Path(REPO)
-TOOLS=ROOT/'tools/rootless-runtime'
+SRC=ROOT/'patches/shared/impl/rootfs/paleinfo'
+HEADERS=ROOT/'tools/palera1n-kpf/include'
 DEVICE_PATH='/usr/libexec/refract-paleinfo'
 RUNTIME_SOURCE='AMFI-policy-call-0x1000'
 
@@ -32,8 +33,8 @@ def prepare(ctx):
         return package
     root=Path(ctx.wk('paleinfo-userland'));root.mkdir(parents=True,exist_ok=True)
     output=root/'refract-paleinfo';manifest=root/'package.json'
-    files=[Path(__file__),TOOLS/'paleinfo.c',TOOLS/'paleinfo-libSystem-ios12.tbd',
-           TOOLS/'runtime.entitlements',ROOT/'tools/palera1n-kpf/include/paleinfo-user.h',
+    files=[Path(__file__),SRC/'paleinfo.c',SRC/'paleinfo-libSystem-ios12.tbd',
+           SRC/'runtime.entitlements',HEADERS/'paleinfo-user.h',
            ROOT/'tools/palera1n-kpf/vendor/include/paleinfo.h']
     sources={str(path.relative_to(ROOT)):sha(path) for path in files}
     if output.is_file() and manifest.is_file():
@@ -46,13 +47,13 @@ def prepare(ctx):
     obj=root/'paleinfo.arm64.o'
     subprocess.run(['xcrun','--sdk','macosx','clang','-target','arm64-apple-ios12.0','-isysroot',sdk,
         '-Wno-incompatible-sysroot','-Wno-deprecated-declarations','-march=armv8-a','-mno-outline-atomics',
-        f'-DREFRACT_PALEINFO_FLAGS={flags}', '-O2','-Wall','-Wextra','-Werror','-c',str(TOOLS/'paleinfo.c'),'-o',str(obj)],check=True)
+        f'-DREFRACT_PALEINFO_FLAGS={flags}', '-O2','-Wall','-Wextra','-Werror','-c',f'-I{HEADERS}',str(SRC/'paleinfo.c'),'-o',str(obj)],check=True)
     subprocess.run(['xcrun','--sdk','macosx','clang','-target','arm64-apple-ios12.0','-nostdlib',
-        '-Wno-incompatible-sysroot',str(obj),str(TOOLS/'paleinfo-libSystem-ios12.tbd'),
+        '-Wno-incompatible-sysroot',str(obj),str(SRC/'paleinfo-libSystem-ios12.tbd'),
         '-Wl,-e,_main','-Wl,-platform_version,ios,12.0,12.0','-o',str(output)],check=True)
     helper=_inspect(output)
     subprocess.run(['codesign','-s','-','-f','--timestamp=none','--identifier','com.refract.ios15.paleinfo',
-        '--entitlements',str(TOOLS/'runtime.entitlements'),str(output)],check=True,capture_output=True)
+        '--entitlements',str(SRC/'runtime.entitlements'),str(output)],check=True,capture_output=True)
     subprocess.run(['codesign','--verify','--strict',str(output)],check=True,capture_output=True)
     output.chmod(0o755)
     cdhash,kind=TrustCache._cdhash_any(str(output))

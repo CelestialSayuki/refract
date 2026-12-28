@@ -17,7 +17,6 @@ import shlex
 import subprocess
 
 from core import log, rootread, slots
-from core.context import REPO
 from core.iosbuild import build_macho
 from core.slots_device import write_data_marker
 from patches.lib.keys import systembag
@@ -47,7 +46,7 @@ def writable(ssh):
 
 
 def _build_dprotect(ctx):
-    source, output = Path(REPO) / "tools/systembag/dprotect.c", Path(ctx.wk("systembag/dprotect"))
+    source, output = Path(__file__).with_name("dprotect.c"), Path(ctx.wk("systembag/dprotect"))
     output.parent.mkdir(parents=True, exist_ok=True)
     build_macho(source, output)
     subprocess.run(["codesign", "-s", "-", "-f", "--entitlements", str(source.with_name("create_systembag.entitlements")),

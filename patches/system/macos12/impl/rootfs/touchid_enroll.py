@@ -45,7 +45,7 @@ from pathlib import Path
 from core.context import REPO
 from patches.system.macos12.impl.rootfs import ios_binary, touchid_unlock
 
-SRC_DIR = Path(REPO) / "tools/touchid_enroll"
+SRC_DIR = Path(REPO) / "patches/system/macos12/impl/rootfs/touchid"
 DYLIB_PATH = "/usr/libexec/bkenrollfix.dylib"          # 面板弱依赖指向这里，dylib 的 install_name 也用它
 DYLIB_REL = "usr/libexec/bkenrollfix.dylib"
 UNLOCKFIX_REL = touchid_unlock.UNLOCKFIX_PATH[1:]      # loginwindow 弱依赖它（见 touchid_unlock.py）

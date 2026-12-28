@@ -1,4 +1,4 @@
-"""paleinfo 用户态助手（照 15 rootfs/paleinfo_runtime）：tools/rootless-runtime/paleinfo.c 编成
+"""paleinfo 用户态助手（照 15 rootfs/paleinfo_runtime）：patches/shared/impl/rootfs/paleinfo/paleinfo.c 编成
 /usr/libexec/refract-paleinfo 放 System16，cdhash 进 trust cache（rootfs/paleinfo.cdhashes）。
 
 --print / --export / --exec 与 15 相同，数据来自内核 kc.paleinfo_runtime 的 AMFI 私有调用 0x1000。
@@ -12,7 +12,8 @@ from core.jailbreak_mode import selected_mode
 from core.patch import Patch
 from patches.system.ios16.impl.rootfs.common import REPO, put, source, system
 
-TOOLS = REPO / "tools/rootless-runtime"
+SRC = REPO / "patches/shared/impl/rootfs/paleinfo"
+HEADERS = REPO / "tools/palera1n-kpf/include"
 DEVICE_PATH = "/usr/libexec/refract-paleinfo"
 
 
@@ -24,12 +25,12 @@ def build(flags, src, release="22."):
     subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-target", "arm64-apple-ios12.0", "-isysroot", sdk,
                     "-Wno-incompatible-sysroot", "-Wno-deprecated-declarations", "-march=armv8-a",
                     "-mno-outline-atomics", f"-DREFRACT_PALEINFO_FLAGS={flags}", f'-DREFRACT_DARWIN_RELEASE="{release}"',
-                    "-O2", "-Wall", "-Wextra", "-Werror", "-c", str(TOOLS / "paleinfo.c"), "-o", str(obj)], check=True)
+                    "-O2", "-Wall", "-Wextra", "-Werror", "-c", f"-I{HEADERS}", str(SRC / "paleinfo.c"), "-o", str(obj)], check=True)
     subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-target", "arm64-apple-ios12.0", "-nostdlib",
-                    "-Wno-incompatible-sysroot", str(obj), str(TOOLS / "paleinfo-libSystem-ios12.tbd"),
+                    "-Wno-incompatible-sysroot", str(obj), str(SRC / "paleinfo-libSystem-ios12.tbd"),
                     "-Wl,-e,_main", "-Wl,-platform_version,ios,12.0,12.0", "-o", str(output)], check=True)
     subprocess.run(["codesign", "-s", "-", "-f", "--timestamp=none", "--identifier", "com.refract.ios16.paleinfo",
-                    "--entitlements", str(TOOLS / "runtime.entitlements"), str(output)], check=True, capture_output=True)
+                    "--entitlements", str(SRC / "runtime.entitlements"), str(output)], check=True, capture_output=True)
     info = subprocess.run(["codesign", "-d", "-vvvvv", str(output)], capture_output=True, text=True).stderr
     cdhash = re.search(r"CDHash=([0-9a-f]{40})", info).group(1)
     (src.out / "paleinfo.cdhashes").write_text(cdhash + "\n")

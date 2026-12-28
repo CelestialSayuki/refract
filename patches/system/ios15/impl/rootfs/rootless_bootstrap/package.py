@@ -51,7 +51,7 @@ def fingerprint():
         for p in sorted(base.rglob('*')):
             if p.is_file() and p.suffix in ('.py', '.json', '.sh') and '__pycache__' not in p.parts:
                 digest.update(str(p.relative_to(base)).encode()); digest.update(p.read_bytes())
-    digest.update((a.REPO / 'tools/rootless-runtime/runtime.c').read_bytes())      # 改了它也要另出一份包
+    digest.update((a.REPO / 'patches/system/ios15/impl/rootfs/rootless-runtime/runtime.c').read_bytes())      # 改了它也要另出一份包
     return digest.hexdigest()
 
 

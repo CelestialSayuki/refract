@@ -1,6 +1,6 @@
 """屏幕键盘：J81 没有实体键盘，设置助理、登录窗口、锁屏和桌面要输入时用。
 
-tools/oobe_keyboard/ 下的 .m 编成一个程序 refract-osk，三种用法：LoginWindow 会话的 agent（--login）在登录界面显示出来后
+osk/ 下的 .m 编成一个程序 refract-osk，三种用法：LoginWindow 会话的 agent（--login）在登录界面显示出来后
 淡入输密码的键盘（默认全键盘，可选数字小键盘），Language Chooser 只有浮动圆按钮；Aqua 会话的 agent（--desktop）在设置助理平时只有浮动按钮，
 焦点进输入框才弹出键盘，桌面上默认收起，由菜单栏图标或可拖动的浮动圆按钮开关，锁屏界面显示出来后同样淡入输密码的键盘，
 熄屏和充电提示期间都不显示（见 osk_visibility.m）；面板置顶、不抢焦点，点键用
@@ -30,7 +30,7 @@ from pathlib import Path
 from core.context import REPO
 from patches.system.macos12.impl.rootfs import ios_binary
 
-SRC_DIR = Path(REPO) / "tools/oobe_keyboard"
+SRC_DIR = Path(REPO) / "patches/system/macos12/impl/rootfs/osk"
 MENU_BAR_ALWAYS_VISIBLE = True    # False：不改菜单栏的系统默认值（浮动圆按钮照常可用）
 MENUBAR_ARG = "<string>--menubar</string>" if MENU_BAR_ALWAYS_VISIBLE else ""
 BINARY = "usr/libexec/refract-osk"

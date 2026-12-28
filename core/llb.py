@@ -3,7 +3,7 @@
 N56 没有 NOR。ASP 存储下挂三个块设备：LLB（IOLLBFirmwareDevice，SecureROM 读）、固件区
 （IOFirmwareDevice，iBoot/logo/DeviceTree 等依次排列，LLB 和 iBoot 读）、panic 日志。
 SecureROM 只认 LLB 位置上类型为 illb 的 img4；换成 logo（同一张 ticket，类型不对）就加载失败
-落进 DFU。写入做法照 restored_external，见 tools/refract-llb.c。
+落进 DFU。写入做法照 restored_external，见 core/device/refract-llb.c。
 
 备份放 <这一代>/llb/<ECID>/llb.img4（target.generation_dir）：每次读到原版 LLB 都更新（刷机后 ticket 会变），读到 logo 时不动。
 """
@@ -84,8 +84,8 @@ class Llb:
             run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-isysroot", sdk,
                  "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror", *iokit_headers(sdk, tmp),
                  "-framework", "IOKit", "-framework", "CoreFoundation",
-                 self.ctx.local("tools/refract-llb.c"), "-o", output])
-        run(["codesign", "-s", "-", "-f", "--entitlements", self.ctx.local("tools/refract-llb.entitlements"), output])
+                 self.ctx.local("core/device/refract-llb.c"), "-o", output])
+        run(["codesign", "-s", "-", "-f", "--entitlements", self.ctx.local("core/device/refract-llb.entitlements"), output])
         return output
 
     def _tool(self):

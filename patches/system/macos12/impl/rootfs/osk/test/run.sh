@@ -1,6 +1,6 @@
 #!/bin/sh
 # 屏幕键盘的本机测试：显示时机状态机、动画与停靠位置。只在 Mac 上跑，不开窗口、不发按键
-#   sh tools/oobe_keyboard/test/run.sh
+#   sh patches/system/macos12/impl/rootfs/osk/test/run.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(mktemp -d "${TMPDIR:-/tmp}/osk-test.XXXXXX")

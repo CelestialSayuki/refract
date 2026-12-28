@@ -44,8 +44,8 @@ def _ctx(ctx):
 
 def fingerprint():
     paths = [p for p in HERE.rglob('*') if p.is_file() and p.suffix in ('.py', '.sh', '.json')]
-    paths += [Path(rootful_runtime.__file__), Path(a.__file__), Path(macho.__file__), Path(sileo.__file__), Path(dependencies.__file__), a.REPO/'tools/rootless-runtime/random-secret.c', a.REPO/'tools/rootless-runtime/rootful-runtime.c',
-              a.REPO/'tools/rootless-runtime/legacy-libSystem-ios12.tbd']
+    paths += [Path(rootful_runtime.__file__), Path(a.__file__), Path(macho.__file__), Path(sileo.__file__), Path(dependencies.__file__), a.REPO/'patches/system/ios15/impl/rootfs/rootless-runtime/random-secret.c', a.REPO/'patches/system/ios15/impl/rootfs/rootless-runtime/rootful-runtime.c',
+              a.REPO/'patches/system/ios15/impl/rootfs/rootless-runtime/legacy-libSystem-ios12.tbd']
     return hashlib.sha256(b''.join(str(p.relative_to(a.REPO)).encode()+p.read_bytes()
                                   for p in sorted(paths) if '__pycache__' not in p.parts)).hexdigest()
 

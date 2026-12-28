@@ -10,7 +10,7 @@ pam_aks 起 LocalAuthentication 的 lastatus 查钥匙包状态：锁着就退�
 checkm8 设备的启动链也无法保护，拿到设备的人能读出 Data——这台机器的 macOS 不提供数据静态保护。
 
 手指抬得快：指纹匹配后 45–80 毫秒（忙时 1 秒）PAM 才核对授权，那时手指已离开传感器就被 iOS 的 sepOS 拒绝。
-给 loginwindow 插一条弱依赖 unlockfix.dylib（tools/touchid_enroll/unlockfix.m，由 touchid_enroll 构建安装），
+给 loginwindow 插一条弱依赖 unlockfix.dylib（touchid/unlockfix.m，由 touchid_enroll 构建安装），
 收到匹配事件就先做同样的核对。
 
 认出但没拿到授权：授权对话框里手指抬得更快时，SEP 报匹配却不给授权，对话框当成功关掉，实际什么也没解开。

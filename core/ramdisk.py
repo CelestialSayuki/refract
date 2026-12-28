@@ -65,7 +65,7 @@ DROPBEAR = "usr/local/bin/dropbear"
 
 
 def quiet_dropbear(script, wrapper):
-    """sshrd.sh 解包 ssh.tar 之后，把 dropbear 改名成 dropbear.real，原位放 tools/quiet-dropbear.c 编出来的 wrapper。"""
+    """sshrd.sh 解包 ssh.tar 之后，把 dropbear 改名成 dropbear.real，原位放 core/device/quiet-dropbear.c 编出来的 wrapper。"""
     wrapper = shlex.quote(str(wrapper))
     steps = {
         r'"$oscheck"/gtar -x --no-overwrite-dir -f sshtars/ssh.tar.gz -C /tmp/SSHRD/':
@@ -185,7 +185,7 @@ class Ramdisk:
                                         f"{kernel_patch} {shlex.quote(sshrd)}/work/kcache.patched; cd - >/dev/null",
                               contents, flags=re.M)
         from .iosbuild import build_macho
-        wrapper = build_macho(os.path.join(os.path.dirname(sshrd), "quiet-dropbear.c"), self.ctx.wk("quiet-dropbear"))
+        wrapper = build_macho(self.ctx.local("core/device/quiet-dropbear.c"), self.ctx.wk("quiet-dropbear"))
         run(["codesign", "-s", "-", "-f", wrapper])
         contents = quiet_dropbear(contents, wrapper)
         if contents != original:

@@ -18,12 +18,11 @@ import subprocess
 from pathlib import Path
 
 from core import log
-from core.context import REPO
 from core.iosbuild import build_macho
 from patches.lib.userland import macho_patch
 
 STOCK = "BAG1"
-TOOL = Path(REPO) / "tools/systembag/locker.c"
+TOOL = Path(__file__).with_name("locker.c")
 SOURCE = "usr/libexec/keybagd"
 KEYBAG = "/mnt7/keybags/systembag.kb"
 

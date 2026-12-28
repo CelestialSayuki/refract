@@ -107,7 +107,7 @@ def discover(target):
 
 
 def _tool_sources(path):
-    """代码里写的 tools/ 路径对应的源码：文件本身，目录就是里面的全部文件（测试和隐藏文件除外）。"""
+    """代码里写的仓库内路径对应的源码：文件本身，目录就是里面的全部文件（测试和隐藏文件除外）。"""
     if path.is_file():
         return [path]
     return [f for f in path.rglob("*") if f.is_file()
@@ -115,13 +115,14 @@ def _tool_sources(path):
 
 
 def code_digest(patch, tools=True):
-    """补丁自己的代码、它引用的 patches/ 里的代码、同目录资源（.S、.c 等）和 tools/ 里的源码的指纹：改了就要重跑。
-    patches/lib 是通用库、tools/bin 是下载的工具，不算。tools=False：以前不算 tools/ 时的指纹，用来认旧断点。"""
+    """补丁自己的代码、它引用的 patches/ 里的代码、同目录资源（.S、.c 等）和代码里写明路径的源码（patches/…、tools/…）的指纹：改了就要重跑。
+    patches/lib 的 Python 是通用库、tools/bin 是下载的工具，不算；patches/lib 里的源码写明了路径才算。tools=False：以前不算 tools/ 时的指纹，用来认旧断点。"""
     root, seen, todo = Path(__file__).resolve().parent.parent, {}, [Path(sys.modules[type(patch).__module__].__file__).resolve()]
     while todo:
         path = todo.pop()
         name = str(path.relative_to(root))
-        if name in seen or not name.startswith(("patches/", "tools/")) or name.startswith(("patches/lib/", "tools/bin/")):
+        if name in seen or not name.startswith(("patches/", "tools/")) or name.startswith("tools/bin/") \
+                or name.startswith("patches/lib/") and path.suffix == ".py":
             continue
         seen[name] = path.read_bytes()
         for node in ast.walk(ast.parse(seen[name])) if path.suffix == ".py" and name.startswith("patches/") else ():
@@ -133,7 +134,7 @@ def code_digest(patch, tools=True):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
                     if re.fullmatch(r"[\w.-]+\.\w+", node.value):
                         todo += [f for f in [path.parent / node.value] if f.is_file()]
-                    elif tools and re.fullmatch(r"tools/(?!bin/)[\w./-]+", node.value):
+                    elif tools and re.fullmatch(r"(tools/(?!bin/)|patches/)[\w./-]+", node.value):
                         todo += _tool_sources(root / node.value)
                 continue
             todo += [f for f in (root / (n.replace(".", "/") + ".py") for n in names) if f.is_file()]
