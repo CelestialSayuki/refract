@@ -81,8 +81,48 @@ def sleb(value):
             return result
 
 
+class Export:
+    """导出表的一项：other 是再导出的库序号（flags & 8）或选择函数的偏移（flags & 16）。"""
+    __slots__ = "name", "flags", "address", "other", "import_name"
+
+    def __init__(self, name, flags, address, other, import_name):
+        self.name, self.flags, self.address, self.other, self.import_name = name, flags, address, other, import_name
+
+
+def exports(data, start, size):
+    """按前缀树的次序列出全部导出。"""
+    result, stack = [], [(start, b'')]
+    while stack and size:
+        offset, name = stack.pop()
+        length, offset = read_uleb(data, offset)
+        after = offset + length
+        if after >= start + size:
+            raise ValueError('export trie node outside its stream')
+        if length:
+            flags, offset = read_uleb(data, offset)
+            address, other, import_name = 0, 0, b''
+            if flags & 8:
+                other, offset = read_uleb(data, offset)
+                import_name = cstring(data, offset)
+            else:
+                address, offset = read_uleb(data, offset)
+                if flags & 16:
+                    other, offset = read_uleb(data, offset)
+            result.append(Export(name, flags, address, other, import_name))
+        children, offset = [], after + 1
+        for _ in range(data[after]):
+            label = cstring(data, offset)
+            child, offset = read_uleb(data, offset + len(label) + 1)
+            children.append((start + child, name + label))
+        stack += reversed(children)
+    return result
+
+
 def bindings(data, start, size):
-    result = []
+    return list(records(data, start, size))
+
+
+def records(data, start, size):
     state = {'ordinal': 0, 'symbol': b'', 'flags': 0, 'type': 1,
              'addend': 0, 'segment': 0, 'offset': 0}
     offset = start
@@ -115,7 +155,7 @@ def bindings(data, start, size):
                 delta -= 1 << 64
             state['offset'] += delta
         elif kind in (0x90, 0xa0, 0xb0):
-            result.append(dict(state))
+            yield dict(state)
             if kind == 0xa0:
                 delta, offset = read_uleb(data, offset)
                 if delta & (1 << 63):
@@ -127,11 +167,10 @@ def bindings(data, start, size):
             count, offset = read_uleb(data, offset)
             skip, offset = read_uleb(data, offset)
             for _ in range(count):
-                result.append(dict(state))
+                yield dict(state)
                 state['offset'] += skip + 8
         else:
             raise ValueError(f'Unsupported bind opcode {kind:#x}')
-    return result
 
 
 def encode_bindings(records, weak=False):

@@ -66,14 +66,13 @@ def build(ctx):
         # 库是新派生的，原来的资源封印对不上，不带
         ignore = shutil.ignore_patterns("_CodeSignature") if relative == DRIVER else None
         shutil.copytree(source, target, symlinks=True, ignore=ignore) if source.is_dir() else shutil.copy2(source, target)
-    tool = derive.extractor(work)
     with CacheIndex(pad / CACHE) as source, CacheIndex(phone / CACHE) as target:
         resolver = derive.Resolver(source)
         libraries = [x for x in LIBRARIES if x in source.images and x not in target.images]
 
         def one(library):
             stage = work / "stage" / Path(library).name
-            extracted = derive.extract(pad / CACHE, tool, library, stage / "extracted")
+            extracted = derive.extract(source, library, stage / "extracted")
             entry = derive.build_one(library, extracted, stage / "out", stage, source, target, resolver)
             if entry["branches_skipped"] or entry["foreign_pages_skipped"]:
                 raise ValueError(f"{library}: 还有没修的镜像外引用 "
@@ -87,7 +86,6 @@ def build(ctx):
         with get_context("fork").Pool(len(libraries)) as pool:
             pool.map(_run, libraries, chunksize=1)
     shutil.rmtree(work / "stage")
-    shutil.rmtree(work / "extractor", ignore_errors=True)
     receipt.write_text(json.dumps(stamp))
     return out
 

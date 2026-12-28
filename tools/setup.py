@@ -78,7 +78,7 @@ def setup(checkra1n=True):
     print(refract_deps.ensure_installed() or "Python 依赖已就绪")
     modules = configparser.ConfigParser()
     modules.read(REPO / ".gitmodules")
-    for name in ("SSHRD_Script", "DyldExtractor", "gaster"):
+    for name in ("SSHRD_Script", "gaster"):
         run("git", "submodule", "update", "--init", f"tools/{name}")
 
     # Keep the Darwin tools checkout small; firmware stays in donors/.

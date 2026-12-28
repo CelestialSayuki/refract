@@ -98,14 +98,6 @@ def merge(source, destination):
 
     data = bytearray(Path(source).read_bytes())
     commands, sizeofcmds = _load_commands(data)
-    actual = sum(len(blob) for _, blob in commands)
-    if actual != sizeofcmds:
-        # DyldExtractor 偶尔把 sizeofcmds 少记几字节（如 CellularBridgeUI 少 8），按实际长度纠正。
-        first = struct.unpack_from('<I', data, 32 + 72 + 48)[0]  # __TEXT 第一节的文件偏移
-        if 32 + actual > first:
-            raise ValueError('load command 超出头部空间')
-        struct.pack_into('<I', data, 20, actual)
-        sizeofcmds = actual
     _fix_local_symbols(data, commands)
     segment_positions = [i for i, (kind, _) in enumerate(commands) if kind == LC_SEGMENT_64]
     segments = [_segment(commands[i][1]) for i in segment_positions]

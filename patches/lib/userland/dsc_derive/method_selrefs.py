@@ -6,7 +6,7 @@ with the requested SEL. 19H422's ``fixupMethodList`` skips small lists
 (``tst w8, #0x80000001`` at the top of the function), so those slots are never uniqued.
 The only thing that uniques a slot is the image's ``__objc_selrefs`` section (``_read_images``).
 
-DyldExtractor created one fresh slot per method name inside ``__EXTRA_OBJC`` (outside
+The extractor creates one fresh slot per method name inside ``__EXTRA_OBJC`` (outside
 ``__objc_selrefs``): they keep a raw pointer to the image's own string, never the process-wide
 SEL, so every message that must find such a method fails with "unrecognized selector"
 (locationd -[SRSensorWriter initWithIdentifier:], healthd -[HDPluginManager ...]).

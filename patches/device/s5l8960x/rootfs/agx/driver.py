@@ -122,11 +122,10 @@ def build(ctx, release):
     info["CFBundleExecutable"] = "AGXCompilerCo12"
     info_path.write_bytes(plistlib.dumps(info))
 
-    tool = derive.extractor(work)
     with CacheIndex(native / CACHE) as source, CacheIndex(system / CACHE) as target:
         for library, (dest, renames, private) in LIBRARIES.items():
             stage = work / "stage" / Path(library).name
-            extracted = derive.extract(native / CACHE, tool, library, stage / "extracted")
+            extracted = derive.extract(source, library, stage / "extracted")
             plain = opengl.DATA_SECTIONS.get(library.lstrip("/"))
             skip = [key for key in source.images[library].sections if key[0] == plain]
             entry = derive.build_one(library, extracted, stage / "out", stage, source, target, derive.Resolver(source),

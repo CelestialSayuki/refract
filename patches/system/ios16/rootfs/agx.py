@@ -6,9 +6,8 @@ Metal / IOGPU 两边同版本（306.6.6 / 65.60.1），A8 编译器 AGXCompilerC
 iOS 缓存里本来就带（25.0.0，与 tvOS 同版本）。
 
 做法：复用 15 的 companion 派生流程（patches/lib/userland/dsc_derive/derive.build_one），源 cache 换成
-tvOS 20M73、目标 cache 换成 20H392。提取器额外补一处：tvOS 的 libobjc 没有 __objc_scoffs，DyldExtractor
-判断不出"方法名相对全局 selector 基址"，会把带 direct 标志（0x40000000）的方法名当成相对自身。
-回退为从 __objc_opt_ro（objc_opt_t v16）的 relativeMethodSelectorBaseAddressOffset 取基址，只用于带标志的列表。
+tvOS 20M73、目标 cache 换成 20H392。tvOS 的 libobjc 没有 __objc_scoffs，带 direct 标志（0x40000000）的方法名相对的基址
+从 __objc_opt_ro（objc_opt_t v16）取，见 dsc_derive/extract_objc.py。
 LC_BUILD_VERSION 平台 tvOS → iOS（否则 dyld 拒绝装进 iOS 进程，第 30 轮仍卡），Info.plist 平台键同改。
 最后按 4K 页重签（A8 内核只认 4K）。bundle 资源（Info.plist、metal_rt.metallib、ds.g4p 等）原样复制。
 
@@ -34,56 +33,6 @@ LIBRARY = f"/{BUNDLE}/AGXMetalA8"
 # iPhone 16.7.16 没有它（A11 走 AppleMetalGLRenderer），EAGLContext 一律 nil → SIS/HDR 视频处理器建不了
 # GL 上下文（OIS 拍照卡 Capturing）。tvOS 里它是独立 Mach-O（不在 cache），依赖 iOS cache 全有，只改平台、4K 重签。
 GL_BUNDLE = "System/Library/Extensions/AGXGLDriver.bundle"
-
-DETECT_OLD = '''		if objcScoffs is None:
-			# Older caches do not have this
-			return
-'''
-DETECT_NEW = '''		if objcScoffs is None:
-			# tvOS 16: no __objc_scoffs; direct-selector base from objc_opt_t v16
-			for seg in self._libobjcImage.segments.values():
-				if b"__objc_opt_ro" in seg.sects:
-					optAddr = seg.sects[b"__objc_opt_ro"].addr
-					optOff, optFile = self._dyldCtx.convertAddr(optAddr)
-					if optFile.readFormat("<I", optOff)[0] == 16:
-						base = optFile.readFormat("<q", optOff + 40)[0]
-						self._directSelectorBase = optAddr + base
-			return
-'''
-METHOD_OLD = '''		# Remove RELATIVE_METHODS_SELECTORS_ARE_DIRECT_FLAG Flag
-		if usesRelativeMethods:
-'''
-METHOD_NEW = '''		direct = (methodListDef.entsizeAndFlags
-			& objc_method_list_t.RELATIVE_METHODS_SELECTORS_ARE_DIRECT_FLAG)
-
-		# Remove RELATIVE_METHODS_SELECTORS_ARE_DIRECT_FLAG Flag
-		if usesRelativeMethods:
-'''
-BASE_OLD = '''					if self._usesObjcRoRelativeNames:
-						baseAddr = self._optMethodNamesAddr
-						pass
-'''
-BASE_NEW = '''					if self._usesObjcRoRelativeNames:
-						baseAddr = self._optMethodNamesAddr
-						pass
-					elif direct and getattr(self, "_directSelectorBase", None):
-						baseAddr = self._directSelectorBase
-						pass
-'''
-
-
-def _extractor(work):
-    from patches.lib.userland.dsc_derive import derive
-    root = derive.extractor(work)
-    fixer = root / "src/DyldExtractor/converter/objc_fixer.py"
-    text = fixer.read_text()
-    if "_directSelectorBase" not in text:
-        for old, new in ((DETECT_OLD, DETECT_NEW), (METHOD_OLD, METHOD_NEW), (BASE_OLD, BASE_NEW)):
-            if text.count(old) != 1:
-                raise ValueError("DyldExtractor objc_fixer 结构变化")
-            text = text.replace(old, new)
-        fixer.write_text(text)
-    return root
 
 
 def _pointer(cache, address):
@@ -439,12 +388,11 @@ def build(tv_root, src):
     tv, work = Path(tv_root), src.out / "agx"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    tool = _extractor(work)
     with CacheIndex(tv / CACHE) as source, CacheIndex(src.shared_cache) as target:
         missing = [l["path"] for l in source.images[LIBRARY].loads if l["path"] not in target.images]
         if missing:
             raise ValueError(f"iOS cache 缺依赖: {missing}")
-        extracted = derive.extract(tv / CACHE, tool, LIBRARY, work / "extracted")
+        extracted = derive.extract(source, LIBRARY, work / "extracted")
         plan = _plan_got(extracted, source)
         entry = derive.build_one(LIBRARY, extracted, work / "libraries", work, source, target,
                                  derive.Resolver(source))

@@ -764,7 +764,6 @@ def _add_h264(ctx, work, info, library, mark):
 
     root = work / "root"
     ipad, mac = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(ctx.mount_userland())
-    tool = derive.extractor(work)
     bundle, shims, _, exports = H264_BUNDLES[library]
     log.log(f"ipados 层：补 H.264 硬件编解码（{Path(bundle).stem}）…")
     _h264_sandboxes(root, mac)
@@ -776,7 +775,7 @@ def _add_h264(ctx, work, info, library, mark):
         for dep, path in mapping.items():
             if dep not in real and dep not in own:
                 target.images[dep] = target.images[path]
-        extracted = derive.extract(ipad / IOS_CACHE, tool, library, work / "extracted")
+        extracted = derive.extract(source, library, work / "extracted")
         entry = derive.build_one(library, extracted, work / "libraries", work, source, target, derive.Resolver(source),
                                  nearest_export=True)
     binary = root / PLACE[library].lstrip("/")
@@ -909,7 +908,6 @@ def _add_gl(ctx, work, info):
 
     root = work / "root"
     ipad, mac = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(ctx.mount_userland())
-    tool = derive.extractor(work)
     log.log("ipados 层：补 OpenGL 走 GPU（GL 插件、中继、MTLCompiler、驱动垫片）…")
     library = "/System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib"
     compiler = root / PLACE["/System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler"].lstrip("/")
@@ -922,7 +920,7 @@ def _add_gl(ctx, work, info):
         for dep, path in mapping.items():
             if dep not in real and dep not in own:
                 target.images[dep] = target.images[path]
-        extracted = derive.extract(ipad / IOS_CACHE, tool, library, work / "extracted")
+        extracted = derive.extract(source, library, work / "extracted")
         entry = derive.build_one(library, extracted, work / "libraries", work, source, target, derive.Resolver(source), nearest_export=True)
     binary = root / PLACE[library].lstrip("/")
     binary.unlink(missing_ok=True)
@@ -1103,7 +1101,6 @@ def build(ctx):
         (root / rel).write_bytes(plistlib.dumps(types, fmt=plistlib.FMT_BINARY))
     _display_preview(mac, root, sorted({d["UTTypeIconFile"] for d in types["UTExportedTypeDeclarations"]
                                         if model_code in d.get("UTTypeTagSpecification", {}).get("com.apple.device-model-code", [])}))
-    tool = derive.extractor(work)
     log.log("搬 iPadOS 用户态部件：A8X 显卡驱动与编译器、BlueTool…")
     hashes = entitled_hashes
     with CacheIndex(ipad / IOS_CACHE) as source, CacheIndex(mac / MAC_CACHE) as target:
@@ -1134,7 +1131,7 @@ def build(ctx):
         hashes += _gg_shim(root)
         hashes += camera.build(ipad, mac, root, ios_binary.sign, ios_binary.entitlements)
         for library in LIBRARIES:
-            extracted = derive.extract(ipad / IOS_CACHE, tool, library, work / "extracted")
+            extracted = derive.extract(source, library, work / "extracted")
             entry = derive.build_one(library, extracted, work / "libraries", work, source, target,
                                      derive.Resolver(source),
                                      nearest_export=library in IOS_TOOLCHAIN or library in (HEVC_DECODER, *H264_BUNDLES, camera.H6ISP),

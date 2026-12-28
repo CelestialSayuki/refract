@@ -46,9 +46,8 @@ def build(ctx):
     work.mkdir(parents=True)
 
     library, stage = f"/{ENCODER}", work / "stage"
-    tool = derive.extractor(work)
     with CacheIndex(native / CACHE) as source, CacheIndex(system / CACHE) as target:
-        extracted = derive.extract(native / CACHE, tool, library, stage / "extracted")
+        extracted = derive.extract(source, library, stage / "extracted")
         entry = derive.build_one(library, extracted, out, stage, source, target, derive.Resolver(source))
     if entry["branches_skipped"] or entry["foreign_pages_skipped"]:
         log.die(f"{library}: 还有没修的镜像外引用 {str(entry['branches_skipped'])[:300]}")

@@ -59,7 +59,7 @@ def audit(target):
         else:
             add(key, "error", "; ".join(problems))
 
-    imports = ("capstone", "progressbar", "typing_extensions")
+    imports = ("capstone", "numpy", "PIL")
     script = ("import importlib; "
               f"modules = [importlib.import_module(n) for n in {imports!r}]; "
               "import capstone; "

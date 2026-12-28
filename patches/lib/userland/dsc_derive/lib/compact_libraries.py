@@ -2,9 +2,8 @@
 from pathlib import Path
 import struct
 
-from DyldExtractor.dyld.dyld_trie import ReadExports
 import numpy as np
-from runtime_libraries import commands, segments, read_uleb, read_sleb, bindings, align
+from runtime_libraries import commands, segments, read_uleb, read_sleb, bindings, exports as read_exports, align
 from runtime_rebase import uleb
 from patches.lib.epitaxy import isa
 
@@ -20,12 +19,12 @@ def export_trie(exports):
     root = {'children': {}, 'terminal': b''}
     for item in exports:
         node = root
-        for byte in bytes(item.name).rstrip(b'\0'):
+        for byte in item.name:
             node = node['children'].setdefault(byte, {'children': {}, 'terminal': b''})
         terminal = bytearray(uleb(item.flags))
         if item.flags & 8:
             terminal.extend(uleb(item.other))
-            terminal.extend(bytes(item.importName))
+            terminal.extend(item.import_name + b'\0')
         else:
             terminal.extend(uleb(item.address))
             if item.flags & 16:
@@ -288,7 +287,7 @@ def compact(source, destination):
                 struct.pack_into('<Q', data, position + 8, move(value))
 
     start, size = struct.unpack_from('<II', data, dyld + 40)
-    exports = ReadExports(data, start, size) if size else []
+    exports = read_exports(data, start, size)
     for item in exports:
         if not item.flags & 8 and item.flags & 3 != 2:
             item.address = move(item.address)

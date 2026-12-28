@@ -12,7 +12,7 @@ from pathlib import Path
 import struct
 import uuid
 
-# dyld_cache_header fields, shared with Apple's dyld and the pinned DyldExtractor.
+# dyld_cache_header fields, shared with Apple's dyld.
 SUBCACHE_ARRAY = 0x188
 SYMBOL_UUID = 0x190
 IMAGES_NEW = 0x1C0

@@ -1,7 +1,7 @@
 """修正 objc 相对方法列表（14.x 的 small method list）里的 32 位相对偏移。
 
 14.x cache 里的方法列表是 small 格式（entsize 标志 0x80000000，每项 12 字节：name / types / imp
-三个 int32，各自相对本字段地址）。DyldExtractor 把 name 改成指向它在 __EXTRA_OBJC 里新建的
+三个 int32，各自相对本字段地址）。抽取时把 name 改成指向在 __EXTRA_OBJC 里新建的
 selref。随后 rebuild 把 __EXTRA_OBJC 挪到紧跟数据段之后，compact 又把各段按顺序重排，
 可 compact 只修 __const / __data / __swift5_* 里的相对指针，不碰 __objc_methlist。偏移不变、
 两端却被挪开，objc 读 name 时就会落到未映射的地址（locationd / healthd 加载 SensorKit 时

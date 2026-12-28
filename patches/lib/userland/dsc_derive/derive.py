@@ -1,58 +1,30 @@
 """从 iOS dyld 共享缓存抽出单个库，修好运行时/紧凑化/ObjC/分支后签成独立 dylib，放进另一份缓存的进程里用。
 
-逐库可续跑；所有缓存读取按子文件定位；DyldExtractor 在输出目录里打补丁。
+逐库可续跑；抽取见 extract.py。
 """
 import hashlib
-import os
 import re
 from pathlib import Path
-import shutil
 import struct
 import subprocess
-import sys
 
-from core.context import REPO
 from patches.lib.userland import macho_patch
 from patches.lib.userland.dsc_derive import branches as repair
 from patches.lib.userland.dsc_derive.macho import order_linkedit
-from patches.lib.userland.dsc_derive.toolchain import TOOLCHAIN
 from patches.lib.epitaxy import isa
 
 VERSION = 7
 
 
-def extractor(directory):
-    root = directory / 'extractor'
-    stamp = root / '.companion15-ready'
-    if not stamp.exists():
-        shutil.rmtree(root, ignore_errors=True)
-        shutil.copytree(Path(REPO) / 'tools/DyldExtractor', root,
-                        ignore=shutil.ignore_patterns('.git', '__pycache__'))
-        result = subprocess.run(['patch', '-s', '-p1', '-i', str(TOOLCHAIN / 'dyldextractor.patch')],
-                                cwd=root, capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(f'private DyldExtractor repair patch failed: {result.stdout} {result.stderr}')
-        stamp.write_text('splitcache + health ObjC/protocol repair\n')
-    return root
-
-
-def extract(cache, tool, path, root):
-    output = root / path.lstrip('/')
-    if output.is_file():
-        return output
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_name(output.name + '.part')
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(
-        (str(tool / 'src'), str(Path(REPO) / 'tools/bin/pydeps'))))
-    result = subprocess.run([sys.executable, '-B', str(tool / 'bin/dyldex'), '-e', path,
-                             '-o', str(temporary), str(cache)], env=env, capture_output=True)
-    log = root.parent / 'logs' / (Path(path).name + '.extract.log')
-    log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_bytes(result.stdout + result.stderr)
-    if result.returncode or not temporary.exists():
-        temporary.unlink(missing_ok=True)
-        raise RuntimeError(f'{path}: extraction failed; see {log}')
-    temporary.replace(output)
+def extract(source, library, root):
+    """从源缓存（CacheIndex）抽出 library，写到 root 下，返回路径。已有的直接用。"""
+    from patches.lib.userland.dsc_derive import extract as extractor
+    output = root / library.lstrip('/')
+    if not output.is_file():
+        output.parent.mkdir(parents=True, exist_ok=True)
+        temporary = output.with_name(output.name + '.part')
+        temporary.write_bytes(extractor.extract(source, library))
+        temporary.replace(output)
     return output
 
 

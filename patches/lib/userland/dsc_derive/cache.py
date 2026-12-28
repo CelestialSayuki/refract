@@ -28,7 +28,7 @@ class Image:
         self.sections = {(s['name'], v['name']): v for s in self.layout
                          if s['name'] != '__LINKEDIT' for v in s['sections']}
         self.dependencies, self.loads, self.export_range = [], [], (0, 0)
-        self._exports = None
+        self._records = self._exports = None
         for kind, at, size in commands(self.header):
             if kind in DYLIB_COMMANDS:
                 offset = struct.unpack_from('<I', self.header, at + 8)[0]
@@ -42,17 +42,19 @@ class Image:
         self.offset = 0  # not a persistent file offset in a split cache
 
     @property
+    def records(self):
+        """导出表的全部项，按原来的次序。"""
+        if self._records is None:
+            from runtime_libraries import exports
+            start, size = self.export_range
+            link = next(s for s in self.layout if s['name'] == '__LINKEDIT')
+            self._records = exports(self.cache.read(link['vm'] + start - link['file'], size), 0, size) if size else []
+        return self._records
+
+    @property
     def exports(self):
         if self._exports is None:
-            from DyldExtractor.dyld.dyld_trie import ReadExports
-            start, size = self.export_range
-            self._exports = {}
-            if size:
-                link = next(s for s in self.layout if s['name'] == '__LINKEDIT')
-                blob = self.cache.read(link['vm'] + start - link['file'], size)
-                for export in ReadExports(blob, 0, size):
-                    if not export.flags & 8 and export.flags & 3 == 0:
-                        self._exports[bytes(export.name).rstrip(b'\0')] = self.address + export.address
+            self._exports = {e.name: self.address + e.address for e in self.records if not e.flags & 8 and e.flags & 3 == 0}
         return self._exports
 
 
