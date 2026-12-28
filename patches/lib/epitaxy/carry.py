@@ -15,6 +15,7 @@ from collections import namedtuple
 from pathlib import Path
 
 from patches.lib.epitaxy import match, native
+from patches.lib.parallel import put
 
 CACHE = Path(__file__).resolve().parents[3] / "ipsw/cache/derived/epitaxy"
 ADDRESS = re.compile(r"0xfffffff0[0-9a-fA-F]{8}\b")
@@ -66,7 +67,7 @@ def carrier(old_path, new_path, progress=lambda text: None):
     if not cache.exists():
         m = match.Matcher(old, new, progress=progress).run()
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps(dict(pairs=list(m.pairs.items()), data=[(a, v[0]) for a, v in m.data().items()])))
+        put(cache, json.dumps(dict(pairs=list(m.pairs.items()), data=[(a, v[0]) for a, v in m.data().items()])))
     saved = json.loads(cache.read_text())
     return Carrier(old, new, dict(saved["pairs"]), dict(saved["data"]))
 

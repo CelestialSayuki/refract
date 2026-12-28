@@ -19,7 +19,7 @@ END = 1 << 40
 
 
 def made(config, step, inputs, env, kin):
-    """step 那一段差异表的路径，缺了或 inputs（配置源码、两份内核）、引擎源码变了就另开进程算。kin：先跑一遍 siblings，让同源驱动给共有基类作证。"""
+    """step 那一段差异表（JSON 文本，在锁里读：别的工作副本随时可能重算），缺了或 inputs（配置源码、两份内核）、引擎源码变了就另开进程算。kin：先跑一遍 siblings，让同源驱动给共有基类作证。"""
     out = ROOT / "ipsw/cache/derived/steps" / step / "steps.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     stamp = out.with_suffix(".stamp")
@@ -28,7 +28,7 @@ def made(config, step, inputs, env, kin):
         fcntl.flock(lock, fcntl.LOCK_EX)
         digest = hashlib.sha1(b"".join(hashlib.sha1(Path(f).read_bytes()).digest() for f in (*engine, *inputs))).hexdigest()
         if out.exists() and stamp.exists() and stamp.read_text() == digest:
-            return out
+            return out.read_text()
         print(f"[*] 生成版本差异表 {step} …", flush=True)
         stamp.unlink(missing_ok=True)
         env = {**os.environ, "REFRACT_PORT": config, "REFRACT_STEP": step, "PYTHONDONTWRITEBYTECODE": "1", **env}
@@ -38,7 +38,7 @@ def made(config, step, inputs, env, kin):
             env["REFRACT_SIBLINGS"] = str(found)
         run("steps", out)
         stamp.write_text(digest)
-    return out
+        return out.read_text()
 
 
 def dump(output):
@@ -146,8 +146,8 @@ def compose(a, b):
     return dict(slots=slots, layout=layout, gone=gone)
 
 
-def load(paths):
-    return reduce(compose, (json.loads(Path(p).read_text()) for p in paths))
+def load(parts):
+    return reduce(compose, map(json.loads, parts))
 
 
 if __name__ == "__main__":

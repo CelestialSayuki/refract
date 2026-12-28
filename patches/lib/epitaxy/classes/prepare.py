@@ -8,8 +8,6 @@ receivers.json  infer                类型流推不出的指针的类型
 
 强制重算：python3 -m patches.lib.epitaxy.classes.prepare --force
 """
-import contextlib
-import fcntl
 import hashlib
 import inspect
 import json
@@ -19,6 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from patches.lib.epitaxy.classes import harvest, port
+from patches.lib.parallel import put, shared
 
 PORT = port.current()
 
@@ -68,8 +67,15 @@ ROOT = Path(__file__).parents[4]
 IMPORT = re.compile(r"^\s*from (patches[\w.]*) import (\([^)]*\)|.*)$", re.M)
 
 
+@lru_cache(maxsize=None)
+def _content(path):
+    return hashlib.sha1(path.read_bytes()).hexdigest()
+
+
 def _flat(x):
-    """按取值写成文本，集合、字典的次序不影响结果。"""
+    """按取值写成文本，集合、字典的次序不影响结果；文件看内容，放在哪个工作副本里都一样。"""
+    if isinstance(x, Path) and x.is_file():
+        return _content(x)
     if isinstance(x, dict):
         return "{%s}" % ",".join(sorted(f"{_flat(k)}:{_flat(v)}" for k, v in x.items()))
     if isinstance(x, (set, frozenset)):
@@ -130,41 +136,53 @@ def _per_kext(digest):
     return {b: _stamp((shared, rows)) for b, rows in own.items()}
 
 
-@contextlib.contextmanager
-def _alone():
-    """同一套配置同时只有一个进程在备数据：后来的等它算完，直接用。"""
-    path = harvest.OUT.with_name(".prepare.lock")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
-
-
 def ensure(force=False, defer=False):
     """defer：指针类型（receivers.json）过期时不在这里算，返回它的指纹，由调用者边搬边算，再用 finish 收尾。"""
-    with _alone():
-        return _ensure(force, defer)
+    return shared(harvest.OUT.with_name(".prepare.lock"), lambda: not force and _fresh(), lambda: _ensure(force, defer))
+
+
+def _digests():
+    """(函数和数据对应的指纹, 布局的, 原生对照的)。"""
+    match = _stamp(_digest(("harvest", "vharvest", "datamap"), TYPING | CHECKS | LAYOUT))
+    layouts = _stamp(_digest(("layouts", "rewrite_classes"), TYPING | CHECKS, without=("rewrite", "infer", "rewrite_flow")))
+    seen = None
+    if PORT.NATIVE:
+        from patches.lib.epitaxy.classes import witness
+        seen = hashlib.sha1((match + _flat(Path(PORT.NATIVE))).encode() + Path(witness.__file__).read_bytes()).hexdigest()
+    return match, layouts, seen
+
+
+def _stale(path, digest):
+    stamp = path.with_suffix(".stamp")
+    return not path.exists() or not stamp.exists() or stamp.read_text() != digest
+
+
+def _fresh():
+    """全部现成。"""
+    from patches.lib.epitaxy.classes import infer
+    match, layouts, seen = _digests()
+    want = {"pairs.json": match, "match.json": match, "layouts.json": layouts,
+            **({} if PORT.SPLIT_OLD else {"datamap.json": match}), **({"native.json": seen} if PORT.NATIVE else {})}
+    if any(_stale(harvest.OUT.with_name(name), digest) for name, digest in want.items()):
+        return False
+    have, types = _types_have(), _per_kext(_digest(("infer",), CHECKS))
+    return infer.STORE.exists() and all(have.get(b) == types[b] for b in types)
 
 
 def _ensure(force, defer):
-    match = _stamp(_digest(("harvest", "vharvest", "datamap"), TYPING | CHECKS | LAYOUT))
-    layouts = _stamp(_digest(("layouts", "rewrite_classes"), TYPING | CHECKS, without=("rewrite", "infer", "rewrite_flow")))
+    match, layouts, seen = _digests()
     native = None
     if PORT.NATIVE:                                                                       # 和别的几份互不依赖：另开进程同时算
         from patches.lib.epitaxy.classes import witness
         from patches.lib.parallel import Task
-        store, seen = witness.STORE, hashlib.sha1((match + repr(Path(PORT.NATIVE).stat()[6:9])).encode() + Path(witness.__file__).read_bytes()).hexdigest()
-        if force or not store.exists() or not store.with_suffix(".stamp").exists() or store.with_suffix(".stamp").read_text() != seen:
+        store = witness.STORE
+        if force or _stale(store, seen):
             print("[*] 生成派生数据 native.json …", flush=True)
             native = Task()
             process = native.start(witness.make)
     steps = (("pairs.json", _pairs, match), ("match.json", _match, match), ("datamap.json", _datamap, match), ("layouts.json", _layouts, layouts))
-    stale = lambda path, digest: force or not path.exists() or not path.with_suffix(".stamp").exists() or path.with_suffix(".stamp").read_text() != digest
     both = [harvest.OUT.with_name(n) for n in ("pairs.json", "match.json")]
-    if stale(both[0], match):
+    if force or _stale(both[0], match):
         print("[*] 生成派生数据 pairs.json、match.json …", flush=True)
         for path in both:
             path.unlink(missing_ok=True)
@@ -190,7 +208,7 @@ def _ensure(force, defer):
             continue
         path = harvest.OUT.with_name(name)
         stamp = path.with_suffix(".stamp")
-        if stale(path, digest):
+        if force or _stale(path, digest):
             print(f"[*] 生成派生数据 {name} …", flush=True)
             path.unlink(missing_ok=True)
             stamp.unlink(missing_ok=True)
@@ -211,16 +229,23 @@ def _ensure(force, defer):
     return types
 
 
+def _types_have():
+    """receivers.json 里现有的指纹 {kext: 指纹}。"""
+    from patches.lib.epitaxy.classes import infer
+    try:
+        have = json.loads(infer.STORE.with_suffix(".stamp").read_text()) if infer.STORE.exists() else {}
+    except (FileNotFoundError, ValueError):
+        return {}
+    return have if isinstance(have, dict) else {}
+
+
 def _ensure_types(force, defer):
     """指针类型按 kext 分别失效：只重算源码、公用配置或自己那几行种子变了的。"""
     from patches.lib.epitaxy.classes import infer
     path, stamp = infer.STORE, infer.STORE.with_suffix(".stamp")
     want = _per_kext(_digest(("infer",), CHECKS))
-    try:
-        have = json.loads(stamp.read_text()) if path.exists() and not force else {}
-    except (FileNotFoundError, ValueError):
-        have = {}
-    old = [b for b in want if not isinstance(have, dict) or have.get(b) != want[b]]
+    have = {} if force else _types_have()
+    old = [b for b in want if have.get(b) != want[b]]
     if not old:
         return None
     print(f"[*] 生成派生数据 {path.name}（{len(old)}/{len(want)} 个 kext）…", flush=True)
@@ -237,7 +262,7 @@ def finish(stores, digest):
     """边搬边算出来的指针类型 {bundle: store} 写回缓存。"""
     from patches.lib.epitaxy.classes import infer
     infer.save(stores)
-    infer.STORE.with_suffix(".stamp").write_text(digest)
+    put(infer.STORE.with_suffix(".stamp"), digest)
 
 
 if __name__ == "__main__":

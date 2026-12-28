@@ -13,6 +13,7 @@ from core.context import REPO
 from patches.device.t7000.kc.multitouch import touch
 from patches.lib.model import device_model
 from patches.lib.kernel.image import Kernel
+from patches.lib.parallel import shared
 
 PRODUCT = "kernelcache.ported.raw"
 SERIAL = "com.apple.driver.AppleSamsungSerial"
@@ -57,12 +58,13 @@ def donor(model, version, bundle):
     kernel, stamp = out / PRODUCT, out / "stamp"
     inputs = Path(__file__), Path(__file__).with_name("native.py"), firmware.get(f"{model.lower()}-16H88/kernel.raw"), stock
     digest = hashlib.sha1(b"".join(f.read_bytes() for f in inputs)).hexdigest()
-    if not kernel.exists() or not stamp.exists() or stamp.read_text() != digest:
-        out.mkdir(parents=True, exist_ok=True)
+
+    def make():
         stamp.unlink(missing_ok=True)
         build(stock, out, native)
         _trim_code(kernel, bundle)
         stamp.write_text(digest)
+    shared(out / "donor.lock", lambda: kernel.exists() and stamp.exists() and stamp.read_text() == digest, make)
     return kernel
 
 

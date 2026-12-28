@@ -10,6 +10,7 @@ import signal
 import threading
 import time
 import traceback
+from pathlib import Path
 from multiprocessing import connection, get_context, util  # noqa: F401 —— util 先登记它的退出回调，_stop 才会排在它前面跑
 
 FORK = get_context("fork")
@@ -121,6 +122,37 @@ def spare(most=CORES):
     finally:
         for fd in extra:
             _free(fd)
+
+
+_reading = {}                                                           # 本进程正在用的派生数据 {锁文件: 打开的文件}
+
+
+def shared(lock, fresh, make):
+    """几个构建共用的一套派生数据：fresh() 不成立就 make() 重做，一次一个进程，后来的等它做完直接用。
+    之后一直占着读锁到进程结束：另一份代码要重做这套数据时先等着，不会把正在读的换掉。"""
+    lock = Path(lock)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "w") as turn:
+        fcntl.flock(turn, fcntl.LOCK_EX)                                # 排队：下面读锁换写锁的空当里别人插不进来
+        if lock not in _reading:
+            _reading[lock] = open(f"{lock}.read", "w")
+        held = _reading[lock]
+        fcntl.flock(held, fcntl.LOCK_SH)
+        if fresh():
+            return None
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            return make()
+        finally:
+            fcntl.flock(held, fcntl.LOCK_SH)
+
+
+def put(path, text):
+    """整个写好再换上：别的进程不会读到半截。"""
+    path = Path(path)
+    part = path.with_name(f"{path.name}.{os.getpid()}")
+    part.write_text(text)
+    part.replace(path)
 
 
 _STARTED = []                                                           # 本进程开的子进程

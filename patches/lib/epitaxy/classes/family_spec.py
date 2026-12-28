@@ -14,6 +14,7 @@ from patches.lib.epitaxy.classes.family import metaclasses12
 from patches.lib.epitaxy.classes.family_build import DATAMAP
 from patches.lib.epitaxy.classes.images import K12, K13
 from patches.lib.epitaxy.classes.rewrite_classes import Registry
+from patches.lib.parallel import put
 
 PORT = port.current()
 
@@ -59,7 +60,7 @@ def owners13(k13):
                         owners.setdefault(n, []).append(b)
             for n in sizes(k13, PORT.CTOR13, [k13.kernel_text()]):
                 owners.setdefault(n, []).append("<kernel>")
-            path.write_text(json.dumps(dict(key=key, owners=owners)))
+            put(path, json.dumps(dict(key=key, owners=owners)))
             _OWNERS13 = owners
     return _OWNERS13
 

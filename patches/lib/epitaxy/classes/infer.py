@@ -11,7 +11,7 @@ import sys
 from collections import Counter, defaultdict
 
 from patches.lib.epitaxy.classes import port
-from patches.lib.parallel import fork_map
+from patches.lib.parallel import fork_map, put
 
 PORT = port.current()
 
@@ -259,4 +259,4 @@ def save(stores):
         fcntl.flock(lock, fcntl.LOCK_EX)
         d = json.loads(STORE.read_text()) if STORE.exists() else {}
         d.update((b, dict(sorted(store.items()))) for b, store in stores.items())
-        STORE.write_text(json.dumps(dict(sorted(d.items())), ensure_ascii=False, indent=1) + "\n")
+        put(STORE, json.dumps(dict(sorted(d.items())), ensure_ascii=False, indent=1) + "\n")

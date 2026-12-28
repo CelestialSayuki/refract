@@ -33,7 +33,7 @@ FIELDS = {
 
 
 def tables(name, kernel, version):
-    """[12→13, 13→version] 两份差异表的路径，没算过的同时算。kernel：原机 12.5.8 内核，name 是它的型号（SOURCES12）。"""
+    """[12→13, 13→version] 两份差异表（见 steps.made），没算过的同时算。kernel：原机 12.5.8 内核，name 是它的型号（SOURCES12）。"""
     source = Path(__file__), Path(C.__file__)
     kernel13 = firmware.get(KERNEL13)
     todo = [(f"{name}-12-13", [kernel, kernel13], {"REFRACT_KERNEL12": str(kernel)}, False)]

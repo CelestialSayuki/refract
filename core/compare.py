@@ -5,12 +5,14 @@
   refract.py compare --target j81-macos12 --target j72-ios15        # 只比这几个目标
   refract.py compare 5f16704 7edba47 --target j81-macos12           # 比两个提交
 
+几个目标、新旧两份同时建，按写的次序报结果。
 不碰设备，不要 IM4M（比的是签名前的内容），不读也不写系统记录；产物在临时目录，比完就删，--keep 留下。
 不比 TrustCache：它要 patch-rootfs 的产物。iBSS / iBEC 要设备解密过一次（state/ 里有）才比。
 全部相同时退出码 0，有不同是 1，建不出来是 2。
 """
 import argparse
 import bisect
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import shutil
@@ -24,6 +26,8 @@ REPO = Path(__file__).resolve().parents[1]
 PARTS = ("iBSS", "iBEC", "DT", "KC")
 SHARED = ("donors", "ipsw", "state", "tools/bin", "tools/apfs-fuse", "tools/ldid")      # 不入库的输入
 SHOW = 40
+MEMORY = 3 << 30                      # 每份构建留多少内存，决定同时建几份
+running = set()                       # 正在建的子进程
 
 
 def child(name, out):
@@ -63,6 +67,7 @@ def checkout(rev, where):
 
 
 def build(tree, name, out):
+    """建一份，返回 (成没成, 要报的话)。"""
     out.mkdir(parents=True)
     env = dict(os.environ, REFRACT_SLOTS_STATE=str(out / "volumes.json"), PYTHONDONTWRITEBYTECODE="1")
     env.pop("REFRACT_DEVICE", None)
@@ -70,17 +75,24 @@ def build(tree, name, out):
     with open(log, "wb") as f:
         process = subprocess.Popen([sys.executable, __file__, "--child", name, str(out)], cwd=tree, env=env,
                                    stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
-        try:
-            code = process.wait()
-        except BaseException:                            # 中断时连它起的编译器等一起停
-            os.killpg(process.pid, signal.SIGTERM)
-            process.wait()
-            raise
+        running.add(process)
+        code = process.wait()
+        running.discard(process)
     if code:
-        print(f"  建不出来（{out.name}）：\n    " + "\n    ".join(log.read_text(errors="replace").splitlines()[-15:]))
-        return False
-    print(f"  {out.name} 建好，{time.time() - start:.0f} 秒", flush=True)
-    return True
+        return False, f"  建不出来（{out.name}）：\n    " + "\n    ".join(log.read_text(errors="replace").splitlines()[-15:])
+    return True, f"  {out.name} 建好，{time.time() - start:.0f} 秒"
+
+
+def stop(pool):
+    """中断时没开始的不建了，在建的连它起的编译器等一起停。"""
+    pool.shutdown(wait=False, cancel_futures=True)
+    while running:
+        for process in list(running):
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        time.sleep(0.2)
 
 
 def ranges(a, b, gap=16):
@@ -146,19 +158,26 @@ def main(argv):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # 被停掉时也走 finally 清理
     base = Path(args.keep).resolve() if args.keep else Path(tempfile.mkdtemp(prefix="refract-compare-"))
     trees, code = {}, 0
+    jobs = max(2, min(os.cpu_count(), os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // MEMORY))
+    pool = ThreadPoolExecutor(jobs)
     try:
         for side, rev in (("old", args.old), ("new", args.new)):
             trees[side] = base / f"tree-{side}" if rev else REPO
             if rev:
                 checkout(rev, trees[side])
-        for name in args.target or slots.VERSION_TARGETS.values():
+        names = list(dict.fromkeys(args.target or slots.VERSION_TARGETS.values()))
+        out = {name: {side: base / name / side for side in trees} for name in names}
+        built = {name: [pool.submit(build, trees[side], name, out[name][side]) for side in trees] for name in names}
+        for name in names:
             print(name, flush=True)
-            out = {side: base / name / side for side in trees}
-            if not all([build(trees[side], name, out[side]) for side in trees]):
+            results = [future.result() for future in built[name]]
+            print("\n".join(text for _, text in results), flush=True)
+            if not all(ok for ok, _ in results):
                 code = 2
-            elif not compare(out["old"], out["new"]):
+            elif not compare(out[name]["old"], out[name]["new"]):
                 code = max(code, 1)
     finally:
+        stop(pool)
         for tree in trees.values():
             if tree != REPO:
                 subprocess.run(["git", "-C", REPO, "worktree", "remove", "--force", tree], check=False)
