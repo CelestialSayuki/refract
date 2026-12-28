@@ -504,6 +504,7 @@ python3 refract.py update --system <编号> --allow-experimental --host <iPad �
 - `kc.vm_max_address`：用户地址空间上限 63GB → 256GB（页表本身是 38-bit），`vm_map_exec` 保留表里的 GPU Carveout 384GB → 16GB；照 macOS 内核的同一张保留表和 `MACH_VM_MAX_ADDRESS` 站点改。另把建用户 map 时按内存取上限的那段改成直接取 256GB（macOS 同款）。已上机：开机正常，96GB+64GB 的大映射放得下，jsc 不需要 gigacage 补丁；nano zone 要固定高地址，38-bit 放不下，由 DSC 补丁 `nanozone` 默认不启用（等价 `MallocNanoZone=0`），不再预留也不再打印 abandoned。GPU 是否受影响待验证。
 - `kc.volfs`：`/.vol/<卷号>/<文件号>[/路径]` 能打开（iOS 内核没编 CONFIG_VOLFS）。AppleFSCompression 写压缩文件时靠它，原来 `ditto --hfsCompression` 和 .pkg 安装会留下空文件却返回成功；以前装过的 .pkg（命令行工具、XProtect 数据）要重装一次。
 - `kc.lse_emul`（`patches/lib/kernel/lse_emul.S`）：A8X 没有的指令交给内核陷入模拟，包括 LSE、CAS、RCPC2、DIT、FJCVTZS（JSC 的 JIT 运行时生成；系统库里静态的也不改写，换成 FCVTZS 在 |x| ≥ 2³¹ 时饱和，JS 会算错），以及 JIT 运行时生成的 `RETAB`、`BLRAA`、`PAC*`、`AUT*`。JIT 页用户态可写时，内核把指令原地换成原生指令。
+- `kc.abort_recover`：LSE 模拟访问不带缓存的用户内存时，外部中止走恢复表，程序收到 SIGILL，不再整机 panic（原来普通程序一条指令就能触发）。已上机。
 - `kc.kext_collection_type`：已加载 kext 的集合种类报 `Primary`，kernelmanagerd 才会收这些条目。
 - `kc.nand_internal_icon`：内置磁盘取 `Internal.icns`。
 
