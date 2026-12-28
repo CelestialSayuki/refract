@@ -131,3 +131,7 @@
 "plugged in" = "已接電源";
 "using %.1f W" = "耗電 %.1f W";
 "Health %d %%, %d cycles" = "健康度 %d %%，循環 %d 次";
+"Continue" = "繼續";
+"Cancel" = "取消";
+"Switch to “%@”?" = "換成「%@」？";
+"Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "你自己調過的懸浮按鈕、捲動、旋轉和視窗按鈕會被取代。";

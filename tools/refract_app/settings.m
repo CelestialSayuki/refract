@@ -171,14 +171,14 @@ void RSet(NSString *key, id value) {
     [NSNotificationCenter.defaultCenter postNotificationName:RChanged object:nil];
 }
 
-// ---- 情景 ----
+// ---- 情景 ----  不含熄屏时间：那是用户自己定的，点一下卡片就改掉会让人以为设置没存住
 NSDictionary *RProfile(NSString *name) {
     if ([name isEqual:@"tablet"])
         return @{@"osk.LauncherMode": @"both", @"osk.ButtonDrag": @"scroll", @"touch.OneFingerScroll": @YES,
-                 @"rotate.AllowPortrait": @YES, @"winbuttons.Enabled": @YES, @"power.batt": @5, @"power.ac": @15};
+                 @"rotate.AllowPortrait": @YES, @"winbuttons.Enabled": @YES};
     if ([name isEqual:@"computer"])
         return @{@"osk.LauncherMode": @"menubar", @"osk.ButtonDrag": @"move", @"touch.OneFingerScroll": @NO,
-                 @"rotate.AllowPortrait": @NO, @"winbuttons.Enabled": @NO, @"power.batt": @15, @"power.ac": @60};
+                 @"rotate.AllowPortrait": @NO, @"winbuttons.Enabled": @NO};
     return nil;
 }
 void RApply(NSDictionary *values) {

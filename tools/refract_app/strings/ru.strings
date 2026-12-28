@@ -131,3 +131,7 @@
 "plugged in" = "от сети";
 "using %.1f W" = "расход %.1f Вт";
 "Health %d %%, %d cycles" = "Ёмкость %d %%, циклов: %d";
+"Continue" = "Продолжить";
+"Cancel" = "Отменить";
+"Switch to “%@”?" = "Переключить на «%@»?";
+"Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "Ваши настройки плавающей кнопки, прокрутки, поворота и кнопок окон будут заменены.";

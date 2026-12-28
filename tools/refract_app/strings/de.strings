@@ -131,3 +131,7 @@
 "plugged in" = "am Netzteil";
 "using %.1f W" = "verbraucht %.1f W";
 "Health %d %%, %d cycles" = "Zustand %d %%, %d Zyklen";
+"Continue" = "Fortfahren";
+"Cancel" = "Abbrechen";
+"Switch to “%@”?" = "Zu „%@“ wechseln?";
+"Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "Deine eigenen Einstellungen für schwebende Taste, Scrollen, Drehung und Fenstertasten werden ersetzt.";

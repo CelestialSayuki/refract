@@ -131,3 +131,7 @@
 "plugged in" = "collegato";
 "using %.1f W" = "consuma %.1f W";
 "Health %d %%, %d cycles" = "Salute %d %%, %d cicli";
+"Continue" = "Continua";
+"Cancel" = "Annulla";
+"Switch to “%@”?" = "Passare a “%@”?";
+"Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "Le tue scelte per pulsante fluttuante, scorrimento, rotazione e pulsanti delle finestre saranno sostituite.";
