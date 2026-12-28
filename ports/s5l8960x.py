@@ -27,5 +27,4 @@ def ports(baseband, tested):
             port["experimental"] = True
         if system != "ios13":
             port["source_profiles"]["j96_13"] = parts("j96", "17H35", "内核")
-    table["ios13"]["donors"] = {"apfs14": "projects/dualra1n-bin/apfsios14"}       # iOS 14 的 fsck + apfs.fs
     return table

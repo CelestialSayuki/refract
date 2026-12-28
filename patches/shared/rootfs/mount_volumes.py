@@ -1,9 +1,9 @@
-"""容器里有几套系统时，System/Data 角色不止一个；sbin/mount 按角色找，查到两个 Data 就退出，launchd 随即 panic。
+"""容器里有几套系统时，System/Data 角色不止一个；sbin/mount、sbin/fsck 按角色找，查到两个就退出，launchd 随即 panic。
 改成用设备树卷表里写明的 vol.fs_spec（dt.base / dt.boot_volumes 写入）。
 
 14 起  libinfo 的 getfsent / getfsfile 读内核的 vfs.generic.apfs.edt_fstab，kc.boot_volumes 已让它按 vol.fs_spec 给卷，
        fsck、umount 都走这条。只有 mount 自己又按角色查一遍 Data：查到两个以上时改问 getfsfile("/private/var")。
-13     mount、umount 各自解析卷表（fsck 由 rootfs.finish 换成 14 的）。解析里有一支给带 vol.fs_ephemeral 的条目填 "ramdisk"，
+13     mount、umount、fsck 各带一份同样的卷表解析。里面有一支给带 vol.fs_ephemeral 的条目填 "ramdisk"，
        卷表里没有这个属性：把它换成 vol.fs_spec，条目带着就直接用，没带的照旧按角色找。
 """
 import struct
@@ -14,7 +14,7 @@ from patches.lib.epitaxy import isa
 from patches.lib.userland import macho_patch
 
 BASE = 0x100000000
-MOUNT, UMOUNT = "sbin/mount", "sbin/umount"
+MOUNT, UMOUNT, FSCK = "sbin/mount", "sbin/umount", "sbin/fsck"
 NOP = 0xd503201f
 
 # 14 起：multiple = “found multiple data volumes” 那一段（10 条指令，后面紧跟 mov x19, #0），leave = 返回 x19 处，
@@ -32,7 +32,8 @@ DATA_LOOKUP = {
 # 13：find = bl _APFSVolumeRoleFind，copy = 按键取属性的函数，key = CFSTR("vol.fs_ephemeral")
 FSTAB_PARSER = {
     "17H35": {MOUNT: dict(find=0x10000348c, copy=0x10000384c, key=0x100008240),
-              UMOUNT: dict(find=0x100002170, copy=0x10000247c, key=0x1000040a0)},
+              UMOUNT: dict(find=0x100002170, copy=0x10000247c, key=0x1000040a0),
+              FSCK: dict(find=0x100001928, copy=0x100001c38, key=0x1000040a0)},
 }
 
 
@@ -71,7 +72,7 @@ def data_lookup(data, at):
 
 
 def fstab_parser(data, at):
-    """13 的 mount / umount：条目带 vol.fs_spec 就用它，否则按 vol.fs_role 查。"""
+    """13 的 mount / umount / fsck：条目带 vol.fs_spec 就用它，否则按 vol.fs_role 查。"""
     find, key = at["find"], at["key"] - BASE
     skip, load, tail = find - 0x4c, find - 0x10, find + 0xac
     _, _, text, length = struct.unpack_from("<QQQQ", data, key)

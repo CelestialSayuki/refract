@@ -1,4 +1,4 @@
-"""收尾：原机 SEP、Preboot 固件与票据、独立 Data 初始化（systembag + var）。13 要先换 fsck，另有一份（system/ios13）。"""
+"""收尾：原机 SEP、Preboot 固件与票据、独立 Data 初始化（systembag + var）。13 从镜像整树写 var，另有一份（system/ios13）。"""
 import hashlib
 from pathlib import Path
 

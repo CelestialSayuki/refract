@@ -30,5 +30,4 @@ def ports(phone):
     for system in ("ios14", "ios15", "ios16"):
         table[system]["source_profiles"]["j96_13"] = parts("j96", "17H35", "内核")
         table[system]["default_placement"] = "new"      # 覆盖 s1s2 安装还没上机验证过，默认装到空闲分区
-    table["ios13"]["donors"] = {"apfs14": "projects/dualra1n-bin/apfsios14"}       # iOS 14 的 fsck + apfs.fs
     return table

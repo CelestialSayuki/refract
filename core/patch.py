@@ -8,7 +8,7 @@ role   : base | transform | overlay | stream | finalize
   - transform : 在起始二进制上原地叠加的变换（kc 的 pmu/mt/chestnut…、dt 的功能补充）。顺序由 requires/after 决定。
   - stream    : rootfs 基底流式写入（唯一）。
   - overlay   : rootfs 的文件集 overlay（health/ui/蓝牙…），各自独立部署。
-  - finalize  : rootfs 收尾（var→DataB、fsck 替换、SEP 固件、keybags、改 role）。
+  - finalize  : rootfs 收尾（var→DataB、SEP 固件、keybags、改 role）。
 feature: core/touch/audio/wifi/baseband/sep/ui/bluetooth/health… 选挂的单位。
 scope  : device（跨 iOS 版本复用）| version（随 iOS 版本变）。
 
