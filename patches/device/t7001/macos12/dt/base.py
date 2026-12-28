@@ -14,7 +14,7 @@ class Base(Patch):
 
     def apply(self, ctx, art=None):
         output = ctx.wk("DeviceTree.raw")
-        ctx.tools.img4_extract(ctx.derived("j81_dt"), output)
+        ctx.tools.img4_extract(ctx.derived(ctx.t["device"]["id"] + "_dt"), output)
         Path(ctx.wk("DeviceTree.jsonc")).write_text(
             json.dumps(devicetree.parse(Path(output).read_bytes()), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return output

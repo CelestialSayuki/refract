@@ -1,9 +1,9 @@
-"""akd 对 Apple ID 服务器报板号 J81AP（系统的 hw.model 仍是 iPad5,3）。
+"""akd 对 Apple ID 服务器报板号（J81AP / J82AP；系统的 hw.model 是 iPad5,3 / iPad5,4）。
 
 AuthKit 构造设备串（X-MMe-Client-Info）用 +[AKDevice _hardwareModel] 等类方法；SRP 第一步对"iPad5,3 + macOS"
 返回 -7018（真账号实测；服务器校验系统名与 anisette 平台，anisette 按 macOS 配置，换 iPhone OS 同样被拒，
-要 iPad 身份得用 iOS 平台重配 anisette，不做）。折中：akd 单独报 J81AP 才能登录；登录后别的守护进程
-（iCloud/accountsd 等）按 hw.model=iPad5,3 刷新账户里的设备记录，设备列表显示"此 iPad"。
+要 iPad 身份得用 iOS 平台重配 anisette，不做）。折中：akd 单独报板号才能登录；登录后别的守护进程
+（iCloud/accountsd 等）按 hw.model 刷新账户里的设备记录，设备列表显示"此 iPad"。
 做法：
   1. refract-akid.dylib（同目录的 akid.m）：只在 akd 进程里换 AKDevice 的四个类方法，值读
      /private/var/db/refract-akd-identity.plist，文件不存在就什么都不改；
@@ -21,7 +21,11 @@ DYLIB_PATH = "/usr/libexec/refract-akid.dylib"
 DYLIB_REL = "usr/libexec/refract-akid.dylib"
 AKD_REL = "System/Library/PrivateFrameworks/AuthKit.framework/Versions/A/Support/akd"
 CONFIG = "/mnt6/private/var/db/refract-akd-identity.plist"
-IDENTITY = {"model": "J81AP"}
+
+
+def identity(ctx):
+    """Apple ID 的 SRP 请求要板号（j81ap → J81AP），不是商品型号。"""
+    return {"model": ctx.t["device"]["model"].upper()}
 
 
 def akd(data):
@@ -40,4 +44,4 @@ def build(ctx, root):
 def install(ctx):
     ctx.ssh.deploy_path(str(build(ctx)[0]), "/mnt6", uid=0, gid=0)
     ctx.ssh.sh(f"mkdir -p /mnt6/private/var/db && cat > {CONFIG} && /usr/sbin/chown 0:0 {CONFIG} && chmod 644 {CONFIG}",
-               data=plistlib.dumps(IDENTITY))
+               data=plistlib.dumps(identity(ctx)))
