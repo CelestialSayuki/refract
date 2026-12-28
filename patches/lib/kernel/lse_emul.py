@@ -4,7 +4,7 @@ EL0 执行 LSE 触发未定义指令（EC=0），进 handle_uncategorized。在�
 （cmp w9, w<UDF 常量>）跳到 cave：解码 LDADD/LDCLR/LDEOR/LDSET/LD{S,U}{MAX,MIN}/SWP/
 LDAPR/CAS，用 LDAXR/STLXR 直接作用于用户地址，写回寄存器、PC+4，再走原函数尾声返回。
 不是 LSE 的照旧走 SIGILL。ext=True 时再加 CASP、RCPC2（LDAPUR/STLUR）、LDRAA/LDRAB。
-fp16=True 时再链进 fp16_emul.c（标量半精度），在 SIGILL 之前试一次。
+fp16=True 时再链进 fp16_emul.c（标量半精度、CRC32、SHA3、SHA-512、点积），在 SIGILL 之前试一次。
 
 用户地址缺页：把 cave 里的 LL/SC 区间登记进 copyio 恢复表。原表在 __TEXT,__copyio_vectors、
 无余量，所以把表搬到 cave（原表 + 1 条），并改 sleh 里引用表头/表尾的 adrp/add。
@@ -69,7 +69,7 @@ def locate(kernel):
                 table=table, table_end=table + size, entries=size // 0x18, refs=refs)
 
 
-def build(kernel, data, allocate, work, ext=False, fp16=False, sha512=False):
+def build(kernel, data, allocate, work, ext=False, fp16=False):
     """把模拟写进 data（kernel.data 的可写副本），返回报告。allocate(kernel, size) 给 cave 地址。"""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -81,8 +81,7 @@ def build(kernel, data, allocate, work, ext=False, fp16=False, sha512=False):
     if fp16:
         defines["FP16_EMU"] = None
         objs = kcc.compile_sources([source], work, defines)
-        fp16_defines = {"EMUL_SHA512": None} if sha512 else None
-        objs += kcc.compile_sources([source.with_name("fp16_emul.c")], work, fp16_defines, cflags=("-fno-math-errno", "-ffixed-x18", "-Os"), fp=True)
+        objs += kcc.compile_sources([source.with_name("fp16_emul.c")], work, cflags=("-fno-math-errno", "-ffixed-x18", "-Os"), fp=True)
         code, _, _ = kcc.link(objs, 0, 0, {})
         base = allocate(kernel, len(code))
         code, data_size, labels = kcc.link(objs, base, 0, {})          # adrp 按最终地址重链

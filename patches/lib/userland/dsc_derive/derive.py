@@ -12,7 +12,9 @@ import subprocess
 import sys
 
 from core.context import REPO
+from patches.lib.userland import macho_patch
 from patches.lib.userland.dsc_derive import branches as repair
+from patches.lib.userland.dsc_derive.macho import order_linkedit
 from patches.lib.userland.dsc_derive.toolchain import TOOLCHAIN
 from patches.lib.epitaxy import isa
 
@@ -210,9 +212,8 @@ def sign(path):
         if any(off + size > sigoff for off, size in
                (struct.unpack_from('<II', data, dyld + f) for f in range(8, 48, 8)) if size):
             raise ValueError('helper left an old embedded signature before new dyld payload; return unsigned bytes')
-    subprocess.run(['codesign', '--remove-signature', str(path)], capture_output=True)
-    subprocess.run(['codesign', '-s', '-', '-f', '--digest-algorithm=sha256', str(path)],
-                   capture_output=True, check=True)
+    Path(path).write_bytes(order_linkedit(data))
+    macho_patch.sign(path, *macho_patch.SHA256)
     check_layout(path)
     text = subprocess.run(['codesign', '-dvvvv', str(path)], capture_output=True, text=True, check=True).stderr
     found = re.search(r'CandidateCDHash sha256=([0-9a-f]{40})', text)

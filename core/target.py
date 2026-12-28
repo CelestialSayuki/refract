@@ -25,8 +25,6 @@ LAST_DEVICE = os.path.join(STATE_ROOT, "device")
 # 主机工具（checkm8 一代设备共用）
 TOOLS = {
     "img4": "tools/img4lib/img4",
-    "devicetree-parse": "tools/devicetree-parse/devicetree-parse",
-    "devicetree-repack": "tools/devicetree-parse/devicetree-repack",
     "iBoot64Patcher": ["tools/SSHRD_Script/Darwin/iBoot64Patcher",
                        "tools/SSHRD_Script/Linux/iBoot64Patcher"],
     "KPlooshFinder": ["tools/SSHRD_Script/Darwin/KPlooshFinder", "tools/SSHRD_Script/Linux/KPlooshFinder"],

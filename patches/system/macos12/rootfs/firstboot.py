@@ -5,7 +5,7 @@ import plistlib
 import subprocess
 
 from core import target
-from patches.system.macos12.rootfs import akd_identity, hwvol, oobe_keyboard, touchid_enroll
+from patches.system.macos12.rootfs import akd_identity, ble_hid, hwvol, oobe_keyboard, touchid_enroll
 
 LAUNCHD_DISABLED = "/mnt6/private/var/db/com.apple.xpc.launchd/disabled.plist"
 SSHD_ON = ('<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -234,6 +234,7 @@ def prepare(ctx, hardware):
                "chmod 600 /mnt6/private/var/root/.ssh/authorized_keys")
     oobe_keyboard.install(ctx)                   # 没有实体键盘：屏幕键盘（设置助理、登录窗口和正常桌面）
     touchid_enroll.install(ctx)                  # Touch ID 录入用的 bktok + 注入 dylib
+    ble_hid.install(ctx)                         # 蓝牙键盘、触控板重连时重新读报告描述的 dylib
     akd_identity.install(ctx)                    # akd 对 Apple ID 服务器报 J81AP 的 dylib + 配置
 
 

@@ -854,7 +854,7 @@ def _helpers_digest():
 def _camera_digest():
     """摄像头守护进程与 DAL 插件（camera.build）：源码、编译参数、launchd 项与插件 Info.plist。
     H6ISP.mediacapture 走 LIBRARIES 派生，不归这里。"""
-    return _digest(*(Path(camera.__file__).parent / n for n in camera.SOURCES), camera.CLANG, camera.LAUNCHD, camera.LAUNCHD_PLIST,
+    return _digest(*(Path(camera.__file__).parent / n for n in camera.SOURCES), layer.CLANG, *_source(layer.compile), camera.LAUNCHD, camera.LAUNCHD_PLIST,
                    camera.DAEMON, camera.DAEMON_ID, camera.H13_DAEMON, camera.H6_USER_CLIENT, camera.CALIBRATION, camera.PLUGIN, camera.PLUGIN_INFO, *_source(camera.build))
 
 

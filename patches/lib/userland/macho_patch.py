@@ -4,6 +4,8 @@ import struct
 import subprocess
 from pathlib import Path
 
+from core.tools import run
+
 PRESERVE = "--preserve-metadata=identifier,entitlements,requirements,flags"
 PAGE_4K = ("--pagesize", "4096")                       # A7/A8 内核只认 4K 页签名，宿主 codesign 默认可能给 16K
 SHA256 = ("--digest-algorithm=sha256",)
@@ -49,9 +51,9 @@ def sign(path, *options, entitlements=None, identifier=None, verify=False):
         command += ["--identifier", identifier]
     if entitlements:
         command += ["--entitlements", str(entitlements)]
-    subprocess.run([*command, str(path)], check=True, capture_output=True)
+    run([*command, str(path)])
     if verify:
-        subprocess.run(["codesign", "--verify", "--strict", str(path)], check=True, capture_output=True)
+        run(["codesign", "--verify", "--strict", str(path)])
     Path(path).chmod(0o755)
 
 
@@ -60,10 +62,9 @@ def sign_detached(path, identifier=None):
     signature = Path(f"{path}.sig")
     signature.unlink(missing_ok=True)
     name = ["--identifier", identifier] if identifier else []
-    subprocess.run(["codesign", "-s", "-", "-f", "--timestamp=none", *name, "--digest-algorithm=sha1,sha256", *PAGE_4K,
-                    "--detached", str(signature), str(path)], check=True, capture_output=True)
-    subprocess.run(["codesign", "--verify", "--strict", "--detached", str(signature), str(path)],
-                   check=True, capture_output=True)
+    run(["codesign", "-s", "-", "-f", "--timestamp=none", *name, "--digest-algorithm=sha1,sha256", *PAGE_4K,
+         "--detached", str(signature), str(path)])
+    run(["codesign", "--verify", "--strict", "--detached", str(signature), str(path)])
     return str(signature)
 
 

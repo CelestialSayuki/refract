@@ -61,7 +61,7 @@ def build(source, stub, output, identifier, *options):
     sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
     clang = ["xcrun", "--sdk", "macosx", "clang", "-target", "arm64-apple-ios12.0", "-Wno-incompatible-sysroot"]
     obj = output.with_suffix(".o")
-    subprocess.run([*clang, "-isysroot", sdk, "-Wno-deprecated-declarations", "-march=armv8-a", "-mno-outline-atomics",
+    subprocess.run([*clang, "-isysroot", sdk, "-Wno-deprecated-declarations", "-march=armv8-a",
                     "-O2", "-Wall", "-Wextra", "-Werror", *options, "-c", str(source), "-o", str(obj)], check=True)
     subprocess.run([*clang, "-nostdlib", str(obj), str(stub), "-Wl,-e,_main", "-Wl,-platform_version,ios,12.0,12.0",
                     "-o", str(output)], check=True)

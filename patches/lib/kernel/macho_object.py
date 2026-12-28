@@ -7,7 +7,7 @@ from core import iosbuild
 from patches.lib.epitaxy import isa
 
 
-A8 = ("-mcpu=generic", "-march=armv8-a", "-mno-outline-atomics")       # clang 默认的 CPU 会发 LSE / RCpc
+A8 = ("-mcpu=generic", "-march=armv8-a")       # clang 默认的 CPU 会发 LSE / RCpc
 
 
 def compile_payload(source, work, flags=()):

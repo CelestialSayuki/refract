@@ -9,5 +9,5 @@ class Platform(platform.Platform):
     def edit(self, ctx, tree):
         super().edit(ctx, tree)
         chosen = find_node_by_path(tree, ["chosen"])
-        add_prop(chosen, "nvram-bank-count", 1, 4, 1)
-        add_prop(chosen, "nvram-current-bank", 0, 4, 1)
+        add_prop(chosen, "nvram-bank-count", 1, 4)
+        add_prop(chosen, "nvram-current-bank", 0, 4)

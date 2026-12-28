@@ -26,7 +26,7 @@ class SocIdentity(DeviceTreeStep):
         chosen = find_node_by_path(tree, ["chosen"])
         if product is None or cpus is None or chosen is None:
             raise ValueError("DeviceTree 缺少 /product、/cpus 或 /chosen")
-        add_prop(product, "product-soc-name", SOC_NAME, len(SOC_NAME) + 1, 3)
-        add_prop(cpus, "p-core-count", P_CORES, 4, 1)
-        add_prop(cpus, "e-core-count", E_CORES, 4, 1)
-        add_prop(chosen, "dram-type", DRAM_TYPE, len(DRAM_TYPE) + 1, 3)
+        add_prop(product, "product-soc-name", SOC_NAME, len(SOC_NAME) + 1)
+        add_prop(cpus, "p-core-count", P_CORES, 4)
+        add_prop(cpus, "e-core-count", E_CORES, 4)
+        add_prop(chosen, "dram-type", DRAM_TYPE, len(DRAM_TYPE) + 1)

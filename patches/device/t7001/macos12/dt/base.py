@@ -1,8 +1,9 @@
 """原机 iPadOS 15.8.8 设备树，原样。"""
+import json
 from pathlib import Path
 
 from core.patch import Patch
-from core.tools import run
+from patches.lib import devicetree
 
 
 class Base(Patch):
@@ -14,5 +15,6 @@ class Base(Patch):
     def apply(self, ctx, art=None):
         output = ctx.wk("DeviceTree.raw")
         ctx.tools.img4_extract(ctx.derived("j81_dt"), output)
-        Path(ctx.wk("DeviceTree.jsonc")).write_bytes(run([ctx.tool("devicetree-parse"), output]).stdout)
+        Path(ctx.wk("DeviceTree.jsonc")).write_text(
+            json.dumps(devicetree.parse(Path(output).read_bytes()), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return output

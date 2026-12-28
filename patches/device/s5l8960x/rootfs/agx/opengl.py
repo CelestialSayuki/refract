@@ -84,7 +84,7 @@ def shim(path, source, reexport, *extra):
     install = path.as_posix().split("/root/", 1)[1]
     build_macho(source, path, "13.0", "-Os", dylib=f"/{install}",
                 cflags=("-Wall", "-fvisibility=hidden", "-compatibility_version", "1.0", "-current_version", "1.0", *classic_fixups(),
-                        "-Wl,-no_warn_inits", "-Wl,-w", f"-Wl,-reexport_library,{reexport}", *extra))
+                        "-Wl,-w", f"-Wl,-reexport_library,{reexport}", *extra))
     macho_patch.sign(path, *macho_patch.SHA256)
 
 

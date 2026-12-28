@@ -7,8 +7,8 @@ def configure(root):
     entry, = (e for e in fstab if isinstance(e, list) and props(e).get("vol.fs_name") == "System")
     before = props(entry).get("vol.fs_mntopts") or ""
     after = ",".join(t for t in before.split(",") if t and t not in ("ro", "nosuid"))
-    add_prop(entry, "vol.fs_type", "rw", 3, 3)
-    add_prop(entry, "vol.fs_mntopts", after, len(after.encode()) + 1, 3)
+    add_prop(entry, "vol.fs_type", "rw", 3)
+    add_prop(entry, "vol.fs_mntopts", after, len(after.encode()) + 1)
     return dict(system=props(entry)["vol.fs_spec"], mountopts=[before, after])
 
 

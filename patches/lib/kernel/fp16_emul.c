@@ -9,9 +9,6 @@
  * 返回用户态时从这里恢复，所以这里可以直接用浮点寄存器。处理了返回 1（调用方 PC+4），否则 0（SIGILL）。
  */
 #include <stdint.h>
-#ifdef EMUL_SHA512
-#include "sha512_emul.h"
-#endif
 
 #define FLAVOR64 0x15
 #define X(c, n) ((uint64_t *)((c) + 8))[n]
@@ -575,6 +572,33 @@ static int sha3(uint8_t *c, uint32_t insn)
     return 1;
 }
 
+/* FEAT_SHA512（SHA512H、SHA512H2、SHA512SU0、SHA512SU1，A8/A8X 没有）：按 apple-m1 编译的程序验 ed25519 签名时会直接用。
+ * 目标可以和源是同一个寄存器，两个通道都算好才写回。已在 Apple 芯片上与硬件指令逐一对比。 */
+static inline uint64_t ror3(uint64_t x, unsigned a, unsigned b, unsigned e) { return rol64(x, 64 - a) ^ rol64(x, 64 - b) ^ rol64(x, 64 - e); }
+
+static int sha512(uint8_t *c, uint32_t insn)
+{
+    uint64_t *d = Q(c, insn & 31), *n = Q(c, insn >> 5 & 31), *m = Q(c, insn >> 16 & 31), r[2];
+    if ((insn & 0xfffffc00u) == 0xcec08000u) {          /* SHA512SU0 */
+        uint64_t w[3] = {d[0], d[1], n[0]};
+        for (int i = 0; i < 2; i++) r[i] = w[i] + (rol64(w[i + 1], 63) ^ rol64(w[i + 1], 56) ^ w[i + 1] >> 7);
+    } else if ((insn & 0xffe0fc00u) == 0xce608000u) {   /* SHA512H */
+        r[1] = d[1] + ror3(m[1], 14, 18, 41) + ((m[1] & n[0]) ^ (~m[1] & n[1]));
+        uint64_t e = m[0] + r[1];
+        r[0] = d[0] + ror3(e, 14, 18, 41) + ((e & m[1]) ^ (~e & n[0]));
+    } else if ((insn & 0xffe0fc00u) == 0xce608400u) {   /* SHA512H2 */
+        r[1] = d[1] + ror3(m[0], 28, 34, 39) + ((m[0] & m[1]) ^ (m[0] & n[0]) ^ (m[1] & n[0]));
+        r[0] = d[0] + ror3(r[1], 28, 34, 39) + ((r[1] & m[0]) ^ (r[1] & m[1]) ^ (m[0] & m[1]));
+    } else if ((insn & 0xffe0fc00u) == 0xce608800u) {   /* SHA512SU1 */
+        for (int i = 0; i < 2; i++) r[i] = d[i] + m[i] + (rol64(n[i], 45) ^ rol64(n[i], 3) ^ n[i] >> 6);
+    } else {
+        return 0;
+    }
+    d[0] = r[0];
+    d[1] = r[1];
+    return 1;
+}
+
 /* FEAT_DotProd（SDOT/UDOT，向量与按元素形式，A8/A8X 没有）：Firefox 的编解码库（dav1d/libvpx）与 onnxruntime 有。
  * 每个 32 位通道累加 4 个字节乘积；Q=0 时只算低 64 位并清高 64 位。已在 Apple 芯片上与硬件指令逐一对比。 */
 static int dotprod(uint8_t *c, uint32_t insn)
@@ -617,12 +641,8 @@ int refract_fp16(uint8_t *ctx, uint32_t insn)
         return 1;
     if ((insn & 0x7fe0e000u) == 0x1ac04000u)
         return crc32(ctx, insn);
-    if ((insn & 0xff000000u) == 0xce000000u && sha3(ctx, insn))
+    if ((insn & 0xff000000u) == 0xce000000u && (sha3(ctx, insn) || sha512(ctx, insn)))
         return 1;
-#ifdef EMUL_SHA512
-    if ((insn & 0xff000000u) == 0xce000000u && emulate_sha512((uint64_t *)(ctx + 0x140), insn))
-        return 1;
-#endif
     uint64_t fpcr = FPCR(ctx) & 0x03c00000;            /* DN FZ RMode；AHP 不透传：FEAT_FP16 运算总按 IEEE 半精度，AHP 只管 FCVT */
     __asm__ volatile("msr fpcr, %0\n msr fpsr, xzr" :: "r"(fpcr));
     int done = emulate(ctx, insn);

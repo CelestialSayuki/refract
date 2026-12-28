@@ -1,10 +1,73 @@
-"""设备树 jsonc（devicetree 工具导出的节点列表）读取与改写。"""
+"""设备树：二进制和节点列表互转，读取与改写。
+
+节点 = [属性 {name, length, flags, value}…, 子节点…]。value 是整数或字符串：文字原样写，其余字节写成 \\xNN；长度 0 的没有 value。
+"""
 import codecs
 import json
+from pathlib import Path
 import re
+import struct
 
 from core.patch import Patch
-from core.tools import run
+
+ESCAPED = [chr(b) if 0x20 <= b < 0x7f and b != 0x5c else f"\\x{b:02x}" for b in range(256)]
+INTEGERS = {1: "<B", 2: "<H", 4: "<I", 8: "<q"}
+
+
+def _value(name, data):
+    """1、2 字节和 # 开头的是整数；4、8 字节的看着不像文字才算整数。"""
+    size, text = len(data), data.rstrip(b"\0")
+    plain = re.fullmatch(rb"[ -~]*", text)
+    if size not in INTEGERS:
+        integer = False
+    elif size < 4 or name.startswith("#"):
+        integer = True
+    elif plain and len(text) >= size - 1:
+        integer = False
+    else:
+        function = name.startswith("function-") and re.fullmatch(rb"[ -~]{4}", data[4:])
+        integer = not function and sum(0x20 <= b < 0x7f for b in data) < 0.75 * size
+    if integer:
+        return struct.unpack(INTEGERS[size], data)[0]
+    return "".join(ESCAPED[b] for b in (text if plain else data))
+
+
+def parse(data):
+    """设备树二进制 → {"device-tree": 根节点}。"""
+    def node(at):
+        properties, children = struct.unpack_from("<II", data, at)
+        at, items = at + 8, []
+        for _ in range(properties):
+            name, length, flags = struct.unpack_from("<32sHH", data, at)
+            item = {"name": name.split(b"\0", 1)[0].decode(), "length": length, "flags": flags}
+            if length:
+                item["value"] = _value(item["name"], data[at + 36:at + 36 + length])
+            items.append(item)
+            at += 36 + (length + 3 & ~3)
+        for _ in range(children):
+            child, at = node(at)
+            items.append(child)
+        return items, at
+
+    root, end = node(0)
+    if end != len(data):
+        raise ValueError(f"设备树应有 {end:#x} 字节，实际 {len(data):#x}")
+    return {node_name(root): root}
+
+
+def pack(node):
+    """节点 → 二进制。value 比 length 短就补零，长就截断。"""
+    items = [item for item in node if isinstance(item, dict)]
+    children = [item for item in node if isinstance(item, list)]
+    out = [struct.pack("<II", len(items), len(children))]
+    for item in items:
+        length, value = item["length"], item.get("value", "")
+        if isinstance(value, int):
+            raw = (value & (1 << 8 * length) - 1).to_bytes(length, "little")
+        else:
+            raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes.fromhex(m[1].decode()), value.encode())[:length]
+        out.append(struct.pack("<32sHH", item["name"].encode(), length, item["flags"]) + raw.ljust(length + 3 & ~3, b"\0"))
+    return b"".join(out + [pack(child) for child in children])
 
 
 def load_jsonc(path: str) -> dict:
@@ -51,12 +114,11 @@ def find_top_node(items: list, name: str):
     return None
 
 
-def add_prop(node_list: list, name: str, val, length: int = 4, disp: int = 1):
+def add_prop(node_list: list, name: str, val, length: int = 4):
     for item in node_list:
         if isinstance(item, dict) and item.get("name") == name:
             item["value"] = val
             item["length"] = length
-            item["disp"] = disp
             return
     # Insert before sub-nodes
     insert_idx = 0
@@ -67,7 +129,7 @@ def add_prop(node_list: list, name: str, val, length: int = 4, disp: int = 1):
             break
     node_list.insert(
         insert_idx,
-        {"name": name, "length": length, "flags": 0, "disp": disp, "value": val},
+        {"name": name, "length": length, "flags": 0, "value": val},
     )
 
 
@@ -90,7 +152,7 @@ def encode(raw: bytes) -> str:
 
 def set_compatible(node: list, *names):
     value = "".join(name + "\0" for name in names)
-    add_prop(node, "compatible", value, len(value), 4 if len(names) > 1 else 3)
+    add_prop(node, "compatible", value, len(value))
 
 
 class DeviceTreeStep(Patch):
@@ -113,5 +175,5 @@ def write(ctx, document, name):
     source, output = ctx.wk("DeviceTree.jsonc"), ctx.wk(name)
     with open(source, "w", encoding="utf-8") as stream:
         stream.write(json.dumps(document, ensure_ascii=False, indent=2) + "\n")
-    run([ctx.tool("devicetree-repack"), source, output])
+    Path(output).write_bytes(pack(document["device-tree"]))
     return output
