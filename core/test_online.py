@@ -63,11 +63,26 @@ class PlanTests(unittest.TestCase):
         p = self.plan({}, {"/usr/a": old.print(), "/usr/b": item("user").print()}, before)
         self.assertEqual((p.change, p.kept), ({"/usr/a": ("delete", None)}, ["/usr/b"]))
 
+    def test_stock_files_go_back_to_the_original(self):
+        """补丁不再写的文件：系统自带的换回原版，不删；已经和原版一样就不动。"""
+        ours, original = item("ours"), item("stock")
+        before = {"files": {"/usr/a": ours.print(), "/usr/b": ours.print(), "/usr/c": original.print()}, "commands": {}}
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "usr/link.d").mkdir(parents=True)
+            Path(root, "usr/a").write_text("stock")
+            os.symlink("a", Path(root, "usr/l"))
+            find = lambda path: online.stock(root, path)
+            self.assertEqual((find("/usr/l").link, find("/usr/link.d"), find("/usr/a/x"), find("/none")), ("a", None, None, None))
+            p = online.plan({}, {}, before, dict(before["files"]), LINKS, lambda path: original if path != "/usr/b" else None)
+        self.assertEqual(p.change, {"/usr/a": ("replace", original), "/usr/b": ("delete", None)})
+
     def test_changed_commands_need_the_ramdisk(self):
         before = {"files": {}, "commands": {"p": ["1 mkdir"], "q": ["2 x"]}}
         self.assertEqual(self.plan({}, {}, before, {"p": ["1 mkdir"], "q": ["3 y"], "r": ["4 z"]}).ramdisk, ["q", "r"])
         self.assertEqual(self.plan({}, {}, before, {"p": ["1 mkdir"], "q": ["2 x"]}).ramdisk, [])
         self.assertEqual(self.plan({}, {}, before, {"p": ["1 mkdir"], "q": ["2 x"], "new": []}).ramdisk, [])   # 新补丁只写文件
+        self.assertEqual(self.plan({}, {}, before, {"p": ["1 mkdir"]}).ramdisk, ["q"])                          # q 去掉了
+        self.assertEqual(self.plan({}, {}, {"files": {}, "commands": {"f": []}}, {}).ramdisk, [])
 
 
 class RecorderTests(unittest.TestCase):
@@ -260,6 +275,20 @@ class ToolTests(unittest.TestCase):
                         os.link(self.dir / "sys" / str(steps), self.dir / "old" / str(steps))     # 备份做了，还没换
                     self.run_tool(finish, self.list)
                     self.assertEqual(self.state(), want)
+
+    def test_symlinks_come_back_as_symlinks(self):
+        """备份软链接本身，不是它指向的文件；指向的文件不存在也行。"""
+        links = {}
+        for n, before in enumerate(("real", "missing")):
+            links[n] = (self.dir / "sys" / f"l{n}", before)
+            os.symlink(before, links[n][0])
+            os.symlink("other", self.dir / "new" / f"l{n}")
+        (self.dir / "sys/real").write_text("x")
+        self.list.write_text("".join(f"replace\t{path}\t{self.dir}/new/l{n}\t{self.dir}/old/l{n}\n" for n, (path, _) in links.items()))
+        self.run_tool("commit", self.list)
+        self.assertEqual([os.readlink(path) for path, _ in links.values()], ["other", "other"])
+        self.run_tool("rollback", self.list)
+        self.assertEqual([os.readlink(path) for path, _ in links.values()], ["real", "missing"])
 
     def test_missing_new_file_stops(self):
         (self.dir / "new/1").unlink()

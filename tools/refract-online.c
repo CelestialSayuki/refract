@@ -98,7 +98,8 @@ static int patch(const char *old, const char *new, off_t size)
     return close(fd) ? fail("close", new) : 0;
 }
 
-static int keep(const char *from, const char *to) { return link(from, to) && errno != EEXIST ? fail("link", from) : 0; }
+// 备份不能用 link()：macOS 的 link() 跟随软链接，存下来的是它指向的文件
+static int keep(const char *from, const char *to) { return linkat(AT_FDCWD, from, AT_FDCWD, to, 0) && errno != EEXIST ? fail("link", from) : 0; }
 
 static int apply(const char *list, int back)
 {

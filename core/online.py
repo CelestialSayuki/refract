@@ -266,8 +266,20 @@ class Plan:
     commands: dict
 
 
-def plan(items, commands, before, present, links):
-    """before：上次的 {files, commands}，没有是 None。present：设备上的指纹。"""
+def stock(root, path):
+    """底包（系统自带）里的这个文件，没有就是 None。"""
+    source = os.path.join(root, path.lstrip("/"))
+    try:
+        s = rootread.lstat(source)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    if stat.S_ISLNK(s.st_mode):
+        return Item(source, stat.S_IMODE(s.st_mode), s.st_uid, s.st_gid, os.readlink(source))
+    return Item(source, stat.S_IMODE(s.st_mode), s.st_uid, s.st_gid) if stat.S_ISREG(s.st_mode) else None
+
+
+def plan(items, commands, before, present, links, original=lambda path: None):
+    """before：上次的 {files, commands}，没有是 None。present：设备上的指纹。original：系统自带的那份（见 stock）。"""
     old = (before or {}).get("files", {})
     prints = {path: item.print() for path, item in items.items()}
     change, kept = {}, []
@@ -284,11 +296,16 @@ def plan(items, commands, before, present, links):
             log.die(f"{path} 在设备上不是文件")
         change[path] = ("replace" if now is not None else "create", items[path])
     for path in sorted(old.keys() - prints.keys()):
-        if present.get(path) == old[path]:
-            change[path] = ("delete", None)
+        if present.get(path) == old[path]:                  # 我们不再写它：系统自带的换回原版，自己加的才删
+            item = original(path)
+            if item is None:
+                change[path] = ("delete", None)
+            elif item.print() != old[path]:
+                change[path] = ("replace", item)
         elif present.get(path) is not None:
             kept.append(path)
-    ramdisk = [] if before is None else sorted(p for p in commands if commands[p] != before["commands"].get(p, []))
+    ramdisk = [] if before is None else sorted(          # 去掉、关掉的补丁跑过命令的也算：在线撤不回
+        p for p in commands.keys() | before["commands"].keys() if commands.get(p, []) != before["commands"].get(p, []))
     return Plan(change, kept, ramdisk, prints, commands)
 
 
@@ -449,7 +466,8 @@ def update(ctx, selection, host, port, go, adopt=False):
     before, links = load(ctx), firmlinked(ctx)
     log.log(f"和设备上的比较（{len(items)} 个文件）…")
     old = (before or {}).get("files", {})
-    p = plan(items, commands, before, live_.prints(sorted(items.keys() | old.keys())), links)
+    p = plan(items, commands, before, live_.prints(sorted(items.keys() | old.keys())), links,
+             lambda path: stock(ctx.mount_userland(), path))
     show(p, before)
     if p.ramdisk:
         log.die("上面这些补丁有不能在线做的改动：要用 patch-rootfs（进 ramdisk，Data 保留）")
@@ -494,6 +512,9 @@ def show(p, before):
     for path in p.kept:
         log.warn(f"保留设备上的 {path}（改过，或不知道上次装的是什么）")
     for name in p.ramdisk:
+        if name not in p.commands:
+            log.warn(f"{name} 不再选用，它以前在 ramdisk 里跑过的命令要重跑 patch-rootfs 才能撤回")
+            continue
         old = {c.split(" ")[0] for c in before["commands"].get(name, [])}
         log.warn(f"{name} 要在 ramdisk 里重跑：" + "；".join(c for c in p.commands[name] if c.split(" ")[0] not in old)[:400])
 
