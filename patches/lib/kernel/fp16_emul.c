@@ -9,6 +9,7 @@
  * 返回用户态时从这里恢复，所以这里可以直接用浮点寄存器。处理了返回 1（调用方 PC+4），否则 0（SIGILL）。
  */
 #include <stdint.h>
+#include "frintts_emul.h"
 
 #define FLAVOR64 0x15
 #define X(c, n) ((uint64_t *)((c) + 8))[n]
@@ -641,6 +642,8 @@ int refract_fp16(uint8_t *ctx, uint32_t insn)
         return 1;
     if ((insn & 0x7fe0e000u) == 0x1ac04000u)
         return crc32(ctx, insn);
+    if (emulate_frintts((uint64_t *)(ctx + 0x140), insn, FPCR(ctx), &FPSR(ctx)))
+        return 1;
     if ((insn & 0xff000000u) == 0xce000000u && (sha3(ctx, insn) || sha512(ctx, insn)))
         return 1;
     uint64_t fpcr = FPCR(ctx) & 0x03c00000;            /* DN FZ RMode；AHP 不透传：FEAT_FP16 运算总按 IEEE 半精度，AHP 只管 FCVT */
