@@ -8,13 +8,14 @@ pairs.json（harvest）只含被 bl 调用过的函数；虚函数多半只经�
 """
 import json
 import struct
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
 
 from patches.lib.epitaxy.classes import data
-from patches.lib.epitaxy.classes.calls import fingerprint
-from patches.lib.epitaxy.classes.harvest import OUT, similarity
+from patches.lib.epitaxy.classes.calls import fingerprint, fingerprints, similarities
+from patches.lib.epitaxy.classes.harvest import OUT
 from patches.lib.epitaxy.classes.images import K12, K13, per_kernel
 from patches.lib.epitaxy.native import SequenceMatcher
 
@@ -28,24 +29,11 @@ def vtables13(k13, bundle):
     """13 kext 代码里 adrp+add 指向的、头是 0,0 的虚表：{槽 0 地址: 槽数}。"""
     out = {}
     for base, raw in k13.code(bundle):
-        w = np.frombuffer(raw[:len(raw) // 4 * 4], dtype="<u4")
-        for i in np.nonzero(((w[:-1] & 0x9f000000) == 0x90000000) & ((w[1:] & 0xff800000) == 0x91000000) & ((w[1:] >> 5) & 31 == w[:-1] & 31))[0].tolist():
-            first, second = int(w[i]), int(w[i + 1])
-            if (second & 0xff800000) != 0x91000000 or (second >> 5) & 31 != first & 31:
-                continue
-            imm = ((first >> 29) & 3) | (((first >> 5) & 0x7ffff) << 2)
-            if imm & 0x100000:
-                imm -= 0x200000
-            target = ((base + i * 4) & ~0xfff) + (imm << 12) + ((second >> 10) & 0xfff)
-            for start in (target - 16, target):                 # 单 add 取槽 0；两 add 的第一个取头
-                try:
-                    if struct.unpack("<QQ", k13.kernel.read(start, 16)) != (0, 0):
-                        continue
-                except ValueError:
-                    continue
-                n = data.run(k13.kernel, start + 16, 1024, _pointers)
-                if n:
-                    out[start + 16] = n
+        _, targets = data.address_pairs(np.frombuffer(raw[:len(raw) // 4 * 4], dtype="<u4"), base)
+        starts = np.column_stack((targets - np.uint64(16), targets)).ravel()              # 单 add 取槽 0；两 add 的第一个取头
+        for start, n in zip(starts.tolist(), data.extents(k13.kernel, starts, 1024, _pointers).tolist()):
+            if n > 0:
+                out[start + 16] = n
     return out
 
 
@@ -65,47 +53,63 @@ class FP:
 
     def __call__(self, address):
         if address not in self.cache:
-            try:
-                self.cache[address] = fingerprint(self.image.kernel.read(address, 2048), 0)
-            except ValueError:
-                self.cache[address] = None
+            self.cache[address] = fingerprint(self.image.kernel, address)
         return self.cache[address]
+
+    def warm(self, addresses):
+        """这些一起算好。"""
+        fresh = [a for a in dict.fromkeys(addresses) if a not in self.cache]
+        self.cache.update(zip(fresh, fingerprints(self.image.kernel, fresh)))
+        return self
 
 
 def collect(k12, k13, only=None, starts=False):
     """[(bundle, slots12, slots13)]：同 kext、配上的虚表对；only 给定时只处理这些 bundle。"""
-    fp12, fp13 = FP(k12), FP(k13)
-    out = []
+    tables = []
     for bundle in (only or k12.kexts):
         if bundle not in k13.kexts or not k12.code(bundle) or not k13.code(bundle):
             continue
-        v12 = {s: data.slot_targets(k12.kernel, s, n) for s, n in data.vtables(k12.kc, k12.stub(bundle), k12.kernel).items()}
-        v13 = {s: _slots13(k13, s, n) for s, n in vtables13(k13, bundle).items()}
-        fps13 = {s: {fp13(x) for x in slots} - {None} for s, slots in v13.items()}
+        tables.append((bundle, {s: data.slot_targets(k12.kernel, s, n) for s, n in data.vtables(k12.kc, k12.stub(bundle), k12.kernel).items()},
+                       {s: _slots13(k13, s, n) for s, n in vtables13(k13, bundle).items()}))
+    fp12, fp13 = (FP(k).warm([x for row in tables for slots in row[side].values() for x in slots]).cache for side, k in ((1, k12), (2, k13)))
+    out = []
+    for bundle, v12, v13 in tables:
+        order, holders = list(v13), defaultdict(list)                                       # 指纹 → 哪几张新虚表里有它
+        sizes = [len(v13[s]) for s in order]
+        for i, s in enumerate(order):
+            for f in {fp13[x] for x in v13[s]} - {None}:
+                holders[f].append(i)
         for s12, slots12 in v12.items():
-            mine = {fp12(x) for x in slots12} - {None}
-            best = max(v13, key=lambda s: len(mine & fps13[s]) if abs(len(v13[s]) - len(slots12)) <= 12 else -1, default=None)
-            if best is not None and len(mine) and len(mine & fps13[best]) >= 0.3 * len(mine):
-                out.append((bundle, slots12, v13[best], s12, best) if starts else (bundle, slots12, v13[best]))
+            mine = {fp12[x] for x in slots12} - {None}
+            if not mine or not order:
+                continue
+            common = Counter(i for f in mine for i in holders.get(f, ()))
+            near = [i for i in common if abs(sizes[i] - len(slots12)) <= 12]
+            best = min(near, key=lambda i: (-common[i], i)) if near else 0 if all(abs(n - len(slots12)) > 12 for n in sizes) else None
+            if best is not None and common[best] >= 0.3 * len(mine):
+                out.append((bundle, slots12, v13[order[best]], s12, order[best]) if starts else (bundle, slots12, v13[order[best]]))
     return out
 
 
 def harvest(k12, k13, tables):
     fp12, fp13 = FP(k12), FP(k13)
-    pairs, votes = {}, {}
+    same, unsure = [], []                                                                   # 逐条候选 (x, y)；等长替换的还要看骨架相似度
     for _, slots12, slots13 in tables:
         t12 = [fp12(x) or ("?", x) for x in slots12]
         t13 = [fp13(x) or ("?", x) for x in slots13]
         matcher = SequenceMatcher(None, t12, t13, autojunk=False)
         for tag, i1, i2, j1, j2 in matcher.get_opcodes():
             if tag == "equal" or (tag == "replace" and i2 - i1 == j2 - j1):
-                for x, y in zip(slots12[i1:i2], slots13[j1:j2]):
-                    if isinstance(t12[slots12.index(x)], tuple):
-                        continue
-                    if tag == "replace" and similarity(k12, k13, x, y) < 0.5:
-                        continue
-                    votes.setdefault(x, {}).setdefault(y, 0)
-                    votes[x][y] += 1
+                rows = [(x, y) for x, y in zip(slots12[i1:i2], slots13[j1:j2]) if fp12(x)]
+                same += [(row, tag == "equal") for row in rows]
+                unsure += rows if tag == "replace" else []
+    unsure = list(dict.fromkeys(unsure))
+    close = {row for row, sim in zip(unsure, similarities(k12, k13, unsure)) if sim >= 0.5}
+    pairs, votes = {}, {}
+    for (x, y), sure in same:
+        if sure or (x, y) in close:
+            votes.setdefault(x, {}).setdefault(y, 0)
+            votes[x][y] += 1
     for x, counter in votes.items():
         (y, n), *rest = sorted(counter.items(), key=lambda kv: -kv[1])
         if not rest or rest[0][1] * 2 <= n:
@@ -120,11 +124,11 @@ def main(argv):
     pairs = harvest(k12, k13, tables)
     path = Path(argv[0]) if argv else OUT
     existing = json.loads(path.read_text()) if path.exists() else {}
-    added, taken = 0, {int(v[0], 16) for v in existing.values()}
+    added, taken = [], {int(v[0], 16) for v in existing.values()}
     for x, (y, n) in pairs.items():
         if hex(x) not in existing and y not in taken:
             taken.add(y)
-            existing[hex(x)] = [hex(y), "vt", round(similarity(k12, k13, x, y), 2)]
-            added += 1
+            added.append((x, y))
+    existing.update((hex(x), [hex(y), "vt", round(sim, 2)]) for (x, y), sim in zip(added, similarities(k12, k13, added)))
     path.write_text(json.dumps(existing, indent=0))
-    print(f"虚函数对应 {len(pairs)} 个，新增 {added} 个，写到 {path}")
+    print(f"虚函数对应 {len(pairs)} 个，新增 {len(added)} 个，写到 {path}")

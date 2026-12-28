@@ -124,9 +124,10 @@ def rewrite_header(donor, target, bundle, text, pieces, remap, special=None):
 def slot_table(kernel, slots):
     """_PrelinkLinkKASLROffsets 的内容：个数 + 各槽相对 __PRELINK_TEXT 起点的偏移。"""
     base = next(s['vm'] for s in kernel.segs if s['name'] == '__PRELINK_TEXT')
-    if len(slots) and not base <= min(slots) <= max(slots) < base + (1 << 32):
+    slots = np.asarray(slots, np.uint64)
+    if len(slots) and not base <= int(slots.min()) <= int(slots.max()) < base + (1 << 32):
         raise ValueError('KASLR 槽超出 __PRELINK_TEXT 起的 32 位范围')
-    return struct.pack('<I', len(slots)) + (np.fromiter(slots, np.uint64, len(slots)) - np.uint64(base)).astype('<u4').tobytes()
+    return struct.pack('<I', len(slots)) + (slots - np.uint64(base)).astype('<u4').tobytes()
 
 
 def replace_slots(xml, table):
@@ -136,11 +137,12 @@ def replace_slots(xml, table):
 
 def with_slots(kernel, added, sort=False):
     """kernel.xml 加上新槽后的 plist。"""
-    old = kernel.slide_slots()
-    if len(set(added)) != len(added) or not set(added).isdisjoint(old):
+    old, added = kernel.slot_array(), np.array(list(added), np.uint64)
+    fresh = np.sort(added)
+    if (fresh[1:] == fresh[:-1]).any() or len(fresh) and (fresh[np.minimum(np.searchsorted(fresh, old), len(fresh) - 1)] == old).any():
         raise ValueError('duplicate KASLR slot')
-    slots = old + list(added)
-    return replace_slots(kernel.xml, slot_table(kernel, sorted(slots) if sort else slots))
+    slots = np.concatenate((old, added))
+    return replace_slots(kernel.xml, slot_table(kernel, np.sort(slots) if sort else slots))
 
 
 def store_plist(kernel, data, xml):

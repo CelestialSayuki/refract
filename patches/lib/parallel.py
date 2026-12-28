@@ -210,19 +210,32 @@ class Task:
 
 
 def fork_map(work, items, cost=None):
-    """[work(x) for x in items]，每个元素一个子进程，最多 CORES 个同时跑；cost(x) 大的先开工。"""
+    """[work(x) for x in items]：最多开 CORES 个子进程，谁闲下来谁领下一个；cost(x) 大的先领。"""
     items = list(items)
-    order = sorted(range(len(items)), key=lambda i: -cost(items[i]) if cost else i)
+    if not items:
+        return []
+    queue, ticket = os.pipe()                                           # 每个元素的序号写进管道，领到底就读到头
+    os.write(ticket, b"".join(i.to_bytes(4, "little") for i in (sorted(range(len(items)), key=lambda i: -cost(items[i])) if cost else range(len(items)))))
+    os.close(ticket)
+
+    def some():
+        mine = []
+        while number := os.read(queue, 4):
+            i = int.from_bytes(number, "little")
+            mine.append((i, work(items[i])))
+        return mine
     out, running = [None] * len(items), {}
-    while order or running:
-        while order and len(running) < CORES:
-            i, task = order.pop(0), Task()
-            running[task.pipe] = i, task, task.start(lambda x=items[i]: work(x))
+    for _ in range(min(CORES, len(items))):
+        task = Task()
+        running[task.pipe] = task, task.start(some)
+    os.close(queue)
+    while running:
         with idle():
             done = connection.wait(list(running))
         for pipe in done:
-            i, task, process = running.pop(pipe)
-            out[i] = task.result()
+            task, process = running.pop(pipe)
+            for i, result in task.result():
+                out[i] = result
             _finish(process)
     return out
 

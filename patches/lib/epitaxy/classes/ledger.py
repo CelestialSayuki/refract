@@ -105,7 +105,7 @@ def collect(plan, eng, bundle=None, twin=None):
     reg, done = eng.reg, {r.address for r in plan}
     known = Fields(eng)
     fields, blind = [], []
-    for ident, accesses in known.unknown.items():
+    for ident, accesses in known.spots().items():
         left = {k: sorted(pc for pc in pcs if pc not in done) for k, pcs in accesses.items() if k[0] >= 0x10}
         left = {k: v for k, v in left.items() if v}
         if not left:

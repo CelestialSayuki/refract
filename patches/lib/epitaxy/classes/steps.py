@@ -18,7 +18,7 @@ END = 1 << 40
 
 def begin(config, step, inputs, env, kin):
     """后台算 step 那一段差异表，返回取它的函数（给出 JSON 文本）。inputs：配置源码、两份内核。kin：先跑一遍 siblings，让同源驱动给共有基类作证。"""
-    engine = sorted(f for f in Path(__file__).parents[1].rglob("*") if f.suffix in (".py", ".c"))
+    engine = sorted(f for f in Path(__file__).parents[1].rglob("*") if f.suffix in (".py", ".c", ".h"))
     digest = hashlib.sha1(b"".join(hashlib.sha1(Path(f).read_bytes()).digest() for f in (*engine, *inputs))).hexdigest()
     out = pool.DERIVED / "steps" / f"{step}-{digest[:12]}"
     if not (out / "done").exists():

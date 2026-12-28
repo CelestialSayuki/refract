@@ -10,6 +10,8 @@ import json
 import sys
 from collections import Counter, defaultdict
 
+import numpy as np
+
 from patches.lib.epitaxy.classes import port
 from patches.lib.parallel import Task, fork_map, put
 
@@ -20,9 +22,6 @@ ROUNDS = 6
 
 
 FRESH = {}                                                               # 本进程刚推出来、还没写进文件的：{bundle: store}
-
-
-MEMOS = {}                                                               # {bundle: 推断时留下的 Memo}，紧接着出改写方案时接着用
 
 
 def load(bundle):
@@ -45,34 +44,16 @@ class Fields:
     def __init__(self, eng):
         self.eng, self.reg = eng, eng.reg
         self.starts = sorted(eng.entries)
-        self.known = defaultdict(lambda: defaultdict(Counter))      # 类 → (偏移, 宽度) → 函数 → 次数
-        self.unknown = defaultdict(lambda: defaultdict(set))        # 指针身份 → (偏移, 宽度) → 指令
-        self.typed = defaultdict(lambda: defaultdict(set))          # (函数, 类) → 字段（留一验证用）
-        self.callable = set()                                       # 经它虚调用过的指针身份
-        vtload = set()
-        for pc, values in eng.bases.items():
-            d = eng.code.dec(pc)
-            if d[0] != "mem" or d[7] in ("reg", "lit", "excl", "multi") or not isinstance(d[5], int):
-                continue
-            off = 0 if d[7] in ("post", "pairpost") else d[5]
-            keys = [(off, d[6])] + ([(off + d[6], d[6])] if d[7].startswith("pair") else [])
-            for v in values:
-                if not isinstance(v, tuple):
-                    continue
-                if v[0] == "a" and v[1] is not None and d[1] and off:
-                    vtload.add(v[1])
-                if v[0] == "o" and off:
-                    f = self.function(pc)
-                    for k in keys:
-                        self.known[v[1]][k][f] += 1
-                        self.typed[(f, v[1])][k].add(pc)
-                elif v[0] in ("e", "p", "n") and v[1] is not None:
-                    for k in keys:
-                        self.unknown[v[:2]][k].add(pc)
-        for pc in vtload:
-            for v in eng.bases.get(pc, ()):
-                if isinstance(v, tuple) and v[0] in ("e", "p", "n"):
-                    self.callable.add(v[:2])
+        rows, called = eng.accesses()
+        self.rows, self.blind = rows[rows[:, 0] == 0], rows[rows[:, 0] == 1]
+        self.known = defaultdict(lambda: defaultdict(set))          # 类 → (偏移, 宽度) → 函数
+        names, values = eng.classes.names, eng.values()
+        for cls, offset, width, f in np.unique(self.rows[:, 1:5], axis=0).tolist():
+            self.known[names[cls]][offset, width].add(f)
+        self.unknown = defaultdict(set)                             # 指针身份 → (偏移, 宽度)
+        for who, offset, width in np.unique(self.blind[:, 1:4], axis=0).tolist():
+            self.unknown[values[who][:2]].add((offset, width))
+        self.callable = {values[who][:2] for who in called}         # 经它虚调用过的指针身份
         self.classes = [c for c in self.known if not c.startswith("plain@heap:")]
         self.valid = {c: self._valid(c) for c in self.classes}
         self.holders, self._tops = defaultdict(list), {}            # 字段 → 有它的类的序号
@@ -80,12 +61,15 @@ class Fields:
             for k in self.valid[c]:
                 self.holders[k].append(i)
         self.unsized = [c for c in self.classes if not self.reg.size12(c)]
-        this = ((f, eng.entry_state(f)[0][0]) for f in self.starts)
+        this = ((f, eng.this(f)) for f in self.starts)
         self.this = [(f, v[1]) for f, v in this if v and v[0] == "o"]         # this 类型已知的函数，按地址
 
-    def function(self, pc):
-        i = bisect.bisect_right(self.starts, pc) - 1
-        return self.starts[i] if i >= 0 else None
+    def spots(self):
+        """{指针身份: {(偏移, 宽度): {指令地址}}}，只有来历不明的指针。"""
+        out, values = defaultdict(lambda: defaultdict(set)), self.eng.values()
+        for _, who, offset, width, _, pc in self.blind.tolist():
+            out[values[who][:2]][offset, width].add(pc & (1 << 64) - 1)
+        return out
 
     def related(self, a, b):
         return a == b or self.reg.lca(a, b) in (a, b)
@@ -93,14 +77,14 @@ class Fields:
     def _valid(self, cls):
         """这个类的对象上合法的字段：自己、祖先的，以及后代代码里落在本类大小内的 → 函数集合"""
         size = self.reg.size12(cls)
-        out = defaultdict(Counter)
+        out = defaultdict(set)
         for c in self.classes:
             up = c == cls or self.reg.lca(c, cls) == c
             down = not up and size and self.reg.lca(c, cls) == cls
             if up or down:
                 for k, fs in self.known[c].items():
                     if up or k[0] < size:
-                        out[k].update(fs)
+                        out[k] |= fs
         return out
 
     def match(self, fields, is_object, skip=None):
@@ -170,8 +154,10 @@ class Fields:
 
     def validate(self):
         """留一：把类型已知的 (函数, 类) 当未知重推。→ 对 / 错 / 没下结论"""
-        r, wrong = Counter(), []
-        for (f, cls), fields in self.typed.items():
+        r, wrong, typed = Counter(), [], defaultdict(set)
+        for cls, offset, width, f in np.unique(self.rows[:, 1:5], axis=0).tolist():
+            typed[f, self.eng.classes.names[cls]].add((offset, width))
+        for (f, cls), fields in typed.items():
             if cls.startswith("plain@heap:"):
                 continue
             got, _ = self.match(fields, False, skip=f)
@@ -185,17 +171,17 @@ class Fields:
         return r, wrong
 
 
-def infer(bundle, ctx):
+def infer(bundle, ctx, check=False):
+    """(store, 开始时的留一验证, 最后的留一验证)；check 才验证。"""
     from patches.lib.epitaxy.classes import rewrite as R
-    from patches.lib.epitaxy.classes.rewrite_flow import Memo
     pins = dict(arg=defaultdict(dict), load={}, ret={})
-    store, memo = {}, Memo()
+    store = {}
     for turn in range(ROUNDS):
-        _, eng = R.analyze(bundle, ctx, pins, memo, flow=True)
+        _, eng = R.analyze(bundle, ctx, pins, flow=True)
         if eng is None:                                                     # 没有代码的 kext
             return {}, ({}, []), ({}, [])
         F = Fields(eng)
-        if turn == 0:
+        if turn == 0 and check:
             first = F.validate()
         new = 0
         for ident, fields in F.unknown.items():
@@ -225,8 +211,7 @@ def infer(bundle, ctx):
         print(f"  {bundle} 第 {turn + 1} 轮：新定 {new}", flush=True)
         if not new:
             break
-    MEMOS[bundle] = memo
-    return store, first, F.validate()
+    return (store, first, F.validate()) if check else (store, None, None)
 
 
 def settle(bundle, ctx):
@@ -255,7 +240,7 @@ def main(argv=None):
     write = "--write" in args
     ctx = R.shared()
     bundles = [a for a in args if not a.startswith("--")]
-    results = fork_map(lambda b: infer(b, ctx), bundles, cost=lambda b: sum(len(raw) for _, raw in ctx.k12.code(b)))
+    results = fork_map(lambda b: infer(b, ctx, True), bundles, cost=lambda b: sum(len(raw) for _, raw in ctx.k12.code(b)))
     for b, (store, first, last) in zip(bundles, results):
         print(f"{b}: 定出 {len(store)} 个；留一验证 初始 {dict(first[0])}，最终 {dict(last[0])}")
         for f, c, g in last[1][:10]:

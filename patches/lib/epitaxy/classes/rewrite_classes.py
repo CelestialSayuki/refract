@@ -360,6 +360,12 @@ class Registry:
         from patches.lib.epitaxy.classes.twin import all_pairs
         return {**all_pairs(), **self.pairs}
 
+    @staticmethod
+    def warm12(k12):
+        """只看旧内核自己的，同上。"""
+        metaclasses12(k12)
+        scan_vtables(k12)
+
     @classmethod
     def warm13(cls, k13):
         """新内核全部类先并行算好。只看新内核自己，不用等函数对应备齐。"""
@@ -392,6 +398,7 @@ class Registry:
         """新内核全部类和全部槽号先并行算好；之后 fork 出去的进程直接继承。"""
         self._warm13()
         self.matched
+        PORT.settle()                                            # 版本差异表要在这个进程里等：子进程等不了别人开的进程
         names = sorted(self.info12, key=lambda n: (len(self.chain(n)), n))
         parts = [names[i::4 * CORES] for i in range(4 * CORES)]
         for part, maps in zip(parts, fork_map(lambda part: [self.slot_map(n) for n in part], parts)):
@@ -594,7 +601,7 @@ class Registry:
     def _fill_shifted(self, s12, s13, out, n12, n13, floor=0.8):
         """空着的 12 槽函数里有内层虚调用（偏移 ≥0x60）：13 里同骨架、内层偏移整体 +8 的函数才是它
         （内层对象是 OSObject 子类时 13 槽 ≥12 +1）；两侧已定槽夹住的区间里只有一个时配上，medium。"""
-        from patches.lib.epitaxy.classes.harvest import similarity
+        from patches.lib.epitaxy.classes.calls import similarity
         filled = 0
         for i in range(12, n12):
             if i in out:
@@ -614,7 +621,7 @@ class Registry:
 
     def _fill_by_similarity(self, name, s12, s13, out, n12, n13, floor=0.5, margin=0.1):
         """锚点之间还空着的 12 槽：在对应的 13 区间里按函数骨架相似度单调地配（最高 ≥ floor 且领先第二名 ≥ margin），medium。"""
-        from patches.lib.epitaxy.classes.harvest import similarity
+        from patches.lib.epitaxy.classes.calls import similarity
         filled = 0
         keys = sorted(out)
         i = 0

@@ -50,4 +50,4 @@ def stamp(text, facts):
 
 def engine(*names, without=()):
     """这几个模块（连同它们引用的）的源码合起来。"""
-    return "\n".join(sources(*names, without=without).values()) + content(Path(__file__).parents[1] / "native.c")
+    return "\n".join(sources(*names, without=without).values()) + "".join(map(content, sorted(Path(__file__).parents[1].glob("*.[ch]"))))

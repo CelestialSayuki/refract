@@ -10,6 +10,7 @@
 import bisect
 import json
 import struct
+from functools import cached_property
 
 import numpy as np
 
@@ -381,6 +382,12 @@ class Carry:
         self._heads = out
         return out
 
+    @cached_property
+    def addresses(self):
+        """会执行到的代码里两条一组取的地址：[(第一条, 取的地址)]。"""
+        rows = ((a, isa.address_target(self.code.word(a), self.code.word(a + 4), a)) for a in sorted(self.live) if self.code.contains(a + 4))
+        return [(a, t) for a, t in rows if t is not None]
+
     def used(self, a):
         """外部地址 a 还有没有会执行到的代码在用（直接跳转、adrp+add、经 GOT 取）。"""
         if self._used is None:
@@ -615,10 +622,7 @@ class Carry:
             to = move(to[1]) if isinstance(to, tuple) else self.rebase(to, kernel)
             put(move(site), struct.pack("<I", (isa.bl if word & 0x200000 else isa.b)(move(site), to)))
         refs = 0
-        for a in sorted(self.live):
-            if not self.code.contains(a + 4):
-                continue
-            t = isa.address_target(self.code.word(a), self.code.word(a + 4), a)
+        for a, t in self.addresses:
             if t in targets:
                 put(move(a), isa.address(move(a), targets[t], self.code.word(a) & 31))
                 refs += 1

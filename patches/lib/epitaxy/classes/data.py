@@ -55,6 +55,30 @@ def run(kernel, at, limit, test):
     return min(limit, int(bad[np.searchsorted(bad, i)]) - i)
 
 
+def extents(kernel, starts, limit, test):
+    """starts 处各虚表的槽数；不是 0,0 开头、不在文件里的给 -1。"""
+    head, out = kernel.offsets(starts, 16), np.full(len(starts), -1)
+    cells = np.frombuffer(kernel.data, np.uint8)
+    at = np.nonzero(head >= 0)[0]
+    at = at[~cells[head[at][:, None] + np.arange(16)].any(axis=1)]
+    known = {}
+    for i, start in zip(at.tolist(), starts[at].tolist()):
+        if start not in known:
+            known[start] = run(kernel, start + 16, limit, test)
+        out[i] = known[start]
+    return out
+
+
+def address_pairs(w, base):
+    """指令数组里 adrp xN; add …,xN,#… 相邻的地方：(下标, 取到的地址)。"""
+    i = np.nonzero(((w[:-1] & 0x9f000000) == 0x90000000) & ((w[1:] & 0xff800000) == 0x91000000) & ((w[1:] >> 5) & 31 == w[:-1] & 31))[0]
+    first, second = w[i].astype(np.int64), w[i + 1].astype(np.int64)
+    page = first >> 29 & 3 | (first >> 5 & 0x7ffff) << 2
+    page -= (page >> 20) << 21
+    here = (np.uint64(base) + (4 * i).astype(np.uint64)) & ~np.uint64(0xfff)
+    return i, here + (page << 12).astype(np.uint64) + (second >> 10 & 0xfff).astype(np.uint64)
+
+
 def secondaries(kernel, start, slots):
     """多重继承的次级虚表：主虚表槽之后紧跟 [offset-to-top(负数), 0(RTTI), 槽…]，可以连着好几张。
     返回 [(offset_to_top 原值, [槽目标 VA…])]；没有次级虚表返回 []。"""
@@ -90,22 +114,14 @@ def vtables(kc, stub, kernel):
     raw = kc.code(stub)
     w = np.frombuffer(raw[:len(raw) // 4 * 4], dtype="<u4")
     direct = getattr(kc, "direct", False)
-    out = {}
-    for i in np.nonzero(((w[:-2] & 0x9f000000) == 0x90000000) & ((w[1:-1] & 0xff800000) == 0x91000000) & ((w[1:-1] >> 5) & 31 == w[:-2] & 31))[0].tolist():
-        first, second, third = int(w[i]), int(w[i + 1]), int(w[i + 2])
-        if (second & 0xff800000) != 0x91000000 or not direct and ((third & 0xff800000) != 0x91000000 or (third >> 10) & 0xfff != 0x10):
-            continue
-        register = first & 31
-        if (second >> 5) & 31 != register or not direct and (third >> 5) & 31 != (second & 31):
-            continue
-        imm = ((first >> 29) & 3) | (((first >> 5) & 0x7ffff) << 2)
-        if imm & 0x100000:
-            imm -= 0x200000
-        page = ((stub.code + i * 4) & ~0xfff) + (imm << 12)
-        start = page + ((second >> 10) & 0xfff) - (16 if direct else 0)
-        slots = vtable_extent(kernel, start)
-        if slots is not None and (slots or not direct):
-            out[start] = slots
+    i, starts = address_pairs(w, stub.code)
+    if direct:
+        starts -= np.uint64(16)
+    else:                                                   # 第三条还得是 add …,#0x10
+        i, starts = i[i < len(w) - 2], starts[i < len(w) - 2]
+        starts = starts[(w[i + 2] & 0xffbfffe0) == (0x91004000 | (w[i + 1] & 31) << 5)]
+    slots = extents(kernel, starts, 1024, _pointers)
+    out = {start: n for start, n in zip(starts.tolist(), slots.tolist()) if n > 0 or n == 0 and not direct}
     memo[stub.code, stub.size] = out
     return dict(out)
 

@@ -57,7 +57,7 @@ class Carrier:
         return list(zip([start + 4 * i for i, x in enumerate(w) if x != NOP], match.tokens(w).tolist()))
 
 
-def carrier(old_path, new_path, progress=lambda text: None):
+def carrier(old_path, new_path):
     from patches.lib.epitaxy.classes.images import K13, view
     digest = hashlib.sha1()
     for path in (old_path, new_path, match.__file__, native.SOURCE):
@@ -65,7 +65,7 @@ def carrier(old_path, new_path, progress=lambda text: None):
     cache = CACHE / f"{digest.hexdigest()[:16]}.json"
     old, new = view(K13(Path(old_path))), view(K13(Path(new_path)))
     if not cache.exists():
-        m = match.Matcher(old, new, progress=progress).run()
+        m = match.Matcher(old, new).run()
         cache.parent.mkdir(parents=True, exist_ok=True)
         put(cache, json.dumps(dict(pairs=list(m.pairs.items()), data=[(a, v[0]) for a, v in m.data().items()])))
     saved = json.loads(cache.read_text())
@@ -73,7 +73,7 @@ def carrier(old_path, new_path, progress=lambda text: None):
 
 
 def main(argv):
-    carry = carrier(argv[0], argv[1], progress=lambda text: print(text, file=sys.stderr))
+    carry = carrier(argv[0], argv[1])
     for path in map(Path, argv[2:]):
         rows = [(va, carry(va)) for va in sorted({int(x, 16) for x in ADDRESS.findall(path.read_text())})]
         if rows:

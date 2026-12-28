@@ -12,7 +12,7 @@ _CALL = (c_int64, [c_char_p, c_int64, c_void_p, c_int64])
 
 @functools.cache
 def _library():                             # 用到才编译
-    return native.load(Path(__file__).with_name("lz.c"), {
+    return native.load(Path(__file__).parent, {
         "lzss_encode": (c_int64, [c_char_p, c_int64, c_void_p, c_int]), "lzss_decode": _CALL, "lzfse_decode": _CALL})
 
 

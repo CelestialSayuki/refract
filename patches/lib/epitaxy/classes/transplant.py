@@ -11,7 +11,6 @@
 """
 import re
 import struct
-from bisect import bisect_left
 
 import numpy as np
 
@@ -229,7 +228,7 @@ def transplant_kext(target, donor, bundle, out_path, overrides, resolver, drop_l
             raise ValueError(f"{start:#x}: 新跳转表项超出 {size} 字节")
 
     every = donor.slots()
-    slots = sorted({a for p in pieces for a in every[bisect_left(every, p["old"]):bisect_left(every, p["old"] + p["size"])]})
+    slots = sorted({a for p in pieces for a in every[slice(*np.searchsorted(every, np.array([p["old"], p["old"] + p["size"]], np.uint64)))].tolist()})
     kmod = info["_PrelinkKmodInfo"]
     pointer_refs = emit.relocate_pointers(donor.k, buffers, pieces, slots, kmod, remap)
     emit.check_unaccounted(donor.k, [p for p in pieces if p["kind"] in ("data", "const")], set(slots) | {kmod + emit.KMOD_ADDRESS})

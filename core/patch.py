@@ -63,6 +63,9 @@ class Patch:
         """提前准备需要 DFU 的构建输入。"""
         pass
 
+    def ahead(self, ctx):
+        """kc：构建一开始就调，早于前面各步，能提前在后台算的先开工。"""
+
     def fetch(self, ctx):
         """init 时联网下好 apply 要用的包，免得写到一半才发现下不到。"""
         pass

@@ -15,6 +15,8 @@ import numpy as np
 from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
 from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG
 
+from patches.lib.parallel import Task
+
 from .isa import adrp, encode_pc, set_adr
 
 MASK = (1 << 64) - 1
@@ -46,11 +48,11 @@ def _is_prologue(x):
 
 class _Word:
     """一个指令字的反汇编结论。与地址无关，全进程按字缓存（同一个字在一段代码里平均出现七八次）；PC 相对的立即数存成相对本条的偏移。"""
-    __slots__ = ('mnemonic', 'kind', 'offset', 'size', 'reads', 'defined', 'first', 'add', 'memory', 'copy', 'prologue', 'rd', 'touched')
+    __slots__ = ('mnemonic', 'kind', 'offset', 'size', 'reads', 'defined', 'first', 'add', 'memory', 'copy', 'prologue', 'rd', 'touched', 'numbers')
 
     def __init__(self, x, word):
         self.mnemonic, self.size, self.kind, self.offset = x.mnemonic, x.size, None, None
-        self.prologue = _is_prologue(x)
+        self.prologue, self.numbers = _is_prologue(x), 0
         if x.mnemonic.startswith('.'):                       # capstone 不认的字：参与 adrp 流时照旧抛错
             self.kind = 'data'
             return
@@ -60,6 +62,11 @@ class _Word:
         no_destination = (x.mnemonic.startswith(('str', 'stur', 'stp', 'stnp', 'b.')) or
                           x.mnemonic in ('cmp', 'cmn', 'tst', 'ccmp', 'ccmn', 'cbz', 'cbnz',
                                          'tbz', 'tbnz', 'ret', 'br', 'blr', 'b', 'bl'))
+        for op in yo:                                        # 用到的寄存器号（位图，整数和向量寄存器都算）
+            regs = (op.reg,) if op.type == ARM64_OP_REG else (op.mem.base, op.mem.index) if op.type == ARM64_OP_MEM else ()
+            for name in (x.reg_name(r) for r in regs if r):
+                if name[0] in 'xwbhsdqv' and name[1:].isdigit():
+                    self.numbers |= 1 << int(name[1:])
         read_names, defined = set(), set()
         for oi, op in enumerate(yo):
             if op.type == ARM64_OP_REG:
@@ -124,6 +131,41 @@ def warm():
             _KEPT = {}
 
 
+_AHEAD = []                                                  # ahead 开的任务
+
+
+def ahead(chunks):
+    """这些代码里的字开几个子进程先反汇编，settle 收回来。"""
+    warm()
+    fresh = np.unique(np.concatenate([np.frombuffer(raw[:len(raw) // 4 * 4], '<u4') for raw in chunks])).tolist()
+    fresh = [w for w in fresh if w not in _KEPT]
+    if len(fresh) < 4096:
+        return
+
+    def rows(some):
+        _lookup(some)
+        return marshal.dumps({w: _row(_WORDS[w]) for w in some})
+    size = len(fresh) // 6 + 1
+    for i in range(0, len(fresh), size):
+        task = Task()
+        task.start(lambda some=fresh[i:i + size]: rows(some))
+        _AHEAD.append(task)
+
+
+def settle():
+    if not _AHEAD:
+        return
+    while _AHEAD:
+        _KEPT.update(marshal.loads(_AHEAD.pop().result()))
+    Task().start(lambda: _save(os.getpid(), 0))
+
+
+def _row(x):
+    if x.kind == 'data':
+        return tuple(getattr(x, n, None) for n in _Word.__slots__)
+    return (x.mnemonic, x.kind, x.offset, x.size, x.reads, x.defined, x.first, x.add, x.memory, x.copy, x.prologue, getattr(x, 'rd', None), x.touched, x.numbers)
+
+
 def _lookup(fresh):
     """这些字的结论放进 _WORDS：先用以前存下的，剩下的反汇编。"""
     if _KEPT is None:
@@ -137,8 +179,7 @@ def _lookup(fresh):
             unknown.append(w)
             continue
         x = _WORDS[w] = _Word.__new__(_Word)
-        for name, value in zip(_Word.__slots__, known):
-            setattr(x, name, value)
+        (x.mnemonic, x.kind, x.offset, x.size, x.reads, x.defined, x.first, x.add, x.memory, x.copy, x.prologue, x.rd, x.touched, x.numbers) = known
     if unknown:
         base = 1 << 40                                       # 离 0 远一点，负偏移也不绕回
         for w, x in zip(unknown, instructions(struct.pack(f'<{len(unknown)}I', *unknown), base)):
@@ -148,8 +189,7 @@ def _lookup(fresh):
 def _save(pid, before):
     if pid != os.getpid():
         return
-    rows = {w: tuple(getattr(x, n, None) for n in _Word.__slots__) for w, x in _WORDS.items()}
-    rows = _KEPT | rows
+    rows = _KEPT | {w: _row(x) for w, x in _WORDS.items()}
     if len(rows) <= before or not _STORE.parent.is_dir():
         return
     for old in _STORE.parent.glob('words-*.bin'):
@@ -158,6 +198,16 @@ def _save(pid, before):
     part = _STORE.with_suffix(f'.{pid}')
     part.write_bytes(marshal.dumps(rows))
     part.replace(_STORE)
+
+
+def numbers(words):
+    """每个字用到哪些号的寄存器：位图数组。"""
+    unique, back = np.unique(words, return_inverse=True)
+    fresh = [w for w in unique.tolist() if w not in _WORDS and w not in (_KEPT or ())]
+    if fresh:
+        _lookup(fresh)
+    at = _Word.__slots__.index('numbers')
+    return np.array([_WORDS[w].numbers if w in _WORDS else _KEPT[w][at] for w in unique.tolist()], np.uint32)[back]
 
 
 _CLOBBERED = frozenset(f'x{r}' for r in range(19))

@@ -4,64 +4,19 @@
 就给 12 偏移 → 13 偏移投一票。同一个 12 偏移的票合起来取多数，相邻的同位移偏移连成一段；两段之间位移不同、中间没有票的，留作未核对。
 """
 import json
-import os
 from collections import defaultdict
 from functools import lru_cache
 
 import numpy as np
 
 from patches.lib.epitaxy.classes import port
-from patches.lib.epitaxy.classes import harvest, twin
-from patches.lib.epitaxy.classes.rewrite_isa import decode
+from patches.lib.epitaxy.classes import harvest
 from patches.lib.epitaxy import native
-from patches.lib.parallel import fork_map
 
 PORT = port.current()
 
 INF = 1 << 40
 M, L = 1, 0                                                            # 同 rewrite_classes 的把握
-WORKERS = os.cpu_count()
-CALLER_SAVED = frozenset(range(19))
-
-
-def uses(words, address):
-    """this 从 x0 进来：(统一写法后的指令, {指令下标: ("f", 偏移, 宽度) 或 ("c", 目标)})。"""
-    words, at, offsets, killed = twin.canon(words, address)
-    this, out = {0}, {}
-    for i, x in enumerate(words.tolist()):
-        d = decode(x, address + 4 * at[i])
-        op = d[0]
-        this -= killed.get(i, set())
-        if op == "mem":
-            if d[4] in this and d[7] in ("uimm", "imm9", "pair"):
-                out[i] = ("f", offsets.get(i, d[5]), d[6] * (2 if d[7] == "pair" else 1))
-        elif op == "addi" and d[2] in this and not d[4] and not d[5]:
-            offset = offsets.get(i, d[3])
-            if offset and d[1] != d[2]:
-                out[i] = ("f", offset, 0)
-        elif op in ("bl", "b") and 0 in this:
-            out[i] = ("c", d[1])
-        if op in ("bl", "blr"):
-            this -= CALLER_SAVED
-        elif op == "movr" and d[3] and d[2] in this:
-            this.add(d[1])
-        else:
-            this -= twin.written(d)
-    return words, out
-
-
-def compare(old, new, a, b):
-    """一对函数 → ([(12 偏移, 13 偏移, 宽度)], [(12 目标, 13 目标)], 票重)，都只看 this。
-    票重随对得上的指令比例下降：析构函数逐个释放成员，删掉几个之后剩下的很容易错开一位。"""
-    (wa, ua), (wb, ub) = uses(old.body(a), a), uses(new.body(b), b)
-    fields, calls = [], []
-    blocks = native.matching_blocks(native.tokens(wa), native.tokens(wb))
-    for i, j, n in blocks:
-        for k in range(n):
-            x, y = ua.get(i + k), ub.get(j + k)
-            if x and y and x[0] == y[0]:
-                (fields if x[0] == "f" else calls).append((x[1], y[1], x[2]) if x[0] == "f" else (x[1], y[1]))
-    return fields, calls, (sum(n for _, _, n in blocks) / max(len(wa), len(wb))) ** 4
 
 
 def votes(reg, old, new, pairs):
@@ -77,12 +32,9 @@ def votes(reg, old, new, pairs):
             todo += [(v12[1][i], name) for i, (j, _) in found[0].items() if i < len(v12[1]) and j < len(v13[1]) and pairs.get(v12[1][i]) == v13[1][j]]
     out, seen = defaultdict(lambda: defaultdict(dict)), set()
     done = old.__dict__.setdefault("_compared", {}).setdefault(id(new), {})     # 对过的函数对记着：配置换一版再投票时只对变了的
-    while todo:                                                         # 一轮是调用深一层；头一轮最大，并行算
-        fresh = [x for x in sorted({x for x, _ in todo}) if (x, pairs[x]) not in done]
-        parts = [fresh[i::WORKERS] for i in range(WORKERS)] if len(fresh) > 1000 else []
-        for part, found in zip(parts, fork_map(lambda part: [compare(old, new, x, pairs[x]) for x in part], parts)):
-            done.update(((x, pairs[x]), one) for x, one in zip(part, found))
-        done.update(((x, pairs[x]), compare(old, new, x, pairs[x])) for x in fresh if (x, pairs[x]) not in done)
+    while todo:                                                         # 一轮是调用深一层
+        fresh = [x for x in sorted({(x, pairs[x]) for x, _ in todo}) if x not in done]
+        done.update(zip(fresh, native.layouts(old, new, fresh)) if fresh else ())
         level, todo = set(todo) - seen, []
         seen |= level
         for x, name in level:
@@ -121,18 +73,7 @@ def points(reg, fields, name):
     if not steps:
         return []
     steps.sort()
-    at, to, n, _ = np.array(steps).T
-    best, back = np.zeros(len(steps) + 1), np.full(len(steps) + 1, -1)       # 以每一步结尾的最大票数；末位放"没有前一步"
-    for k in range(len(steps)):
-        total = np.where((at[:k] < at[k]) & (to[:k] < to[k]), best[:k], 0)
-        i = int(total.argmax()) if k else 0
-        best[k] = n[k] + (total[i] if k else 0)
-        back[k] = i if k and total[i] else -1
-    out, k = [], int(best[:-1].argmax())
-    while k >= 0:
-        out.append(steps[k])
-        k = int(back[k])
-    return out[::-1]
+    return [steps[k] for k in native.heaviest(*np.array(steps).T[:3])]
 
 
 def _join(runs):

@@ -2,6 +2,7 @@
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from copy import copy
+from functools import cached_property
 import struct
 
 import numpy as np
@@ -25,7 +26,6 @@ class KC:
         else:
             self.name_to_addr, self.addr_to_names = self._symtab()
             self._sorted_syms = sorted(self.addr_to_names)
-        self._owners = self._owner_map()
         self._slots = None
 
     def patched(self, data):
@@ -64,7 +64,8 @@ class KC:
         return self.addr_to_names[base][0], va - base
 
     # owners ------------------------------------------------------------
-    def _owner_map(self):
+    @cached_property
+    def _owners(self):
         spans = []
         for s in self.k.segs:
             if s["vs"] and not s["name"].startswith(("__PRELINK", "__PLK", "__LINKINFO")):
@@ -81,9 +82,10 @@ class KC:
 
     def owner(self, va):
         """(owner, segment, prot) with owner = 'kernel' or a bundle id; None if unmapped."""
+        owners = self._owners
         i = bisect_right(self._span_starts, va) - 1
-        if i >= 0 and va < self._owners[i][1]:
-            return self._owners[i][2:]
+        if i >= 0 and va < owners[i][1]:
+            return owners[i][2:]
         return None
 
     @staticmethod
@@ -96,8 +98,9 @@ class KC:
                 if o == owner and self.is_code(seg, prot)]
 
     def slots(self):
+        """升序的指针槽数组。"""
         if self._slots is None:
-            self._slots = sorted(self.k.slide_slots())
+            self._slots = np.sort(self.k.slot_array(), kind="stable")      # 前后几次搬运各追加一段，本来就大致有序
         return self._slots
 
 
@@ -148,10 +151,7 @@ def imports(kc, bundle):
     slots = kc.slots()
     stats = Counter()
     for lo, hi, seg in own:
-        for i in range(bisect_right(slots, lo - 1), len(slots)):
-            site = slots[i]
-            if site >= hi:
-                break
+        for site in slots[slice(*np.searchsorted(slots, np.array([lo, hi], np.uint64)))].tolist():
             ptr = struct.unpack("<Q", kc.k.read(site, 8))[0]
             if inside(ptr):
                 stats["slot_internal"] += 1

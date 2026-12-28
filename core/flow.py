@@ -14,7 +14,7 @@ from .context import REPO
 from .ramdisk import Ramdisk
 from .apfs import Apfs
 from .tools import Tools, run, wait_mode
-from . import bootlogo, firmware, img4, kcversion
+from . import bootlogo, firmware, img4, kcversion, native
 from .trustcache import TrustCache
 from .installation import IndependentInstallation, bind_volumes, restore_layout
 from .volume_inventory import inventory, print_inventory
@@ -657,7 +657,16 @@ class Flow:
         self.t.img4_sign(kaired, out, "ibec")
         self._prune([patched, kaired])
 
+    def _ahead(self):
+        """KC 里慢的步骤提前在后台开工；一次构建只开一次。"""
+        if not self.__dict__.setdefault("_early", False):
+            self._early = True
+            native.ahead(Path(__file__).parent)
+            for p in self.sel.get("kc", []):
+                p.ahead(self.ctx)
+
     def _build_dt(self, out):
+        self._ahead()
         log.log("DeviceTree（选挂 dt patch + 签名 rdtr）…")
         dt = self.sel.get("dt", [])
         base = next((p for p in dt if p.role == "base"), None)
@@ -687,6 +696,7 @@ class Flow:
             self.t.img4_personalize(self.ctx.donor("trustcache"), out, "rtsc")
 
     def _build_kc(self, out):
+        self._ahead()
         log.log("KernelCache（选挂 kc patch + 压缩 + watchtower + 签名 rkrn）…")
         kc = self.sel.get("kc", [])
         base = next((p for p in kc if p.role == "base"), None)

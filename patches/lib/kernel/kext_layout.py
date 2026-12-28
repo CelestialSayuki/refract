@@ -191,7 +191,7 @@ def _standing(target):
     """内核自己的占用：各 kext 的段、指针槽、内核本体的节。同一份内核反复分配时只算一次。"""
     known = target.__dict__.get('_standing')
     if known is None or known[0] is not target.data or isinstance(target.data, bytearray):
-        claims = Claims(target.claims(), sorted(target.slide_slots()))
+        claims = Claims(target.claims(), np.sort(target.slot_array()))
         for host in target.segs:
             if host['name'] not in AGGREGATE_HOSTS:
                 claims += [(s['addr'], s['addr'] + s['size'], 'kernel/' + s['name'])

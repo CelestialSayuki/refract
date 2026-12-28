@@ -5,10 +5,11 @@
 """
 import importlib
 import os
+import subprocess
 import sys
 from pathlib import Path
 
-from core import firmware
+from core import firmware, native
 
 ROOT = Path(__file__).resolve().parents[4]
 EMPTY = dict(
@@ -114,6 +115,13 @@ def current():
     if _current is None:
         _current = Port(importlib.import_module(_chosen or os.environ["REFRACT_PORT"]))
     return _current
+
+
+def ahead(module, **env):
+    """构建一开始就调：后台导入这份配置。配置导入时会让函数配对、版本差异表开算，真正要用时已经算了一阵。"""
+    native.ahead(ROOT / "patches/lib/epitaxy")
+    subprocess.Popen([sys.executable, "-c", "from patches.lib.epitaxy.classes import port; port.current()"], cwd=ROOT, stdout=subprocess.DEVNULL,
+                     env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "REFRACT_PORT": module, **env})
 
 
 def reload():

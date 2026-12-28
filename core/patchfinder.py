@@ -81,7 +81,7 @@ def xref64_kernel(buf, start, end, what):
     """内核版（Kernel64Patcher）：与上同形，但不特判 SP、不识别 BL（与该工具逐字对应）。"""
     from . import native
     size, pointer = ctypes.c_long, ctypes.POINTER(ctypes.c_ubyte)
-    library = native.load(Path(__file__).with_suffix(".c"), {"xref64_kernel": (size, [pointer, size, size, ctypes.c_uint64])})
+    library = native.load(Path(__file__).parent, {"xref64_kernel": (size, [pointer, size, size, ctypes.c_uint64])})
     return library.xref64_kernel((ctypes.c_ubyte * len(buf)).from_buffer(buf), start, end, what)
 
 

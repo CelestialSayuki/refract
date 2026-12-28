@@ -186,9 +186,30 @@ def _keep13():
             for base in (_base(b, c),) if base.get("owner", "kernel") != "kernel"}
 
 
+_READ = {}                                                               # prepare 先分析好的 {成员: objects.analyze 的结果}，取一次就拿走（后面会改）
+
+
+def _families(order=None):
+    for name in order or PORT.ORDER:
+        yield name, PORT.FAMILIES.get(name) or dict(members=[name], rename_classes=[], rename_bundles={}, depends={}, suffix="A7")
+
+
+def prepare():
+    """只看旧内核、只要函数配对的先算好，趁数据对应（datamap）还在算。算不出来的留给 all_specs 报。"""
+    k12 = K12()
+    _boundaries(k12)
+    for _, family in _families():
+        try:
+            _READ[tuple(family["members"])] = objects.analyze(family["members"], k12)
+            for bundle in family["members"]:
+                _derived_of(bundle)
+        except Exception:                                        # noqa: BLE001
+            continue
+
+
 def member_specs(family, k12=None, k13=None):
     k12, k13 = k12 or K12(), k13 or K13()
-    obj = objects.analyze(family["members"], k12)
+    obj = _READ.pop(tuple(family["members"]), None) or objects.analyze(family["members"], k12)
     datamap = json.loads(DATAMAP.read_text())
     derived = {b: copy.deepcopy(_derived_of(b)) for b in family["members"]}              # 下面要改 base，别动共用的那份
     specs = []
@@ -251,8 +272,7 @@ def all_specs(order=None, k12=None, k13=None):
     """J72 全部成员 spec 与 bundle 改名表。单个家族解析失败的不进来，记在 skipped 里（原因文本）。"""
     k12, k13 = k12 or K12(), k13 or K13()
     specs, renames, skipped = [], {}, {}
-    for name in order or PORT.ORDER:
-        family = PORT.FAMILIES.get(name) or dict(members=[name], rename_classes=[], rename_bundles={}, depends={}, suffix="A7")
+    for name, family in _families(order):
         try:
             got = member_specs(family, k12, k13)
         except Exception as e:                                   # 基类解不出等

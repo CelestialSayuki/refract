@@ -117,6 +117,13 @@ class Context:
         self.inbound()
         self._everyone()
         _pointer_targets(self.k12)
+        from patches.lib.epitaxy.classes import harvest
+        from patches.lib.epitaxy.classes.witness import witness
+        harvest.view(self.k12)
+        if PORT.NATIVE:
+            witness().places(0)
+        else:
+            harvest.view(self.k13)
 
     def twin(self, bundle):
         """这个 kext 与新内核里近亲的逐条对照（没有近亲就是空的）。"""
@@ -212,36 +219,13 @@ def _address_taken(code_base, raw):
 DELETED_FIELDS = {("IOMobileFramebuffer", 0xcc8)}
 
 
-_touched = {}                                               # 指令字 → 读写到的 0～17 号寄存器（位图，整数和向量寄存器都算）
-
-
-def _touch(words):
-    """这些指令字用 capstone 按操作数判一遍，记进 _touched。只和字有关、和地址无关，一个字只反汇编一次。"""
-    import capstone
-    from capstone import arm64 as A
-    md = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
-    md.detail = True
-    md.skipdata = True
-    _touched.update(dict.fromkeys(words, 0))
-    for ins in md.disasm(struct.pack(f"<{len(words)}I", *words), 0):
-        if ins.id == 0:
-            continue
-        for op in ins.operands:
-            regs = (op.reg,) if op.type == A.ARM64_OP_REG else (op.mem.base, op.mem.index) if op.type == A.ARM64_OP_MEM else ()
-            for name in (ins.reg_name(r) for r in regs if r):
-                if name[0] in "xwbhsdqv" and name[1:].isdigit():
-                    _touched[words[ins.address // 4]] |= 1 << int(name[1:])
-
-
 def pick_scratch(code, pc, window=0x400):
     """pc 前后 window 字节里一次都没读写过的 x16/x17（w/x 同算）；都用过返回 None。
     x16/x17 是调用者保存的临时寄存器，不会跨函数存活，窗口内没出现 = 跳板里借一下不会破坏活值。"""
-    words = {code.word(a) for a in range(pc - window, pc + window, 4) if code.contains(a)}
-    if fresh := [w for w in words if w not in _touched]:
-        _touch(fresh)
     used = 0
-    for w in words:
-        used |= _touched[w]
+    for base, masks in code.numbers:
+        at = (pc - base) // 4
+        used |= int(np.bitwise_or.reduce(masks[max(0, at - window // 4):max(0, at + window // 4)]))
     # 先 IP0/IP1，其次 x9–x15（调用者保存的临时寄存器，窗口 ±0x400 字节内完全没出现过，活跃区间不会跨过这里）
     return next((r for r in (17, 16, 15, 14, 13, 12, 11, 10, 9) if not used >> r & 1), None)
 
@@ -581,8 +565,13 @@ def _between(table, off, new):
     return before < new < after
 
 
+@lru_cache(maxsize=1)
+def _moves():
+    return {(a, b - a) for rows in PORT.MOVED_FIELDS.values() for a, b, _ in rows}
+
+
 def _moved(row):
-    return any((a, b - a) == (row[0], row[2]) for rows in PORT.MOVED_FIELDS.values() for a, b, _ in rows)
+    return (row[0], row[2]) in _moves()
 
 
 def _region(table, off, width):
@@ -594,9 +583,9 @@ def _region(table, off, width):
     return None, L
 
 
-def analyze(bundle, ctx=None, inferred=None, memo=None, flow=False):
+def analyze(bundle, ctx=None, inferred=None, flow=False):
     """(Plan, 引擎)；引擎留着给回归核对用。inferred：字段集合定出的类型（infer.py），缺省读 prepare 生成的 receivers.json。
-    memo：上次分析同一个 kext 留下的（rewrite_flow.Memo）。flow：只要引擎，不出改写方案。"""
+    flow：只要引擎，不出改写方案。"""
     ctx = ctx or _default_ctx()
     k12, reg = ctx.k12, ctx.reg
     chunks = k12.code(bundle)
@@ -608,15 +597,14 @@ def analyze(bundle, ctx=None, inferred=None, memo=None, flow=False):
     eng = build_engine(ctx, bundle)
     pt12 = eng.ptmf = _ptmf12(ctx)
     if inferred is None:
-        from patches.lib.epitaxy.classes.infer import MEMOS, load
-        inferred, memo = load(bundle), memo or MEMOS.pop(bundle, None)
+        from patches.lib.epitaxy.classes.infer import load
+        inferred = load(bundle)
     for f, regs in inferred["arg"].items():                   # 优先级最低：人工核实的、签名串的钉在前面，不覆盖
         eng.add_entry(f)
         for r, c in regs.items():
             eng.pinned.setdefault(f, {}).setdefault(r, ("o", c, M))
     eng.load_pins, eng.ret_pins = inferred["load"], inferred["ret"]
-    eng.solve(memo)
-    covered = set().union(*eng.regions.values()) if eng.regions else set()
+    eng.solve()
     from patches.lib.epitaxy.classes.vslots import function_starts
     after = []                                                # 紧跟在不返回调用后面的函数开头（没有栈帧的小函数也算；跳转表也常放在这里，表项是小偏移，高字节 0 或 0xff）
     for lo_, raw_ in chunks:
@@ -627,14 +615,12 @@ def analyze(bundle, ctx=None, inferred=None, memo=None, flow=False):
             if d_[0] == "stop" and n_[0] != "stop" and eng.code.word(a_ + 4) >> 24 not in (0, 0xff) and eng.code.word(a_ + 4) != 0xd503201f:
                 after.append(a_ + 4)
     for s in after:
-        if s not in covered and s not in eng.entries:
+        if s not in eng.entries and not eng.covered(s):
             eng.add_entry(s)
             eng.run(s)
-            covered |= eng.regions[s]
     for s in function_starts(k12, bundle):                    # 没有入口能到的代码（经数据表取地址的函数等）：全未知状态补跑
-        if s not in covered and s not in eng.entries:
+        if s not in eng.entries and not eng.covered(s):
             eng.run(s)
-            covered |= eng.regions[s]
     if flow:
         return None, eng
     code = eng.code
@@ -848,7 +834,6 @@ def analyze(bundle, ctx=None, inferred=None, memo=None, flow=False):
     # 只在 blr/br 处看见、基址不明但形状像虚调用的站点
     heur = vcall_heuristic(raw, base)
     seen_ldr = set(eng.slot_sites)
-    covered = set().union(*eng.regions.values()) if eng.regions else set()
     for pc, kind_ldr, kind in eng.indirect:
         prev = [a for a, b in heur.items() if b == pc]
         if kind in ("unk", "a") and prev and prev[0] not in seen_ldr and PORT.SPLIT_OLD and _not_a_shifted_slot(raw, base, prev[0]):
@@ -858,7 +843,7 @@ def analyze(bundle, ctx=None, inferred=None, memo=None, flow=False):
             vstat["unknown_shape"] += 1
             seen_ldr.add(prev[0])
     for a, b in heur.items():
-        if a not in seen_ldr and a not in covered:
+        if a not in seen_ldr and not eng.covered(a):
             out.unknown.append(dict(address=a, kind="vcall", call=b, off=None, reason="不在任何已分析函数的可达范围"))
             vstat["unreached"] += 1
     # 上面都没定下来的（类型只推到 OSObject、基址来源不明）：原生代码同一处取哪个槽，能唯一对上就用

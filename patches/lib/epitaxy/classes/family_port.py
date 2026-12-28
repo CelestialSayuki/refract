@@ -10,9 +10,9 @@ import sys
 from pathlib import Path
 
 from patches.lib.epitaxy import relocate, show
-from patches.lib.epitaxy.classes import infer, prepare
+from patches.lib.epitaxy.classes import family_spec, infer, prepare
 from patches.lib.epitaxy.classes.family_build import FamilyBuilder, verify
-from patches.lib.epitaxy.classes.family_spec import all_specs, superseded
+from patches.lib.epitaxy.classes.family_spec import superseded
 from patches.lib.epitaxy.classes.images import K12, K13, PORT, view
 
 
@@ -40,15 +40,16 @@ def main():
         port(args)
 
 
-def _warm():
+def _aside():
     for kernel, same in ((K12(), PORT.SAME_AS), (K13(), {})):
         view(kernel, same)
-    relocate.warm()
-    return all_specs()
+    family_spec.prepare()
 
 
 def port(args):
-    digest, (specs, renames, skipped) = prepare.staged(_warm)
+    relocate.ahead([raw for b in family_spec.members() for _, raw in K12().code(b)])
+    digest, (specs, renames, skipped) = prepare.staged(_aside, family_spec.all_specs)
+    relocate.settle()
     typing = infer.ahead() if digest else {}
     strip = superseded(specs)                                           # 与合成成员重名的新内核原版（A8 的同类驱动）：剥掉，换成 A7 的
     version, _ = show.label(PORT.K13_PATH)

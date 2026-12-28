@@ -17,9 +17,11 @@ remap（任何成员的代码/对象 → 新地址；内核/共有 kext → 对�
 """
 import copy
 import hashlib
+import heapq
 import json
 import os
 import struct
+from bisect import bisect_right
 from pathlib import Path
 
 import numpy as np
@@ -165,6 +167,30 @@ def place_spans(cursor, objects, aligned):
     return spans
 
 
+class Placed:
+    """搬好位置的区间 [(旧起点, 旧终点, 新起点)]：给旧地址，得新地址或 None。盖在一起的，排前面的算。"""
+
+    def __init__(self, rows):
+        self.starts, self.rows = [], []
+        todo, cover = sorted((lo, i) for i, (lo, _, _) in enumerate(rows)), []
+        cuts = sorted({x for lo, hi, _ in rows for x in (lo, hi)})
+        for at, end in zip(cuts, cuts[1:]):
+            while todo and todo[0][0] <= at:
+                heapq.heappush(cover, heapq.heappop(todo)[1])
+            while cover and rows[cover[0]][1] <= at:
+                heapq.heappop(cover)
+            if cover:
+                lo, _, new = rows[cover[0]]
+                self.starts.append(at)
+                self.rows.append((end, new - lo))
+
+    def __call__(self, address):
+        i = bisect_right(self.starts, address) - 1
+        if i >= 0 and address < self.rows[i][0]:
+            return address + self.rows[i][1]
+        return None
+
+
 class FamilyBuilder:
     def __init__(self, members, out_dir, rename_bundles=None, expand=None, input_path=None,
                  rewrite_offsets=True, strip=()):
@@ -209,7 +235,6 @@ class FamilyBuilder:
     def _group(self, m):
         """同一条 adrp 的多个使用者（add/ldr…）落在不同对象里时，这些对象要合并成一块、保持相对偏移，
         否则搬迁后落在不同页，relocate_code 无法用同一条 adrp 同时指向它们。返回 (strings, blobs, data, 需要保持页内偏移的块集合)。"""
-        import bisect
         spec = m.spec
         items = [(a, a + len(raw), "s") for a, raw in spec["strings"].items()]
         items += [(lo, hi, "b") for lo, hi in spec.get("blobs", [])]
@@ -228,7 +253,7 @@ class FamilyBuilder:
         starts = [it[0] for it in items]
 
         def item_of(t):
-            i = bisect.bisect_right(starts, t) - 1
+            i = bisect_right(starts, t) - 1
             return i if i >= 0 and items[i][0] <= t < items[i][1] else None
         for i in range(len(items) - 1):                                   # 重叠的先合并
             if items[i][1] > items[i + 1][0]:
@@ -510,9 +535,10 @@ class FamilyBuilder:
                 self.direct[old] = m.va["__DATA_CONST"] + m.dc_got_off + 8 * i
             for key in set(self.direct) - before:
                 self.direct_owner[key] = m.bundle
+            m.own_code, m.own_data = Placed([self.code_ranges[-1][:3]]), Placed(m.span_ro + m.span_ptr)
+        self.placed = Placed(self.spans)
 
     def _owner13(self, address):
-        import bisect
         if self._k13_ranges is None:
             rows = []
             for b in self.k13.kexts:
@@ -524,7 +550,7 @@ class FamilyBuilder:
                     continue
             self._k13_ranges = sorted(rows)
             self._k13_starts = [r[0] for r in self._k13_ranges]
-        i = bisect.bisect_right(self._k13_starts, address) - 1
+        i = bisect_right(self._k13_starts, address) - 1
         if i >= 0 and self._k13_ranges[i][0] <= address < self._k13_ranges[i][1]:
             return self._k13_ranges[i][2]
         return None
@@ -594,6 +620,8 @@ class FamilyBuilder:
             return self._written(address)
         if address == 0xfffffff007004000 and self.cur is not None:               # __dso_handle：12 内核 Mach-O 头 → 当前成员自己的头
             return self.cur.va["__TEXT"]
+        if self.cur is not None and (to := self.cur.own_code(address)) is not None:
+            return to
         for lo, hi, new, owner in self.code_ranges:
             if lo <= address < hi:
                 self._dep(0, owner)
@@ -603,10 +631,10 @@ class FamilyBuilder:
         if address in self.direct:
             self._dep(0, self.direct_owner.get(address))
             return self.direct[address]
-        mine = self.cur.span_ro + self.cur.span_ptr if PORT.STEPS and self.cur is not None else []      # 几个 kext 各带了一份的常数，用自己那份；可写的只有一份，大家共用
-        for lo, hi, new in mine + self.spans:
-            if lo <= address < hi:
-                return new + address - lo
+        if PORT.STEPS and self.cur is not None and (to := self.cur.own_data(address)) is not None:      # 几个 kext 各带了一份的常数，用自己那份；可写的只有一份，大家共用
+            return to
+        if (to := self.placed(address)) is not None:
+            return to
         try:
             result = self.resolve(address)
             self._dep(result)
@@ -1201,7 +1229,7 @@ class FamilyBuilder:
         if a12 in cache:
             return cache[a12]
         cache[a12] = None
-        from patches.lib.epitaxy.classes.harvest import similarity
+        from patches.lib.epitaxy.classes.calls import similarity
         reg = self._ctx().reg
         found = {}
         for n, s in cache["inv"].get(a12, ()):

@@ -4,6 +4,8 @@ import struct
 import types
 import unittest
 
+import numpy as np
+
 from patches.lib.epitaxy import emit
 
 BASE = 0xfffffff005000000
@@ -13,7 +15,7 @@ def kernel(slots=(), entries=b"<dict/>"):
     xml = (b"<dict><key>_PrelinkInfoDictionary</key><array>" + entries + b"</array>"
            b"<key>_PrelinkLinkKASLROffsets</key><data>AAAAAA==</data></dict>")
     return types.SimpleNamespace(
-        xml=xml, slide_slots=lambda: list(slots), offset=lambda va, size=1: va - BASE,
+        xml=xml, slot_array=lambda: np.array(slots, np.uint64), offset=lambda va, size=1: va - BASE,
         segs=[dict(name="__PRELINK_TEXT", vm=BASE, fo=0, fs=0x1000),
               dict(name="__PRELINK_INFO", vm=BASE + 0x1000, fo=0x1000, fs=0x400)])
 

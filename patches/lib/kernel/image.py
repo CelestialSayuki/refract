@@ -109,6 +109,16 @@ class Kernel:
                 return s['fo'] + va - s['vm']
         raise ValueError(f'address not file-backed: {va:#x}+{size:#x}')
 
+    def offsets(self, vas, size=1):
+        """offset 的数组版；不在文件里的给 -1。"""
+        vas = np.asarray(vas, np.uint64)
+        out = np.full(len(vas), -1, np.int64)
+        for s in self.segs:
+            if s['fs'] >= size:
+                hit = (vas >= s['vm']) & (vas <= s['vm'] + s['fs'] - size) & (out < 0)
+                out[hit] = (vas[hit] - np.uint64(s['vm'])).astype(np.int64) + s['fo']
+        return out
+
     def read(self, va, size):
         off = self.offset(va, size)
         return self.data[off:off + size]
@@ -129,7 +139,8 @@ class Kernel:
                     pass
         return out
 
-    def slide_slots(self):
+    def slot_array(self):
+        """KASLR 表里的指针槽地址，按表里的次序。"""
         blob = self.info['_PrelinkLinkKASLROffsets']
         base = next(s['vm'] for s in self.segs if s['name'] == '__PRELINK_TEXT')
         cached = getattr(self, '_slide_cache', None)
@@ -137,8 +148,11 @@ class Kernel:
             words = np.frombuffer(blob[:len(blob) // 4 * 4], '<u4')
             if words[0] != len(words) - 1:
                 raise ValueError('KASLR count mismatch')
-            cached = self._slide_cache = (blob, base, (words[1:].astype(np.uint64) + np.uint64(base)).tolist())
-        return list(cached[2])
+            cached = self._slide_cache = (blob, base, words[1:].astype(np.uint64) + np.uint64(base))
+        return cached[2]
+
+    def slide_slots(self):
+        return self.slot_array().tolist()
 
     def claims(self):
         out = []

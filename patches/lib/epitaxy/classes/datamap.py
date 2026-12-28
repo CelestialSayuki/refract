@@ -894,7 +894,7 @@ def _vtable_targets(s12, s13, known, slots):
     （或只有下侧、且两表长度差正好等于这个位移）直接用；否则用骨架相似度挑（最好 ≥ 0.4 且比次好高 0.15）。
     {12 槽: (13 目标, 12 下标, 13 下标, 途径)}，途径 map / shift / sim。"""
     from patches.lib.epitaxy.classes import data
-    from patches.lib.epitaxy.classes.harvest import similarity
+    from patches.lib.epitaxy.classes.calls import similarity
     from patches.lib.epitaxy.classes.vslots import slot_map
     k12, k13 = s12.k12, s13.k13
     out, cache = {}, {}

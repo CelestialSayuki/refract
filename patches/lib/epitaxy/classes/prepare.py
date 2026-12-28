@@ -80,8 +80,9 @@ def ensure(force=False, defer=False, only=None):
     return shared(harvest.OUT.with_name(".prepare.lock"), lambda: not force and _fresh(only), lambda: _ensure(force, defer, only))
 
 
-def staged(meanwhile):
+def staged(aside, meanwhile):
     """同 ensure(defer=True)，但先备齐用不到版本差异表的（它多半还在后台算），接着跑 meanwhile()，再备其余的。返回 (指纹, meanwhile 的结果)。
+    aside()：函数对应备齐、数据对应还在后台算时跑。
     只拿一次锁：分两次调 ensure 的话，两个构建各占着读锁等对方放手，谁也走不下去。"""
     first, done = ("datamap.json",), []
 
@@ -93,7 +94,7 @@ def staged(meanwhile):
 
     def make():
         if not done:
-            _ensure(False, False, first)
+            _ensure(False, False, first, aside)
             done.append(meanwhile())
         return _ensure(False, True, None)
     return shared(harvest.OUT.with_name(".prepare.lock"), fresh, make), done[0]
@@ -129,7 +130,7 @@ def _fresh(only):
     return infer.STORE.exists() and all(have.get(b) == types[b] for b in types)
 
 
-def _ensure(force, defer, only):
+def _ensure(force, defer, only, meanwhile=lambda: None):
     want = _digests(only)
     match, aside = want["match.json"], []
 
@@ -139,19 +140,23 @@ def _ensure(force, defer, only):
         task, stamp = Task(), harvest.OUT.with_name(name).with_suffix(".stamp")
         stamp.unlink(missing_ok=True)
         aside.append((task, task.start(make), stamp, want[name]))
+    from patches.lib.epitaxy.classes.images import K12, K13
+    both = [harvest.OUT.with_name(n) for n in ("pairs.json", "match.json")]
+    again = force or any(_stale(path, match) for path in both)
+    found = matching.ahead(**{k: getattr(PORT, k) for k in matching.FACTS}) if again else None
     if "native.json" in want and (force or _stale(harvest.OUT.with_name("native.json"), want["native.json"])):
         from patches.lib.epitaxy.classes import witness
+        harvest.view(K13(PORT.NATIVE))                                                     # 对照的两个进程和之后改写都要用，让它们继承
         begin("native.json", witness.make)
-    both = [harvest.OUT.with_name(n) for n in ("pairs.json", "match.json")]
-    if force or any(_stale(path, match) for path in both):
+    if again:
         print("[*] 生成派生数据 pairs.json、match.json …", flush=True)
         for path in both:
             path.with_suffix(".stamp").unlink(missing_ok=True)
-        from patches.lib.epitaxy.classes.images import K12, K13
         from patches.lib.epitaxy.classes.rewrite_classes import Registry
-        found = matching.ahead(**{k: getattr(PORT, k) for k in matching.FACTS})
-        K12()
         Registry.warm13(K13())                                                             # 后面几份都要用、又不用等函数对应的，趁这时候算
+        Registry.warm12(K12())
+        for kernel in (K12(), K13()):
+            harvest.view(kernel)
         found = found()
         for name in matching.FILES:
             put(harvest.OUT.with_name(name), (found / name).read_text())
@@ -168,6 +173,7 @@ def _ensure(force, defer, only):
         path.with_suffix(".stamp").write_text(want["layouts.json"])
         force = True
     types = _ensure_types(force, defer) if only is None else None
+    meanwhile()
     for task, process, stamp, digest in aside:
         task.result()
         process.join()

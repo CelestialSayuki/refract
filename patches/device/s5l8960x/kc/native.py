@@ -13,7 +13,7 @@ from patches.device.s5l8960x.kc import native_source as source
 from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy.classes import matching, steps
 
-_STEP13 = None                                                                           # 12→13 那一段，facts 里取
+_STEP13 = None                                                                           # 12→13 那一段，later 里取
 DP, DPTX, FB = C.DP, C.DPTX, C.FB
 # 版本差异表里没有、近亲作证定出来的基类槽（12 的槽号）
 KEPT = {14: {FB: {208: 258}}, 15: {FB: {208: 251}}, 16: {FB: {208: 253}}, 17: {FB: {208: 264, 338: 346}}}
@@ -39,26 +39,39 @@ def offset(cls, new):
     return next((new - d for lo, hi, d in _STEP13["layout"].get(cls, ()) if d is not None and lo + d <= new < hi + d), new)
 
 
-LATER = "STEPS", "GONE_SLOTS", "GRAFTS"
+LATER = "STEPS", "GONE_SLOTS", "GRAFTS", "DIRECT", "INTERFACES", "INNER_FIELDS", "MOVED_FIELDS", "FIELD_SEEDS"
 
 
 def later(version, tables):
-    """要等 13→version 那一段的几项。"""
+    """要等版本差异表的几项。"""
+    global _STEP13
     parts = [table() for table in tables]
-    found = steps.load(parts)
+    _STEP13, found, zero = steps.load(parts[:1]), steps.load(parts), C.DP_ZERO[version]
     gone = {cls: set(rows) for cls, rows in found.get("gone", {}).items()}                    # 版本差异里删掉的，加上人工登记的
     for cls, rows in {FB: C.FB_GONE[version], DP: C.DP_GONE}.items():
         gone.setdefault(cls, set()).update(slot(cls, s) for s in rows)
     for cls, rows in KEPT.get(version, {}).items():                                            # 差异表看着像删了，其实挪走了
         gone.get(cls, set()).difference_update(rows)
-    native_calls.amend(found, gone, version)
+    direct = {**{("IOSurface", slot("IOSurface", s)): a for s, a in C.SURFACE[version].items()}, **{("IOSurface", s): a for s, a in SURFACE.get(version, {}).items()},
+              ("IOSurfaceRoot", slot("IOSurfaceRoot", 172)): C.LOOKUP[version],
+              (DPTX, slot(DP, 183)): zero, (DPTX, slot(DP, 186)): zero, (DPTX, slot(DP, 285)): C.DP_LANES}
+    if version in C.LOG_SLOTS:                                                                 # 成了普通函数；其余槽号在版本差异表里
+        direct["CCLogStream", slot("CCLogStream", 178)] = C.LOG_SLOTS[version][1]
+    native_calls.amend(found, gone, direct, version)
     target = steps.slot_map(steps.load(parts[1:])["slots"][DP])                                # 13 的槽号 → 目标版本的
     grafts = {b: {**g, "slots": {cls: {target[j]: at for j, at in rows.items()} for cls, rows in g["slots"].items()}} for b, g in source.GRAFTS.items()}
-    return dict(STEPS=found, GONE_SLOTS=gone, GRAFTS=grafts)
+    return dict(
+        STEPS=found, GONE_SLOTS=gone, GRAFTS=grafts, DIRECT=direct,
+        INTERFACES={DP: {at: {i: slot(DP, s) for i, s in rows.items()}
+                         for at, rows in {0x88: {2: 198, 3: 197, 7: 240}, 0x128: {4: 285, 7 if version < 16 else 8: 283}}.items()}},
+        INNER_FIELDS={cls: {offset(cls, a): to for a, to in rows.items()} for cls, rows in C.INNER[version].items()},
+        MOVED_FIELDS={cls: [(offset(cls, a), b, w) for a, b, w in rows]
+                      for cls, rows in (C.MOVED_FIELDS[version] | {"IOAVController": C.DP_FIELDS, DP: C.DP_FIELDS}).items()},
+        FIELD_SEEDS={**source.FIELD_SEEDS, **{(cls, offset(cls, off)): v for (cls, off), v in C.SWAP.items()}, **native_calls.FIELD_SEEDS},
+    )
 
 
 def facts(version):
-    global _STEP13
     out = {k: v for k, v in vars(source).items() if k.isupper()}
     merge = lambda name, more: out.__setitem__(name, {**out.get(name, {}), **more})
     zero = C.DP_ZERO[version]
@@ -66,33 +79,21 @@ def facts(version):
     matching.ahead(K12_PATH=source.K12_PATH, K13_PATH=C.new(version), VIRTUAL=source.VIRTUAL, SAME_AS=same,
                    REPLACED=frozenset(kernels.OLD_WIFI if version > 15 else ()))              # 等差异表的工夫先把函数配起来
     tables = versions.tables("ipad4", firmware.get(source.K12_PATH), version)
-    _STEP13 = steps.load([tables[0]()])
     out.update(
         NAME=f"j72-ios{version}-native", K13_PATH=C.new(version), CTOR13=C.CTOR13[version], DEEP_NEW=True,
         LATER=(LATER, lambda: later(version, tables)), KEPT_VSLOTS=KEPT.get(version, {}), FACTS={},
         RENAMED={FB: C.LEGACY}, SAME_AS=same,
         ORDER=[b for b in source.ORDER if b != "com.apple.driver.AppleMAX98711Amp"],                   # 14 起用底座内核自带的
-        DIRECT={**{("IOSurface", slot("IOSurface", s)): a for s, a in C.SURFACE[version].items()}, **{("IOSurface", s): a for s, a in SURFACE.get(version, {}).items()},
-                ("IOSurfaceRoot", slot("IOSurfaceRoot", 172)): C.LOOKUP[version],
-                (DPTX, slot(DP, 183)): zero, (DPTX, slot(DP, 186)): zero, (DPTX, slot(DP, 285)): C.DP_LANES},
         ADDED_PROPERTIES={"com.apple.driver.AppleD2089PMU": {"PMU": {"IOPMUPrimary": 1}}},            # watchdogd 按它找电源芯片，找不到就崩
         NEW_SLOTS={DP: {191: zero}, "AppleDisplayPipe": display.new_slots(version), **WORK_QUEUE.get(version, {})},
-        INTERFACES={DP: {at: {i: slot(DP, s) for i, s in rows.items()}
-                         for at, rows in {0x88: {2: 198, 3: 197, 7: 240}, 0x128: {4: 285, 7 if version < 16 else 8: 283}}.items()}},
-        INNER_FIELDS={cls: {offset(cls, a): to for a, to in rows.items()} for cls, rows in C.INNER[version].items()},
         WRITTEN={a: POWER_STATE if isinstance(x, int) else x for a, x in C.WRITTEN.get(version, {}).items()},
         HOOKS=C.HOOKS.get(version, {}),
         INLINE=C.INLINE.get(version, {}), WORDS=display.words(version),
-        MOVED_FIELDS={cls: [(offset(cls, a), b, w) for a, b, w in rows]
-                      for cls, rows in (C.MOVED_FIELDS[version] | {"IOAVController": C.DP_FIELDS, DP: C.DP_FIELDS}).items()},
     )
-    if version in C.LOG_SLOTS:                                                                 # 成了普通函数；其余槽号在版本差异表里
-        out["DIRECT"]["CCLogStream", slot("CCLogStream", 178)] = C.LOG_SLOTS[version][1]
     merge("CODE_EDITS", {b: {**source.CODE_EDITS.get(b, {}), **rows} for b, rows in C.CODE_EDITS[version].items()})
     merge("SETTLED", C.CALLBACKS)
     merge("LOAD_SEEDS", C.LOADS)
     merge("SITE_SEEDS", {**C.SITES, **C.DP_SITES, **C.WIFI})
-    merge("FIELD_SEEDS", {(cls, offset(cls, off)): v for (cls, off), v in C.SWAP.items()})
     merge("CALL_SEEDS", {0xfffffff00820f708: "AppleDisplayPipe"})
     receivers = {b: dict(v) for b, v in out["RECEIVER_SEEDS"].items()}
     mine = receivers.setdefault(C.ADBE, {})

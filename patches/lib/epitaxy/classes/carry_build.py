@@ -14,6 +14,7 @@ from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy import emit, relocate, show
 from patches.lib.epitaxy.classes import infer, port, prepare, rewrite
 from patches.lib.epitaxy.classes.carry import Carry, known, leftovers
+from patches.lib.epitaxy.classes.images import K12
 from patches.lib.epitaxy.classes.kc import KC, KERNEL, Resolver, imports
 from patches.lib.epitaxy.classes.transplant import HOSTS_BY_KIND, _alloc, _claims, jump_tables, library_fits, transplant_kext
 from patches.lib.parallel import Task, relay
@@ -39,7 +40,7 @@ class Shared:
         relocate.warm()
         known(self.ctx)
         self.donor, self.base = KC(PORT.K12_PATH), KC(base)
-        self.donor.slots()
+        self.donor.slots(), self.donor.owner(0)
         self.resolver = Resolver(self.donor, self.base)
         self.resolver.index(KERNEL)
         for kc in (self.donor, self.base):
@@ -73,6 +74,7 @@ def ready(shared, bundle, typing=None):
     for va in outside:
         shared.resolve(va)
     jump_tables(donor.k, bundle)
+    carry.used(None), carry.addresses
     return carry, donor, outside
 
 
@@ -170,6 +172,7 @@ def _build(input_path, output_dir, keep_going):
     show.plan(PORT.ORDER)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    relocate.ahead([raw for b in PORT.ORDER if b in K12().kexts for _, raw in K12().code(b)])
     if callable(input_path):                                                         # 底版还要现做：和派生数据同时算
         making = Task()
         process = making.start(input_path)
@@ -180,6 +183,7 @@ def _build(input_path, output_dir, keep_going):
     else:
         digest = prepare.ensure(defer=True)
     show.base(input_path)
+    relocate.settle()
     shared, typing = Shared(input_path), {} if digest else None
 
     def caught(work, *args):

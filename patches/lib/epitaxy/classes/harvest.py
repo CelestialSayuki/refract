@@ -11,15 +11,17 @@
 """
 import json
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
+from patches.lib import parallel
 from patches.lib.epitaxy.classes import port
-from patches.lib.epitaxy.classes.calls import externals, fingerprint, words
+from patches.lib.epitaxy.classes.calls import externals, fingerprints, similarities
 from patches.lib.epitaxy.classes.images import K12, K13, view
 from patches.lib.epitaxy.match import Matcher
-from patches.lib.epitaxy.native import SequenceMatcher, matching_blocks
+from patches.lib.epitaxy.native import matching_blocks, opcodes
 
 OUT = port.current().derived / "pairs.json"
 SAME_AS = port.current().SAME_AS
@@ -28,13 +30,12 @@ DATA = OUT.with_name("data.json")                        # 配上的函数里同
 ALL = OUT.with_name("all.json")                          # 全内核匹配配出的全部函数对
 
 
-def _fp_table(read, addresses):
-    table = defaultdict(list)
-    for address in addresses:
-        raw = read(address)
-        jump = raw and int.from_bytes(raw[:4], "little") >> 26 == 5                 # 整个函数就一条 b：彼此都一样，指纹认不出是哪个
-        fp = fingerprint(raw, 0) if raw and not jump else None
-        if fp:
+def _fp_table(kernel, addresses):
+    addresses, table = sorted(addresses), defaultdict(list)
+    at, words = kernel.offsets(addresses, 2048), np.frombuffer(kernel.data[:len(kernel.data) // 4 * 4], "<u4")
+    jump = words[at // 4] >> 26 == 5                                                        # 整个函数就一条 b：彼此都一样，指纹认不出是哪个
+    for address, fp, skip in zip(addresses, fingerprints(kernel, addresses), jump.tolist()):
+        if fp and not skip:
             table[fp].append(address)
     return table
 
@@ -56,70 +57,49 @@ def seeds(k12, k13, sequences):
     t12 = {t for a, _ in sequences.values() for t in a}
     t13 = {t for _, b in sequences.values() for t in b}
 
-    def reader(kernel):
-        def read(address):
-            try:
-                return kernel.kernel.read(address, 2048)
-            except Exception:
-                return None
-        return read
-    a, b = _fp_table(reader(k12), t12), _fp_table(reader(k13), t13)
+    a, b = _fp_table(k12.kernel, t12), _fp_table(k13.kernel, t13)
     return {x[0]: y[0] for fp, x in a.items() if len(x) == 1 and len(b.get(fp, ())) == 1 for y in [b[fp]]}
 
 
-def _body(kernel, address):
-    """函数体骨架（同 fingerprint 的抹法），到第一个 ret 或 256 字。"""
-    memo = kernel.kernel.__dict__.setdefault("_bodies", {})
-    if address not in memo:
-        try:
-            w = words(kernel.kernel.read(address, 1024))[:256].astype(np.uint32)
-        except Exception:
-            w = np.empty(0, np.uint32)
-        jump, page = (w & 0x7c000000) == 0x14000000, (w & 0x9f000000) == 0x90000000
-        w[jump] &= np.uint32(0xfc000000)
-        w[page] &= np.uint32(0x9f00001f)
-        end = np.nonzero(w == 0xD65F03C0)[0]
-        memo[address] = w[:end[0] + 1].copy() if len(end) else w
-    return memo[address]
+def _opcodes(s12, s13, pairs):
+    """旧序列按已知对应翻成新地址，再和新序列对齐。"""
+    unique, back = np.unique(s12, return_inverse=True)
+    known = np.array([pairs.get(t) or t ^ 1 << 63 for t in unique.tolist()], np.uint64)      # 不知道的抹掉最高位：谁也不等于
+    ids = np.unique(np.concatenate((known[back], s13)), return_inverse=True)[1].astype(np.uint32)
+    return opcodes(matching_blocks(ids[:len(s12)], ids[len(s12):], int(ids.max()) + 1), len(s12), len(s13))
 
 
-def similarity(k12, k13, a, b):
-    """两个函数骨架的相似度 0..1（difflib）。"""
-    x, y = _body(k12, a), _body(k13, b)
-    total = len(x) + len(y)
-    return 2.0 * sum(n for _, _, n in matching_blocks(x, y)) / total if total else 1.0
-
-
-def align(sequences, known, k12=None, k13=None, rounds=4, min_votes=2, min_sim=0.5):
+def align(sequences, known, k12, k13, rounds=4, min_votes=2, min_sim=0.5):
     pairs = dict(known)
     sources = {a: "fp" for a in known}
-    taken, aligned = set(pairs.values()), {}
+    taken, aligned, fresh = set(pairs.values()), {}, pairs
+    sequences = {b: (s12, s13) for b, (s12, s13) in sequences.items() if s12 and s13}
+    arrays = {b: (np.array(s12, np.uint64), np.array(s13, np.uint64), set(s12)) for b, (s12, s13) in sequences.items()}
     for _ in range(rounds):
         votes = defaultdict(Counter)
+        todo = [b for b in sorted(sequences, key=lambda b: -len(sequences[b][0])) if b not in aligned or not arrays[b][2].isdisjoint(fresh)]      # 上一轮没给它添新的对应，对齐结果就不变
+        with parallel.spare() as threads, ThreadPoolExecutor(threads) as pool:                                                        # 对齐在原生代码里，不占 GIL
+            aligned.update(zip(todo, pool.map(lambda b: _opcodes(*arrays[b][:2], pairs), todo)))
         for bundle, (s12, s13) in sequences.items():
-            mapped = [pairs.get(t, ("?", t)) for t in s12]
-            if aligned.get(bundle, (None,))[0] != mapped:                       # 上一轮没给它添新的对应，对齐结果就不变
-                aligned[bundle] = mapped, SequenceMatcher(None, mapped, s13, autojunk=False).get_opcodes()
-            for tag, i1, i2, j1, j2 in aligned[bundle][1]:
+            for tag, i1, i2, j1, j2 in aligned[bundle]:
                 if tag == "equal":
                     continue
                 if tag == "replace" and i2 - i1 == j2 - j1:
                     for x, y in zip(s12[i1:i2], s13[j1:j2]):
                         if x not in pairs and y not in taken:
                             votes[x][y] += 1
-        added = 0
+        found = []
         for x, counter in votes.items():
             (y, n), *rest = counter.most_common(2)
             if n >= min_votes and (not rest or rest[0][1] * 2 <= n):
                 # 高票且一边倒的不看骨架相似度（noreturn 等差异会把相似度压得很低，如 panic 只有 0.09）
-                strong = n >= 6 and (not rest or rest[0][1] * 5 <= n)
-                if k12 is not None and not strong and similarity(k12, k13, x, y) < min_sim:
-                    continue
-                pairs[x] = y
-                taken.add(y)
-                sources[x] = "vote"
-                added += 1
-        if not added:
+                found.append((x, y, n >= 6 and (not rest or rest[0][1] * 5 <= n)))
+        close = similarities(k12, k13, [(x, y) for x, y, _ in found])
+        fresh = {x: y for (x, y, strong), sim in zip(found, close) if strong or sim >= min_sim}
+        pairs.update(fresh)
+        taken.update(fresh.values())
+        sources.update(dict.fromkeys(fresh, "vote"))
+        if not fresh:
             break
     return pairs, sources, votes
 
@@ -132,8 +112,8 @@ def main(argv):
     pairs, sources, votes = align(sequences, known, k12, k13)
     out = Path(argv[0]) if argv else OUT
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({hex(a): [hex(b), sources[a], round(similarity(k12, k13, a, b), 2)]
-                               for a, b in sorted(pairs.items())}, indent=0))
+    rows = sorted(pairs.items())
+    out.write_text(json.dumps({hex(a): [hex(b), sources[a], round(sim, 2)] for (a, b), sim in zip(rows, similarities(k12, k13, rows))}, indent=0))
     print(f"对应 {len(pairs)} 个（fp {sum(1 for s in sources.values() if s == 'fp')}），写到 {out}")
 
 
@@ -148,7 +128,7 @@ def _referenced(image, bundles):
 
 
 def match_all(k12, k13):
-    matched = Matcher(view(k12, SAME_AS), view(k13), progress=lambda text: print("匹配：" + text, flush=True)).run()
+    matched = Matcher(view(k12, SAME_AS), view(k13)).run()
     ALL.write_text(json.dumps(matched.pairs))
     DATA.write_text(json.dumps({p: found[0] for p, found in matched.data().items()}))
     return matched
@@ -161,9 +141,9 @@ def match(k12, k13, known, matched=None):
     called = {target for bundle in missing for _, target, _ in externals(k12.code(bundle))}
     wanted = sorted((called | _referenced(matched.old, {SAME_AS.get(b, b) for b in missing})) - known)
     names = k13.names()
-    table = {hex(a): {"to": hex(matched.pairs[a]), "name": names.get(matched.pairs[a], ""), "source": "match", "evidence": matched.evidence[a],
+    table = {hex(a): {"to": hex(matched.pairs[a]), "name": names.get(matched.pairs[a], ""), "source": "match", "evidence": matched.evidence(a),
                       "owner": matched.old.owner(a), **({} if a in called else {"pointer": True})}
              for a in wanted if a in matched.pairs and (a in called or matched.old.body(a).size >= 3)      # 经指针用到的空桩彼此一样，分不清是哪个
-             and (matched.evidence[a].startswith(("字符串", "夹住")) or matched.score(a, matched.pairs[a]) >= 0.5)}      # 字符串唯一相同、位置夹死本身就够硬
+             and (matched.evidence(a).startswith(("字符串", "夹住")) or matched.score(a, matched.pairs[a]) >= 0.5)}      # 字符串唯一相同、位置夹死本身就够硬
     MATCH.write_text(json.dumps(table, indent=0, ensure_ascii=False))
     print(f"全内核匹配：要找 {len(wanted)} 个外部函数，给出 {len(table)} 个，写到 {MATCH}")

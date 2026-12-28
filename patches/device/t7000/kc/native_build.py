@@ -25,21 +25,25 @@ UART_FIFO = ((0, 0x52804e28, 0x52803e28),       # mov w8, #0x271 → #0x1f1
 
 
 def build(kernel, out, native):
-    """kernel 里加上原机驱动（native 是 native.py 的 REFRACT_NATIVE），返回产物路径。引擎会给驱动区扩容，原有内容的地址跟着改好。"""
-    subprocess.run([sys.executable, "-m", "patches.lib.epitaxy.classes.family_port", "--input", str(kernel), "--out", str(out)], cwd=REPO, check=True,
-                   env={**os.environ, "REFRACT_PORT": "patches.device.t7000.kc.native", "REFRACT_NATIVE": native, "PYTHONDONTWRITEBYTECODE": "1"})
+    """kernel()（要做一阵，和派生数据、布局计划同时算）的结果里加上原机驱动（native 是 native.py 的 REFRACT_NATIVE），返回产物路径。
+    引擎会给驱动区扩容，原有内容的地址跟着改好。"""
+    command = [sys.executable, "-m", "patches.lib.epitaxy.classes.family_port", "--input", "-", "--out", str(out)]
+    with subprocess.Popen(command, cwd=REPO, stdin=subprocess.PIPE, text=True,
+                          env={**os.environ, "REFRACT_PORT": "patches.device.t7000.kc.native", "REFRACT_NATIVE": native, "PYTHONDONTWRITEBYTECODE": "1"}) as process:
+        try:
+            path = str(kernel())
+        except BaseException:
+            process.kill()
+            raise
+        process.communicate(path)
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, command)
     return Path(out) / PRODUCT
-
-
-def ahead(native):
-    """后台先备这份配置的派生数据，别的活同时做；build 用到时等它算完。"""
-    subprocess.Popen([sys.executable, "-m", "patches.lib.epitaxy.classes.prepare"], cwd=REPO, stdout=subprocess.DEVNULL,
-                     env={**os.environ, "REFRACT_PORT": "patches.device.t7000.kc.native", "REFRACT_NATIVE": native, "PYTHONDONTWRITEBYTECODE": "1"})
 
 
 def step(ctx, art, version):
     """13～15 的 kc.native_drivers。"""
-    out = build(art, ctx.wk("native_drivers"), f"{ctx.native}-{version}")
+    out = build(lambda: art, ctx.wk("native_drivers"), f"{ctx.native}-{version}")
     out.write_bytes(uart_fifo(Kernel(out)))
     out.write_bytes(touch(Kernel(ctx.native_firmware("kernel.raw")), Kernel(out), device_model(ctx)))
     return str(out)
@@ -67,7 +71,7 @@ def donor(model, version, bundle):
 
     def make():
         stamp.unlink(missing_ok=True)
-        build(stock, out, native)
+        build(lambda: stock, out, native)
         _trim_code(kernel, bundle)
         stamp.write_text(digest)
     shared(out / "donor.lock", lambda: kernel.exists() and stamp.exists() and stamp.read_text() == digest, make)

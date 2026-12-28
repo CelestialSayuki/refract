@@ -11,9 +11,12 @@ from patches.lib import parallel
 
 SOURCE = Path(__file__).with_name("native.c")
 
+MASK = (1 << 64) - 1
 Match = namedtuple("Match", "a b size")
-VOTE = np.dtype([("x", "<u8"), ("y", "<u8"), ("kind", "<i8")])
-ALIGNED = np.dtype([("i", "<i8"), ("j", "<i8"), ("sim", "<f8"), ("margin", "<f8")])
+TEXT = np.dtype([("lo", "<u8"), ("hi", "<u8"), ("length", "<i8")])
+PAIRED = np.dtype([("a", "<u8"), ("b", "<u8"), ("why", "<i8"), ("votes", "<i8"), ("second", "<i8"), ("order", "<i8"), ("sim", "<f8")])
+AGREED = np.dtype([("x", "<u8"), ("y", "<u8"), ("n", "<i8"), ("second", "<i8")])
+MET = np.dtype([("a", "<i8"), ("b", "<i8"), ("width", "<i8")])
 USE = np.dtype([("target", "<u8"), ("at", "<u4"), ("kind", "u1"), ("_", "V3")])
 
 
@@ -21,15 +24,29 @@ class _Row(ctypes.Structure):
     _fields_ = [("va", c_uint64), ("n", c_uint32), ("uses", c_uint32), ("shape", c_void_p), ("sorted", c_void_p), ("use", c_void_p), ("cold", c_uint8)]
 
 
+ASK = ctypes.CFUNCTYPE(c_int, c_int64)
+
+
+class _Given(ctypes.Structure):
+    _fields_ = [("store", c_void_p), ("base", c_void_p), ("raw", c_void_p), ("cells", c_void_p), ("segs", c_int64), ("first", c_void_p), ("size", c_void_p),
+                ("open", c_void_p), ("textva", c_void_p), ("text", c_void_p), ("ntext", c_int64), ("known", c_int64)]
+
+
+Side = namedtuple("Side", "store data first size open textva text")      # match 的一边，见 match.Matcher._side
+
+
 def _load():
     p, n = c_void_p, c_int64
-    return native.load(SOURCE, {
+    return native.load(SOURCE.parent, {
         "blocks": (n, [p, n, p, n, n, p]), "sweep": (n, [p, n, p, p]), "tokens": (None, [p, n, p]),
         "store_new": (p, [p, p, p, p, n]), "store_free": (None, [p]), "store_add": (n, [p, p, p, n, c_int]),
-        "store_uses": (n, [p, n, p, p, p, c_int]), "store_info": (None, [p, n, p, p]), "store_shapes": (None, [p, n, p]), "store_row": (POINTER(_Row), [p, n]),
-        "constants_differ": (c_int, [p, n, p, n, n]), "score": (c_double, [p, p, n, n]), "scores": (None, [p, p, p, p, n, c_double, p, c_int]),
-        "align": (None, [p, p, p, p, p, p, n, c_double, p, p, c_int]), "votes": (n, [p, p, p, p, n, p, POINTER(p), c_int]),
-        "release": (None, [p])}, "-lm")
+        "store_uses": (n, [p, n, p, p, p, c_int]), "store_info": (None, [p, n, p, p]), "store_row": (POINTER(_Row), [p, n]),
+        "score": (c_double, [p, p, n, n]),
+        "fingerprints": (None, [p, p, n, p, c_int]), "ratio": (c_double, [p, n, p, n]), "ratios": (None, [p, p, p, p, n, p, c_int]),
+        "layouts": (None, [p, p, p, p, p, p, n, p, p, p, p, c_int]),
+        "heaviest": (n, [p, p, p, n, p, p, p]),
+        "texts": (None, [p, p, p, n, p, n, p]), "text_key": (None, [p, n, p]),
+        "match_run": (p, [p, n, n, ASK]), "match_pairs": (n, [p, p]), "match_data": (n, [p, p]), "match_free": (None, [p])})
 
 
 LIB = _load()
@@ -85,6 +102,42 @@ def opcodes(blocks, la, lb):
     return out
 
 
+# ---------------------------------------------------------------- 指纹
+
+def base(kernel):
+    """内核内容在内存里的地址。内容换过（改过的副本）就重新取。"""
+    known = kernel.__dict__.get("_base")
+    if known is None or known[0] is not kernel.data:
+        known = kernel._base = kernel.data, _at(np.frombuffer(kernel.data, np.uint8))
+    return known[1]
+
+
+def fingerprint(kernel, at):
+    key = (c_uint64 * 2)()
+    LIB.fingerprints(base(kernel), byref(c_int64(at)), 1, key, 1)
+    return key[0] << 64 | key[1] or None
+
+
+def ratio(a, x, b, y):
+    return LIB.ratio(base(a), x, base(b), y)
+
+
+def fingerprints(data, at):
+    """data 里 at（下标数组，-1 = 没有）处各函数的指纹：到第一个 ret 为止的骨架。512 条内没有 ret 的给 None。"""
+    at, key = np.ascontiguousarray(at, np.int64), np.empty((len(at), 2), np.uint64)
+    with spare(len(at) // 16) as threads:
+        LIB.fingerprints(_at(np.frombuffer(data, np.uint8)), _at(at), len(at), _at(key), threads)
+    return [k or None for k in (key[:, 0].astype(object) << 64 | key[:, 1].astype(object)).tolist()]
+
+
+def ratios(a, x, b, y):
+    """a[x[i]]、b[y[i]] 两处函数骨架的相似度（difflib 的 ratio）。"""
+    x, y, out = np.ascontiguousarray(x, np.int64), np.ascontiguousarray(y, np.int64), np.empty(len(x))
+    with spare(len(x) // 4) as threads:
+        LIB.ratios(_at(np.frombuffer(a, np.uint8)), _at(x), _at(np.frombuffer(b, np.uint8)), _at(y), len(x), _at(out), threads)
+    return out.tolist()
+
+
 # ---------------------------------------------------------------- 代码
 
 def sweep(w, known):
@@ -103,6 +156,30 @@ def tokens(w):
     return out
 
 
+def heaviest(a, b, weight):
+    """两列都递增、权重之和最大的一串：下标，从头到尾。"""
+    a, b, weight = (np.ascontiguousarray(x, np.float64) for x in (a, b, weight))
+    out = np.empty((3, len(a)), np.int64)
+    return out[2, :LIB.heaviest(_at(a), _at(b), _at(weight), len(a), _at(out[0]), _at(out[1]), _at(out[2]))][::-1].tolist()
+
+
+def layouts(old, new, pairs):
+    """pairs：[(旧函数, 新函数)]。逐对给 ([(旧偏移, 新偏移, 宽度)], [(旧目标, 新目标)], 票重)，都只看 this：它从 x0 进来，两边统一写法后按骨架对齐，
+    同一位置都用它访问内存（或取成员地址）、都带着它调用的才算。票重随对得上的指令比例下降：析构函数逐个释放成员，删掉几个之后剩下的很容易错开一位。"""
+    columns = []
+    for image, vas in zip((old, new), zip(*pairs)):
+        bodies = [image.body(va) for va in vas]
+        columns += [np.array([_at(w) for w in bodies], np.uint64), np.array([len(w) for w in bodies], np.int64), np.array(vas, np.uint64)]
+    most = np.minimum(columns[1], columns[4])
+    first = np.cumsum(most) - most
+    out, count, weight = np.empty(int(most.sum()), MET), np.empty(len(pairs), np.int64), np.empty(len(pairs))
+    with spare(len(pairs)) as threads:
+        LIB.layouts(*map(_at, columns), len(pairs), _at(first), _at(out), _at(count), _at(weight), threads)
+    for at, n, w in zip(first.tolist(), count.tolist(), weight.tolist()):
+        rows = out[at:at + n].tolist()
+        yield [x for x in rows if x[2] >= 0], [(a & MASK, b & MASK) for a, b, width in rows if width < 0], w
+
+
 _MODULES = {}                                                           # 模块名 → 编号，两个内核共用
 
 
@@ -116,6 +193,7 @@ class Store:
                    np.array([len(w) for w in self.words], np.int64),
                    np.array([_MODULES.setdefault(c[2], len(_MODULES)) for c in image.chunks], np.int64))
         self.handle = c_void_p(LIB.store_new(*map(_at, columns), len(self.words)))
+        self.vas = np.empty(0, np.uint64)
         self.sizes, self.cold, self.has_refs = np.empty(0, np.uint32), np.empty(0, np.uint8), np.empty(0, bool)
         starts = [va for found in image.functions.values() for va in found]
         self.uses = self.add(starts)                                    # 全部已知函数的 (目标, 种类, 行号)
@@ -139,6 +217,7 @@ class Store:
         LIB.store_uses(self.handle, first, _at(target), None, None, 1)
         size, cold = np.empty(len(vas), np.uint32), np.empty(len(vas), np.uint8)
         LIB.store_info(self.handle, first, _at(size), _at(cold))
+        self.vas = np.concatenate((self.vas, va))
         refs = np.zeros(len(vas), bool)
         refs[row[~call] - first] = True
         self.sizes, self.cold, self.has_refs = (np.concatenate(x) for x in ((self.sizes, size), (self.cold, cold), (self.has_refs, refs)))
@@ -153,18 +232,6 @@ class Store:
 
     def va(self, row):
         return LIB.store_row(self.handle, row).contents.va
-
-    def shape(self, row):
-        r = LIB.store_row(self.handle, row).contents
-        return np.frombuffer(ctypes.string_at(r.shape, 4 * r.n), np.uint32) if r.n else np.empty(0, np.uint32)
-
-    def shape_keys(self):
-        """starts 里每个函数的骨架，按字节串给出。"""
-        stops = np.cumsum(self.sizes[:len(self.starts)] * 4, dtype=np.int64)
-        raw = np.empty(int(stops[-1]) if len(stops) else 0, np.uint8)
-        LIB.store_shapes(self.handle, len(self.starts), _at(raw))
-        raw, stops = raw.tobytes(), stops.tolist()
-        return [raw[i:j] for i, j in zip([0, *stops], stops)]
 
     def refs(self, row):
         """[(骨架位置, 数据地址)]"""
@@ -182,36 +249,52 @@ def score(a, i, b, j):
     return LIB.score(a.handle, b.handle, i, j)
 
 
-def constants_differ(a, i, b, j, most):
-    return bool(LIB.constants_differ(a.handle, i, b.handle, j, most))
+# ---------------------------------------------------------------- 全内核匹配
+
+def _segments(data):
+    """[(基址, 字节)] → 三列：基址、内容在哪、多长。"""
+    raw = [np.frombuffer(x, np.uint8) for _, x in data]
+    return np.array([base for base, _ in data], np.uint64), np.array([_at(x) for x in raw], np.uint64), np.array([len(x) for x in raw], np.int64)
 
 
-def scores(a, b, x, y, floor=0):
-    """a 的行 x[i] 与 b 的行 y[i] 的相似度，多线程。到不了 floor 的只给一个低于 floor 的上界。"""
-    x, y, out = np.ascontiguousarray(x, np.int64), np.ascontiguousarray(y, np.int64), np.empty(len(x))
-    with spare(len(x) // 4) as threads:
-        LIB.scores(a.handle, b.handle, _at(x), _at(y), len(x), floor, _at(out), threads)
+def texts(data, address):
+    """address（升序）处的字符串，逐个给 TEXT：length -1 不是字符串；-2 要先抹掉版本号，hi 是原长，抹完用 text_key。"""
+    base, raw, size = _segments(data)
+    out = np.empty(len(address), TEXT)
+    LIB.texts(_at(base), _at(raw), _at(size), len(base), _at(address), len(address), _at(out))
     return out
 
 
-def votes(a, b, pairs):
-    """每对函数对齐后同一位置的调用目标/数据引用：[[(旧地址, 新地址, 种类 1 调用/2 数据)]]，与 pairs 一一对应。"""
-    pair = np.array(pairs, np.int64).reshape(-1, 2).T.copy()
-    counts, out = np.empty(pair.shape[1], np.int64), c_void_p()
-    with spare(len(counts)) as threads:
-        n = LIB.votes(a.handle, b.handle, _at(pair[0]), _at(pair[1]), len(counts), _at(counts), byref(out), threads)
-    rows = np.frombuffer(ctypes.string_at(out, n * VOTE.itemsize), VOTE)
-    LIB.release(out)
-    rows, stops = list(zip(rows["x"].tolist(), rows["y"].tolist(), rows["kind"].tolist())), np.cumsum(counts).tolist()
-    return [rows[i:j] for i, j in zip([0, *stops], stops)]
+def text_key(text):
+    out = np.empty(1, TEXT)
+    LIB.text_key(text, len(text), _at(out))
+    return out[0]
 
 
-def align(a, b, gaps, floor):
-    """gaps = [(左侧行号, 右侧行号)]。每个空隙返回 [(左下标, 右下标, 相似度, 与次优的差)]；相似度低于 floor 的不配。"""
-    side = [[g[k] for g in gaps] for k in (0, 1)]
-    flat = [np.array([r for rows in s for r in rows], np.int64) for s in side]
-    offset = [np.cumsum([0, *map(len, s)], dtype=np.int64) for s in side]
-    out, counts = np.empty(len(flat[0]), ALIGNED), np.empty(len(gaps), np.int64)
-    with spare(len(flat[0]) // 2) as threads:
-        LIB.align(a.handle, b.handle, _at(flat[0]), _at(offset[0]), _at(flat[1]), _at(offset[1]), len(gaps), floor, _at(out), _at(counts), threads)
-    return [out[at:at + n].tolist() for at, n in zip(offset[0].tolist(), counts.tolist())]
+def match(old, new, modules):
+    """两边各一个 Side → (PAIRED 数组，按配上的先后；AGREED 数组，按头一次得票的先后)。"""
+    given, keep = (_Given * 2)(), []
+    for slot, side in zip(given, (old, new)):
+        base, raw, size = _segments(side.data)
+        columns = [base, raw, size // 8, side.first, side.size, np.ascontiguousarray(side.open, np.uint8), side.textva, side.text]
+        keep.append(columns)
+        base, raw, cells, first, size, public, textva, text = map(_at, columns)
+        slot.store, slot.base, slot.raw, slot.cells, slot.segs, slot.first, slot.size = side.store.handle, base, raw, cells, len(columns[0]), first, size
+        slot.open, slot.textva, slot.text, slot.ntext, slot.known = public, textva, text, len(side.textva), len(side.store.starts)
+    held = []
+
+    def ask(n):
+        """每次分头算之前现要名额，算完就还：中间单线程的几段不白占着。"""
+        while held:
+            held.pop().__exit__(None, None, None)
+        if n:
+            held.append(parallel.spare(min(parallel.CORES, n)))
+            return held[-1].__enter__()
+        return 0
+    handle = c_void_p(LIB.match_run(ctypes.addressof(given), modules, len(_MODULES), ASK(ask)))
+    pairs = np.empty(len(old.store.vas), PAIRED)
+    pairs = pairs[:LIB.match_pairs(handle, _at(pairs))]
+    data = np.empty(LIB.match_data(handle, None), AGREED)
+    LIB.match_data(handle, _at(data))
+    LIB.match_free(handle)
+    return pairs, data
