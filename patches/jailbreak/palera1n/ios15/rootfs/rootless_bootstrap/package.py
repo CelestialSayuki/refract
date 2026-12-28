@@ -224,6 +224,9 @@ def prepare(ctx):
         for name in ('firstboot.sh', 'bootstrap-stage0.sh'):
             script = root / name
             script.write_bytes((HERE / 'scripts' / name).read_bytes()); script.chmod(0o755)
+        # /var/jb 里 refract 自己的文件：已经装好的设备更新时只换这些（bootstrap-stage0.sh）
+        (root / 'refract-files').write_text(''.join(sorted(
+            path + '\n' for path, row in assets['index'].items() if row['origin'].startswith(('refract-', 'main-')))))
         shell = next(r for r in tools if r['runtime_path'].endswith('/usr/bin/mksh'))
         shutil.copyfile(shell['path'], root / 'bootstrap-sh'); (root / 'bootstrap-sh').chmod(0o755)
         shell['runtime_path'] = BASE + '/bootstrap-sh'
@@ -309,7 +312,7 @@ def deploy(ctx, package):
     # ramdisk 没有 readlink；BSD stat 的 %Y 输出符号链接目标。
     if session.sh('/usr/bin/stat -f %Y /mnt6/var').strip() not in (b'private/var', b'/private/var'):
         raise ValueError('selected System does not map /var to /private/var')
-    _replace_unconfigured(ctx, session, identity, package['fingerprint'])
+    _clear_staging(ctx, session, identity)
     overlay = Path(package['system_overlay']) / BASE.lstrip('/')
     generated = output(ctx) / 'deployment-binding'; generated.mkdir(exist_ok=True)
     a.write_json(generated / 'binding.json', identity)
@@ -341,29 +344,23 @@ def deploy(ctx, package):
     return report
 
 
-def _replace_unconfigured(ctx, session, identity, fingerprint):
-    """Replace System staging and stale Data leftovers so a new package deploys.
+def _clear_staging(ctx, session, identity):
+    """清掉 System 上旧的安装包和 Data 上没装完的残留。
 
-    Data contents are protected in the ramdisk, but existence and unlink are metadata
-    operations. A bootstrap already configured with the *same* package fingerprint is
-    kept as-is; any other state (unconfigured, or a different/older fingerprint) is
-    wiped from the Data preboot dirs so userland stage0 re-extracts the new runtime.
-    These paths are our own System15 overlay and Data preboot staging, never the
-    native System12/Data12 volumes nor user content on the Data root.
+    Data 装好过（有 configured）就整个留着，用户装的包都在里面；refract 自己的文件由 stage0 开机时换成新的。
+    ramdisk 里 Data 的内容可能读不了，但看文件在不在、删文件只动元数据，不受影响。
     """
     runtime_root = identity['runtime_root']
     if not runtime_root.startswith('/private/var/private/preboot/') or not runtime_root.endswith('/procursus'):
         raise ValueError('unexpected rootless runtime root: ' + runtime_root)
     parent = '/mnt7' + posixpath.dirname(runtime_root)[len('/private/var'):]
-    staged_marker = parent + '/procursus/.refract/staged-package'
     ctx.installation.mount_data()
     def present(path):
         return session.sh(f'test -e {q(path)} -o -L {q(path)} && echo yes || true').strip() == b'yes'
-    if present(parent + '/procursus/.refract/configured'):
-        staged = session.sh(f'cat {q(staged_marker)} 2>/dev/null || true').strip().decode()
-        if staged == fingerprint:
-            return  # same package already configured on Data; only refresh System overlay
-    for path in ('/mnt6' + BASE, parent + '.pending', parent):
+    stale = ['/mnt6' + BASE, parent + '.pending']
+    if not present(parent + '/procursus/.refract/configured'):
+        stale.append(parent)
+    for path in stale:
         if present(path):
             session.sh('rm -rf -- ' + q(path))
 

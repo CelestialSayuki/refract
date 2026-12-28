@@ -18,7 +18,16 @@ echo "refract rootless: stage0 start $PACKAGE_ID"
 
 STAGED_ID=
 [ -f "$STATE/staged-package" ] && IFS= read -r STAGED_ID < "$STATE/staged-package"
-if [ ! -d "$EXPECTED_ROOT/Applications/Sileo.app" ] && [ "$STAGED_ID" != "$PACKAGE_ID" ]; then
+if [ -f "$STATE/configured" ]; then
+    # Already set up: replace only refract's own files, leave dpkg content and user packages alone.
+    if [ "$STAGED_ID" != "$PACKAGE_ID" ]; then
+        echo 'refract rootless: updating refract files'
+        "$STAGE/tar" -xpf "$BASE/bootstrap.payload.tar" -C "$EXPECTED_ROOT" -T "$BASE/refract-files" \
+            && "$STAGE/tar" -xpf "$BASE/bootstrap.support.tar" -C "$EXPECTED_ROOT/usr/libexec/refract-binpack" \
+            && printf '%s\n' "$PACKAGE_ID" > "$STATE/staged-package" \
+            || echo 'refract rootless: update failed (continuing)'
+    fi
+elif [ ! -d "$EXPECTED_ROOT/Applications/Sileo.app" ] && [ "$STAGED_ID" != "$PACKAGE_ID" ]; then
     echo 'refract rootless: extracting bootstrap'
     "$STAGE/rm" -rf "$PENDING" "$PARENT"
     "$STAGE/mkdir" -p "$PENDING/procursus/usr/libexec/refract-binpack" "$PENDING/procursus/.refract" || exit 1

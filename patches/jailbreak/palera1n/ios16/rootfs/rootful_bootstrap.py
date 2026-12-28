@@ -151,14 +151,17 @@ if ! launchctl print system/""" + SSH_LABEL + """ >/dev/null 2>&1; then
     launchctl bootstrap system """ + LIBEXEC + """/dropbear.plist
 fi
 
-# Sileo 与依赖：未装时离线安装一次；uicache 只在安装时跑
+# Sileo 与依赖：未装时离线安装一次
 if ! dpkg-query -W -f='${Status}' org.coolstar.sileo 2>/dev/null | grep -q 'install ok installed'; then
     echo 'refract ios16 rootful: installing offline debs'
     dpkg -i """ + DEBS + """/*.deb || echo 'refract ios16 rootful: dpkg -i failed (continuing)'
     dpkg --configure -a || echo 'refract ios16 rootful: dpkg --configure failed (continuing)'
+fi
+# 图标注册成功一次为止，没成功下次开机再试
+if [ ! -f /var/lib/refract/sileo-icon-registered ] && [ -d /Applications/Sileo.app ]; then
     count=0
     while [ "$count" -lt 5 ]; do
-        uicache -p /Applications/Sileo.app && break
+        uicache -p /Applications/Sileo.app && { mkdir -p /var/lib/refract && : > /var/lib/refract/sileo-icon-registered; break; }
         count=$((count + 1))
         sleep 3
     done

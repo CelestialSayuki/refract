@@ -25,16 +25,18 @@ if [ ! -f "$STATE/configured" ]; then
     /var/jb/bin/sh "$STATE/prep-bootstrap-deferred-ssh.sh" || echo 'refract rootless: prep-bootstrap failed (continuing)'
     /var/jb/usr/bin/dpkg -i "$STATE"/offline-debs/*.deb || echo 'refract rootless: dpkg -i failed (continuing)'
     /var/jb/usr/bin/dpkg --configure -a || echo 'refract rootless: dpkg --configure failed (continuing)'
-    # Register Sileo with LaunchServices once, at install time only. Sileo.app and its
-    # registration persist on Data across tethered boots; re-running uicache every boot
-    # re-registers mid-launch and makes Sileo crash until it settles.
+    printf '%s\n' "$PACKAGE_ID" > "$STATE/configured"
+fi
+# Register Sileo with LaunchServices until it succeeds once, then never again. Sileo.app and its
+# registration persist on Data across tethered boots; re-running uicache every boot
+# re-registers mid-launch and makes Sileo crash until it settles.
+if [ ! -f "$STATE/sileo-icon-registered" ] && [ -d /var/jb/Applications/Sileo.app ]; then
     count=0
     while [ "$count" -lt 5 ]; do
-        /var/jb/usr/bin/uicache -p /var/jb/Applications/Sileo.app && break
+        /var/jb/usr/bin/uicache -p /var/jb/Applications/Sileo.app && { : > "$STATE/sileo-icon-registered"; break; }
         count=$((count + 1))
         sleep 3
     done
-    printf '%s\n' "$PACKAGE_ID" > "$STATE/configured"
 fi
 /var/jb/usr/libexec/refract-rootless-runtime start --binding "$BASE/binding.json" --package "$BASE/package.identity" \
     || echo 'refract rootless: runtime start failed (continuing)'
