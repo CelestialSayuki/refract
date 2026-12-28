@@ -3,5 +3,6 @@ from patches.system.ios15.kc.legacy_sep import LegacySep as Base
 
 
 class LegacySep(Base):
+    id = "kc.legacy_sep"
     feature = "core"
     after = ()

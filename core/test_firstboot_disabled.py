@@ -3,7 +3,7 @@ import plistlib
 import unittest
 
 from core import target
-from patches.system.macos12.impl.rootfs import firstboot
+from patches.system.macos12.rootfs import firstboot
 
 
 class FirstbootDisabledPlistTests(unittest.TestCase):

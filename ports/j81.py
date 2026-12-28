@@ -4,7 +4,7 @@ PORTS = {
     # 原机 iPadOS 15.8.8 内核 + macOS 12.6 用户态
     "macos12": {
         "experimental": True,
-        "patch_groups": ["shared", "system/macos12", "device/j81", "device/t7001/macos12"],
+        "patch_groups": ["shared", "system/macos12", "device/t7001/macos12"],
         "userland": "mac",
         "kernel_family": "ios15",
         "derived": {"j81_kernel": "j81-19H422/KernelCache",
@@ -15,8 +15,8 @@ PORTS = {
             "mac": {"build": "21G115", "rootfs_entry": "078-70950-018.dmg",
                     "ipsw": "UniversalMac_12.6_21G115_Restore.ipsw"},
         },
-        "xnu_sites": "patches.device.t7001.macos12.impl.kc.xnu_sites",
-        "kc_sites": "patches.device.t7001.macos12.impl.kc.kc_sites",
+        "xnu_sites": "patches.device.t7001.macos12.kc.xnu_sites",
+        "kc_sites": "patches.device.t7001.macos12.kc.kc_sites",
         "gpu_source": "j81",
         "macos_extras": ["patches.device.t7001.macos12.rootfs.ipados",
                          "patches.device.t7001.macos12.rootfs.oscar",
@@ -33,17 +33,17 @@ PORTS = {
                          "patches.device.t7001.macos12.rootfs.winbuttons",
                          # Refract.app：在 iPad 上改上面这些代理的偏好（开关 settings_app，默认开）
                          "patches.device.t7001.macos12.rootfs.settings_app"],
-        "dsc_patches": ["patches.device.t7001.macos12.impl.rootfs.metal_compiler",
-                        "patches.device.t7001.macos12.impl.rootfs.native_rotation",
-                        "patches.device.t7001.macos12.impl.rootfs.nanozone",
-                        "patches.device.t7001.macos12.impl.rootfs.jsc_jit",
+        "dsc_patches": ["patches.device.t7001.macos12.rootfs.metal_compiler",
+                        "patches.device.t7001.macos12.rootfs.native_rotation",
+                        "patches.device.t7001.macos12.rootfs.nanozone",
+                        "patches.device.t7001.macos12.rootfs.jsc_jit",
                         # OpenGL 走 GPU：Photo Booth 拍照、录像和 QuickTime 录像以前会卡死 GPU 固件，现在不会（见 docs/j81/macos12.md
                         # 的 OpenGL 一节）。要退回软件渲染（慢，占 CPU），把下面这行注释掉，删掉构建目录里的
                         # macos-userland.json 再构建
-                        "patches.device.t7001.macos12.impl.rootfs.gl_renderer",
+                        "patches.device.t7001.macos12.rootfs.gl_renderer",
                         # 放最后：在其他补丁打完的缓存上找 LSE/CAS/FP16 指令并换成原生跳板
-                        "patches.device.t7001.macos12.impl.rootfs.lse_tramp"],
-        "bases": {"dt": "dt.base", "kc": "kc.j81_clean"},
+                        "patches.device.t7001.macos12.rootfs.lse_tramp"],
+        "bases": {"dt": "dt.base", "kc": "kc.base"},
         "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],
         "exclude": [],
         # 可选的精简后台服务与外观默认值（rootfs.trim）：默认全关，保留完整系统。按系统打开：网页「系统设置」或

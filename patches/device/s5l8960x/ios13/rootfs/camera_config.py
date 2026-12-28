@@ -20,7 +20,7 @@ import plistlib
 import struct
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.impl.model import device_model
+from patches.shared.model import device_model
 
 H6ISP, MULTI_OUTPUT_GATE = "/System/Library/MediaCapture/H6ISP.mediacapture", 0x2266c      # mov w0, #8（属性条件：芯片代 != 3）
 CELESTIAL = "/System/Library/PrivateFrameworks/Celestial.framework/Celestial"

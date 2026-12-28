@@ -7,7 +7,7 @@ SSH、LaunchDaemons…）都写在系统卷这些目录里，这里整体搬过�
 
 顺序和 iOS 一样：加密 Data 先建 systembag（保留 BAG1，不重置 effaceable 区，见 patches/lib/keys/systembag），
 再写文件。systembag 放在 Data 卷根下的 keybags/（iOS 的位置，macOS keybagd 不找这里），开机时由
-apfs_boot_util 的包装在挂上 Data 后加载（impl/rootfs/data_volume）。firmlink 的 fsctl 要求系统卷 role 已是
+apfs_boot_util 的包装在挂上 Data 后加载（rootfs/data_volume）。firmlink 的 fsctl 要求系统卷 role 已是
 System，建卷时就设了（flow._slot_prepare_volumes）；其余卷组字段由 rootfs.set_roles 最后写。
 """
 import os
@@ -35,7 +35,7 @@ class MacosData(Patch):
             log.log("single_volume：跳过 macos_data（内容留在系统卷，不建 Data/不缝 firmlink）")
             return
         from patches.lib.keys.systembag import ensure_systembag
-        from patches.system.macos12.impl.rootfs import data_volume
+        from patches.system.macos12.rootfs import data_volume
         installation = ctx.installation
         installation.mount_system()
         installation.mount_data()

@@ -1467,7 +1467,7 @@ class FamilyBuilder:
             source = Kernel(PORT.PERSONALITY_SOURCE) if PORT.PERSONALITY_SOURCE else self.k12
             import_personalities(source, Kernel(path), current, {m.bundle for m in self.members})
         names = "+".join(m.bundle.rsplit(".", 1)[-1] for m in self.members)
-        name = f"kernelcache.{names if len(names) <= 120 else 'a7_kexts'}.raw"
+        name = f"kernelcache.{names if len(names) <= 120 else 'ported'}.raw"
         out = self.out / name
         out.write_bytes(current)
         path.unlink()

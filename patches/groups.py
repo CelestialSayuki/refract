@@ -7,14 +7,13 @@
 
 # 补丁: (说明, 步骤)
 IOS = {
-    "dt.device": ("设备树", "base platform memory gpio_role dart_mappings nvram boot_volumes "
-                         "xnu22 rootful_data"),
+    "dt.device": ("设备树", "base platform boot_volumes xnu22 rootful_data"),
     # 内核
     "kc.core": ("内核底子和必要的小改：选卷、腾空间、扩容、未加密 Data、判空等",
-                "j96_clean j42d_clean boot_volumes strip strip_tv art_wait apfs_unenc pmu_null usb_device "
+                "base boot_volumes strip strip_tv art_wait apfs_unenc pmu_null usb_device "
                 "root_auth ssv_livefs"),
     "kc.drivers": ("驱动：从原机和 15.8.8 整批搬入（充电、电源、面板、触摸、音频、相机、运动协处理器、NFC、指纹等）、闪存",
-                   "native_drivers rtbuddy_legacy touch_personality touchid a7_kexts expand_carry"),
+                   "native_drivers rtbuddy_legacy touch_personality touchid expand_carry"),
     "kc.emul": ("补指令：LSE、LDAPR 等由内核模拟", "lse_emul"),
     "kc.sep": ("旧 SEP 协议桥", "legacy_sep sks_rpc sks_data"),
     "kc.sandbox": ("沙盒换成 iOS 版", "sandbox sandbox_builtin sandbox_protobox sandbox_platform sandbox_collection"),
@@ -41,7 +40,7 @@ MACOS = {
     "dt.device": ("设备树", "base bluetooth_uart backlight_force_control soc_identity speaker_safety"),
     # 内核
     "kc.core": ("内核底子和必要的小改：系统卷可写、VM 卷、挂载、JIT 与签名查询、USB 限制、CPU 分账等",
-                "j81_clean macos_syscalls gethostuuid_open iopolicy_darwin_bg task_role root_auth root_rw apfs_unenc amfi_xml_entitlements spawn_disable_aslr "
+                "base macos_syscalls gethostuuid_open iopolicy_darwin_bg task_role root_auth root_rw apfs_unenc amfi_xml_entitlements spawn_disable_aslr "
                 "apfs_vm_role mount_policy nand_format_capacities amfi_map_jit multiple_jit amfi_trustcache_query "
                 "usb_unrestricted precise_cpu_time anon_exec"),
     "kc.drivers": ("驱动：搬入 macOS 的 HID、Sandbox 等，IOSurface 改名，显示模式表，Wi-Fi",

@@ -1,7 +1,7 @@
 """运行时 paleinfo 导出，排在 KPF 与 SSV 之前。"""
 from core.jailbreak_mode import selected_mode
 from core.patch import Patch
-from patches.shared.impl.kc.paleinfo_runtime import build
+from patches.shared.kc.paleinfo_runtime import build
 
 
 class PaleinfoRuntime(Patch):

@@ -11,7 +11,7 @@
 // errno/perror data symbols. Formatted output goes through snprintf() into a
 // stack buffer followed by write(2) / write(1).
 //
-// Contract V2 (checked by patches/ios15/impl/rootfs/keybag_boot.validate_helper):
+// Contract V2 (checked by patches/lib/keys/systembag.py):
 //   - refuse when keybags/systembag.kb.writing exists (including a dangling
 //     symlink): native code must recover it, never replace it with a new bag;
 //   - after MKBKeyBagCreateSystem succeeds, read the bag back without following

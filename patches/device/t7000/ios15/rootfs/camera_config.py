@@ -8,8 +8,8 @@ from copy import copy
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.impl.model import device_model
-from patches.shared.impl.rootfs.camera_config import DEST, FILENAMES, SOURCE, build, plan_avgestalt
+from patches.shared.model import device_model
+from patches.shared.rootfs.camera_config import DEST, FILENAMES, SOURCE, build, plan_avgestalt
 from patches.lib.userland.dyld_cache import apply_edits
 
 

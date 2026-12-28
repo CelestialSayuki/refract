@@ -1,4 +1,4 @@
-"""paleinfo 用户态助手（照 15 rootfs/paleinfo_runtime）：patches/shared/impl/rootfs/paleinfo/paleinfo.c 编成
+"""paleinfo 用户态助手（照 15 rootfs/paleinfo_runtime）：patches/shared/rootfs/paleinfo/paleinfo.c 编成
 /usr/libexec/refract-paleinfo 放 System16，cdhash 进 trust cache（rootfs/paleinfo.cdhashes）。
 
 --print / --export / --exec 与 15 相同，数据来自内核 kc.paleinfo_runtime 的 AMFI 私有调用 0x1000。
@@ -10,9 +10,9 @@ import subprocess
 
 from core.jailbreak_mode import selected_mode
 from core.patch import Patch
-from patches.system.ios16.impl.rootfs.common import REPO, put, source, system
+from patches.system.ios16.rootfs.common import REPO, put, source, system
 
-SRC = REPO / "patches/shared/impl/rootfs/paleinfo"
+SRC = REPO / "patches/shared/rootfs/paleinfo"
 HEADERS = REPO / "tools/palera1n-kpf/include"
 DEVICE_PATH = "/usr/libexec/refract-paleinfo"
 

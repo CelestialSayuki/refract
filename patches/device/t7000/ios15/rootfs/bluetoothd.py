@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.device.t7000.impl.rootfs.bluetoothd import N56_DEVICE_TYPE, RETURN_HANDLED, device_type, identity_edits
+from patches.device.t7000.rootfs.bluetoothd import N56_DEVICE_TYPE, RETURN_HANDLED, device_type, identity_edits
 from patches.lib.userland import macho_patch
 
 # MWS：开机时 WirelessRadioManagerd 把 LTE 共存参数推给 bluetoothd，借用的 4350C2 分支会发

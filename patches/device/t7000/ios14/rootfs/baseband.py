@@ -5,7 +5,7 @@ from pathlib import Path
 from core import log
 from core.context import REPO
 from core.patch import Patch
-from patches.device.t7000.impl.rootfs.baseband_firmware import (
+from patches.device.t7000.rootfs.baseband_firmware import (
     DEVICE_FIRMWARE, FIRMWARE_PATHS, PERSONALIZED, build_firmware_root)
 
 

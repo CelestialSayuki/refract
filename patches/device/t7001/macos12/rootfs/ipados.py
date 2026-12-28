@@ -58,9 +58,9 @@ from core import log
 from core import target as targets
 from core.patch import Patch
 from patches.lib.userland import arm64e
-from patches.system.macos12.impl.rootfs import ios_binary, userland
+from patches.system.macos12.rootfs import ios_binary, userland
 
-from patches.device.t7001.macos12.impl.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
+from patches.device.t7001.macos12.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
 
 IOS_CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 MAC_CACHE = "System/Library/dyld/dyld_shared_cache_arm64e"
@@ -457,8 +457,8 @@ def _display_preview(mac, root, icons):
     (root / DISPLAY_ICONS).write_bytes(plistlib.dumps(plist))
 
 
-TRACKPAD_SRC = Path(__file__).with_name("trackpadd.c")
-HELPER_SOURCES = ("touch_plugin.c", "vcp_compat.c", "gasgauge_compat.c")   # 本层编译的其余小程序（见 _helpers）
+TRACKPAD_SRC = Path(__file__).parent / "touch/trackpadd.c"
+HELPER_SOURCES = ("touch/touch_plugin.c", "compat/vcp_compat.c", "compat/gasgauge_compat.c")   # 本层编译的其余小程序（见 _helpers）
 
 
 def _trackpadd(daemon):
@@ -557,7 +557,7 @@ def _h264_bundle_files(root, library):
         stub.unlink(missing_ok=True)
         subprocess.run([*CLANG_A8, "-dynamiclib",
                         f"-D{macro}", "-install_name", path, "-framework", "CoreFoundation",
-                        str(Path(__file__).with_name("vcp_compat.c")), "-o", str(stub)], check=True)
+                        str(Path(__file__).parent / "compat/vcp_compat.c"), "-o", str(stub)], check=True)
         hashes.append(ios_binary.sign(stub))
     (root / bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     return hashes
@@ -578,7 +578,7 @@ def _touch_plugin(root, mac):
     binary = plugin / "MacOS/MultitouchHID"
     binary.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-bundle", "-framework", "CoreFoundation", "-framework", "IOKit",
-                    str(_HERE / "touch_plugin.c"), "-o", str(binary)], check=True)
+                    str(_HERE / "touch/touch_plugin.c"), "-o", str(binary)], check=True)
     return [ios_binary.sign(root / MT_PLUGIN)]
 
 
@@ -592,7 +592,7 @@ def _hevc_stubs(root):
         subprocess.run([*CLANG_A8, "-dynamiclib",
                         f"-D{macro}", "-install_name", path, "-framework", "CoreFoundation",
                         *(["-Wl,-reexport_framework,IOSurface"] if macro == "IOSURFACE" else []),
-                        str(_HERE / "vcp_compat.c"), "-o", str(stub)], check=True)
+                        str(_HERE / "compat/vcp_compat.c"), "-o", str(stub)], check=True)
         hashes.append(ios_binary.sign(stub))
     (root / HEVC_BUNDLE / "Contents/Info.plist").write_bytes(plistlib.dumps(HEVC_INFO))
     return hashes
@@ -604,7 +604,7 @@ def _gg_shim(root):
     shim.parent.mkdir(parents=True, exist_ok=True)
     shim.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-dynamiclib", "-install_name", GG_SHIM, "-Wl,-reexport-lSystem",
-                    str(_HERE / "gasgauge_compat.c"), "-o", str(shim)], check=True)
+                    str(_HERE / "compat/gasgauge_compat.c"), "-o", str(shim)], check=True)
     return [ios_binary.sign(shim)]
 
 
@@ -814,8 +814,8 @@ def _source(*functions):
 
 
 def _gl_digest():
-    return _digest(_HERE / "agx_shim.c", _HERE / "agx_base_draw.c", _HERE / "agx_base_source.c", _HERE / "agx_bc.c",
-                   _HERE / "glvm_relay.c", MTLCOMPILER_WORDS, CLANG_A8,
+    return _digest(_HERE / "agx/agx_shim.c", _HERE / "agx/agx_base_draw.c", _HERE / "agx/agx_base_source.c", _HERE / "agx/agx_bc.c",
+                   _HERE / "gl/glvm_relay.c", MTLCOMPILER_WORDS, CLANG_A8,
                    *_source(_agx_shim, _glvm_relay, _add_gl))
 
 
@@ -842,7 +842,7 @@ def _patch_gl_renderer(data):
 
 
 def _gl_window_digest(ctx):
-    return _digest(_HERE / "gl_window_shim.m", Path(lse_macho.__file__), Path(lse_macho.L.__file__), GL_WINDOW_SHIM, "整包取系统盘",
+    return _digest(_HERE / "gl/gl_window_shim.m", Path(lse_macho.__file__), Path(lse_macho.L.__file__), GL_WINDOW_SHIM, "整包取系统盘",
                    CLANG_A8, _gl_renderer_binary(ctx), repr(GL_RENDERER_EDITS), *_source(_gl_window, _patch_gl_renderer))
 
 
@@ -858,7 +858,7 @@ def _helpers_digest():
 def _camera_digest():
     """摄像头守护进程与 DAL 插件（camera.build）：源码、编译参数、launchd 项与插件 Info.plist。
     H6ISP.mediacapture 走 LIBRARIES 派生，不归这里。"""
-    return _digest(*(Path(camera.__file__).with_name(n) for n in camera.SOURCES), camera.CLANG, camera.LAUNCHD, camera.LAUNCHD_PLIST,
+    return _digest(*(Path(camera.__file__).parent / n for n in camera.SOURCES), camera.CLANG, camera.LAUNCHD, camera.LAUNCHD_PLIST,
                    camera.DAEMON, camera.DAEMON_ID, camera.H13_DAEMON, camera.H6_USER_CLIENT, camera.CALIBRATION, camera.PLUGIN, camera.PLUGIN_INFO, *_source(camera.build))
 
 
@@ -890,7 +890,7 @@ def _agx_shim(root):
     shim.parent.mkdir(parents=True, exist_ok=True)
     shim.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-fexceptions", "-dynamiclib", "-Wl,-no_warn_inits", "-install_name", AGX_SHIM, "-lobjc",
-                    str(_HERE / "agx_shim.c"), "-o", str(shim)], check=True)
+                    str(_HERE / "agx/agx_shim.c"), "-o", str(shim)], check=True)
     return ios_binary.sign(shim)
 
 
@@ -900,7 +900,7 @@ def _glvm_relay(root):
     relay.parent.mkdir(parents=True, exist_ok=True)
     relay.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-dynamiclib", "-install_name", GLVM_RELAY,
-                    str(_HERE / "glvm_relay.c"), "-o", str(relay)], check=True)
+                    str(_HERE / "gl/glvm_relay.c"), "-o", str(relay)], check=True)
     return ios_binary.sign(relay)
 
 
@@ -992,7 +992,7 @@ def _gl_window(ctx, root, mac):
     shim.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-fno-objc-arc", "-dynamiclib",
                     "-Wl,-no_warn_inits", "-install_name", GL_WINDOW_SHIM, "-framework", "Foundation", "-framework", "IOSurface",
-                    "-framework", "QuartzCore", "-framework", "OpenGL", "-framework", "IOKit", "-framework", "Metal", str(_HERE / "gl_window_shim.m"), "-o", str(shim)], check=True)
+                    "-framework", "QuartzCore", "-framework", "OpenGL", "-framework", "IOKit", "-framework", "Metal", str(_HERE / "gl/gl_window_shim.m"), "-o", str(shim)], check=True)
     return [ios_binary.sign(shim), ios_binary.sign(dst)]          # 包签名封住垫片，主程序 cdhash 随包
 
 

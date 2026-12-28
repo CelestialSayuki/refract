@@ -12,7 +12,7 @@ class MacosBase(Patch):
 
     def apply(self, ctx, art=None):
         from core.patch import stream_skip
-        from patches.system.macos12.impl.rootfs.userland import build, deploy_base, x86_only
+        from patches.system.macos12.rootfs.userland import build, deploy_base, x86_only
         rootread.require_owner_access()
         ctx.installation.mount_system()
         session = ctx.ssh

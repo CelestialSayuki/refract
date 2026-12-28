@@ -8,7 +8,7 @@
 """
 import struct
 
-from patches.device.t7001.macos12.impl.kc import kc_sites
+from patches.device.t7001.macos12.kc import kc_sites
 from patches.system.macos12.kc import apfs_unenc
 from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy import isa

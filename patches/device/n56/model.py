@@ -18,6 +18,9 @@ TELEPHONY_16_READY = True
 # 16 的 motion 补丁是否已有该机型的值
 MOTION_16_READY = True
 
+# 法规图：型号对应的那张（A/B）、文件名后缀
+REGULATORY = dict(variants={"A1522": "A", "A1524": "B"}, suffix="_3only_@3x~iphone.png")
+
 # 热管理（12.5.8 原生 ThermalMonitor 里该机型类）
 THERMAL = dict(
     config='System/Library/Watchdog/ThermalMonitor.bundle/N56AP.bundle/Info.plist',

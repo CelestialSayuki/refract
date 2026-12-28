@@ -20,12 +20,12 @@ from pathlib import Path
 from core.patch import Patch
 from patches.lib.jailbreak import ssh_access
 from core import target
-from patches.system.ios16.impl.rootfs.common import REPO, data, system
+from patches.system.ios16.rootfs.common import REPO, data, system
 
 DOWNLOADS = REPO / "ipsw/cache/ios15-rootless"           # 15 rootless/rootful 共用的固定下载目录
 SOURCES = REPO / "patches/lib/jailbreak/palera1n_upstream/rootful-sources.json"
 DROPBEAR = REPO / "donors/checkra1n/overlay-files/usr/bin/dropbearmulti"
-ENTITLEMENTS = REPO / "patches/shared/impl/rootfs/paleinfo/runtime.entitlements"
+ENTITLEMENTS = REPO / "patches/shared/rootfs/paleinfo/runtime.entitlements"
 OUT = REPO / "ipsw/cache/derived/ios16-20H392/rootful"
 KEYDIR = Path(target.state_dir()) / "ios16-ssh"
 OFFLINE_DEBS = ("dhinakg-keyring_2023.04.02_all-rootful.deb", "libkrw0-tfp0_1.1.1_iphoneos-arm.deb")

@@ -8,7 +8,7 @@ bl GetProduct 改成 mov w0,#0x1b。
 from pathlib import Path
 
 from core.patch import Patch
-from patches.device.t7000.impl.rootfs.baseband_firmware import write_json
+from patches.device.t7000.rootfs.baseband_firmware import write_json
 from patches.lib.userland.dyld_cache import plan_userland
 
 PATCH_ID = "rootfs.baseband_product"

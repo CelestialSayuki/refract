@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.impl.model import device_model, hw
+from patches.shared.model import device_model, hw
 from patches.lib.userland import macho_patch
 from patches.lib.userland.dyld_cache import plan_userland, apply_edits
 

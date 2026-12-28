@@ -3,4 +3,5 @@ from patches.system.ios15.kc.boot_volumes import BootVolumes as Base
 
 
 class BootVolumes(Base):
-    after = ("kc.legacy_sep",)
+    id = "kc.boot_volumes"
+    after = ("kc.legacy_sep", "kc.rtbuddy_legacy")

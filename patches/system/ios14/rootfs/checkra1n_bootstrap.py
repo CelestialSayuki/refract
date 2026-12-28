@@ -1,7 +1,7 @@
 """checkra1n Loader 服务、binpack 工具、USB SSH 与 Cydia（System14）。"""
 from core.patch import Patch
 from patches.lib.jailbreak import cydia, ssh_access
-from patches.system.ios14.impl.rootfs.checkra1n import prepare
+from patches.system.ios14.rootfs.checkra1n import prepare
 
 
 class Checkra1nBootstrap(Patch):

@@ -1,6 +1,6 @@
 """N66 14.8 系统镜像写入独立 System 卷。"""
 from core.patch import Patch
-from patches.shared.impl.rootfs.independent import deploy_base
+from patches.shared.rootfs.independent import deploy_base
 
 
 class BaseStream(Patch):

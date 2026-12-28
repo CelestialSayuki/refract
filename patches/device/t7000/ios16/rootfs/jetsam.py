@@ -1,9 +1,9 @@
-"""iOS 16：底表是 System16 自带的 8 Plus（D21）表。合成规则见 patches.shared.impl.rootfs.jetsam。"""
+"""iOS 16：底表是 System16 自带的 8 Plus（D21）表。合成规则见 patches.shared.rootfs.jetsam。"""
 import plistlib
 
 from core.patch import Patch
-from patches.system.ios16.impl.rootfs.common import system
-from patches.shared.impl.rootfs.jetsam import PLIST, deploy
+from patches.system.ios16.rootfs.common import system
+from patches.shared.rootfs.jetsam import PLIST, deploy
 
 
 def apply(rd, mnt, model="N56"):

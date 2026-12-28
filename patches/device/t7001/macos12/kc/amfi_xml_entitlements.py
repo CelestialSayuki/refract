@@ -67,7 +67,7 @@ class AmfiXmlEntitlements(Patch):
     id = "kc.amfi_xml_entitlements"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.base",)
     after = ("kc.macos_kextport",)          # MESSAGE 是扩区之后的地址，扩区前读不到
     note = "AMFI：只有 XML 权限的旧签名请 amfid 转成 DER，旧版 Mac 程序能启动、权限生效"
 

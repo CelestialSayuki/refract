@@ -1,8 +1,8 @@
 """14.8 特有的 SEP 改动：SKS 请求改走内核保留的 v0 编码器，APFS 用旧式媒体密钥。"""
 from pathlib import Path
 
-from patches.shared.impl.kc.sep import install_endpoints
-from patches.system.ios14.impl.kc.adapter import Transform
+from patches.shared.kc.sep import install_endpoints
+from patches.system.ios14.kc.adapter import Transform
 from patches.lib.kernel.image import Editor
 from core.assembly import assemble_labels
 from patches.lib.kernel.cave import allocate_hook

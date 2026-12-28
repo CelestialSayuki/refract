@@ -9,10 +9,10 @@ PORTS = {
     # J96 内核 + 完整 KC 构建链
     "ios13": {
         "experimental": True,
-        "patch_groups": ["shared", "system/ios13", "device/t7000", "device/n56", "device/t7000/ios13"],
+        "patch_groups": ["shared", "system/ios13", "device/t7000", "device/t7000/ios13"],
         "userland": "n66",
         "ramdisk_port": 2222,
-        "trustcache_builder": "patches.device.t7000.ios13.impl.rootfs.trustcache",
+        "trustcache_builder": "patches.device.t7000.ios13.rootfs.trustcache",
         "source_profiles": {
             "n66": {"build": "17H35", "rootfs_entry": "038-68134-036.dmg",
                     "ipsw": "iPhone_5.5_13.7_17H35_Restore.ipsw"},
@@ -27,7 +27,7 @@ PORTS = {
             "apfs14": "projects/dualra1n-bin/apfsios14",   # iOS14 的 fsck + apfs.fs
             "sys12_mount_hint": "disk0s1s1",
         },
-        "bases": {"dt": "dt.base", "kc": "kc.j96_clean"},
+        "bases": {"dt": "dt.base", "kc": "kc.base"},
         "patches": [],
         "exclude": [],
         "features": ["core", "wifi", "bluetooth", "baseband", "checkra1n"],
@@ -37,10 +37,10 @@ PORTS = {
     "ios14": {
         "experimental": True,
         "default_placement": "new",     # 覆盖 s1s2 安装还没上机验证过，默认装到空闲分区
-        "patch_groups": ["shared", "system/ios14", "device/t7000", "device/n56", "device/t7000/ios14"],
+        "patch_groups": ["shared", "system/ios14", "device/t7000", "device/t7000/ios14"],
         "userland": "n66",
         "workdir": "build/n56-ios14-18H17/current",
-        "trustcache_builder": "patches.device.t7000.ios14.impl.rootfs.trustcache",
+        "trustcache_builder": "patches.device.t7000.ios14.rootfs.trustcache",
         "source_profiles": {
             "n66": {"build": "18H17", "rootfs_entry": "018-62019-016.dmg",
                     "ipsw": "iPhone_5.5_14.8_18H17_Restore.ipsw"},
@@ -49,7 +49,7 @@ PORTS = {
             "j96_13": {"build": "17H35", "ipsw": "iPad_64bit_TouchID_13.7_17H35_Restore.ipsw", "parts": "内核"},
         },
         "derived": {"j96_kernel": "j96-18H17/KernelCache", "trustcache": "n66-18H17/StaticTrustCache"},
-        "bases": {"dt": "dt.base", "kc": "kc.j96_clean"},
+        "bases": {"dt": "dt.base", "kc": "kc.base"},
         "patches": ["dt.boot_volumes"],
         "exclude": [],
         "features": ["core", "wifi", "bluetooth", "baseband", "checkra1n"],
@@ -59,11 +59,11 @@ PORTS = {
     "ios15": {
         "experimental": True,
         "default_placement": "new",     # 覆盖 s1s2 安装还没上机验证过，默认装到空闲分区
-        "patch_groups": ["shared", "system/ios15", "device/t7000", "device/n56", "device/t7000/ios15"],
+        "patch_groups": ["shared", "system/ios15", "device/t7000", "device/t7000/ios15"],
         "userland": "n66",
-        "hooks": "patches.device.t7000.ios15.hooks",
+        "launchd_transforms": {"a8_parts": "patches.device.t7000.rootfs.a8_parts"},
         "workdir": "build/n56-ios15-19H422/current",
-        "trustcache_builder": "patches.device.t7000.ios15.impl.rootfs.trustcache",
+        "trustcache_builder": "patches.device.t7000.ios15.rootfs.trustcache",
         "source_profiles": {
             "n66": {"build": "19H422", "rootfs_entry": "098-68819-067.dmg",
                     "ipsw": "iPhone_5.5_15.8.8_19H422_Restore.ipsw"},
@@ -72,7 +72,7 @@ PORTS = {
             "j96_13": {"build": "17H35", "ipsw": "iPad_64bit_TouchID_13.7_17H35_Restore.ipsw", "parts": "内核"},
         },
         "derived": {"j96_kernel": "j96-19H422/KernelCache", "trustcache": "n66-19H422/StaticTrustCache"},
-        "bases": {"dt": "dt.base", "kc": "kc.j96_clean"},
+        "bases": {"dt": "dt.base", "kc": "kc.base"},
         "patches": ["dt.boot_volumes"],
         "exclude": [],
         # rootless/rootful 互斥，由 jailbreak_mode 选
@@ -83,9 +83,8 @@ PORTS = {
     "ios16": {
         "experimental": True,
         "default_placement": "new",     # 覆盖 s1s2 安装还没上机验证过，默认装到空闲分区
-        "patch_groups": ["shared", "system/ios16", "device/t7000", "device/n56", "device/t7000/ios16"],
+        "patch_groups": ["shared", "system/ios16", "device/t7000", "device/t7000/ios16"],
         "workdir": "build/n56-ios16-20H392/current",
-        "trustcache_builder": "patches.system.ios16.impl.trustcache",
         "userland_profile": "d21",
         "source_profiles": {
             "j96": {"build": "19H422", "ipsw": "iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw", "rootfs_entry": "098-68727-067.dmg"},
@@ -101,7 +100,7 @@ PORTS = {
             "j97_dt": "j97-19H422/DeviceTree.jsonc",
         },
         "kernel_ref": "j42d_kernel",
-        "bases": {"dt": "dt.base", "kc": "kc.j42d_clean"},
+        "bases": {"dt": "dt.base", "kc": "kc.base"},
         "patches": [],
         "exclude": [],
         "features": ["core", "wifi", "bluetooth", "baseband", "palera1n", "rootless"],

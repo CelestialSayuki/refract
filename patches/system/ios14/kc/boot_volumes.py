@@ -1,6 +1,6 @@
 """14.8 APFS 按 DeviceTree 的显式路径挂载 System/Data。"""
-from patches.system.ios14.impl.kc.adapter import Transform
-from patches.shared.impl.kc.boot_volumes import adapt
+from patches.system.ios14.kc.adapter import Transform
+from patches.shared.kc.boot_volumes import adapt
 
 
 class BootVolumes(Transform):

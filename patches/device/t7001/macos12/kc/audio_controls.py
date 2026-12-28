@@ -116,7 +116,7 @@ class AudioControls(Patch):
     id = "kc.audio_controls"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean", "dt.speaker_safety")     # 功放增益只在设备树里限制
+    requires = ("kc.base", "dt.speaker_safety")     # 功放增益只在设备树里限制
     note = "音频控件：喇叭交给 MacAudio.driver 做数字音量、耳机音量去 NaN/挪主元素"
 
     @property

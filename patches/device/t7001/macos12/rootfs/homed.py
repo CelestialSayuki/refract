@@ -21,7 +21,7 @@ import subprocess
 from pathlib import Path
 
 from core.patch import Patch
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary
 
 SRC = Path(__file__).with_name("homed.m")
 DAEMON = "usr/libexec/refract-homed"

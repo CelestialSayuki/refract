@@ -1,6 +1,6 @@
 """离线 KPF + kerninfo offsetcache（J96 18H17）。"""
 from core.patch import Patch
-from patches.shared.impl.kc import checkra1n
+from patches.shared.kc import checkra1n
 
 
 class KcCheckra1n(Patch):
@@ -8,8 +8,8 @@ class KcCheckra1n(Patch):
     layer = "kc"
     role = "transform"
     feature = "checkra1n"
-    requires = ("kc.j96_clean",)
+    requires = ("kc.base",)
     note = "KPF 特征补丁 + bsd_init kerninfo shellcode"
 
     def apply(self, ctx, art=None):
-        return checkra1n.build(ctx, ctx.wk("kc.j96.raw"), art, "ios14")     # KPF 要在未处理的原版内核上匹配
+        return checkra1n.build(ctx, ctx.wk("kc.stock.raw"), art, "ios14")     # KPF 要在未处理的原版内核上匹配

@@ -27,7 +27,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 | Apple ID | 可登录，两步验证页面是 WebKit，需要网络通畅（网络差时会卡到 30 秒超时） |
 | 屏幕键盘 | `refract-osk`：标签跟随系统键盘布局，空格键上标当前输入源，三档大小（默认中档占屏宽 82%，1024×768 上每键约 55×50 点，最高不超过屏高的 43%），可拖动，松手后收回屏幕内；键盘是 Core Animation 图层，由 GPU 合成，按键不重画位图；弹出、收起、换大小和浮动圆按钮的平移、淡入淡出也是图层动画，由渲染服务插值，主线程忙时不掉帧（窗口只在动画期间临时放大，见 `osk_motion.m`）；按下高亮、松手才发，手指可滑到别的键纠正，按住发自动重复（删除、方向键按下就发）。熄屏、充电提示期间不显示，锁屏和登录界面显示出来之后才和浮动圆按钮一起淡入（等不到界面的通知锁屏最多 6 秒、登录窗口 4 秒）；设置助理期间平时只有浮动圆按钮，光标进输入框时弹出、离开时收起（手动打开的不自动收，手动收起后同一个输入框不再弹；辅助功能拿不到焦点时用圆按钮开）；登录窗口和锁屏自动弹出贴底边的全键盘（高度不超过屏高的 31%，不挡居中的密码框），也可以改成右下角的数字小键盘（`PasswordKeyboard`，见“Refract.app”一节），解锁后回到锁屏前的样子；桌面上默认收起，由菜单栏图标（右键选大小）和可拖动的浮动圆按钮开关，登录时恢复上次的开关状态（`defaults write com.refract.osk LauncherMode auto` 让圆按钮只在菜单栏用不了时出现）；默认让菜单栏常显（全屏 App 里也显示） |
 | 磁盘 | "关于本机 → 储存空间"显示内置磁盘图标 |
-| JIT | WebKit 的 JIT 可用；代码里的 PAC 指令第一次执行时由内核换成原生指令（JIT 区须可写，见 `impl/rootfs/jsc_jit.py`） |
+| JIT | WebKit 的 JIT 可用；代码里的 PAC 指令第一次执行时由内核换成原生指令（JIT 区须可写，见 `rootfs/jsc_jit.py`） |
 | iPad 激活栈 | iPadOS 的 `mobileactivationd` 与 `fairplayd.A2` 改名并列装在系统卷，向 Albert 完成真激活，状态 `Activated`（见"iPad 激活栈"） |
 | 推送（apsd） | apsd 使用 iPad 激活出的设备身份连接 APNs：`apsctl status` 中 production 环境 `courier status: Connected`，已收到公共令牌 |
 
@@ -80,12 +80,12 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 `rootfs.ios_activation` 把 iPadOS 15.8.8 的 `mobileactivationd`、`fairplayd.A2` 原样搬来，改成 `refract-ios-mad`、`refract-ios-fairplayd`，Mach 服务名换成 `com.refract.*`，与 macOS 自带的同名守护进程并存。
 
 - 以 LaunchAgent（`gui/501`）运行，只在有客户端连接时拉起，**需要有人登录**：SEP 引用密钥只能在用户会话域里创建。状态目录归 uid 501。
-- 缺的库由桩 dylib（`patches/device/t7001/macos12/rootfs/ios_stubs.m`）顶替：lockdown、ReverseProxy、ManagedConfiguration、FindMyDevice、MobileStoreDemoKit，并转发容器目录、钥匙串、服务名查找，把 `__progname` 改回原名（FairPlay 按它放行）。
+- 缺的库由桩 dylib（`patches/device/t7001/macos12/rootfs/activation/ios_stubs.m`）顶替：lockdown、ReverseProxy、ManagedConfiguration、FindMyDevice、MobileStoreDemoKit，并转发容器目录、钥匙串、服务名查找，把 `__progname` 改回原名（FairPlay 按它放行）。
 - MSUDataAccessor 要读 DT `/chosen` 的 `boot-uuid`、`boot-objects-path`，iOS 的 DT 没有，桩库在 mad 进程内拦截并返回固定值（**不能写进 DT**：内核看到 `boot-uuid` 会按它找根卷，开机 panic）；`apticket.der` 放在系统卷 `System/Volumes/Preboot/<标识>/System/Library/Caches/`，Preboot 本身不挂载。
 - 验证记录用的 CA 放在 `/System/Library/Lockdown/`。mad 默认在未激活时按工厂证书（Raptor）验记录，而 Albert 对如实上报版本的本机下发 iPhone Activation 链，桩库把 `UseFactoryCertificates` 固定为 NO。
 - 流程（Tunnel1）：`createTunnel1SessionInfo` → POST `albert.apple.com/deviceservices/drmHandshake` → `createTunnel1ActivationInfo` → POST `deviceActivation` → `handleActivationInfo`。mad 对 `ActivationRandomness` 校验，整个流程必须在同一个 mad 进程里完成。
 - 登录后 `refract-ios-activate`（LaunchAgent）检查状态：未激活就按上述流程激活，随后把激活身份（Apple iPhone Device CA 签发的设备证书和私钥，钥匙串组 `lockdown-identities`）导出到投递目录 `/private/var/db/refract-ios-identity/`（归 501）；失败（如没网）每分钟重试。系统域任务 `com.refract.ios.apsd-identity` 监视这个目录，立刻把证书和私钥搬进 root 专用的 `/private/var/db/refract-ios-identity-root/`（root 700、文件 600），内容变了才重启 apsd。私钥能冒充这台 iPad 连 APNs，不留在用户可读的地方。
-- apsd 的 arm64e 切片带一条弱依赖 `refract-apsid.dylib`（`patches/system/macos12/impl/rootfs/apsid.m`）：root 专用目录里有身份文件时，把 apsd 管理器和信使取身份的几处换成这份身份，不再向 Albert 申请（macOS 的 apsd 自己拼的请求会被判"未知设备"）；没有文件时 apsd 照旧。
+- apsd 的 arm64e 切片带一条弱依赖 `refract-apsid.dylib`（`patches/system/macos12/rootfs/apsid.m`）：root 专用目录里有身份文件时，把 apsd 管理器和信使取身份的几处换成这份身份，不再向 Albert 申请（macOS 的 apsd 自己拼的请求会被判"未知设备"）；没有文件时 apsd 照旧。
 - 重启后没有自动登录时守护进程不会运行，登录后才可用。
 
 ## Wi-Fi 与蓝牙
@@ -128,7 +128,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
     出现几百字节以上的陌生变量时，确认 j81 的 iBoot 不读它，再把名字加进 `.Lnvram_mac_vars`。
 ## 精简后台服务与外观默认值
 
-`rootfs.trim`（`impl/rootfs/trim.py`）。每组一个端口配置开关，写在 `ports/j81.py` 的 macos12 项里，默认全部关闭，保留完整系统；要哪项开哪项（网页「系统设置」或 `slots set`）。建议打开 `trim_software_update`：本移植只支持 21G115，装了系统更新可能起不来。每个系统还可以在记录里单独覆盖（见下文"开关"）。
+`rootfs.trim`（`rootfs/trim.py`）。每组一个端口配置开关，写在 `ports/j81.py` 的 macos12 项里，默认全部关闭，保留完整系统；要哪项开哪项（网页「系统设置」或 `slots set`）。建议打开 `trim_software_update`：本移植只支持 21G115，装了系统更新可能起不来。每个系统还可以在记录里单独覆盖（见下文"开关"）。
 
 | 开关 | 停掉 / 改掉什么 | 保留什么 |
 | --- | --- | --- |
@@ -234,7 +234,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
 
 ## 摄像头
 
-分层仿 Mac 的 H13：DAL 插件 `AppleH6CameraInterface.plugin`（`camera_plugin.c`，跑在用摄像头的 App 里）经 XPC 找守护进程 `appleh6camerad`（`appleh6camerad.m`，借用服务名 `com.apple.appleh13camerad`），守护进程加载 iOS 15 的 `H6ISP.mediacapture`，帧以 IOSurface 发给插件。实现与构建见 `impl/rootfs/camera.py`。
+分层仿 Mac 的 H13：DAL 插件 `AppleH6CameraInterface.plugin`（`camera_plugin.c`，跑在用摄像头的 App 里）经 XPC 找守护进程 `appleh6camerad`（`appleh6camerad.m`，借用服务名 `com.apple.appleh13camerad`），守护进程加载 iOS 15 的 `H6ISP.mediacapture`，帧以 IOSurface 发给插件。实现与构建见 `rootfs/camera.py`。
 
 - **方向**：后置传感器与前置差 180°。守护进程读 `refract-rotate` 发布的 `com.refract.display-rotation`（低 16 位是 DT 风格角度 `(360-R)%360`，与触摸插件同一换算；代理还没发布时读 DT `/chosen display-rotation`），只认两个横屏：R=90（Home 键在左，开机默认）时只转后置，R=270（Home 键在右）时只转前置；竖屏（`AllowPortrait`）沿用上一个横屏的判断，不做 90° 旋转。转屏后下一帧就按新方向出。画面不做镜像：Photo Booth、FaceTime 的预览镜像由 App 自己做，录下来的文件保持不镜像。所以后置的预览在这些 App 里也是左右反的（Mac 的 App 都当摄像头朝着用户）；存下来的文件是否镜像看 App（Photo Booth 有"编辑 → 自动翻转新项目"），插件和守护进程送出的帧本身不镜像。插件给前置报 `kCMIODevicePropertyLocationBuiltInDisplay`，后置报 `…ExternalDevice`；CMIO 没有"后置"这个位置，改不了 App 的预览镜像。上机发现两颗方向整体反了时：`sudo defaults write /Library/Preferences/com.refract.camera RotationInvert -bool YES`，下次从停止状态开流时生效。
 - **拍照、录像与 OpenGL**：Photo Booth 拍照、QuickTime 录像会用到 OpenGL，默认走 GPU。以前这两个操作会让 GPU 固件报 firmware-detected lockup，修掉多重采样那处之后没有再出现（见“OpenGL”一节）。
@@ -257,7 +257,7 @@ notifyutil -g com.refract.display-rotation      # 状态（十进制）除以 65
 ```
 ## 扬声器：音量与安全
 
-**音量在数字信号上做。** 功放（MAX98721）的增益只有 -6..+9 dB、1 dB 一档，拿它当系统音量，最小一格仍然很响。现在跟 Apple Silicon Mac 一样：`kc.audio_controls` 给内核的 Speaker 设备标 `is private`，HAL 不直接用它，由 macOS 自带的 `MacAudio.driver` 接管，音量是 DSP 里的参数（-63.5..0 dB），系统里显示为"iPad Air 2 扬声器"。调音由 `rootfs.speaker_dsp` 在 macOS 的 Generic 配置上改（改了什么、为什么见 `impl/rootfs/speaker_dsp.py`）。耳机口走 Codec，不受影响。
+**音量在数字信号上做。** 功放（MAX98721）的增益只有 -6..+9 dB、1 dB 一档，拿它当系统音量，最小一格仍然很响。现在跟 Apple Silicon Mac 一样：`kc.audio_controls` 给内核的 Speaker 设备标 `is private`，HAL 不直接用它，由 macOS 自带的 `MacAudio.driver` 接管，音量是 DSP 里的参数（-63.5..0 dB），系统里显示为"iPad Air 2 扬声器"。调音由 `rootfs.speaker_dsp` 在 macOS 的 Generic 配置上改（改了什么、为什么见 `rootfs/speaker_dsp.py`）。耳机口走 Codec，不受影响。
 
 **内核和调音要一起更新**：已装的系统先跑 `patch-rootfs`，再 `build`、`boot`。只换内核的话 `MacAudio.driver` 找不到能用的配置，喇叭没有声音（`build` 会警告）；只换调音没有影响。
 
@@ -382,7 +382,7 @@ launchctl print gui/$UID/com.refract.homed | grep -E 'state|pid'
 
 ### Refract.app（设备上的设置）
 
-`rootfs.settings_app`（开关 `settings_app`，默认开）在系统卷装 `/System/Applications/Refract.app` 和按需启动的 root 助手 `/usr/libexec/refract-settingsd`（`com.refract.settings`，空闲 20 秒退出）。首页两张卡片“平板”“电脑”一次设好一组值（不改熄屏时间），其余各页改的就是本文列出的偏好：屏幕键盘、触摸、Home 键与电源键、旋转、熄屏时间、SSH。“状态”页显示内存、交换、处理器、GPU、温度、电池的实时读数，并能导出去掉用户名、地址、编号的诊断文本。“关于”页可以全部恢复成第一次打开时的样子（SSH 除外）。源码在 `patches/device/t7001/macos12/impl/rootfs/refract_app`，翻译在 `strings/*.strings`（键是英文原文，`core/test_settings_app.py` 检查各语言齐全）。
+`rootfs.settings_app`（开关 `settings_app`，默认开）在系统卷装 `/System/Applications/Refract.app` 和按需启动的 root 助手 `/usr/libexec/refract-settingsd`（`com.refract.settings`，空闲 20 秒退出）。首页两张卡片“平板”“电脑”一次设好一组值（不改熄屏时间），其余各页改的就是本文列出的偏好：屏幕键盘、触摸、Home 键与电源键、旋转、熄屏时间、SSH。“状态”页显示内存、交换、处理器、GPU、温度、电池的实时读数，并能导出去掉用户名、地址、编号的诊断文本。“关于”页可以全部恢复成第一次打开时的样子（SSH 除外）。源码在 `patches/device/t7001/macos12/rootfs/refract_app`，翻译在 `strings/*.strings`（键是英文原文，`core/test_settings_app.py` 检查各语言齐全）。
 
 助手只收白名单里的键和取值，只应答占着控制台的管理员；改 SSH 每次都要输管理员密码。SSH 的选择写在 `/usr/local/etc/refract/ssh-mode`（`all`、`usb`、`off`），`sshd.sh` 启动时读；`off` 时另外停用 `com.refract.sshd`，要在 App 里或 ramdisk 上才能重新打开。
 
@@ -392,7 +392,7 @@ launchctl print gui/$UID/com.refract.homed | grep -E 'state|pid'
 
 ### 窗口按钮触摸放大
 
-窗口左上角的关闭、最小化、缩放三个按钮直径只有十几 pt，手指很难点准。`rootfs.winbuttons`（`impl/rootfs/winbuttons.{m,py}`，端口配置 `window_button_targets`，默认开）装一个 LaunchAgent `com.refract.winbuttons`（`/usr/libexec/refract-winbuttons`，只在 Aqua 会话），用辅助功能 API 取**前台应用焦点窗口**这三个按钮的外接矩形，经 Darwin 通知 `com.refract.winbuttons` 发给触摸插件，插件把落在附近的点按吸到按钮上。按钮外观不变。吸附范围是按钮外接框向四周各外扩 `SnapRadius`（默认 8 pt，量到框的边），框下方更远处的工具栏、标签页不受影响。框在手指落下前必须已经 0.1 s 没变过，刚切换前台应用、刚移动窗口时这一下照原样点，不吸附。
+窗口左上角的关闭、最小化、缩放三个按钮直径只有十几 pt，手指很难点准。`rootfs.winbuttons`（`rootfs/winbuttons.{m,py}`，端口配置 `window_button_targets`，默认开）装一个 LaunchAgent `com.refract.winbuttons`（`/usr/libexec/refract-winbuttons`，只在 Aqua 会话），用辅助功能 API 取**前台应用焦点窗口**这三个按钮的外接矩形，经 Darwin 通知 `com.refract.winbuttons` 发给触摸插件，插件把落在附近的点按吸到按钮上。按钮外观不变。吸附范围是按钮外接框向四周各外扩 `SnapRadius`（默认 8 pt，量到框的边），框下方更远处的工具栏、标签页不受影响。框在手指落下前必须已经 0.1 s 没变过，刚切换前台应用、刚移动窗口时这一下照原样点，不吸附。
 
 - 发布格式同屏幕键盘区域：64 位状态 `x<<48 | y<<32 | 宽<<16 | 高`，主屏上的归一化坐标 × 65535，左上角原点、界面当前方向；0 表示没有。AX 坐标本来就是以主屏左上角为原点、y 向下的点坐标，换成 AppKit 坐标后用与 `refract-osk` 相同的打包和外扩取整。
 - 发 0 的情况：窗口没有这些按钮（无边框窗口）、全屏、已最小化、外接矩形大于 200 × 60 pt、前台是本项目自己的进程（`/usr/libexec/refract-*`）、转屏中（`com.refract.display-rotation` 的位 17）及转屏后屏幕尺寸还没跟上、锁屏、本会话不在控制台（快速用户切换），以及退出时。
@@ -487,7 +487,7 @@ amfi_get_out_of_my_way=1 cs_enforcement_disable=1 max_task_pmem=1024 IOUSBDevice
 - `kc.kext_collection_type`：已加载 kext 的集合种类报 `Primary`，kernelmanagerd 才会收这些条目。
 - `kc.nand_internal_icon`：内置磁盘取 `Internal.icns`。
 
-用户态（`patches/system/macos12/impl/rootfs`、`patches/device/t7001/macos12/impl/rootfs`）：
+用户态（`patches/system/macos12/rootfs`、`patches/device/t7001/macos12/rootfs`）：
 
 - `lse_tramp.py`（DSC 补丁，排在最后）：系统库里 A8X 没有的 LSE/CAS/CASP 原子指令和 FP16 的 `FCMP(E) Hn`、`FMOV Hd,#imm`，原来每条都陷入 `kc.macos_lse_emul`（约 450 ns），这里在构建时换成 `b 跳板`，跳板是原生 LDXR/STXR（LDXP/STXP、FCVT）代码，每次 5–40 ns。只处理基础库、界面、图形、音视频、网络、WebKit/JSC、Swift/SwiftUI、地图（VectorKit、GeoServices、UIKitCore）、符号化（CoreSymbolication）、音频驱动等（`WHITELIST`），不写死地址：在用户自己的缓存上找指令、做保守活跃性分析选临时寄存器（不够就保存在红区以下的栈上）、把跳板放进不属于任何节的全零区（大空闲区放不下的，再用 32 字节以上的对齐空隙）。实际换了多少处以每次构建的日志为准：`lse_tramp 放置：…` 一行分别给出 LSE/CAS/CASP 与 FP16 的"放下/找到"，并列出没放下最多的镜像；同样的数字写进 `macos-userland.json` 的 `dsc.patch_reports.lse_tramp`，任一类放下率低于 95% 时构建日志会警告（没放下的指令仍走内核模拟）。同形状的跳板除回跳外逐字相同。验证工具 `tools/debug/lse_check/`：`gen.py` 生成每种形状的测试并核对构建结果与计划逐字一致；`lse_check` 对照真指令（Apple Silicon Mac）或内核模拟（A8X）比较全部寄存器、NZCV、内存，并做多线程计数/加锁/CASP 双计数；`fp16_check` 另比较 v0–v31 与 FPSR。上机实测：内核模拟占用的 CPU 时间，空闲 49% → 0.6%，打开 App 时 26% → 0.4%，网页 25% → 0.2%；`pthread_mutex` 加解锁 900 → 81 ns，`CFRetain/Release` 约 1000 → 169 ns，信号量 920 → 55 ns；控制中心 74% → 41%（单核占用）。App 自己的二进制不在缓存里，仍由内核模拟。
 - `kernelmanagerd.py`：只留 bundle id → 路径的查询，与 iPadOS 的 driverkitd 并存；`IOStorageFamily.kext` 的资源保留在系统卷里。

@@ -10,7 +10,7 @@ from patches.lib.epitaxy import isa
 from patches.lib.kernel import kcc
 from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.kernel.image import Kernel
-from patches.system.macos12.impl.kc.xnu.build import data_slack
+from patches.system.macos12.kc.xnu.build import data_slack
 from patches.system.macos12.kc import _sites
 
 HERE = Path(__file__).parent

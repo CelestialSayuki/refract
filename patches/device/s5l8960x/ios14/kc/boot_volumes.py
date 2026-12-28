@@ -3,5 +3,6 @@ from patches.system.ios14.kc.boot_volumes import BootVolumes as Base
 
 
 class BootVolumes(Base):
+    id = "kc.boot_volumes"
     feature = "core"
-    after = ("kc.legacy_sep",)
+    after = ("kc.legacy_sep", "kc.rtbuddy_legacy")

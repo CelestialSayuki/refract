@@ -1,11 +1,11 @@
-"""妙控板 2（USB）personality 换成 macOS 的多点触控参数（虚拟妙控板见 impl/rootfs/trackpadd.c）。
+"""妙控板 2（USB）personality 换成 macOS 的多点触控参数（虚拟妙控板见 rootfs/touch/trackpadd.c）。
 
 iOS 的 "Magic Trackpad 2 (USB) - AppleMultitouchTrackpadHIDEventDriver" 带的 DefaultMultitouchProperties 是 iPad 的：
 - parser-type 1001 / parser-options 7：macOS MultitouchHID 按 parser-type 选管理器，1001 走
   MTTrackpadEmbeddedHIDManager（iPad 式事件派发），1000 才是 macOS 的 MTTrackpadHIDManager（指针、滚动、手势）；
   macOS 妙控板 2 用 1000 / 39。
 - IOCFPlugInTypes 指向 iOS 路径 AppleMultitouchSPI.kext/PlugIns/MultitouchHID.plugin，那里放的是触摸屏代理
-  （impl/rootfs/touch_plugin.c），改指 macOS 原生插件。
+  （rootfs/touch/touch_plugin.c），改指 macOS 原生插件。
 - ActuationSupported / ForceSupported 保持 iOS 原值 true：妙控板 2 的点按由 MultitouchHID 按压力判定，
   关掉就不出点击；执行器由 trackpadd 另建虚拟设备给 AppleActuatorHIDEventDriver 接。
 """
@@ -32,7 +32,7 @@ class TrackpadPersonality(Patch):
     id = "kc.trackpad_personality"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.base",)
     note = "妙控板 2（USB）personality 用 macOS 的 parser-type 与原生 MultitouchHID 插件（虚拟妙控板）"
 
     def apply(self, ctx, art):

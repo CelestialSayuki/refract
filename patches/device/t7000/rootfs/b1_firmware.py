@@ -1,7 +1,7 @@
 import os
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.impl.model import hw
+from patches.shared.model import hw
 
 
 def b1_files(ctx):

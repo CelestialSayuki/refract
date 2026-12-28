@@ -8,7 +8,7 @@ from unittest import mock
 
 from core.flow import Flow
 from core.ramdisk import Ramdisk
-from patches.system.macos12.impl.rootfs.data_volume import BOOT_UTIL, BOOT_UTIL_ORIG
+from patches.system.macos12.rootfs.data_volume import BOOT_UTIL, BOOT_UTIL_ORIG
 from patches.system.macos12.rootfs.macos_userland import MacosUserland
 
 
@@ -109,7 +109,7 @@ class BootUtil(unittest.TestCase):
             ssh = mock.Mock()
             ssh.sh.side_effect = lambda c: (b"yes\n" if wrapped else b"") if c.startswith("test") else b"old"
             ctx = types.SimpleNamespace(ssh=ssh, mount_userland=lambda: tmp, installation=mock.Mock())
-            userland = "patches.system.macos12.impl.rootfs.userland."
+            userland = "patches.system.macos12.rootfs.userland."
             with mock.patch(userland + "build", return_value=Path(tmp)), mock.patch(userland + "special_modes", return_value=[]):
                 MacosUserland().apply(ctx)
             return ssh, str(util)

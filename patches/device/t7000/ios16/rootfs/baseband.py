@@ -9,10 +9,10 @@ import tempfile
 from pathlib import Path
 
 from core.patch import Patch
-from patches.device.t7000.impl.rootfs.baseband_firmware import (
+from patches.device.t7000.rootfs.baseband_firmware import (
     DEVICE_FIRMWARE, FIRMWARE_PATHS, PERSONALIZED, build_firmware_root,
 )
-from patches.system.ios16.impl.rootfs.common import personalized_preboot, put, source, system, system_a
+from patches.system.ios16.rootfs.common import personalized_preboot, put, source, system, system_a
 
 
 def apply(ctx, rd, mnt):

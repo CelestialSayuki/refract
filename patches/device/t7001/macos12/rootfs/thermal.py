@@ -40,7 +40,7 @@ from pathlib import Path
 
 from core import log
 from core.patch import Patch
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary
 
 SETTING = "ios_thermalmonitord"
 DAEMON = "usr/libexec/thermalmonitord"
@@ -110,7 +110,7 @@ MARKER = "/mnt6/usr/libexec/.refract-ios-thermalmonitord"
 
 class IosThermal(Patch):
     """温控（端口配置 ios_thermalmonitord；补丁默认关，ports/j81.py 已开启、未上机验证）：iPadOS 15.8.8 自带 J81 模型的
-    thermalmonitord 顶替 macOS 版。见 impl/rootfs/thermal.py。
+    thermalmonitord 顶替 macOS 版。见 rootfs/thermal.py。
     """
     id = "rootfs.ios_thermal"
     layer = "rootfs"
@@ -127,7 +127,7 @@ class IosThermal(Patch):
 
     def apply(self, ctx, art=None):
         from pathlib import Path
-        from patches.system.macos12.impl.rootfs import userland
+        from patches.system.macos12.rootfs import userland
         root, hashes = build(ctx)
         ctx.patch_reports[self.id] = dict(installed=bool(hashes))
         ctx.installation.mount_system()

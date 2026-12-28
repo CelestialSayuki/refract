@@ -1,7 +1,7 @@
 """N56 native model inside iOS15 thermalmonitord, retaining chained fixups."""
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.impl.model import device_model
-from patches.device.t7000.impl.rootfs.thermal_import.build import DAEMON, prepare as build_prepare
+from patches.shared.model import device_model
+from patches.device.t7000.rootfs.thermal_import.build import DAEMON, prepare as build_prepare
 
 
 def prepare(ctx):

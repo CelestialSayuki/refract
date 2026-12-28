@@ -12,12 +12,12 @@ class MacosUserland(Patch):
 
     def replaces(self, ctx):
         from core.patch import files_under
-        from patches.system.macos12.impl.rootfs.userland import build
+        from patches.system.macos12.rootfs.userland import build
         return files_under(build(ctx))
 
     def apply(self, ctx, art=None):
-        from patches.system.macos12.impl.rootfs.data_volume import BOOT_UTIL, BOOT_UTIL_ORIG
-        from patches.system.macos12.impl.rootfs.userland import build, restore_special_modes, special_modes
+        from patches.system.macos12.rootfs.data_volume import BOOT_UTIL, BOOT_UTIL_ORIG
+        from patches.system.macos12.rootfs.userland import build, restore_special_modes, special_modes
         out = build(ctx)
         modes = special_modes(ctx.mount_userland(), out)
         ctx.installation.mount_system()

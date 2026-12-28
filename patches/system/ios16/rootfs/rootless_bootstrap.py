@@ -13,7 +13,7 @@ from pathlib import Path
 
 from core.patch import Patch
 from core import target
-from patches.system.ios16.impl.rootfs.common import REPO, put, source, data
+from patches.system.ios16.rootfs.common import REPO, put, source, data
 from patches.lib.jailbreak import ssh_access
 
 DOWNLOADS = REPO / "ipsw/cache/ios15-rootless"

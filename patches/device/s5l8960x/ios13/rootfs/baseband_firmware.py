@@ -1,6 +1,6 @@
 """Mav7Mav8 基带固件与本机票据：放到 13 查找固件的两处（与 N56 的 rootfs.baseband_compatibility 相同的路径）。
 
-这里只搬文件；共享缓存里的硬件配置见 impl/rootfs/baseband_product.py。运营商配置镜像里自带 iPad 版。
+这里只搬文件；共享缓存里的硬件配置见 rootfs/baseband_product.py。运营商配置镜像里自带 iPad 版。
 """
 from core.overlay import SourceItem, SourceOverlay
 

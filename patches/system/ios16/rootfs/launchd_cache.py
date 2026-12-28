@@ -12,8 +12,8 @@ import tempfile
 
 from core.jailbreak_mode import selected_mode
 from core.patch import Patch
-from patches.system.ios16.impl.rootfs.common import system
-from patches.system.ios16.impl.rootfs import oscar
+from patches.system.ios16.rootfs.common import system
+from patches.system.ios16.rootfs import oscar
 from patches.lib.userland import macho_patch
 
 CACHE = "System/Library/xpc/launchd.plist"

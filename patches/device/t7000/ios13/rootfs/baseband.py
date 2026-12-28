@@ -1,6 +1,6 @@
 """CommCenter 认 N56：产品表扩到产品号 0x11，加原机的 Mav10 固件。"""
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.impl.model import hw
+from patches.shared.model import hw
 from patches.lib.userland.dyld_cache import apply_edits, plan_userland
 
 # 共享缓存地址（J96 17H35）。新表放在 libCommCenterBase 末节后面的空隙里，下标从 0x11 起。

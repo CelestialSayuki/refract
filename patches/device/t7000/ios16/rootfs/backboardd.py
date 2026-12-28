@@ -22,7 +22,7 @@ SpringBoard 跟着反复重启（第 28 轮，-[NSNull applyUIMode:]）。
 """
 
 from core.patch import Patch
-from patches.system.ios16.impl.rootfs.common import put, sign, source, system
+from patches.system.ios16.rootfs.common import put, sign, source, system
 from patches.lib.epitaxy import isa
 from patches.lib.userland import macho_patch
 

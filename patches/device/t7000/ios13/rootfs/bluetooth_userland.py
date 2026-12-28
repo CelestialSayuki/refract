@@ -1,5 +1,5 @@
 from core.overlay import SourceItem, SourceOverlay
-from patches.system.ios13.impl.rootfs.bluetoothd import build_bluetoothd
+from patches.system.ios13.rootfs.bluetoothd import build_bluetoothd
 
 
 class BluetoothUserland(SourceOverlay):

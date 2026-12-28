@@ -5,7 +5,7 @@ from unittest import mock
 
 from core import llb, target
 from core.context import load_target
-from patches.device.s5l8960x.ios15.impl.rootfs import bluetoothd
+from patches.device.s5l8960x.ios15.rootfs import bluetooth as bluetoothd
 from patches.device.s5l8960x.ios14.rootfs import motion as motion14
 from patches.device.s5l8960x.ios15.rootfs import motion
 from patches.device.s5l8960x.ios15.rootfs.camera_config import CameraConfig

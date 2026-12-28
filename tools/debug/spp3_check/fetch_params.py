@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """从用户自己的 iPadOS 15.8.8 系统镜像取 J81 的 spp3 参数：fetch_params.py <098-68727-067.dmg> <输出 plist>。只在 macOS 上用，不挂载镜像。
 
-构建时用的是挂载好的 rootfs（impl/rootfs/speaker_dsp.py）；这里给离线试算单独取一份，省得为一个 1.8 KB 的文件挂载。
+构建时用的是挂载好的 rootfs（rootfs/speaker_dsp.py）；这里给离线试算单独取一份，省得为一个 1.8 KB 的文件挂载。
 做法：并行解开 UDIF 的 LZFSE 块，在 APFS 叶子节点里按目录项找文件名对应的 inode，再取该 inode 内嵌的 com.apple.decmpfs 数据。
 产物是 Apple 的文件，不能提交。
 """

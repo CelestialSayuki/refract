@@ -36,7 +36,7 @@ class MultipleJit(Patch):
     id = "kc.multiple_jit"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.base",)
     note = "MAP_JIT 允许多个区域（.NET 等多 JIT 区域的 macOS 程序才能启动）"
 
     def apply(self, ctx, art):

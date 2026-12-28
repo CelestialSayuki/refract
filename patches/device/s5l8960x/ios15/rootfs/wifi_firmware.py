@@ -4,8 +4,8 @@ from copy import copy
 from pathlib import Path
 import shutil
 
-from patches.device.s5l8960x.ios13.impl.rootfs.mrm import WIFI_LOADER
-from patches.device.s5l8960x.ios13.rootfs import wifi_firmware
+from patches.device.s5l8960x.ios13.rootfs.mrm import WIFI_LOADER
+from patches.device.s5l8960x.rootfs import wifi_firmware
 from patches.lib.userland import macho_patch
 
 
@@ -25,6 +25,8 @@ def _signed(item):
 
 
 class WifiFirmware(wifi_firmware.WifiFirmware):
+    id = "rootfs.wifi_firmware"
+    versions = ()
     items = tuple(map(_signed, wifi_firmware.WifiFirmware.items))
 
     def patch(self, ctx, name, item):

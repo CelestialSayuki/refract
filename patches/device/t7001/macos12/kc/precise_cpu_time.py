@@ -125,7 +125,7 @@ class PreciseCpuTime(Patch):
     id = "kc.precise_cpu_time"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.base",)
     note = "补 EL0 进出内核的 user/system 计时切换并开 precise_user_kernel_time（% sys 不再恒为 0）"
 
     def apply(self, ctx, art):

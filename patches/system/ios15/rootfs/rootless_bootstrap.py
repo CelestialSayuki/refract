@@ -1,7 +1,7 @@
 """Explicit opt-in iOS15 rootless staging, only after main's Data initialization."""
 from core.patch import Patch
 from patches.lib.jailbreak import ssh_access
-from patches.system.ios15.impl.rootfs.rootless_bootstrap import package as impl
+from patches.system.ios15.rootfs.rootless import package as impl
 from patches.system.ios15.rootfs import launchd_cache
 
 

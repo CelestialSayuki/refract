@@ -11,7 +11,7 @@ PORTS = {
         "patch_groups": ["shared", "system/ios13", "device/s5l8960x", "device/s5l8960x/ios13"],
         "userland": "j96",
         "ramdisk_port": 2222,
-        "trustcache_builder": "patches.device.s5l8960x.ios13.impl.rootfs.trustcache",
+        "trustcache_builder": "patches.device.s5l8960x.ios13.rootfs.trustcache",
         "source_profiles": {
             "j96": {"build": "17H35", "rootfs_entry": "038-68261-036.dmg",
                     "ipsw": "iPad_64bit_TouchID_13.7_17H35_Restore.ipsw"},
@@ -24,7 +24,7 @@ PORTS = {
             "native_dt": "j85-16H88/DeviceTree.jsonc",
         },
         "donors": {"apfs14": "projects/dualra1n-bin/apfsios14"},   # iOS 14 的 fsck + apfs.fs
-        "bases": {"dt": "dt.base", "kc": "kc.j96_clean"},
+        "bases": {"dt": "dt.base", "kc": "kc.base"},
         "patches": [],
         "exclude": ["rootfs.factorydata"],
         "features": ["core", "wifi", "bluetooth", "checkra1n"],
@@ -32,10 +32,10 @@ PORTS = {
     "ios14": {
         "experimental": True,           # 离线构建，没上机
         "default_placement": "new",
-        "patch_groups": ["shared", "system/ios14", "device/s5l8960x/ios14"],
+        "patch_groups": ["shared", "system/ios14", "device/s5l8960x", "device/s5l8960x/ios14"],
         "userland": "j96",
         "ramdisk_port": 2222,
-        "trustcache_builder": "patches.device.s5l8960x.ios14.impl.rootfs.trustcache",
+        "trustcache_builder": "patches.device.s5l8960x.ios14.rootfs.trustcache",
         "source_profiles": {
             "j96": {"build": "18H17", "rootfs_entry": "018-61977-016.dmg",
                     "ipsw": "iPad_64bit_TouchID_14.8_18H17_Restore.ipsw"},
@@ -48,18 +48,18 @@ PORTS = {
             "j97_dt": "j97-18H17/DeviceTree.jsonc",
             "native_dt": "j85-16H88/DeviceTree.jsonc",
         },
-        "bases": {"dt": "dt.base", "kc": "kc.j96_clean"},
+        "bases": {"dt": "dt.base", "kc": "kc.base"},
         "patches": [],
         "exclude": ["rootfs.factorydata"],
         "features": ["core", "wifi", "bluetooth", "checkra1n"],
     },
     "ios15": {
         "default_placement": "new",
-        "patch_groups": ["shared", "system/ios15", "device/s5l8960x/ios15"],
+        "patch_groups": ["shared", "system/ios15", "device/s5l8960x", "device/s5l8960x/ios15"],
         "userland": "j96",
-        "hooks": "patches.device.s5l8960x.ios15.hooks",
+        "launchd_transforms": {"agx": "patches.device.s5l8960x.ios15.rootfs.launchd"},
         "ramdisk_port": 2222,
-        "trustcache_builder": "patches.device.s5l8960x.ios15.impl.rootfs.trustcache",
+        "trustcache_builder": "patches.device.s5l8960x.ios15.rootfs.trustcache",
         "source_profiles": {
             "j96": {"build": "19H422", "rootfs_entry": "098-68727-067.dmg",
                     "ipsw": "iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw"},
@@ -72,7 +72,7 @@ PORTS = {
             "j97_dt": "j97-19H422/DeviceTree.jsonc",
             "native_dt": "j85-16H88/DeviceTree.jsonc",
         },
-        "bases": {"dt": "dt.base", "kc": "kc.j96_clean"},
+        "bases": {"dt": "dt.base", "kc": "kc.base"},
         "patches": [],
         "exclude": ["rootfs.factorydata"],
         "features": ["core", "wifi", "bluetooth", "palera1n", "rootless"],

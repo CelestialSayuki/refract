@@ -24,11 +24,11 @@ from pathlib import Path
 from core.context import REPO
 from core.patch import Patch
 from patches.device.t7001.macos12.rootfs.ipados import MAC_CACHE
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary
 
-SRC = Path(__file__).with_name("ios_stubs.m")
-ACTIVATE_SRC = Path(__file__).with_name("ios_activate.m")
-APSID_SRC = Path(REPO) / "patches/system/macos12/impl/rootfs/apsid.m"
+SRC = Path(__file__).parent / "activation/ios_stubs.m"
+ACTIVATE_SRC = Path(__file__).parent / "activation/ios_activate.m"
+APSID_SRC = Path(REPO) / "patches/system/macos12/rootfs/apsid.m"
 ACTIVATE = "usr/libexec/refract-ios-activate"
 APSID = "usr/libexec/refract-apsid.dylib"
 ACTIVATE_PLIST = "System/Library/LaunchAgents/com.refract.ios.activate.plist"

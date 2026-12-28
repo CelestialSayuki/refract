@@ -14,6 +14,9 @@ MOTION_SHIFT = 4          # 硬件枚举 0x35，紧跟 N56 的 0x34：分派表�
 TELEPHONY_16_READY = True   # A8 共用 Mav10 与整套 product 值；DIAG HSIC 位置沿用 N56（只影响 USB 诊断）
 MOTION_16_READY = True
 
+# 法规图：型号对应的那张（A/B）、文件名后缀
+REGULATORY = dict(variants={"A1549": "A", "A1586": "B", "A1589": "B"}, suffix="_2only_@2x~iphone.png")
+
 THERMAL = dict(
     config='System/Library/Watchdog/ThermalMonitor.bundle/N61AP.bundle/Info.plist',
     config_dest='System/Library/ThermalMonitor/N61AP-Info.plist',

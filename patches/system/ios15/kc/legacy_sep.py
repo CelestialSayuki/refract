@@ -8,7 +8,7 @@ from pathlib import Path
 import struct
 
 from core.patch import Patch
-from patches.shared.impl.kc.sep import install_endpoints
+from patches.shared.kc.sep import install_endpoints
 from patches.lib.kernel.image import Editor, Kernel, write_output
 from core.assembly import assemble_labels
 from patches.lib.kernel.cave import allocate_prelink
@@ -160,7 +160,7 @@ class LegacySep(Patch):
     id = "kc.legacy_sep"
     layer = "kc"
     feature = "core"
-    requires = ("kc.j96_clean",)
+    requires = ("kc.base",)
     after = ("kc.boot_volumes",)
     note = "XNU21 SEP 端点/SKS v0、Data 控制与 GT 首段桥（不启用 encrypted）"
 

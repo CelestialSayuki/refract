@@ -8,10 +8,10 @@ import subprocess
 from core.context import REPO
 from core.patch import Patch
 from core.trustcache import TrustCache
-from patches.system.ios15.impl.rootfs.rootless_runtime import _inspect
+from patches.system.ios15.rootfs.rootless_runtime import _inspect
 
 ROOT=Path(REPO)
-SRC=ROOT/'patches/shared/impl/rootfs/paleinfo'
+SRC=ROOT/'patches/shared/rootfs/paleinfo'
 HEADERS=ROOT/'tools/palera1n-kpf/include'
 DEVICE_PATH='/usr/libexec/refract-paleinfo'
 RUNTIME_SOURCE='AMFI-policy-call-0x1000'
@@ -25,7 +25,7 @@ def prepare(ctx):
     mode = selected_mode(ctx.t) or 'rootless'
     flags = 0x81 if mode == 'rootful' else 0x82
     if getattr(ctx, 'completed_package', False):
-        from patches.system.ios15.impl.rootfs.signed_artifacts import validate_helper
+        from patches.system.ios15.rootfs.signed_artifacts import validate_helper
         package = ctx.patch_reports['rootfs.paleinfo_runtime']
         if package.get('jailbreak_mode', 'rootless') != mode or package.get('flags', 0x82) != flags:
             raise ValueError('signed paleinfo consumer layout differs from selected kernel policy')
@@ -86,9 +86,9 @@ def launchd_transform(ctx,composed):
     from core.jailbreak_mode import selected_mode
     mode = selected_mode(getattr(ctx, 't', {}))
     if mode == 'rootful':
-        from patches.system.ios15.impl.rootfs.rootful_bootstrap.package import DAEMON, job
+        from patches.system.ios15.rootfs.rootful.package import DAEMON, job
     else:
-        from patches.system.ios15.impl.rootfs.rootless_bootstrap.package import DAEMON,job
+        from patches.system.ios15.rootfs.rootless.package import DAEMON,job
     prepare(ctx)
     result=deepcopy(composed)
     jobs=result.get('LaunchDaemons')
@@ -108,7 +108,7 @@ def signing_inputs(ctx):
 
 
 def deploy(ctx):
-    from patches.system.ios15.impl.rootfs.tc_registry import _matching_report
+    from patches.system.ios15.rootfs.tc_registry import _matching_report
     package=prepare(ctx);helper=package['helper']
     if _matching_report(ctx,{helper['cdhash']:helper['hash_type']}) is None:
         raise ValueError('actual paleinfo helper not registered in the combined TrustCache')

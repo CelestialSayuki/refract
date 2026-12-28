@@ -5,7 +5,7 @@ from pathlib import Path
 
 from core import log
 from core.overlay import SourceItem, SourceOverlay
-from patches.device.t7000.impl.rootfs.bluetoothd import identity_edits
+from patches.device.t7000.rootfs.bluetoothd import identity_edits
 from patches.lib.userland import macho_patch
 
 

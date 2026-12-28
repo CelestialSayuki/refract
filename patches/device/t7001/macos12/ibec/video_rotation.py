@@ -2,7 +2,7 @@
 
 显示旋转（取属性函数 0x870033af0，键 0x2005600）只有两处读取：
 - 0x870034610：填 boot_args 时写入 Video.v_depth 的旋转字节，iBEC 再按它写 DT /chosen display-rotation
-  （0x87000f4f0，值 = 字节×90），触摸插件读它换算坐标；桌面横屏由 SkyLight 自己转（impl/rootfs/native_rotation.py）。
+  （0x87000f4f0，值 = 字节×90），触摸插件读它换算坐标；桌面横屏由 SkyLight 自己转（rootfs/native_rotation.py）。
 - 0x870033bf4：画 logo 时角度 = 显示旋转 + 开机旋转，开机旋转保持原值 0，logo 照样横过来。
 iBoot 角度是顺时针（源图顶边转到面板右边）；DISPLAY_ROTATION=90 是界面顶边在面板左边，故取 360 减它。
 内核只把 v_rotate 用于进度圈，verbose 文字控制台不认旋转。

@@ -1,4 +1,4 @@
-"""tvOS 16.6 J42d KC 上的 N56 移植步骤（实现在 patches/system/ios16/impl/kc/<名字>.py；OWN_STEPS 在 patches/device/t7000/ios16/impl/kc）。
+"""tvOS 16.6 J42d KC 上的 N56 移植步骤（实现在 patches/system/ios16/kc/<名字>.py；OWN_STEPS 在 patches/device/t7000/ios16/kc）。
 
 顺序固定：沙盒和 Wi-Fi 的补丁用 strip_tv 腾出来的地方，之后才扩容、搬驱动。
 每步 build(input, workdir) -> report，report["output_kernel"] 是输出内核。
@@ -7,7 +7,7 @@ import importlib
 
 from core import firmware
 from core.patch import Patch
-from patches.shared.impl.model import device_model
+from patches.shared.model import device_model
 
 # (步骤, feature, 硬依赖, 说明)
 STEPS = (
@@ -36,7 +36,7 @@ STEPS = (
 # 这几步按机型取参数（device/<名>/model.py）或原机 12 内核
 MODEL_STEPS = OWN_STEPS = {"touch_personality", "wlan_4345", "native_drivers"}
 
-# 实现各版本共用（patches/shared/impl/kc/<名字>.py），build 多收一个版本名
+# 实现各版本共用（patches/shared/kc/<名字>.py），build 多收一个版本名
 SHARED_STEPS = {"boot_volumes", "rtbuddy_legacy", "paleinfo_runtime", "palera1n"}
 STOCK = "j42d-20M73/kernel.raw"
 
@@ -47,7 +47,7 @@ class KcStep(Patch):
 
     def apply(self, ctx, art):
         home = "shared" if self.step in SHARED_STEPS else "device.t7000.ios16" if self.step in OWN_STEPS else "system.ios16"
-        module = importlib.import_module(f"patches.{home}.impl.kc.{self.step}")
+        module = importlib.import_module(f"patches.{home}.kc.{self.step}")
         if self.step == "palera1n":
             from core.jailbreak_mode import selected_mode
             report = module.build(firmware.get(STOCK), art, ctx.wk(self.step), selected_mode(ctx.t) or "rootless", ssv=False)
@@ -69,6 +69,6 @@ _done = []
 for _step, _feature, _deps, _note in STEPS:
     type(_step, (KcStep,), dict(
         id=f"kc.{_step}", step=_step, feature=_feature, note=_note,
-        requires=("kc.j42d_clean",) + tuple(f"kc.{d}" for d in _deps),
+        requires=("kc.base",) + tuple(f"kc.{d}" for d in _deps),
         after=tuple(_done)))
     _done.append(f"kc.{_step}")

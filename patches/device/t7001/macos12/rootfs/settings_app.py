@@ -1,4 +1,4 @@
-"""Refract.app：在 iPad 上改本项目各代理的偏好（屏幕键盘、触摸、Home 键与电源键、旋转、睡眠、SSH），源码在 impl/rootfs/refract_app。
+"""Refract.app：在 iPad 上改本项目各代理的偏好（屏幕键盘、触摸、Home 键与电源键、旋转、睡眠、SSH），源码在 rootfs/refract_app。
 
 - /System/Applications/Refract.app：原生 AppKit，关窗即退出，不常驻。界面文字在 strings/*.strings，键就是英文原文。
 - /usr/libexec/refract-settingsd + LaunchDaemon com.refract.settings：替 App 改要 root 的几项（触摸插件的偏好、pmset 时长、
@@ -15,9 +15,9 @@ from pathlib import Path
 
 from core.context import REPO
 from core.patch import Patch
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary
 
-SRC = Path(REPO) / "patches/device/t7001/macos12/impl/rootfs/refract_app"
+SRC = Path(REPO) / "patches/device/t7001/macos12/rootfs/refract_app"
 APP = "System/Applications/Refract.app"
 DAEMON = "usr/libexec/refract-settingsd"
 PLIST = "System/Library/LaunchDaemons/com.refract.settings.plist"

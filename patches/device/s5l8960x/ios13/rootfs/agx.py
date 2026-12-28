@@ -24,7 +24,7 @@ from typing import NamedTuple
 
 from core import log
 from core.patch import Patch
-from patches.device.s5l8960x.ios13.impl.rootfs import opengl
+from patches.device.s5l8960x.ios13.rootfs import opengl
 from patches.lib.epitaxy import isa
 from patches.lib.userland import macho_patch
 from patches.lib.userland.dyld_cache import apply_edits
@@ -101,7 +101,7 @@ def no_idle_surface(address):
 
 def _cache_edits(ctx, cache):
     """不送空闲画面；摄像头放开多路输出；baseband 开着时改基带硬件配置。"""
-    from patches.device.s5l8960x.ios13.impl.rootfs import baseband_product
+    from patches.device.s5l8960x.ios13.rootfs import baseband_product
     from patches.device.s5l8960x.ios13.rootfs import camera_config
     baseband = "baseband" in ctx.t.get("features", ())
     return [no_idle_surface(0x18705a108), *camera_config.cache_edits(cache)] + (baseband_product.cache_edits(cache) if baseband else [])

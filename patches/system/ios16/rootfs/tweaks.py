@@ -6,7 +6,7 @@ rootful：放 System16 根（/usr/lib、/）。
 """
 
 from core.patch import Patch
-from patches.system.ios16.impl.rootfs.common import data, put, sign, source, system
+from patches.system.ios16.rootfs.common import data, put, sign, source, system
 from patches.lib.jailbreak import tweaks as common
 
 LAUNCHD = "sbin/launchd"

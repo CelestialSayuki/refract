@@ -115,7 +115,7 @@ class Wlan(Patch):
     id = "kc.wlan"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.base",)
     note = "macOS 的 Wi-Fi 程序：读状态不要授权（写要 root 或授权），扫描不降级成只读缓存、结束码按 macOS 的约定"
 
     def apply(self, ctx, art):

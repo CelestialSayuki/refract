@@ -3,7 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[1] / "patches/device/t7001/macos12/impl/rootfs/refract_app"
+SRC = Path(__file__).resolve().parents[1] / "patches/device/t7001/macos12/rootfs/refract_app"
 STRING = r'"((?:[^"\\]|\\.)*)"'
 
 

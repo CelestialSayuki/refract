@@ -73,3 +73,16 @@ def collect_phandles(items: list, out: list):
             collect_phandles(item, out)
         elif isinstance(item, dict) and item.get("name") == "AAPL,phandle":
             out.append(item.get("value", 0))
+
+
+def edit(ctx, name, change):
+    """改工作目录里的 DeviceTree.jsonc（change 收树，返回报告）并重新打包，返回 (二进制路径, 报告)。"""
+    from core.tools import run
+    source = ctx.wk("DeviceTree.jsonc")
+    tree = load_jsonc(source)
+    report = change(tree)
+    with open(source, "w", encoding="utf-8") as stream:
+        stream.write(json.dumps(tree, ensure_ascii=False, indent=2) + "\n")
+    output = ctx.wk(f"DeviceTree.{name}.raw")
+    run([ctx.tool("devicetree-repack"), source, output])
+    return output, report

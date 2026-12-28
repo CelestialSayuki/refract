@@ -1,7 +1,7 @@
 """Touch ID：登记 sbio 服务，Mesa 走原机 12 的 SEP 收发。"""
-from patches.device.t7000.impl.kc import mesa_bridge
-from patches.shared.impl.kc.sep import publish_sbio
-from patches.system.ios14.impl.kc.adapter import Transform
+from patches.device.t7000.kc import mesa_bridge
+from patches.shared.kc.sep import publish_sbio
+from patches.system.ios14.kc.adapter import Transform
 from patches.lib.kernel.image import Editor
 
 

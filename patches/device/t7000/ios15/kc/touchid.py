@@ -5,10 +5,10 @@
 from pathlib import Path
 
 from core.patch import Patch
-from patches.shared.impl.kc.sep import publish_sbio
+from patches.shared.kc.sep import publish_sbio
 from patches.lib.kernel.image import Editor, Kernel, write_output
 from core.assembly import assemble_labels
-from patches.device.t7000.impl.kc.mesa_bridge import patch_cookies
+from patches.device.t7000.kc.mesa_bridge import patch_cookies
 from patches.lib.kernel.cave import allocate_nearest
 from patches.lib.epitaxy import isa
 from patches.lib.kernel.macho_object import A8, compile_payload

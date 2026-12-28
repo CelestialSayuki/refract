@@ -20,7 +20,7 @@ class NandFormatCapacities(Patch):
     id = "kc.nand_format_capacities"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.base",)
     note = "NAND 块设备 doGetFormatCapacities 判空（diskutil/磁盘工具查整盘不再 panic）"
 
     def apply(self, ctx, art):

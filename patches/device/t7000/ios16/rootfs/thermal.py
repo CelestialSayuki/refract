@@ -14,8 +14,8 @@
 """
 
 from core.patch import Patch
-from patches.shared.impl.model import hw
-from patches.system.ios16.impl.rootfs.common import native as native_root, put, sign, source as userland, system
+from patches.shared.model import hw
+from patches.system.ios16.rootfs.common import native as native_root, put, sign, source as userland, system
 
 DAEMON = "usr/libexec/thermalmonitord"
 NATIVE = "System/Library/Watchdog/ThermalMonitor.bundle/ThermalMonitor"
@@ -23,7 +23,7 @@ NATIVE = "System/Library/Watchdog/ThermalMonitor.bundle/ThermalMonitor"
 
 def native_model(ctx):
     """ctx 的目标机型 → 温控机型短名（n61ap → N61）。"""
-    from patches.system.ios16.impl.rootfs.common import device_model
+    from patches.system.ios16.rootfs.common import device_model
     model = device_model(ctx)
     hw(model)
     return model
@@ -31,8 +31,8 @@ def native_model(ctx):
 
 def build(model, src, root):
     """root：原机系统卷。"""
-    from patches.device.t7000.impl.rootfs.thermal_import.build import NATIVE_SHA256, sha, validate
-    from patches.device.t7000.impl.rootfs.thermal_import.embed import embed
+    from patches.device.t7000.rootfs.thermal_import.build import NATIVE_SHA256, sha, validate
+    from patches.device.t7000.rootfs.thermal_import.embed import embed
     native = (root / NATIVE).read_bytes()
     if sha(native) != NATIVE_SHA256:
         raise ValueError(f"12.5.8 {model} ThermalMonitor 指纹不符")

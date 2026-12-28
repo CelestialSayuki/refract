@@ -1,6 +1,6 @@
 """14.8 的运动传感器：把 J72 放回受支持的机型，并按旧格式和 M7 通信。
 
-机型：CLPlatformInfo 把 J72 认成硬件枚举 0x26，但两张分组表（见 t7000/ios14/impl/rootfs/motion_platform.py）里它都落到
+机型：CLPlatformInfo 把 J72 认成硬件枚举 0x26，但两张分组表（见 t7000/ios14/rootfs/motion_platform.py）里它都落到
 “Old hardware is not supported”。13.7 里 J72 的协处理器类型位是 0x7、能力掩码是 0x20601（两版 locationd 的这两个函数各跑一遍得到，
 J96、N56 的结果与已知值一致）。14.8 没有哪一组给出这两个值，所以借 J96（表 1）和枚举 0x3b（表 2）的分支，把里面的常数改掉：
 这些机型不会用到这份系统。同样的代码 CoreLocation、CoreMotion 里还有两份，一起改。

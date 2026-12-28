@@ -66,7 +66,7 @@ class JitSharing(Patch):
     id = "kc.jit_sharing"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean", "kc.multiple_jit")
+    requires = ("kc.base", "kc.multiple_jit")
     note = "MAP_JIT 区域可以共享给别的进程并在那边执行（OpenGL 着色器编译服务 CVMServer 才能用）"
 
     def apply(self, ctx, art):

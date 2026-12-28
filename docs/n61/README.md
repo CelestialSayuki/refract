@@ -22,12 +22,12 @@ iPhone 6，A8 `t7000`，原机系统 iOS 12.5.8，build 16H88。
 | iOS 14.8 | 18H17 | 已接入补丁链，未构建、未上机 | 见下 |
 | iOS 13.7 | 17H35 | 已接入补丁链，未构建、未上机 | 见下 |
 
-13、14、15 没有 N61 / N71 的 IPSW，也没有 iPhone 6 可上机，KC、DT、rootfs 只做过静态与补丁清单检查。这三个目标在 `ports/n61.py` 里标了 `"experimental": True`：除了 `list`，各阶段都要加 `--allow-experimental` 才会执行（GUI 在选项里打开“允许实验性系统”），构建时还会在 stderr 打印实验性警告（`patches/device/n61/experimental.py`）。
+13、14、15 没有 N61 / N71 的 IPSW，也没有 iPhone 6 可上机，KC、DT、rootfs 只做过静态与补丁清单检查。这三个目标在 `ports/n61.py` 里标了 `"experimental": True`：除了 `list`，各阶段都要加 `--allow-experimental` 才会执行（GUI 在选项里打开“允许实验性系统”），构建时还会在 stderr 打印实验性警告（`core/target.py`）。
 
 ## 代码结构
 
-- `ports/n61.py` 的 `patch_groups` 依次为 `shared`、`system/<系统>`、`device/t7000`、`device/t7000/<系统>`、`device/n61`。16 另加 `device/n61/ios16`。
-- `device/t7000` 是 A8 通用组，N56 与 N61 共用。`device/n61` 只放 N61 自己的东西：机型文件、DT 基底、构建输入。
+- `ports/n61.py` 的 `patch_groups` 依次为 `shared`、`system/<系统>`、`device/t7000`、`device/t7000/<系统>`，和 N56 相同。
+- `device/t7000` 是 A8 通用组，N56 与 N61 共用。`device/n61` 只有机型数值 `model.py` 和 donor 白名单，没有补丁。
 - 机型数值集中在 `patches/device/n61/model.py`，包括 Wi-Fi 前缀与摘要、触摸合并值、CommCenter 产品表、热管理、运动偏移、原机内核摘要，以及 16 的 telephony 与 motion 就绪标志。补丁里没有机型分支，缺哪一项会直接报错。
 - 原机材料取自本机 12.5.8 的 IPSW，包括 DT、内核和固件。其余施主见各系统一节。同名补丁 id 以后加载的组为准。
 
@@ -86,8 +86,8 @@ ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw  # 15，J96
 
 ## 加一个新系统
 
-1. 在 `ports/n61.py` 的 `PORTS` 里加一条。`patch_groups` 带上 `shared`、`system/<系统>`、`device/t7000`、`device/t7000/<系统>`、`device/n61` 与 `device/n61/<系统>`，`source_profiles` 指定 donor 与 build。`device/n61` 放跨系统共用的机型文件。
-2. 在 `patches/device/n61/<系统>/` 下建 `dt/base.py` 作 DT 基底，再按需要加 `rootfs/` 和 `impl/kc/`。
+1. 在 `ports/n61.py` 的 `PORTS` 里加一条。`patch_groups` 带上 `shared`、`system/<系统>`、`device/t7000`、`device/t7000/<系统>`，`source_profiles` 指定 donor 与 build。
+2. A8 这个系统专用的补丁放 `patches/device/t7000/<系统>/`。
 3. 机型值从本机 12.5.8 里取，写进 `patches/device/<机型>/model.py`。不同 SoC 另建 `device/<SoC>` 组。要取的有 `DeviceTree.n61ap`、`C-4345__s-B1/tempranillo.*` 和 bcm4350 配置表。
 4. 任何会改变模块集或 `device/<机型>/model.py ` 里 `*_READY` 标志的改动，都要让 `checkpoint_version` 跟着变，否则会复用旧 dyld cache。
 5. 实机验证通过后再更新本表与 `16.md` 的状态列。

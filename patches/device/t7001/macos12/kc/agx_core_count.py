@@ -15,7 +15,7 @@ class AgxCoreCount(Patch):
     feature = "macos"
     settings = {"kernel_mac_identity": True}
     switch = "kernel_mac_identity"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.base",)
     note = "AGX personality 补 gpu-core-count（系统信息显示 GPU 核数）"
 
     def apply(self, ctx, art):

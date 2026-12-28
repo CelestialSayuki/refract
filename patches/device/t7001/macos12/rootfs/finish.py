@@ -32,7 +32,7 @@ class Finish(Patch):
     note = "原机固件（Wi-Fi/蓝牙/触控）、出厂数据、SEP 固件与票据放 iSCPreboot 路径、首次启动"
 
     def apply(self, ctx, art=None):
-        from patches.system.macos12.impl.rootfs import firstboot
+        from patches.system.macos12.rootfs import firstboot
         installation = ctx.installation
         installation.mount_system()
         session = ctx.ssh

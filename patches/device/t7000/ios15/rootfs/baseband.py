@@ -5,8 +5,8 @@ import shlex
 
 from core.context import REPO
 from core.patch import Patch
-from patches.shared.impl.model import device_model
-from patches.device.t7000.impl.rootfs.baseband_firmware import (
+from patches.shared.model import device_model
+from patches.device.t7000.rootfs.baseband_firmware import (
     DEVICE_FIRMWARE, FIRMWARE_PATHS, PERSONALIZED,
     build_firmware_root, firmware_report, personalized_files, write_json,
 )

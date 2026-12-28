@@ -8,13 +8,13 @@ CA（QuartzCore 0x28c490）对这类显示器要求 color 数 > 1 或 timing 数
 （IOMFB 选择子 0x17 → ADBE0::setDigitalOutMode，hk_adbe_setmode 对这组 ID 空操作返回成功，失败 CA 会 abort）。
 
 数值：面板原生 1536x2048（IOMFB/SkyLight 报的尺寸；横屏由 SkyLight 内部按 90° 合成，对外报 0°，
-见 impl/rootfs/native_rotation.py），60 Hz；
+见 rootfs/native_rotation.py），60 Hz；
 PreciseSyncRate/SyncRate 为 16.16 定点（垂直 Hz、水平 kHz，同 Apple Silicon 内屏）；
 color 取 Apple 内屏的 RGB 8bit：PixelEncoding 0、Depth 8、Colorimetry 16、EOTF 0、DynamicRange 0。
 """
 
 from core.patch import Patch
-from patches.device.t7001.macos12.impl.kc.xnu_sites import DIGITAL_COLOR_ID, DIGITAL_TIMING_ID
+from patches.device.t7001.macos12.kc.xnu_sites import DIGITAL_COLOR_ID, DIGITAL_TIMING_ID
 from patches.lib.kernel.image import Kernel
 
 BUNDLE = b"<string>com.apple.driver.AppleH7GADBE0</string><key>IOKitPersonalities</key><dict><key>AppleADBE0-8970X</key><dict>"
@@ -51,7 +51,7 @@ class AdbeDigitalModes(Patch):
     id = "kc.adbe_digital_modes"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.base",)
     note = "AppleH7GADBE0 personality 加 TimingElements/ColorElements（CA 当前显示模式）"
 
     def apply(self, ctx, art):

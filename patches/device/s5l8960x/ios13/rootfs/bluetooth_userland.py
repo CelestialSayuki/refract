@@ -4,7 +4,7 @@ J72 与 N56 的 16H88 bluetoothd、BlueTool 逐字节相同，补丁清单直接
 NanoRegistry 是给 iPhone 配对手表用的，iPad 不需要。
 """
 from core.overlay import SourceItem, SourceOverlay
-from patches.system.ios13.impl.rootfs.bluetoothd import build_bluetoothd
+from patches.system.ios13.rootfs.bluetoothd import build_bluetoothd
 
 
 class BluetoothUserland(SourceOverlay):

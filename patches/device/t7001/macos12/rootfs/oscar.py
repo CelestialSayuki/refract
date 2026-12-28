@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 from core.patch import Patch
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary
 
 DAEMON = "usr/libexec/oscard"
 PLIST = "System/Library/LaunchDaemons/com.apple.oscard.plist"
@@ -46,7 +46,7 @@ def build(ctx):
                     "-fobjc-arc", "-framework", "CoreFoundation", "-framework", "CoreGraphics", "-framework", "IOKit",
                     "-framework", "AppKit", "-framework", "QuartzCore",   # 转屏遮罩（rotate_overlay.m）
                     "-Wl,-sectcreate,__CGPreLoginApp,__cgpreloginapp,/dev/null",
-                    str(Path(__file__).with_name("rotate.c")), str(Path(__file__).with_name("rotate_overlay.m")),
+                    str(Path(__file__).parent / "rotate/rotate.c"), str(Path(__file__).parent / "rotate/rotate_overlay.m"),
                     "-o", str(agent)], check=True)
     hashes.append(ios_binary.sign(agent))
     (root / ROTATE_PLIST).parent.mkdir(parents=True, exist_ok=True)

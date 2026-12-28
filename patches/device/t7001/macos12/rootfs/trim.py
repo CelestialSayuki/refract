@@ -553,7 +553,7 @@ class Trim(Patch):
     feature = "macos"
     requires = ("rootfs.macos_userland",)
     after = ("rootfs.macos_userland",)
-    # 开关与默认值（ports 没写按关），见 impl/rootfs/trim.py SETTINGS；系统记录可覆盖（slots set --setting）
+    # 开关与默认值（ports 没写按关），见 rootfs/trim.py SETTINGS；系统记录可覆盖（slots set --setting）
     settings = {name: False for name in ("trim_software_update", "trim_find_my", "trim_classroom_screentime",
                                          "trim_tips_gamecenter", "trim_spotlight_content", "trim_siri_suggestions",
                                          "trim_analytics_submission", "visual_defaults", "reduce_transparency")}

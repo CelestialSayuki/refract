@@ -107,7 +107,7 @@ class AnonExec(Patch):
     id = "kc.anon_exec"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.base",)
     note = "匿名内存 rw → rx 后可以执行，不必 MAP_JIT（LuaJIT：mpv、IINA 等）；强化运行时的程序照 macOS 要有权限"
 
     def apply(self, ctx, art):

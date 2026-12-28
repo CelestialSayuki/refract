@@ -1,5 +1,5 @@
 from core.overlay import SourceItem, SourceOverlay
-from patches.device.s5l8960x.ios13.impl.rootfs.mrm import build_mrm
+from patches.device.s5l8960x.ios13.rootfs.mrm import build_mrm
 
 DIR = "System/Library/Caches/com.apple.xpc.launchd/"
 

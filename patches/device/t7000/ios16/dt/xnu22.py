@@ -4,8 +4,7 @@ APFS 2142 先由 AppleAPFSContainerScheme 合成整盘 AppleAPFSMedia，卷名�
 必须在所有按 disk0s1sN 核对卷号的 dt 步骤之后。
 """
 from core.patch import Patch
-from patches.lib.devicetree import add_prop, find_node_by_path
-from patches.device.t7000.ios16.impl.dt.common import edit
+from patches.lib.devicetree import add_prop, edit, find_node_by_path
 
 
 def configure(tree):

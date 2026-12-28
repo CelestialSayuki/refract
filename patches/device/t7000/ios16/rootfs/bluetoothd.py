@@ -8,8 +8,8 @@
 BlueTool 取设备 s1（12.5.8 系统）上的原件，宿主 codesign 保留元数据重签（补 DER entitlements）。
 """
 from core.patch import Patch
-from patches.device.t7000.impl.rootfs.bluetoothd import N56_DEVICE_TYPE, RETURN_HANDLED, device_type, identity_edits
-from patches.system.ios16.impl.rootfs.common import put, sign, source, system, system_a
+from patches.device.t7000.rootfs.bluetoothd import N56_DEVICE_TYPE, RETURN_HANDLED, device_type, identity_edits
+from patches.system.ios16.rootfs.common import put, sign, source, system, system_a
 from patches.lib.userland import macho_patch
 
 MWS_SLOTS = (

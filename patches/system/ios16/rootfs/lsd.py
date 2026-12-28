@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 
 from core.patch import Patch
-from patches.system.ios16.impl.rootfs.common import put, source, system
+from patches.system.ios16.rootfs.common import put, source, system
 
 KEY = "com.apple.security.iokit-user-client-class"
 CLASS = "AppleMobileFileIntegrityUserClient"

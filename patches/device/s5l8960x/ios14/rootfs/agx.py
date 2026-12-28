@@ -1,4 +1,4 @@
-"""A7 GPU 用户态放进 14.8：做法与 13 相同（ios13/impl/rootfs/agx.py），这里只列 14 不一样的地方。
+"""A7 GPU 用户态放进 14.8：做法与 13 相同（ios13/rootfs/agx.py），这里只列 14 不一样的地方。
 
   - 14 的 MTLCompiler 只要求插件路径在 PrivateFrameworks 的某个 .framework 里，不用再改字符串；
   - 14 的 LLVM 换成 10，交给 12 的编译器前先写成 3902 格式的 bitcode（agx_compiler_shim.c 的 IOS14）；
@@ -86,9 +86,9 @@ def mps_returns_nil(address, cbz=0x34000180):
 
 def _cache_edits(ctx, cache):
     """关掉 IOSurface 压缩和空闲画面；MPS 认 A7；摄像头放开多路输出；CoreLocation、CoreMotion 认 J72；监管图不随卡片放大；baseband 开着时改基带。"""
-    from patches.device.s5l8960x.ios14.impl.rootfs import baseband, camera
+    from patches.device.s5l8960x.ios14.rootfs import baseband, camera_config as camera
     from patches.device.s5l8960x.ios14.rootfs import motion
-    from patches.shared.impl.rootfs import regulatory_image
+    from patches.shared.rootfs import regulatory_image
     enabled = "baseband" in ctx.t.get("features", ())
     return [NO_COMPRESSION, agx.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7, *camera.cache_edits(cache), *motion.cache_edits(ctx), *regulatory_image.cache_edits(14), *(baseband.cache_edits(cache, baseband.IOS14) if enabled else ())]
 
@@ -98,5 +98,6 @@ IOS14 = agx.Release(DRIVER_EDITS, 0x11761c, _cache_edits, compiler_path=False, f
 
 
 class Agx(Base):
+    id = "rootfs.agx"
     note = "12.5.8 的 A7 Metal / OpenGL 驱动与着色器编译器放进 14.8"
     release = IOS14

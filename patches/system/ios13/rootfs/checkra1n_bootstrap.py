@@ -1,6 +1,6 @@
 from core.patch import Patch
 from patches.lib.jailbreak import cydia, ssh_access
-from patches.system.ios13.impl.rootfs.checkra1n import prepare
+from patches.system.ios13.rootfs.checkra1n import prepare
 
 
 class Checkra1nBootstrap(Patch):

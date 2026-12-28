@@ -71,7 +71,7 @@ def build_keybagd(ctx):
     if ctx.t.get("userland"):
         root = ctx.mount_userland()
     else:                                                        # 16 起取目标自己的系统镜像（ports 的 userland_profile）
-        from patches.system.ios16.impl.rootfs.common import source as userland
+        from patches.system.ios16.rootfs.common import source as userland
         root = userland(ctx).os_root()
     source = (Path(root) / SOURCE).read_bytes()
     output.write_bytes(patch_keybagd(source, tag(ctx.t["mounts"]["data_b"]), 3))

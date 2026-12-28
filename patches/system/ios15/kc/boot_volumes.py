@@ -1,6 +1,6 @@
 """APFS 1934：System/Data 按 DeviceTree 显式路径选卷，不依赖 KPF。"""
 from core.patch import Patch
-from patches.shared.impl.kc.boot_volumes import build
+from patches.shared.kc.boot_volumes import build
 
 
 class BootVolumes(Patch):

@@ -47,7 +47,7 @@ class SpawnDisableAslr(Patch):
     id = "kc.spawn_disable_aslr"
     layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
+    requires = ("kc.base",)
     note = "posix_spawn 的 _POSIX_SPAWN_DISABLE_ASLR 生效（要求固定地址的程序、调试器）"
 
     def apply(self, ctx, art):

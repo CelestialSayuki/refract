@@ -1,5 +1,5 @@
 """iOS 15 launchd 合成器（与设备无关）：取用户态底包的原版 launchd 缓存，依次套用选中补丁的变换，
-离线签名，显式部署。设备的变换由目标 hooks 的 launchd_transforms(ctx) 提供：
+离线签名，显式部署。设备的变换由 ports 的 launchd_transforms 提供：
 {名字: 模块}，先于系统变换执行。
 
 
@@ -23,14 +23,14 @@ CACHE = "System/Library/xpc/launchd.plist"
 PATCH_ID = 'rootfs.launchd_cache'
 COMPOSER = 'patches.system.ios15.rootfs.launchd_cache'
 SYSTEM_TRANSFORMS = {
-    'rootful_bootstrap': 'patches.system.ios15.impl.rootfs.rootful_bootstrap.package',
-    'rootless_bootstrap': 'patches.system.ios15.impl.rootfs.rootless_bootstrap.package',
+    'rootful_bootstrap': 'patches.system.ios15.rootfs.rootful.package',
+    'rootless_bootstrap': 'patches.system.ios15.rootfs.rootless.package',
     'paleinfo_runtime': 'patches.system.ios15.rootfs.paleinfo_runtime',
 }
 
 
 def transform_modules(ctx):
-    return {**(ctx.hook('launchd_transforms') or {}), **SYSTEM_TRANSFORMS}
+    return {**ctx.t.get('launchd_transforms', {}), **SYSTEM_TRANSFORMS}
 
 
 def selected_transforms(ctx):
@@ -162,7 +162,7 @@ def deploy(ctx, result=None):
     if result is not None and any(result.get(key) != final[key] for key in ('plist', 'sig')):
         raise ValueError('refuse non-composed launchd deployment')
     validate(final)
-    from patches.system.ios15.impl.rootfs.tc_registry import require_registered
+    from patches.system.ios15.rootfs.tc_registry import require_registered
     require_registered(ctx, {final['cdhash']: 2})
     target = '/mnt6/' + CACHE
     session = ctx.ssh
