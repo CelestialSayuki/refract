@@ -8,7 +8,6 @@ SecureROM 只认 LLB 位置上类型为 illb 的 img4；换成 logo（同一张 
 备份放 <这一代>/llb/<ECID>/llb.img4（target.generation_dir）：每次读到原版 LLB 都更新（刷机后 ticket 会变），读到 logo 时不动。
 """
 import os
-import subprocess
 import tempfile
 
 from . import log, target
@@ -55,6 +54,22 @@ def check_dfu_allowed(device):
         log.die(f"{device['name']} 不能设成开机默认进 DFU：{reason}")
 
 
+def _sdk_path(name):
+    return run(["xcrun", "--sdk", name, "--show-sdk-path"]).stdout.decode().strip()
+
+
+def iokit_headers(sdk, tmp):
+    """iPhoneOS SDK 里没有 IOKit 头文件时（旧 Xcode），借 macOS SDK 的，返回要加的编译参数。
+    tmp 里只放头文件，链接仍用 iPhoneOS SDK 的 IOKit。"""
+    if os.path.isfile(os.path.join(sdk, "System/Library/Frameworks/IOKit.framework/Headers/IOKitLib.h")):
+        return []
+    mac = _sdk_path("macosx")
+    framework = os.path.join(tmp, "IOKit.framework")
+    os.mkdir(framework)
+    os.symlink(os.path.join(mac, "System/Library/Frameworks/IOKit.framework/Headers"), os.path.join(framework, "Headers"))
+    return ["-F", tmp, "-idirafter", os.path.join(mac, "usr/include")]
+
+
 class Llb:
     def __init__(self, ctx, rd):
         self.ctx, self.rd = ctx, rd
@@ -64,13 +79,13 @@ class Llb:
     def _helper(self):
         output = self.ctx.wk("refract-llb")
         os.makedirs(os.path.dirname(output), exist_ok=True)
-        sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
-        subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-isysroot", sdk,
-                        "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror",
-                        "-framework", "IOKit", "-framework", "CoreFoundation",
-                        self.ctx.local("tools/refract-llb.c"), "-o", output], check=True, capture_output=True)
-        subprocess.run(["codesign", "-s", "-", "-f", "--entitlements", self.ctx.local("tools/refract-llb.entitlements"),
-                        output], check=True, capture_output=True)
+        sdk = _sdk_path("iphoneos")
+        with tempfile.TemporaryDirectory() as tmp:
+            run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-isysroot", sdk,
+                 "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror", *iokit_headers(sdk, tmp),
+                 "-framework", "IOKit", "-framework", "CoreFoundation",
+                 self.ctx.local("tools/refract-llb.c"), "-o", output])
+        run(["codesign", "-s", "-", "-f", "--entitlements", self.ctx.local("tools/refract-llb.entitlements"), output])
         return output
 
     def _tool(self):
