@@ -6,7 +6,7 @@
 // the working `--create` helper.
 //
 // IMPORTANT (Linux cross-build): core/iosbuild.py builds this helper with
-// -nostdlib and links libSystem via tools/ios-minimal-sdk/lib/libSystem.tbd.
+// -nostdlib and links libSystem via tools/host/ios-minimal-sdk/lib/libSystem.tbd.
 // Only function-style libSystem symbols are referenced: no stderr/stdout/
 // errno/perror data symbols. Formatted output goes through snprintf() into a
 // stack buffer followed by write(2) / write(1).

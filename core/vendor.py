@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""tools/vendor/ 里随仓库提交的预编译 Linux 二进制（apfs-fuse、ldid、usbmuxd）的 SHA-256 清单与校验。
+"""tools/host/vendor/ 里随仓库提交的预编译 Linux 二进制（apfs-fuse、ldid、usbmuxd）的 SHA-256 清单与校验。
 
 这些二进制会以 root 运行：执行或放进 PATH 之前必须和下面的清单一致。
 清单按提交进仓库的文件算出（git cat-file blob HEAD:<路径> | sha256sum）；换二进制时同步更新这里和 tools/UPSTREAM.md。
-本机用 tools/build_apfs_fuse.py / build_ldid.py 从固定 commit 重新构建的，构建脚本把产物哈希记进
+本机用 tools/host/build_apfs_fuse.py / build_ldid.py 从固定 commit 重新构建的，构建脚本把产物哈希记进
 tools/bin/vendor-built.json（不入库），同样放行。只用标准库：tools/ 下的构建脚本也会导入。
 """
 import hashlib
@@ -12,10 +12,10 @@ import os
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-VENDOR = REPO / "tools" / "vendor"
+VENDOR = REPO / "tools" / "host" / "vendor"
 LOCAL_BUILDS = REPO / "tools" / "bin" / "vendor-built.json"
 
-# tools/vendor 下的相对路径 → SHA-256
+# tools/host/vendor 下的相对路径 → SHA-256
 MANIFEST = {
     "linux/x86_64/apfs-fuse": "fd497ea3631ad610846ae683bcdbfe31291b6ad0240d6146d572bad2ef1777b7",
     "linux/x86_64/ldid": "5ff5d547213b7a6bb1a8c5de38ca2a754eb13c206d5a1373a4e09b2e29285923",
@@ -28,7 +28,7 @@ class VendorError(Exception):
 
 
 def _key(path):
-    """tools/vendor 下的相对路径；不在 tools/vendor 下返回 None（用户自己指定的，不归这里校验）。"""
+    """tools/host/vendor 下的相对路径；不在 tools/host/vendor 下返回 None（用户自己指定的，不归这里校验）。"""
     try:
         return Path(os.path.abspath(path)).relative_to(VENDOR).as_posix()
     except ValueError:
@@ -52,7 +52,7 @@ def _local_builds():
 
 
 def trusted(path):
-    """tools/vendor 下的文件：哈希等于清单、或等于本机构建记录才可信。不在 tools/vendor 下的一律 True。"""
+    """tools/host/vendor 下的文件：哈希等于清单、或等于本机构建记录才可信。不在 tools/host/vendor 下的一律 True。"""
     key = _key(path)
     if key is None:
         return True

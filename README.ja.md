@@ -62,7 +62,7 @@ tools/bootstrap.sh
 source .venv/bin/activate
 ```
 
-ソースは揃っていて Intel / ARM のツールアーキテクチャだけ直したい場合は `tools/bootstrap.sh --host-only` を使います。`python tools/doctor.py --target n56-ios15` でホスト環境を確認できます。sudo を使うときは、システムの Python に戻らないよう `.venv/bin/python` を明示してください。
+ソースは揃っていて Intel / ARM のツールアーキテクチャだけ直したい場合は `tools/bootstrap.sh --host-only` を使います。`python tools/host/doctor.py --target n56-ios15` でホスト環境を確認できます。sudo を使うときは、システムの Python に戻らないよう `.venv/bin/python` を明示してください。
 
 `tools/setup.py` は `donors/`（checkra1n のユーザーランド、apfs ツールなど）を生成し、gaster をソースからビルドします。足りない donor と IPSW からの派生入力は `refract.py init` が補います（`all` は自動で先に実行します）。初回ビルドでは iBSS・iBEC の復号のためにデバイスを DFU にしておく必要があります。
 

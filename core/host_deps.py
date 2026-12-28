@@ -28,8 +28,8 @@ COMMANDS = [
 ]
 
 # 只在仓库自带的预编译二进制不可信（架构不同或被改）时才需要现场编译。
-APFS_FUSE = REPO / "tools/vendor/linux" / platform.machine() / "apfs-fuse"
-LDID = REPO / "tools/vendor/linux" / platform.machine() / "ldid"
+APFS_FUSE = REPO / "tools/host/vendor/linux" / platform.machine() / "apfs-fuse"
+LDID = REPO / "tools/host/vendor/linux" / platform.machine() / "ldid"
 
 
 def _pkg_config(name):

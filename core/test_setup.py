@@ -4,7 +4,7 @@ import struct
 import sys
 import unittest
 
-TOOLS = Path(__file__).resolve().parents[1] / "tools"
+TOOLS = Path(__file__).resolve().parents[1] / "tools/host"
 sys.path.insert(0, str(TOOLS))
 
 import devicetree_parse

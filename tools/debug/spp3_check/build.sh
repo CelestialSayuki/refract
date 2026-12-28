@@ -1,9 +1,9 @@
 #!/bin/sh
-# 在 Mac 上编译两个离线试算程序：tools/spp3_check/build.sh [输出目录]，默认放在 build/（不入库）。
+# 在 Mac 上编译两个离线试算程序：tools/debug/spp3_check/build.sh [输出目录]，默认放在 build/（不入库）。
 #   spp3_check   只试插件      graph_check   试整张 DSP 图
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-out=${1:-"$here/../../build"}
+out=${1:-"$here/../../../build"}
 mkdir -p "$out"
 # A8X 没有 LSE/PAC/fp16，必须按 A8 生成代码
 flags="-arch arm64 -mcpu=apple-a8 -mmacosx-version-min=12.0 -O2 -Wall -Wextra -Wno-four-char-constants -framework AudioToolbox"

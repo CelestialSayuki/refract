@@ -165,7 +165,7 @@ class Ramdisk:
             contents = original = source.read()
         if sys.platform.startswith("linux"):
             helper = os.path.join(os.path.dirname(os.path.dirname(__file__)),
-                                  "tools", "sshrd_plist.py")
+                                  "tools", "host", "sshrd_plist.py")
             replacement = f"{shlex.quote(sys.executable)} {shlex.quote(helper)}"
             contents = contents.replace("../Linux/PlistBuddy", replacement)
             contents = contents.replace("Linux/PlistBuddy", replacement)

@@ -62,7 +62,7 @@ tools/bootstrap.sh
 source .venv/bin/activate
 ```
 
-Si vous avez déjà les sources et voulez seulement corriger l’architecture des outils (Intel ou ARM), lancez `tools/bootstrap.sh --host-only`. `python tools/doctor.py --target n56-ios15` vérifie l’environnement de l’ordinateur. Avec sudo, appelez explicitement `.venv/bin/python` pour ne pas retomber sur le Python du système.
+Si vous avez déjà les sources et voulez seulement corriger l’architecture des outils (Intel ou ARM), lancez `tools/bootstrap.sh --host-only`. `python tools/host/doctor.py --target n56-ios15` vérifie l’environnement de l’ordinateur. Avec sudo, appelez explicitement `.venv/bin/python` pour ne pas retomber sur le Python du système.
 
 `tools/setup.py` crée `donors/` (outils de checkra1n, outils apfs, etc.) et compile gaster depuis ses sources. Les fichiers qui manquent encore, y compris ceux tirés des IPSW, sont ensuite complétés par `refract.py init` (`all` le lance d’abord tout seul). La première construction a besoin de l’appareil en DFU pour déchiffrer iBSS et iBEC.
 

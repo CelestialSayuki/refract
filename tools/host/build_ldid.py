@@ -8,11 +8,11 @@ import shutil
 import subprocess
 import sys
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from core import vendor  # noqa: E402
 SRC = REPO / "tools" / "ldid"
-BIN = REPO / "tools" / "vendor" / "linux" / platform.machine() / "ldid"
+BIN = REPO / "tools" / "host" / "vendor" / "linux" / platform.machine() / "ldid"
 STAMP = BIN.with_name(BIN.name + ".version")
 URL = "https://github.com/ProcursusTeam/ldid.git"
 # Pinned so Mach-O signature layout and flags handling do not change silently.

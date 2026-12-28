@@ -62,7 +62,7 @@ tools/bootstrap.sh
 source .venv/bin/activate
 ```
 
-已有原始碼、只需修正 Intel / ARM 工具架構時，使用 `tools/bootstrap.sh --host-only`。可執行 `python tools/doctor.py --target n56-ios15` 檢查主機環境。使用 sudo 時請明確指定 `.venv/bin/python`，避免退回系統 Python。
+已有原始碼、只需修正 Intel / ARM 工具架構時，使用 `tools/bootstrap.sh --host-only`。可執行 `python tools/host/doctor.py --target n56-ios15` 檢查主機環境。使用 sudo 時請明確指定 `.venv/bin/python`，避免退回系統 Python。
 
 `tools/setup.py` 會產生 `donors/`（checkra1n 使用者態、apfs 工具等）並從原始碼建置 gaster；之後缺少的 donor 和 IPSW 衍生輸入由 `refract.py init` 補齊（`all` 會自動先執行）。首次建置需裝置處於 DFU，用於解密 iBSS、iBEC。
 

@@ -91,7 +91,7 @@ python3 refract.py --device n56 list --target n56-ios16
 python3 -m unittest discover -s core
 ```
 
-`tools/` 放上游工具、环境初始化及调试入口。
+`tools/` 只放在电脑上跑的东西：根下是上游工具（submodule）和环境初始化，`tools/host/` 是装依赖、签名、编译要用的，`tools/debug/` 是手动跑的调试与核对程序。装到设备上的程序放在用它的补丁旁边，启动 ramdisk 等公共流程用的放 `core/device/`。
 
 ## patches/lib/epitaxy
 

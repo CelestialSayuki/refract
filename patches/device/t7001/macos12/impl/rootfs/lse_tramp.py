@@ -18,7 +18,7 @@ swift_retain/swift_release、objc_retain/release、CFRetain/Release、os_unfair_
   离原指令 ±120 MiB 以内；缓存元数据区一概不用；放不下的再用 32 字节以上的小空隙（前留 8），还放不下就不改（这些指令照旧陷入内核模拟，结果正确、只是慢）。
 - 放置率：每次构建都在日志里打一行"找到/放下"（LSE 与 FP16 分开，另列没放下最多的镜像），并写进
   macos-userland.json 的 dsc.patch_reports.lse_tramp；任一类放下率低于 PLACED_WARN 时打警告（空闲区不够或寄存器不够）。
-同一"形状"（指令种类、宽度、内存序、寄存器、临时/保存寄存器）生成的跳板除回跳外逐字相同；tools/lse_tramp/ 按形状逐一
+同一"形状"（指令种类、宽度、内存序、寄存器、临时/保存寄存器）生成的跳板除回跳外逐字相同；tools/debug/lse_check/ 按形状逐一
 对照真指令（Apple Silicon Mac）与内核模拟（A8X）、并发计数/锁、CASP 双计数，见 docs/j81/macos12.md。
 """
 import mmap

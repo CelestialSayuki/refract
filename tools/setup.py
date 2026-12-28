@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO))
+sys.path[:0] = [str(REPO), str(REPO / "tools/host")]
 
 import refract_deps
 from fetch_checkra1n import fetch as fetch_checkra1n
@@ -58,7 +58,7 @@ def build_devicetree_tools(dtparse, system=None):
     """Build only what the host needs; Linux has no Apple SDK/Foundation."""
     exclude_built(dtparse, DEVICETREE_EXCLUDE)
     if (system or platform.system()) == "Linux":
-        source_dir = Path(__file__).resolve().parent
+        source_dir = REPO / "tools/host"
         for name in ("devicetree-parse", "devicetree-repack"):
             source = source_dir / (name.replace("-", "_") + ".py")
             target = dtparse / name

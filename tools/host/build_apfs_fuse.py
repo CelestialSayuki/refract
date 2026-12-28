@@ -7,12 +7,12 @@ import shutil
 import subprocess
 import sys
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from core import vendor  # noqa: E402
 SRC = REPO / "tools" / "apfs-fuse"
 BUILD = SRC / "build"
-BIN = REPO / "tools" / "vendor" / "linux" / platform.machine() / "apfs-fuse"
+BIN = REPO / "tools" / "host" / "vendor" / "linux" / platform.machine() / "apfs-fuse"
 URL = "https://github.com/sgan81/apfs-fuse.git"
 # Pinned so the DMG/APFS and decmpfs behaviour does not change silently.
 COMMIT = "66b86bd525e8cb90f9012543be89b1f092b75cf3"

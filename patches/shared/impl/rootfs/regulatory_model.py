@@ -11,8 +11,8 @@ from core.context import REPO
 from core.tools import run
 
 REPO_PATH = Path(REPO)
-CF_HEADER = REPO_PATH / "tools/ios-minimal-sdk/include/CoreFoundation/CoreFoundation.h"
-CF_TBD = REPO_PATH / "tools/ios-minimal-sdk/lib/libCoreFoundation.tbd"
+CF_HEADER = REPO_PATH / "tools/host/ios-minimal-sdk/include/CoreFoundation/CoreFoundation.h"
+CF_TBD = REPO_PATH / "tools/host/ios-minimal-sdk/lib/libCoreFoundation.tbd"
 
 
 def _stale(output, source):

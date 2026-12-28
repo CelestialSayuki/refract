@@ -1,7 +1,7 @@
-"""为 lse_tramp 生成的每种跳板"形状"造验证代码（tools/lse_tramp/lse_check.c、fp16_check.c 用），可选核对构建结果。只读。
+"""为 lse_tramp 生成的每种跳板"形状"造验证代码（tools/debug/lse_check/lse_check.c、fp16_check.c 用），可选核对构建结果。只读。
 
 用法：
-  .venv/bin/python tools/lse_tramp/gen.py <未打跳板的 dyld 目录> [--compare <构建出的 dyld 目录>] [--out <目录>]
+  .venv/bin/python tools/debug/lse_check/gen.py <未打跳板的 dyld 目录> [--compare <构建出的 dyld 目录>] [--out <目录>]
 
 未打跳板的缓存：本补丁之前构建的 build/systems/<系统>/macos-userland/System/Library/dyld，或把 lse_tramp 从 ports/j81.py 的
 dsc_patches 临时去掉后重建。--compare 核对构建出的缓存：代码签名之外，每个不同的字都必须是计划里的跳转或跳板，计划里的字一个不少。
@@ -16,7 +16,7 @@ import struct
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from patches.device.t7001.macos12.impl.rootfs import lse_tramp as L     # noqa: E402
 
@@ -110,7 +110,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     emit(lse, "k", False, out / "lse.S")
     emit(fp16, "f", True, out / "fp16.S")
-    h = ["// tools/lse_tramp/gen.py 生成", "typedef void (*fn)(void*);",
+    h = ["// tools/debug/lse_check/gen.py 生成", "typedef void (*fn)(void*);",
          "typedef struct{const char*name;fn nat,det,nop;int kind,sf,acq,rel,s,t,n,sz;unsigned dead,spill;unsigned long long va;int count;}site;"]
     h += [f"extern void k{k}_nat(void*),k{k}_det(void*),k{k}_nop(void*);" for k in range(len(lse))]
     h.append("static const site SITES[]={")
@@ -121,7 +121,7 @@ def main():
                  f'{d["s"]},{d["t"]},{d["n"]},{d.get("size", 3 if d["sf"] else 2)},{sh["dead"]:#x}u,{sh["spill"]:#x}u,{sh["va"]:#x}ull,{sh["count"]}}},')
     h.append(f"}};\n#define NSITES {len(lse)}")
     (out / "lse.h").write_text("\n".join(h) + "\n")
-    h = ["// tools/lse_tramp/gen.py 生成", "typedef void (*fn)(void*);",
+    h = ["// tools/debug/lse_check/gen.py 生成", "typedef void (*fn)(void*);",
          "typedef struct{const char*name;fn nat,det,nop;int kind,n,m,d,dead;int count;}site;"]
     h += [f"extern void f{k}_nat(void*),f{k}_det(void*),f{k}_nop(void*);" for k in range(len(fp16))]
     h.append("static const site SITES[]={")

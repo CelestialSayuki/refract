@@ -13,8 +13,8 @@ from . import log
 from .tools import run
 
 REPO = Path(__file__).resolve().parents[1]
-MINIMAL_SDK = REPO / "tools" / "ios-minimal-sdk" / "include"
-MINIMAL_LIB = REPO / "tools" / "ios-minimal-sdk" / "lib"
+MINIMAL_SDK = REPO / "tools" / "host" / "ios-minimal-sdk" / "include"
+MINIMAL_LIB = REPO / "tools" / "host" / "ios-minimal-sdk" / "lib"
 
 
 def _clang():

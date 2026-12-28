@@ -29,7 +29,7 @@ def fetch(url, digest=None):
         log.log(f"下载 {path.name}…")
         partial = path.with_suffix(path.suffix + ".part")
         # python.org 版 Python 不带根证书：复用 setup 的证书兜底，再不行改用系统 curl。
-        from tools.fetch_checkra1n import USER_AGENT, ssl_context
+        from tools.host.fetch_checkra1n import USER_AGENT, ssl_context
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(request, timeout=120, context=ssl_context()) as source, \

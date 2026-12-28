@@ -51,7 +51,7 @@ def main():
         sys.exit(__doc__)
     folder = sys.argv[1]
     tool = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else
-                           os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../build/gl_selftest"))
+                           os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../build/gl_selftest"))
     failed, allowed = 0, allowances()
     names = sorted({f.rsplit("-", 1)[0] for f in os.listdir(folder) if f.endswith(("-gpu.ppm", "-cpu.ppm"))})
     for name in names:

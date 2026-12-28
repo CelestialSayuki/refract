@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 import zlib
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 DEST = REPO / "donors/checkra1n"
 SHA256 = "754bb6ec4747b2e700f01307315da8c9c32c8b5816d0fe1e91d1bdfc298fe07b"
 URL = f"https://assets.checkra.in/downloads/macos/{SHA256}/checkra1n%20beta%200.12.4.dmg"

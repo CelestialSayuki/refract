@@ -227,7 +227,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
   - 以上三项在 Mac 上用同一份着色器和原生结果逐像素比过：点只差最外一圈（Mac 会切掉一点），虚线有约 3% 的像素错开 1 格，其余一致。没有上机验证；
   - `gl_PointCoord` 的方向：驱动不看 `pointCoordYFlipEnabled`，窗口里的点精灵上下颠倒，`GL_POINT_SPRITE_COORD_ORIGIN` 也不起作用；由 `glvm_relay.c` 改着色器，窗口里画点换用另一份管线（`agx_shim.c`）。
 - 单缓冲的程序（如 Flurry 屏保）只调 `glFlush`：`gl_window_shim` 在命令缓冲末尾把画面拷到另一块表面再显示。不能直接显示渲染器那一块：它每次 flush 都要等那块不再显示，会永远等下去。
-- **自检**：`tools/gl_selftest/build.sh` 编出 `build/gl_selftest`，拷到 iPad 上在登录用户的终端里跑。每个用例用软件渲染和 GPU 各画一遍、逐点比较，图片存 `/tmp/refract-gl-selftest`。A8X 上 macOS 自带的软件渲染器自己会画错，所以报“不通过”时把图片取回 Mac，用 `tools/gl_selftest/compare.py <图片目录>` 拿 Mac 的软件渲染当参考再比。`--trace` 打印 OpenGL 发给 Metal 的调用。
+- **自检**：`tools/debug/gl_selftest/build.sh` 编出 `build/gl_selftest`，拷到 iPad 上在登录用户的终端里跑。每个用例用软件渲染和 GPU 各画一遍、逐点比较，图片存 `/tmp/refract-gl-selftest`。A8X 上 macOS 自带的软件渲染器自己会画错，所以报“不通过”时把图片取回 Mac，用 `tools/debug/gl_selftest/compare.py <图片目录>` 拿 Mac 的软件渲染当参考再比。`--trace` 打印 OpenGL 发给 Metal 的调用。
 - 比 Mac 慢的：线框和点模式（`glPolygonMode`）、几何着色器、变换反馈的顶点由 CPU 处理，画面与 Mac 一致；`stepRate` 大于 1 的展开只在第三方程序里启用，实例数据在 CPU 读不到的缓冲里时那次不画。
 - 改过 `glvm_relay.c` 之后，编过的着色器仍从用户的 Metal 缓存（`$(getconf DARWIN_USER_CACHE_DIR)/com.apple.metal`）里取：要看到新结果先把它移走，系统会重建。
 - 之前构建时打过 `gl_renderer` 的：增量构建只会在已打过的缓存上补打，不会撤掉已打的补丁。要去掉它，先删掉构建目录里的 `macos-userland.json`，让用户态改写层从原版整套重做，再重装 rootfs。
@@ -277,7 +277,7 @@ log show --last 10m --predicate 'process == "coreaudiod" AND senderImagePath CON
 - **更新已装的系统**：先 `sudo refract.py patch-rootfs --system <编号>`，再 `build`、`boot`，不用重装、不清数据。新加的都是数据文件，但启动包的指纹里带着开关值，所以要再 `build` 一次。
 - **退回没有插件的调音**：`refract.py slots set <编号> --setting speaker_protection=false`，同样 `patch-rootfs`、`build`、`boot`。图、均衡和数据库恢复成接插件之前的内容，新加的两个文件会删掉。
 
-不出声的试算（`tools/spp3_check`，`build.sh` 在 Mac 上编译）：
+不出声的试算（`tools/debug/spp3_check`，`build.sh` 在 Mac 上编译）：
 
 - `spp3_check` 只试插件：限幅曲线、参数出错时的衰减、温度模型、耗时、日志，和 Mac 上的对照表比；
 - `graph_check` 试整张图：用 `graph_files.py` 从原版文件生成的目录。12.6 上没有离线渲染的接口，只核对图能不能建起来、参数设没设上；渲染结果在 Mac 上用同一份 12.6 插件看。
@@ -489,7 +489,7 @@ amfi_get_out_of_my_way=1 cs_enforcement_disable=1 max_task_pmem=1024 IOUSBDevice
 
 用户态（`patches/system/macos12/impl/rootfs`、`patches/device/t7001/macos12/impl/rootfs`）：
 
-- `lse_tramp.py`（DSC 补丁，排在最后）：系统库里 A8X 没有的 LSE/CAS/CASP 原子指令和 FP16 的 `FCMP(E) Hn`、`FMOV Hd,#imm`，原来每条都陷入 `kc.macos_lse_emul`（约 450 ns），这里在构建时换成 `b 跳板`，跳板是原生 LDXR/STXR（LDXP/STXP、FCVT）代码，每次 5–40 ns。只处理基础库、界面、图形、音视频、网络、WebKit/JSC、Swift/SwiftUI、地图（VectorKit、GeoServices、UIKitCore）、符号化（CoreSymbolication）、音频驱动等（`WHITELIST`），不写死地址：在用户自己的缓存上找指令、做保守活跃性分析选临时寄存器（不够就保存在红区以下的栈上）、把跳板放进不属于任何节的全零区（大空闲区放不下的，再用 32 字节以上的对齐空隙）。实际换了多少处以每次构建的日志为准：`lse_tramp 放置：…` 一行分别给出 LSE/CAS/CASP 与 FP16 的"放下/找到"，并列出没放下最多的镜像；同样的数字写进 `macos-userland.json` 的 `dsc.patch_reports.lse_tramp`，任一类放下率低于 95% 时构建日志会警告（没放下的指令仍走内核模拟）。同形状的跳板除回跳外逐字相同。验证工具 `tools/lse_tramp/`：`gen.py` 生成每种形状的测试并核对构建结果与计划逐字一致；`lse_check` 对照真指令（Apple Silicon Mac）或内核模拟（A8X）比较全部寄存器、NZCV、内存，并做多线程计数/加锁/CASP 双计数；`fp16_check` 另比较 v0–v31 与 FPSR。上机实测：内核模拟占用的 CPU 时间，空闲 49% → 0.6%，打开 App 时 26% → 0.4%，网页 25% → 0.2%；`pthread_mutex` 加解锁 900 → 81 ns，`CFRetain/Release` 约 1000 → 169 ns，信号量 920 → 55 ns；控制中心 74% → 41%（单核占用）。App 自己的二进制不在缓存里，仍由内核模拟。
+- `lse_tramp.py`（DSC 补丁，排在最后）：系统库里 A8X 没有的 LSE/CAS/CASP 原子指令和 FP16 的 `FCMP(E) Hn`、`FMOV Hd,#imm`，原来每条都陷入 `kc.macos_lse_emul`（约 450 ns），这里在构建时换成 `b 跳板`，跳板是原生 LDXR/STXR（LDXP/STXP、FCVT）代码，每次 5–40 ns。只处理基础库、界面、图形、音视频、网络、WebKit/JSC、Swift/SwiftUI、地图（VectorKit、GeoServices、UIKitCore）、符号化（CoreSymbolication）、音频驱动等（`WHITELIST`），不写死地址：在用户自己的缓存上找指令、做保守活跃性分析选临时寄存器（不够就保存在红区以下的栈上）、把跳板放进不属于任何节的全零区（大空闲区放不下的，再用 32 字节以上的对齐空隙）。实际换了多少处以每次构建的日志为准：`lse_tramp 放置：…` 一行分别给出 LSE/CAS/CASP 与 FP16 的"放下/找到"，并列出没放下最多的镜像；同样的数字写进 `macos-userland.json` 的 `dsc.patch_reports.lse_tramp`，任一类放下率低于 95% 时构建日志会警告（没放下的指令仍走内核模拟）。同形状的跳板除回跳外逐字相同。验证工具 `tools/debug/lse_check/`：`gen.py` 生成每种形状的测试并核对构建结果与计划逐字一致；`lse_check` 对照真指令（Apple Silicon Mac）或内核模拟（A8X）比较全部寄存器、NZCV、内存，并做多线程计数/加锁/CASP 双计数；`fp16_check` 另比较 v0–v31 与 FPSR。上机实测：内核模拟占用的 CPU 时间，空闲 49% → 0.6%，打开 App 时 26% → 0.4%，网页 25% → 0.2%；`pthread_mutex` 加解锁 900 → 81 ns，`CFRetain/Release` 约 1000 → 169 ns，信号量 920 → 55 ns；控制中心 74% → 41%（单核占用）。App 自己的二进制不在缓存里，仍由内核模拟。
 - `kernelmanagerd.py`：只留 bundle id → 路径的查询，与 iPadOS 的 driverkitd 并存；`IOStorageFamily.kext` 的资源保留在系统卷里。
 - `akd_identity.py`：akd 对 Apple ID 服务器报 `J81AP`（弱依赖 dylib，配置在 `/private/var/db/refract-akd-identity.plist`）。
 - `apsd.py`：给 apsd 插弱依赖 `refract-apsid.dylib`（见"iPad 激活栈"）。

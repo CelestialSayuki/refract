@@ -1,6 +1,6 @@
 """checkra1n 用户态 overlay（13/14 与 J72 共用；15 起见 patches/system/ios15 的 rootful/rootless bootstrap）。
 
-checkra1n 0.12.4 的 binpack / ramdisk 资源来自 donors/checkra1n（由 tools/fetch_checkra1n.py 或 tools/setup.py 提取）。
+checkra1n 0.12.4 的 binpack / ramdisk 资源来自 donors/checkra1n（由 tools/host/fetch_checkra1n.py 或 tools/setup.py 提取）。
 初始化脚本 refract-init.sh 在开机时：加载 checkra1nd（Loader）；若存在 /.refract-cydia-pending（patches/lib/jailbreak/cydia 留下）则完成
 Cydia 的 dpkg 配置并注册图标；跑 /etc/rc.d；生成 dropbear 主机密钥并在 127.0.0.1:44 启动 SSH（开关 ssh_usb_only 打开时带
 `-s`：只认密钥）。主机端：`iproxy 2244 44`，再 `ssh -i state/<设备>/checkra1n-ssh/id_<alg> -p 2244 root@127.0.0.1`。

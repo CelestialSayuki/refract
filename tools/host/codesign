@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 
 CSMAGIC_REQUIREMENTS = 0xfade0c01
 CSMAGIC_CODEDIRECTORY = 0xfade0c02
@@ -152,11 +152,11 @@ def ldid_path():
     candidates = []
     if env:
         candidates.append(env)
-    candidates.append(REPO / "tools" / "vendor" / "linux" / platform.machine() / "ldid")
+    candidates.append(REPO / "tools" / "host" / "vendor" / "linux" / platform.machine() / "ldid")
     found = shutil.which("ldid")
     if found:
         candidates.append(found)
-    # 本脚本可能被单独调用（不经 core.codesign.ensure_path），这里自己核对 tools/vendor 里的 ldid：
+    # 本脚本可能被单独调用（不经 core.codesign.ensure_path），这里自己核对 tools/host/vendor 里的 ldid：
     # 与 core/vendor.py 的清单（或本机构建记录）不符就拒绝执行，不回落到别的候选。
     sys.path.insert(0, str(REPO))
     from core import vendor
@@ -169,7 +169,7 @@ def ldid_path():
                 die(str(exc))
             _LDID = str(path)
             return _LDID
-    die("Linux ad-hoc signing needs ldid: run python3 tools/build_ldid.py "
+    die("Linux ad-hoc signing needs ldid: run python3 tools/host/build_ldid.py "
         "(or tools/setup.py), or set N56_LDID")
 
 
