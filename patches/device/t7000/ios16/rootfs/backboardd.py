@@ -21,11 +21,13 @@ SpringBoard 跟着反复重启（第 28 轮，-[NSNull applyUIMode:]）。
 
 """
 
-from core.patch import Patch
-from patches.system.ios16.rootfs.common import put, sign, source, system
+from pathlib import Path
+
+from core.overlay import SourceItem, SourceOverlay
 from patches.lib.epitaxy import isa
 from patches.lib.userland import macho_patch
 
+BACKBOARDD = "usr/libexec/backboardd"
 SITE = 0x607EC                 # 0x1000607ec，文件偏移 = 虚拟地址 - 0x100000000
 BS_MAP = 0x96120               # stub: bs_map:
 BS_COMPACT_MAP = 0x96080       # stub: bs_compactMap:
@@ -40,32 +42,16 @@ INPUT_DETECTION = (
 )
 
 
-def patch_data(source):
-    return macho_patch.edit(source, ((SITE, isa.bl(SITE, BS_MAP), isa.bl(SITE, BS_COMPACT_MAP)), *INPUT_DETECTION), "backboardd")
-
-
-def build(src):
-    path = src.out / "backboardd"
-    path.write_bytes(patch_data((src.os_root() / "usr/libexec/backboardd").read_bytes()))
-    cdhash = sign(path)
-    (src.out / "backboardd.cdhashes").write_text(cdhash + "\n")
-    return cdhash
-
-
-def deploy(rd, mnt, src):
-    put(rd, src.out / "backboardd", f"{mnt}/usr/libexec/backboardd")
-
-
-class Backboardd(Patch):
+class Backboardd(SourceOverlay):
     id = "rootfs.backboardd"
-    layer = "rootfs"
-    role = "overlay"
     feature = "core"
-    requires = ("rootfs.base_stream",)
     note = "backboardd 忽略集成接近传感器服务；接近检测照 12 发 InputDetectionMode"
-    checkpoint_version = "input-detection-v1"
+    items = (SourceItem(source="patch:backboardd", dest=BACKBOARDD, op="patch", depends_on_signing=True, mode=0o755, uid=0, gid=0),)
 
-    def apply(self, ctx, art=None):
-        src = source(ctx)
-        ctx.patch_reports[self.id] = build(src)
-        deploy(ctx.ssh, system(ctx), src)
+    def patch(self, ctx, name, item):
+        output = Path(ctx.wk("backboardd")) / name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(macho_patch.edit((Path(ctx.mount_userland()) / BACKBOARDD).read_bytes(),
+                                            ((SITE, isa.bl(SITE, BS_MAP), isa.bl(SITE, BS_COMPACT_MAP)), *INPUT_DETECTION), name))
+        macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
+        return str(output)

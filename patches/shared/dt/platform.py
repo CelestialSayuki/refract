@@ -1,67 +1,44 @@
-"""12.5.8 的 iBoot 不会填、14 起内核要的设备树属性：内存范围、NVRAM、GPIO、JPEG DART；15 起另有几项。"""
-import codecs
+"""12 的 iBoot 不会填、14 起内核要的设备树属性：内存范围、NVRAM、GPIO、JPEG DART。"""
 import struct
 
-from patches.lib.devicetree import add_prop, find_node_by_path
+from patches.lib.devicetree import DeviceTreeStep, add_prop, decode, encode, find_node_by_path, props
 
-# AppleSEPManager (15.x) reads /arm-io/sep/iop-sep-nub "rom-panic-bytes" as a
-# u32, requires it to be a multiple of 8 and builds SEPROMPanicBuffer(value / 8);
-# 0 trips "REQUIRE fail: length > 0" (SEPROMPanicBuffer.cpp:19). The native A8
-# N56 tree has no such property, dt_patch.patch_native leaves a 0 placeholder,
-# and iBoot 12 never fills it. J96 (A8X, same SEPROM generation) ships 48.
+# 15 起 AppleSEPManager 按 rom-panic-bytes / 8 建 SEPROMPanicBuffer，0 会触发 "REQUIRE fail: length > 0"。
+# J96 出厂是 48；A7 的 SEPROM 是否写这么多没验证
 SEP_ROM_PANIC_BYTES = 48
-# 15.x AppleStockholmControl matches IONameMatch "nfc,primary,gpio" (12-14 matched the node
-# name "stockholm"). The native node has no compatible, so NFC/eSE never attached and the
-# SEID stayed empty. Only the match string is added; GPIO/function props stay native N56.
-STOCKHOLM_COMPATIBLE = "nfc,primary,gpio"
 
 
-def _modern(root, chosen, proxy):
-    """15 起才要的几项。"""
-    # XNU 15 publishNVRAM only installs its NVRAM image handler when /chosen has
-    # an OSData "nvram-bank-size" next to "nvram-proxy-data" (stock J96/N66 15
-    # trees carry it, the A8 N56 tree does not): without it the handler stays NULL
-    # and the first dereference panics. iBoot 12 cannot fill it, so state the bank
-    # size explicitly; it must not exceed the proxy buffer (the handler copies it).
-    add_prop(chosen, "nvram-bank-size", proxy["length"], 4, 1)
-
-    sep_nub = find_node_by_path(root, ["arm-io", "sep", "iop-sep-nub"])
-    if sep_nub is None:
-        raise ValueError("设备树缺少 /arm-io/sep/iop-sep-nub")
-    add_prop(sep_nub, "rom-panic-bytes", SEP_ROM_PANIC_BYTES, 4, 1)
-
-    stockholm = find_node_by_path(root, ["arm-io", "uart3", "stockholm"])
-    if stockholm is None:
-        raise ValueError("设备树缺少 /arm-io/uart3/stockholm")
-    add_prop(stockholm, "compatible", STOCKHOLM_COMPATIBLE, len(STOCKHOLM_COMPATIBLE) + 1, 3)
-
-
-def configure(tree, device, version):
-    root = tree["device-tree"]
-    chosen = find_node_by_path(root, ["chosen"])
-    memory = device["memory"]
+def configure(root, memory, version):
+    find = lambda *path: find_node_by_path(root, list(path))
+    chosen = find("chosen")
+    nvram = next(p["length"] for p in chosen if isinstance(p, dict) and p["name"] == "nvram-proxy-data")
     add_prop(chosen, "dram-base", memory["base"], 8, 1)
     add_prop(chosen, "dram-size", memory["size"], 8, 1)
-    proxy = next(p for p in chosen if isinstance(p, dict) and p["name"] == "nvram-proxy-data")
-    add_prop(chosen, "nvram-total-size", proxy["length"], 4, 1)
+    add_prop(chosen, "nvram-total-size", nvram, 4, 1)
     if version >= 15:
-        _modern(root, chosen, proxy)
+        # 没有 nvram-bank-size，xnu 不装 NVRAM 处理对象，随后空指针；处理对象按它拷贝，不能超过 proxy 的大小
+        add_prop(chosen, "nvram-bank-size", nvram, 4, 1)
+        add_prop(find("arm-io", "sep", "iop-sep-nub"), "rom-panic-bytes", SEP_ROM_PANIC_BYTES, 4, 1)
+    if version >= 16:
+        add_prop(chosen, "nvram-bank-count", 1, 4, 1)
+        add_prop(chosen, "nvram-current-bank", 0, 4, 1)
 
-    gpio = find_node_by_path(root, ["arm-io", "gpio"])
-    add_prop(gpio, "role", "AP", 3, 3)
-    for bus in ("i2c0", "i2c1", "i2c2"):
-        node = find_node_by_path(root, ["arm-io", bus])
+    add_prop(find("arm-io", "gpio"), "role", "AP", 3, 3)
+    for node in find("arm-io"):
+        own = props(node) if isinstance(node, list) else {}
         for signal in ("iic_sda", "iic_scl"):
-            source = next(p for p in node if isinstance(p, dict)
-                          and p["name"] == f"function-{signal}")
-            native = codecs.escape_decode(source["value"].replace("\\\\", "\\").encode("ascii"))[0]
-            value = "".join(f"\\x{byte:02x}" for byte in native[8:16] + b"AP\0\0")
-            add_prop(node, f"gpio-{signal}", value, 12, 0)
+            if f"function-{signal}" in own:
+                add_prop(node, f"gpio-{signal}", encode(decode(own[f"function-{signal}"])[8:16] + b"AP\0\0"), 12, 0)
 
-    mapper = find_node_by_path(root, ["arm-io", "dart-jpeg", "mapper-jpeg"])
-    mapping = next(p for p in mapper if isinstance(p, dict) and p["name"] == "dead-mappings")
-    address, length = mapping["value"] & 0xffffffff, mapping["value"] >> 32
-    value = "".join(f"\\x{byte:02x}" for byte in struct.pack("<QQ", address, length))
-    add_prop(mapper, "dead-mappings", value, 16, 6)
+    mapper = find("arm-io", "dart-jpeg", "mapper-jpeg")
+    mapping = props(mapper)["dead-mappings"]                    # 32 位的（地址, 长度）→ 64 位
+    add_prop(mapper, "dead-mappings", encode(struct.pack("<QQ", mapping & 0xffffffff, mapping >> 32)), 16, 6)
 
-    return {"memory": dict(memory), "nvram_size": proxy["length"], "jpeg_mapping": {"address": address, "length": length}}
+
+class Platform(DeviceTreeStep):
+    id = "dt.platform"
+    versions = ("ios14", "ios15", "ios16")
+    note = "内存范围、GPIO、DART、NVRAM"
+
+    def edit(self, ctx, tree):
+        configure(tree, ctx.t["device"]["memory"], int(ctx.t["version"][3:]))

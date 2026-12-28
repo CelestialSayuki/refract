@@ -196,7 +196,7 @@ class SpeakerDsp(Patch):
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
     settings = {"speaker_protection": True}
     note = "扬声器调音（MacAudio.driver 的 Generic 配置）：立体声直通、200 Hz 高通、初始音量 -20 dB；speaker_protection 开时接上扬声器保护插件（spp3，开环）；kc.audio_controls 靠它出声"
 

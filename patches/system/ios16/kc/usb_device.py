@@ -12,11 +12,7 @@ IOAccessoryTRM "Setting USB Restricted Mode: YES" → IOAccessoryUSBConnectShim 
 2. 端口 _isPortFeatureDisabled(TRM)（0xfffffff005f84ac0，只处理 feature 1）：无 trm_enabled /
    trm-disable-port 时的默认值改成"已关闭"，与启动参数 trm_enabled=0 相同。
 """
-import json
-import struct
-from pathlib import Path
-
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 
 EDITS = (
     (0xfffffff005f66a48, 0x37680100, 0xd503201f),   # tbnz w0, #13 → nop（管理器按不支持 TRM）
@@ -24,18 +20,10 @@ EDITS = (
 )
 
 
-def build(input_path, output_dir):
-    work = Path(output_dir)
-    work.mkdir(parents=True, exist_ok=True)
-    kernel = Kernel(input_path)
-    data = bytearray(kernel.data)
-    for address, old, new in EDITS:
-        off = kernel.offset(address, 4)
-        if struct.unpack_from("<I", data, off)[0] != old:
-            raise ValueError(f"IOAccessoryManager 指令变化: {address:#x}")
-        struct.pack_into("<I", data, off, new)
-    out = work / "kc.usb-device.raw"
-    out.write_bytes(data)
-    report = dict(edits=[hex(a) for a, _, _ in EDITS], output_kernel=str(out))
-    (work / "usb-device.json").write_text(json.dumps(report, indent=2) + "\n")
-    return report
+class UsbDevice(KernelStep):
+    id = "kc.usb_device"
+    note = "按不支持 USB 受限模式（TRM）处理"
+
+    def edit(self, ctx, ed):
+        for site in EDITS:
+            ed.write(*site)

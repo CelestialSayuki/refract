@@ -7,9 +7,10 @@ import plistlib
 import struct
 from pathlib import Path
 
-from core.patch import Patch
-from patches.system.ios16.rootfs.common import personalized_preboot, put, sign, source, system
+from core.overlay import SourceItem, SourceOverlay
 from patches.lib.epitaxy import isa
+from patches.lib.userland import macho_patch
+from patches.system.ios16.rootfs.common import personalized_preboot
 
 FIRMWARE = "usr/standalone/firmware/oscar/coremotion-oscar2-iphone7.image"
 DAEMON = "usr/libexec/oscard"
@@ -51,49 +52,30 @@ def pad(ctx):
     return Path(ctx.mount_rootfs("j96" if "rootfs_entry" in ctx.t["source_profiles"].get("j96", {}) else ctx.native))
 
 
-def _extract(root, firmware):
-    return {f: (root / f).read_bytes() for f in (DAEMON, firmware)}
-
-
-def _boot_job(data):
-    config = plistlib.loads(data)
-    config["RunAtLoad"] = True
-    return config
-
-
-def job(root):
-    """启动 oscard 并订阅固件加载、故障上报事件。root：带 oscard 的 iPad 15.8.8 系统卷。"""
-    return _boot_job((root / PLIST).read_bytes())
-
-
-def build(root, out_dir, firmware=FIRMWARE):
-    """root：带 oscard 的 iPad 15.8.8 系统卷。"""
-    out = out_dir / "oscar"
-    out.mkdir(parents=True, exist_ok=True)
-    files = _extract(root, firmware)
-    (out / "oscard").write_bytes(patch_cold_start(files[DAEMON]))
-    (out / Path(firmware).name).write_bytes(files[firmware])
-    cdhash = sign(out / "oscard")
-    (out_dir / "oscar.cdhashes").write_text(cdhash + "\n")
-    return cdhash
-
-
-def deploy(ctx, rd, mnt, out, firmware=FIRMWARE):
-    out = out / "oscar"
-    # iOS 16 开机后用个性化 Preboot 里的目录覆盖 /usr/standalone/firmware，两处都放。
-    for dest in (firmware, f"{personalized_preboot(ctx)}/{firmware}"):
-        put(rd, out / Path(firmware).name, f"{mnt}/{dest}", 0o644)
-    put(rd, out / "oscard", f"{mnt}/{DAEMON}")
-
-
-class Oscar(Patch):
-    layer = "rootfs"
-    role = "overlay"
+class Oscar(SourceOverlay):
+    id = "rootfs.oscar"
     feature = "core"
-    requires = ("rootfs.base_stream",)
     note = "oscard 与 M8 固件"
+    items = (SourceItem(source="patch:oscard", dest=DAEMON, op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),)
 
-    def apply(self, ctx, art=None):
-        out = source(ctx).out
-        ctx.patch_reports[self.id] = build(pad(ctx), out)
-        deploy(ctx, ctx.ssh, system(ctx), out)
+    def items_for(self, ctx):
+        # 开机后用个性化 Preboot 里的目录覆盖 /usr/standalone/firmware，两处都放
+        return (*self.items, *(SourceItem(source="derive:firmware", dest=dest, op="copy", depends_on_signing=False, mode=0o644, uid=0, gid=0)
+                               for dest in (FIRMWARE, f"{personalized_preboot(ctx)}/{FIRMWARE}")))
+
+    def signing_inputs(self, ctx):
+        return {"paths": [self.local_source(ctx, item) for item in self.items]}
+
+    def derive(self, ctx, name, item):
+        return str(pad(ctx) / FIRMWARE)
+
+    def patch(self, ctx, name, item):
+        output = Path(ctx.wk("oscar")) / name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(patch_cold_start((pad(ctx) / DAEMON).read_bytes()))
+        macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
+        return str(output)
+
+    def launchd_edit(self, ctx, cache):
+        """启动 oscard 并订阅固件加载、故障上报事件。"""
+        cache["LaunchDaemons"]["/" + PLIST] = dict(plistlib.loads((pad(ctx) / PLIST).read_bytes()), RunAtLoad=True)

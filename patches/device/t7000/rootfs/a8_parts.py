@@ -11,6 +11,7 @@ import plistlib
 import shutil
 
 from core.patch import Patch
+from patches.shared.rootfs import launchd_cache
 
 DRIVER = "System/Library/Extensions/AGXMetalA8.bundle"
 COMPILER = "System/Library/PrivateFrameworks/AGXCompilerConnection.framework"
@@ -91,29 +92,10 @@ def build(ctx):
     return out
 
 
-def prepare(ctx):
-    return build(ctx)
-
-
 def machos(ctx):
     root = build(ctx)
     from patches.lib.userland.dsc_derive.macho import is_macho
     return sorted(str(p) for p in root.rglob("*") if p.is_file() and not p.is_symlink() and is_macho(p))
-
-
-def launchd_path(ctx):
-    return ("System/Library/Caches/com.apple.xpc.launchd/mrm.plist" if ctx.t["version"] == "ios13"
-            else "System/Library/xpc/launchd.plist")
-
-
-def launchd_transform(ctx, cache):
-    """登记搬来的守护进程和库（库附带的 XPC 服务按库的路径查），内容取 iPad 镜像的缓存。"""
-    pad = plistlib.loads((Path(ctx.mount_rootfs("j96")) / launchd_path(ctx)).read_bytes())
-    for section, entries in cache.items():
-        if isinstance(entries, dict):
-            entries.update({key: value for key, value in pad[section].items()
-                            if key not in entries and key in ("/" + OSCARD, *LIBRARIES)})
-    return cache
 
 
 def deploy(ctx, mnt="/mnt6"):
@@ -133,7 +115,15 @@ class A8Parts(Patch):
     note = "iPhone 镜像缺的 A8 部件：GPU、H.264/MPEG-4 解码、防抖、相机校准、运动协处理器"
 
     def signing_inputs(self, ctx):
-        return dict(paths=machos(ctx), cache_plans=[])
+        return {"paths": machos(ctx)}
+
+    def launchd_edit(self, ctx, cache):
+        """登记搬来的守护进程和库（库附带的 XPC 服务按库的路径查），内容取 iPad 镜像的缓存。"""
+        pad = plistlib.loads((Path(ctx.mount_rootfs("j96")) / launchd_cache.path(ctx)).read_bytes())
+        for section, entries in cache.items():
+            if isinstance(entries, dict):
+                entries.update({key: value for key, value in pad[section].items()
+                                if key not in entries and key in ("/" + OSCARD, *LIBRARIES)})
 
     def apply(self, ctx, art=None):
         ctx.ssh.mount(ctx.t["mounts"]["system_b"], "/mnt6")

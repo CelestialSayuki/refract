@@ -1,22 +1,12 @@
-"""Touch ID on the iOS 12 SEP for the J96 13.7 kernel."""
-from core.patch import Patch
+"""Touch ID：Mesa 走原机 12 的 SEP 收发桥。"""
 from patches.device.t7000.kc import mesa_bridge
-from patches.lib.kernel.image import Editor, Kernel, write_output
+from patches.lib.kernel.step import KernelStep
 
 
-class KcTouchId(Patch):
+class TouchId(KernelStep):
     id = "kc.touchid"
-    layer = "kc"
-    feature = "core"
-    requires = ('kc.base',)
-    after = (
-        'kc.native_drivers',
-        'kc.wifi',
-        'kc.legacy_sep',
-    )
-    note = "Touch ID：iOS 12 SEP 收发桥（AppleBiometricSEP）"
+    after = ("kc.native_drivers", "kc.wifi", "kc.legacy_sep")
+    note = "Touch ID：iOS 12 SEP 收发桥"
 
-    def apply(self, ctx, art):
-        work, ed = ctx.wk("touchid"), Editor(Kernel(art))
-        mesa_bridge.install(ed, work, mesa_bridge.IOS13)
-        return write_output(work, "kc.touchid.raw", ed.data)
+    def edit(self, ctx, ed):
+        mesa_bridge.install(ed, ctx.wk("touchid"), mesa_bridge.IOS13)

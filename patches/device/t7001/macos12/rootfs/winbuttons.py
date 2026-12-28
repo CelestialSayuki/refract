@@ -77,7 +77,7 @@ class WindowButtons(Patch):
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
     settings = {"window_button_targets": True}
     note = "refract-winbuttons：发布前台窗口三个标准按钮的位置（com.refract.winbuttons），触摸插件把附近的点按吸上去"
 

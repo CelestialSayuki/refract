@@ -1,8 +1,8 @@
-"""13 放在其他步骤前面：后面的步骤都按内容或现有地址找位置。"""
+"""13 紧跟在启动补丁后面：其余步骤都按内容或现有地址找位置。"""
 from patches.device.t7000.kc import native_drivers
 
 
-class KcNativeDrivers(native_drivers.KcNativeDrivers):
+class NativeDrivers(native_drivers.NativeDrivers):
     id = "kc.native_drivers"
     versions = ()
-    after = ()
+    after = ("kc.kernel64patcher", "kc.checkra1n")

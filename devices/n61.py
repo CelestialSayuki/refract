@@ -19,6 +19,7 @@ DEVICE = {
     "touch": "multi-touch,n61",
     "touch_merge": "C1F59,1",       # 触摸 personality 的 mt-merge-personality
     "wifi_firmware": "tempranillo", # Wi-Fi B1 固件文件名前缀
+    "baseband": "Mav10",            # 基带固件目录名
     # 13 的 CommCenter：TelephonyRadiosGetProduct 对 N61AP 返回 0x1a，表按 product-0x11 索引；
     # 把第 9 项（字节 18..20）从未知机型改成已有的 Mav10 分支（没有 N61 的 IPSW，未核实）
     "commcenter_13": (18, "0102"),
@@ -28,9 +29,6 @@ DEVICE = {
     "regulatory": {"variants": {"A1549": "A", "A1586": "B", "A1589": "B"}, "suffix": "_2only_@2x~iphone.png"},
     # 热管理：12.5.8 原生 ThermalMonitor 里该机型的配置和产品类
     "thermal": {
-        "config": "System/Library/Watchdog/ThermalMonitor.bundle/N61AP.bundle/Info.plist",
-        "config_dest": "System/Library/ThermalMonitor/N61AP-Info.plist",
-        "config_sha256": "f739e04b9cd1c832fc3c4f6af5996e61abe96b700091241f82bebb7fe972dcc2",
         "product": 0x43a35, "compare": "a94687528900a0721f01096b", "branch": "b.ne",
         "filter_words": 2,
     },

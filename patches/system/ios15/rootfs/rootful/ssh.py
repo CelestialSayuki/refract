@@ -5,7 +5,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 from patches.lib.jailbreak.palera1n_upstream import artifacts as a, macho
-from patches.system.ios15.rootfs.rootful_runtime import _inspect
+from patches.lib.userland import helper
 
 HERE=Path(__file__).resolve().parent
 BASE='/.refract-bootstrap/rootful'
@@ -36,23 +36,6 @@ if ! /usr/libexec/refract-binpack/bin/launchctl print system/com.refract.rootful
     /usr/libexec/refract-binpack/bin/launchctl bootstrap system "$BASE/ssh.plist"
 fi
 '''
-
-
-def helper(out,source,name):
-    root=out/'legacy-helpers';root.mkdir(parents=True,exist_ok=True)
-    dest=root/name;stub=a.REPO/'patches/system/ios15/rootfs/rootless-runtime/legacy-libSystem-ios12.tbd'
-    ent=a.REPO/'patches/shared/rootfs/paleinfo/runtime.entitlements'
-    sdk=subprocess.check_output(['xcrun','--sdk','macosx','--show-sdk-path'],text=True).strip()
-    obj=root/(name+'.o')
-    subprocess.run(['xcrun','clang','-target','arm64-apple-ios12.0','-isysroot',sdk,
-        '-Wno-incompatible-sysroot','-Wno-deprecated-declarations','-march=armv8-a','-mno-outline-atomics',
-        '-Os','-Wall','-Wextra','-Werror','-c',str(source),'-o',str(obj)],check=True)
-    subprocess.run(['xcrun','clang','-target','arm64-apple-ios12.0','-nostdlib','-Wno-incompatible-sysroot',
-        str(obj),str(stub),'-Wl,-e,_main','-Wl,-platform_version,ios,12.0,12.0','-o',str(dest)],check=True)
-    _inspect(dest)
-    subprocess.run(['codesign','-s','-','-f','--timestamp=none','--digest-algorithm=sha256',
-                    '--identifier','com.refract.ios15.'+name,'--entitlements',str(ent),str(dest)],check=True,capture_output=True)
-    return dest
 
 
 def material(out,public_key=None):
@@ -87,7 +70,8 @@ def material(out,public_key=None):
     files.update({'private/var/root/.ssh/authorized_keys':((text+'\n').encode(),0o600),
                   BASE.lstrip('/')+'/setup-ssh.sh':(SETUP.encode(),0o755),
                   BASE.lstrip('/')+'/ssh.plist':(plistlib.dumps(daemon,fmt=plistlib.FMT_BINARY),0o644)})
-    random=helper(out,a.REPO/'patches/system/ios15/rootfs/rootless-runtime/random-secret.c','refract-random-secret')
+    sources=a.REPO/'patches/system/ios15/rootfs/rootless-runtime';random=out/'legacy-helpers/refract-random-secret'
+    helper.build(sources/'random-secret.c',sources/'legacy-libSystem-ios12.tbd',random,'com.refract.ios15.refract-random-secret','-Os')
     files['usr/libexec/refract-random-secret']=(random.read_bytes(),0o755)
     report=dict(baseline='ios14 dropbear loopback service',port=44,listen_address='127.0.0.1',
         authentication='publickey-only',public_key_sha256=a.sha(public_key),private_client_key=str(private) if private else None,

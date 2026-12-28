@@ -7,8 +7,10 @@ from pathlib import Path
 import struct
 
 from core.assembly import assemble_labels
+from core.jailbreak_mode import selected_mode
 from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.kernel.image import Editor, Kernel, write_output
+from patches.lib.kernel.step import KernelStep
 from patches.lib.epitaxy import isa
 
 SOURCE = Path(__file__).with_suffix(".S")
@@ -33,10 +35,7 @@ def _entry(kernel, version):
     return text["vm"] + 4 * hits[0] - at, prologue
 
 
-def build(source, work, version, disk, system_slice, mode):
-    """disk 是系统容器名（disk0s1 / disk1）。"""
-    if not system_slice:
-        raise ValueError("paleinfo 需要 System 卷编号")
+def build(source, work, version, rootdev, mode):
     ed = Editor(Kernel(source))
     entry, prologue = _entry(ed.kernel, version)
     code, labels = assemble_labels(SOURCE, work)
@@ -49,10 +48,21 @@ def build(source, work, version, disk, system_slice, mode):
         isa.fix(code, labels, label, base, symbols["_" + name])
     struct.pack_into("<Q", code, labels["paleinfo_unslid_cave"], base)
     struct.pack_into("<Q", code, labels["paleinfo_flags"], ROOTFUL if mode == "rootful" else ROOTLESS)
-    rootdev = f"{disk}s{system_slice}"
     at = labels["paleinfo_rootdev"]
     code[at:at + 16] = rootdev.encode().ljust(16, b"\0")
     ed.place(base, code)
     ed.write(entry, prologue, isa.b(entry, base))
     return dict(rootdev=rootdev, hook=hex(entry), caves=ed.caves,
                 output_kernel=write_output(work, "kc.paleinfo.raw", ed.data))
+
+
+class PaleinfoRuntime(KernelStep):
+    id = "kc.paleinfo_runtime"
+    feature = "palera1n"
+    versions = ("ios15", "ios16")
+    after = ("kc.boot_volumes", "kc.legacy_sep", "kc.rtbuddy_legacy", "kc.touchid")
+    note = "AMFI 私有调用 0x1000 导出 paleinfo（只有 kbase / kslide，不给内核读写）"
+
+    def build(self, ctx, source, work):
+        rootdev = f"{ctx.t.get('root_device', 'disk0s1s')}{ctx.t['mounts']['system_b']}"
+        return build(source, work, ctx.t["version"], rootdev, selected_mode(ctx.t))

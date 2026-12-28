@@ -1,4 +1,4 @@
-"""macOS 首次启动：模板与 SSH、LaunchDaemons 等先写进系统卷的 firmlink 目录，收尾时由 rootfs.macos_data 整体搬进 Data。
+"""macOS 首次启动：模板与 SSH、LaunchDaemons 等先写进系统卷的 firmlink 目录，收尾时由 rootfs.data_volume 整体搬进 Data。
 不写 .AppleSetupDone，开机走设置助理建用户。"""
 import os
 import plistlib
@@ -139,7 +139,7 @@ SWAP_PREFIX = plistlib.dumps({
 # SSH：refract-sshd（userland.SSHD，带 rootless 权限）常驻监听 2222，经 usbmux 用 iproxy 连。
 # 启动前先配 lo0：内核 usbmux 用 sock_connect 连本机端口，不依赖 configd 配好回环。
 # 只认密钥（authorized_keys 是 state/<设备>/macos-ssh/id_ed25519.pub）；开关 ssh_usb_only 打开时系统卷上有
-# SSH_USB_FLAG（rootfs.macos_ssh_access 写），只听回环（usbmux 只走回环，Wi-Fi 上不暴露 root 的 sshd）。
+# SSH_USB_FLAG（rootfs.ssh_access 写），只听回环（usbmux 只走回环，Wi-Fi 上不暴露 root 的 sshd）。
 # 标记放系统卷：本脚本在 Data 上，切换开关不必重写 Data。StrictModes=yes：/var/root 与 .ssh 的属主/权限在 prepare 里设好。
 # ::1 那条在 inet6 配不上时只是绑定失败、sshd 照常听 127.0.0.1。
 SSH_ETC = "/usr/local/etc/refract"
@@ -189,7 +189,7 @@ def prepare(ctx, hardware):
     ctx.installation.mount_system()
     session = ctx.ssh
     # macOS 的 /private、/Library、/Users 等经 firmlink 指向 Data 卷：先把模板铺到系统卷根（不覆盖已有文件），
-    # 收尾时 rootfs.macos_data 连同下面写的文件一起搬进 Data。必须在下面 mkdir 之前，目录才拿到模板权限。
+    # 收尾时 rootfs.data_volume 连同下面写的文件一起搬进 Data。必须在下面 mkdir 之前，目录才拿到模板权限。
     # ramdisk 写不了 SIP 属性（com.apple.rootless 扩展属性、restricted 目录上的 chmod），cp 会报错返回非零；
     # 这些按 rootless.conf 由开机任务 rootless-init 补上
     if ctx.keep_data:                            # 沿用原来的 Data：只要目录（带权限），模板里的文件不能盖掉用户改过的
@@ -217,7 +217,7 @@ def prepare(ctx, hardware):
                data=SWAP_PREFIX.encode())
     session.deploy_path(ssh_key() + ".pub", "/mnt6/private/var/root/.ssh/authorized_keys")
     etc = "/mnt6" + SSH_ETC
-    # /usr/local 是 firmlink，macos_data 收尾时连同权限搬进 Data：链上每一级都要是 root:wheel 755，
+    # /usr/local 是 firmlink，rootfs.data_volume 收尾时连同权限搬进 Data：链上每一级都要是 root:wheel 755，
     # 否则任何用户都能改 root 运行的 sshd.sh、换掉主机密钥。
     chain = " ".join(("/mnt6/usr/local", "/mnt6/usr/local/etc", etc))
     session.sh(f"umask 022; mkdir -p {etc} && /usr/sbin/chown 0:0 {chain} && chmod 755 {chain}")

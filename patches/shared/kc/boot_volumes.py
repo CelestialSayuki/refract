@@ -9,6 +9,7 @@ import struct
 
 from patches.lib.kernel.cave import allocate_hook
 from patches.lib.kernel.image import Kernel, write_output
+from patches.lib.kernel.step import KernelStep
 from patches.lib.epitaxy import isa
 
 APFS = "com.apple.filesystems.apfs"
@@ -97,6 +98,12 @@ def adapt(kernel, name):
     return data, dict(hook=hex(layout.hook), cave=dict(address=hex(cave), size=CAVE_SIZE))
 
 
-def build(source, work, name):
-    data, report = adapt(Kernel(source), name)
-    return report | dict(output_kernel=write_output(work, "kc.boot_volumes.raw", data))
+class BootVolumes(KernelStep):
+    id = "kc.boot_volumes"
+    versions = tuple(LAYOUTS)
+    after = ("kc.legacy_sep", "kc.rtbuddy_legacy")
+    note = "System / Data 按设备树的显式路径选卷"
+
+    def build(self, ctx, source, work):
+        data, report = adapt(Kernel(source), ctx.t["version"])
+        return report | dict(output_kernel=write_output(work, "kc.boot_volumes.raw", data))

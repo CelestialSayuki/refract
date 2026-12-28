@@ -12,12 +12,9 @@ import plistlib
 import posixpath
 import re
 import shlex
-import subprocess
 import tarfile
-from types import SimpleNamespace
 
-from core.patch import select
-from patches.system.ios15.rootfs import rootful_runtime
+from patches.system.ios15.rootfs import runtime as rootful_runtime
 from patches.lib.jailbreak.palera1n_upstream import artifacts as a, dependencies, macho, sileo
 from patches.lib.jailbreak.palera1n_upstream.dependencies import audit, paragraphs
 
@@ -124,8 +121,7 @@ def _build(ctx):
     binpack=downloads/'binpack.dmg'
     pass
     tools=a.tools(out)
-    runtime=rootful_runtime.prepare(SimpleNamespace(t=ctx.t,patch_reports=ctx.patch_reports,
-                                                   wk=lambda name:str(out/'runtime-helper')))
+    runtime=rootful_runtime.prepare(out/'runtime-helper','rootful')
     helper_path=Path(runtime['path']);_,helper_facts=macho.inspect(helper_path.read_bytes())
     derived,seal=sileo.prepare(out,spec['artifacts']['sileo.deb'],zstd,app_prefix='Applications/Sileo.app')
     from patches.system.ios15.rootfs.rootful import ssh
@@ -261,52 +257,9 @@ def validate(package,ctx):
 def prepare(ctx):
     _ctx(ctx);manifest=output(ctx)/'package.json'
     if manifest.is_file():package=validate(json.loads(manifest.read_text()),ctx)
-    elif getattr(ctx,'completed_package',False):raise ValueError('completed rootful package missing; no re-signing during installation')
     else:package=_build(ctx)
     ctx.patch_reports[PATCH_ID]=package
     return package
-
-
-def signing_inputs(ctx):
-    return dict(paths=[r['path'] for r in prepare(ctx)['signing_records']],detached=[],cache_plans=[])
-
-
-def launchd_transform(ctx,current):
-    package=prepare(ctx);result=deepcopy(current);jobs=result.get('LaunchDaemons')
-    if not isinstance(jobs,dict):raise ValueError('rootful requires the single launchd composer')
-    if DAEMON in jobs and jobs[DAEMON]!=package['daemons'][DAEMON]:raise ValueError('rootful launchd owner conflict')
-    if any(isinstance(v,dict) and v.get('Label')==LABEL and k!=DAEMON for k,v in jobs.items()):raise ValueError('rootful launchd label conflict')
-    jobs[DAEMON]=deepcopy(package['daemons'][DAEMON]);return result
-
-
-def _registered(ctx,package):
-    from core.trustcache import TrustCache
-    from patches.system.ios15.rootfs.tc_registry import require_registered
-    require_registered(ctx,{})  # TC 离线可算：没登记就现场构建
-    tc=ctx.patch_reports.get('rootfs.trustcache',{});path=Path(tc.get('output') or '')
-    if not path.is_file() or a.sha(path)!=tc.get('output_sha256'):raise ValueError('rootful combined TC changed/missing')
-    version,entries=TrustCache._entries(path.read_bytes())
-    typed={digest.hex():entry[20] for digest,entry in entries.items()}
-    signed={row['cdhash']:row['hash_type'] for row in tc.get('signed_files',[])}
-    for row in package['signing_records']:
-        if typed.get(row['cdhash'])!=row['hash_type'] or signed.get(row['cdhash'])!=row['hash_type']:
-            raise ValueError('rootful Mach-O missing from actual combined TC: '+row['runtime_path'])
-    launch=ctx.patch_reports.get('rootfs.launchd_cache',{})
-    if launch.get('composer')!='patches.system.ios15.rootfs.launchd_cache' or 'rootful_bootstrap' not in launch.get('transforms',[]):raise ValueError('rootful composer missing')
-    plist,sig=Path(launch.get('plist') or ''),Path(launch.get('sig') or '')
-    if not plist.is_file() or not sig.is_file() or a.sha(plist)!=launch.get('plist_sha256') or a.sha(sig)!=launch.get('sig_sha256'):raise ValueError('rootful launchd signature pair changed')
-    expected=job()
-    if 'rootfs.paleinfo_runtime' in {p.id for p in select(ctx.t)['rootfs']}:
-        from patches.system.ios15.rootfs.paleinfo_runtime import wrapped_job
-        expected=wrapped_job(expected)
-    if plistlib.loads(plist.read_bytes()).get('LaunchDaemons',{}).get(DAEMON)!=expected:raise ValueError('rootful final launchd job differs')
-    subprocess.run(['codesign','--verify','--strict','--detached',str(sig),str(plist)],check=True,capture_output=True)
-    cdhash=TrustCache._cdhash(str(plist),str(sig)).hex()
-    if typed.get(cdhash)!=2 or signed.get(cdhash)!=2:raise ValueError('rootful composed launchd not in actual TC')
-    kpf=ctx.patch_reports.get('kc.palera1n',{})
-    if kpf.get('jailbreak_layout')!='rootful' or kpf.get('root_remount_rw_patch') is not True:
-        raise ValueError('rootful requires real APFS RW KPF evidence')
-    return tc
 
 
 def validate_binding(value):
@@ -319,7 +272,7 @@ def validate_binding(value):
 
 
 def deploy(ctx,package):
-    validate(package,ctx);_registered(ctx,package)
+    validate(package,ctx)
     identity=validate_binding(getattr(ctx,'rootful_binding',None));identity.update(package_fingerprint=package['fingerprint'],amfi_policy=package['amfi_policy'])
     if getattr(ctx,'installation',None) is None:raise ValueError('rootful deploy requires authorized InstallationSession')
     from core.apfs import Apfs

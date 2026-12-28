@@ -1186,7 +1186,7 @@ class Ipados(Patch):
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
     settings = {"disable_background_gpu_analysis": True}
     note = "iPadOS 15.8.8 的 A8X Metal 驱动/编译器、BlueTool、触摸屏插件，改成 macOS 平台、4K 重签"
 

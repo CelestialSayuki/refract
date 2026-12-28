@@ -28,7 +28,7 @@ class Finish(Patch):
     layer = "rootfs"
     role = "finalize"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
     note = "原机固件（Wi-Fi/蓝牙/触控）、出厂数据、SEP 固件与票据放 iSCPreboot 路径、首次启动"
 
     def apply(self, ctx, art=None):

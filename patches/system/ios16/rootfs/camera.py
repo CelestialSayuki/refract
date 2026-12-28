@@ -12,16 +12,14 @@ ISP 固件编在插件 __DATA 里（0xae8d0），镜头校准表 adc-athena.bin.
 
 插件：J96 19H422 cache 里的 H6ISP 用 15 的 companion 派生流程（derive.build_one）变成独立 dylib，
 目标 cache 是 20H392 的 dyld4k（15 的 cache 没有合并 GOT，不需要 agx 那套 GOT 修复），按 4K 页重签，
-cdhash 写 rootfs/camera.cdhashes。
 HDR / SIS 拍照处理器同法搬：16 CMCapture 仍按名字 "HDR"/"SIS" 调 MediaToolbox
 FigSampleBufferProcessorCreateForCustom → dlopen /System/Library/VideoProcessors/<名>.videoprocessor 取
 FigSampleBufferProcessorCreateFor<名>；8 Plus 的 cache 没有这两个（A11 不用），缺了 BWHDRNode 拿到空处理器
 直接解引用（mediaserverd SIGSEGV @0x8）。15 J96 的这两个依赖 16 全有。
-能力表：同 15（rootfs.camera_config.convert：N56 12 原生 MediaToolbox/N56 的表，只补 hasAutoFocus），
+能力表：同 15（patches/lib/userland/camera.py：N56 12 原生 MediaToolbox/N56 的表，只补 hasAutoFocus），
 放 CMCapture.framework/N56/。16 新增的键（hasFlash/hasTorch 等）N56 原表里本来就有或可缺省。
-AVGestalt 机型表见 rootfs/avgestalt（dyld cache 补丁）。内核侧见 kc/port_camera。
+AVGestalt 机型表见 avgestalt.py。内核侧见 kc/port_camera。
 """
-import hashlib
 import re
 import shutil
 import struct
@@ -29,7 +27,8 @@ import subprocess
 from pathlib import Path
 
 from core.patch import Patch
-from patches.system.ios16.rootfs.common import device_model, put, source as userland, system, system_a
+from patches.system.ios16.rootfs import avgestalt
+from patches.system.ios16.rootfs.common import device_model, put, record, recorded, source as userland, system, system_a
 
 LIBRARY = "/System/Library/MediaCapture/H6ISP.mediacapture"
 ADC = "System/Library/PrivateFrameworks/H6ISPServices.framework/adc-athena.bin.gz"
@@ -177,13 +176,13 @@ def build_plugin(src, pad):
             _fix(path, binary)
             results[path] = dict(cdhash=_sign(binary), bindings=entry.get("binding_records"),
                                  branches=entry.get("branches"), unresolved=entry["runtime"]["unresolved"])
-    (src.out / "camera.cdhashes").write_text("".join(r["cdhash"] + "\n" for r in results.values()))
+    record(src, "camera", [r["cdhash"] for r in results.values()])
     return results
 
 
 def build_config(ctx, model, src, pad):
     """本机原生能力表（SystemA）→ CMCapture.framework/<机型>；adc-athena 与 15 J96 / 12 N56 逐字节相同，取自 iPad 15 rootfs。"""
-    from patches.shared.rootfs.camera_config import FILENAMES, convert
+    from patches.lib.userland.camera import FILENAMES, convert
     native_dir = NATIVE.format(model)
     local = src.out / "camera/config"
     local.mkdir(parents=True, exist_ok=True)
@@ -205,13 +204,18 @@ def deploy(ctx, rd, mnt, model, src, pad):
 
 
 class Camera(Patch):
+    id = "rootfs.camera"
     layer = "rootfs"
     role = "overlay"
     feature = "core"
     requires = ("rootfs.base_stream",)
-    after = ("rootfs.dyld_cache",)
     note = "15 H6ISP/HDR/SIS 插件 + 本机能力表"
-    checkpoint_version = hashlib.sha256(repr(["nearest-export", LIBRARIES, CONFIG, NATIVE]).encode()).hexdigest()[:16]
+
+    def signing_inputs(self, ctx):
+        return recorded(ctx, "camera")
+
+    def cache_edits(self, ctx, cache):
+        return avgestalt.cache_edits(cache, device_model(ctx))
 
     def apply(self, ctx, art=None):
         model, src, pad = device_model(ctx), userland(ctx), Path(ctx.mount_rootfs("j96"))

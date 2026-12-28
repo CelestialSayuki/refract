@@ -716,7 +716,7 @@ class Flow:
 
     def _pack_kc(self, raw, out):
         """raw 内核 → mkcomplzss → append_watchtower → img4 -R rkrn；roundtrip 校验。"""
-        ref = self.ctx.donor(self.ctx.t.get("kernel_ref", "j96_kernel"))
+        ref = self.ctx.donor("kernel")
         mklzss = self.ctx.wk("mkcomplzss")
         run(["cc", "-O2", "-I", self.ctx.local("tools/img4lib"),
              self.ctx.local("patches/lib/kernel/mkcomplzss.c"),

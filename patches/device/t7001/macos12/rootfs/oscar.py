@@ -60,11 +60,11 @@ def cdhashes(ctx):
 
 
 class Oscar(Patch):
-    id = "rootfs.oscard"
+    id = "rootfs.oscar"
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
     note = "iPadOS 15.8.8 的 oscard、Oscar 固件（coremotion-oscar2-ipad5b）与启动项"
 
     def replaces(self, ctx):

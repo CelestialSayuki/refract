@@ -1,31 +1,29 @@
-"""Explicit opt-in iOS15 rootless staging, only after main's Data initialization."""
+"""15 的 rootless 越狱环境：官方 Procursus CF1800 bootstrap 暂存在 System，Data 解锁后首次开机铺到 /var/jb。"""
+from copy import deepcopy
+
 from core.patch import Patch
 from patches.lib.jailbreak import ssh_access
-from patches.system.ios15.rootfs.rootless import package as impl
-from patches.system.ios15.rootfs import launchd_cache
+from patches.system.ios15.rootfs.rootless import package
 
 
 class RootlessBootstrap(Patch):
-    id = impl.PATCH_ID
-    layer = 'rootfs'
-    role = 'finalize'
-    feature = 'rootless'
-    scope = 'version'
-    checkpoint_version = 'runtime-native-nosuid-v2'
+    id = "rootfs.rootless_bootstrap"
+    layer = "rootfs"
+    role = "finalize"
+    feature = "rootless"
     settings = ssh_access.SETTINGS
-    requires = ('rootfs.finish', 'rootfs.launchd_cache')
-    after = ('rootfs.finish', 'rootfs.launchd_cache')
-    note = '完整官方 CF1800 bootstrap + arm64工具；TC/UUID绑定后、finish之后分阶段部署，安装授权后基础首启'
+    requires = ("rootfs.finish", "rootfs.launchd_cache")
+    after = ("rootfs.finish", "rootfs.launchd_cache")
+    note = "官方 CF1800 bootstrap 与 arm64 工具，首次开机铺到 /var/jb"
 
     def prepare(self, ctx):
-        return impl.prepare(ctx)
+        return package.prepare(ctx)
 
     def signing_inputs(self, ctx):
-        return impl.signing_inputs(ctx)
+        return {"paths": [row["path"] for row in package.prepare(ctx)["signing_records"]]}
 
-    def launchd_transform(self, ctx, composed_dict):
-        return impl.launchd_transform(ctx, composed_dict)
+    def launchd_edit(self, ctx, cache):
+        cache["LaunchDaemons"][package.DAEMON] = deepcopy(package.prepare(ctx)["daemons"][package.DAEMON])
 
     def apply(self, ctx, art=None):
-        launchd_cache.build(ctx)                # 部署前要核对；launchd_cache 按断点跳过时，这次运行里还没有它的记录
-        return impl.deploy(ctx, impl.prepare(ctx))
+        package.deploy(ctx, package.prepare(ctx))

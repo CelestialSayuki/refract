@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from patches.lib.model import device_model  # noqa: F401  统一的机型短名
 from pathlib import Path
 
-from core import dmg as dmgs
+from core import dmg as dmgs, log
+from core.trustcache import TrustCache
 from patches.lib.userland import macho_patch
 
 REPO = next(p for p in Path(__file__).resolve().parents if (p / "core" / "target.py").is_file())
@@ -17,7 +18,7 @@ PRESERVE_METADATA = macho_patch.PRESERVE
 
 @dataclass(frozen=True)
 class Source:
-    """用户态取自哪份系统镜像（ports 的 userland_profile），以及产物放哪。
+    """用户态取自哪份系统镜像（清单的 userland），以及产物放哪。
 
     cache 是从镜像解出来、随时能重做的；out 在这个系统自己的工作目录里：重签过的文件和它们的签名清单 <名字>.cdhashes，
     记的是设备上实际装了什么，以后重建启动包（trust cache）要用，不能放共用缓存。"""
@@ -61,7 +62,7 @@ class Source:
 
 def source(ctx):
     """目标的用户态来源。"""
-    name, out = ctx.t["userland_profile"], Path(ctx.wk("userland"))
+    name, out = ctx.t["userland"], Path(ctx.wk("userland"))
     out.mkdir(parents=True, exist_ok=True)
     return Source(name, lambda: ctx.ipsw_input(name), ctx.t["source_profiles"][name]["images"], Path(ctx.derived_root), out)
 
@@ -70,6 +71,19 @@ def sign(path, metadata=PRESERVE_METADATA):
     """A8 内核只认 4K 页签名（宿主 codesign 默认可能给 16K）。返回 cdhash。"""
     macho_patch.sign(path, *macho_patch.PAGE_4K, metadata)
     return macho_patch.cdhash(path)
+
+
+def record(src, name, cdhashes):
+    """做起来慢的产物（共享缓存、从别的缓存提取的库）记下 cdhash，以后只重建启动包时不用再做一遍。"""
+    (src.out / f"{name}.cdhashes").write_text("".join(line + "\n" for line in cdhashes))
+
+
+def recorded(ctx, name):
+    """record 记下的，写成 signing_inputs 的形式。"""
+    path = source(ctx).out / f"{name}.cdhashes"
+    if not path.exists():
+        log.die(f"没有 {path}，启动包会缺签名：先对这个系统跑一遍 patch-rootfs")
+    return {"entries": [(bytes.fromhex(line), TrustCache.HASH_SHA256) for line in path.read_text().split()]}
 
 
 def put(rd, local, dest, mode=0o755):
@@ -82,6 +96,17 @@ def put(rd, local, dest, mode=0o755):
             rd.read_range(dest, 0, 0x40) != data[:0x40] or \
             rd.read_range(dest, max(0, len(data) - 0x40), min(0x40, len(data))) != data[-0x40:]:
         raise RuntimeError(f"{dest}: 写回校验失败")
+
+
+def add_boot_job(cache, mode, arguments, path, home):
+    """越狱环境的开机任务加进 launchd 的任务缓存。"""
+    label = f"com.refract.ios16.{mode}-bootstrap"
+    cache["LaunchDaemons"][f"/System/Library/LaunchDaemons/{label}.plist"] = {
+        "Label": label, "Program": arguments[0], "ProgramArguments": arguments, "UserName": "root",
+        "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 15, "ProcessType": "Interactive",
+        "StandardOutPath": "/dev/console", "StandardErrorPath": "/dev/console",
+        "EnvironmentVariables": {"PATH": path, "HOME": home},
+    }
 
 
 def personalized_preboot(ctx):

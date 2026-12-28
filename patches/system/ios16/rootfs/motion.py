@@ -1,7 +1,7 @@
 """20H392 的 locationd、CoreLocation、CoreMotion 识别 N56、N61 并启用原有 M8 能力。
 
 locationd 通过 refract-closcar.dylib 创建 CLOscar，原有 SPU 分支保留。
-CoreLocation、CoreMotion 的能力表由 dsc_resign / dsc_deploy 更新。
+CoreLocation、CoreMotion 的能力表在共享缓存里（cache_edits）。
 
 三处都按 product-id 得到硬件枚举（N56 是 0x34，N61 是 0x35），再查 provider、caps 两张 int32 表。
 两台都是 A8 + M8，指向同样的分支和能力桩；N61 改的是表里后一格（按 devices/ 里的 cl_platform 算）。
@@ -10,10 +10,8 @@ import struct
 import subprocess
 from pathlib import Path
 
-from core.patch import Patch
-from patches.lib.model import hw
-from patches.system.ios16.rootfs.common import device_model, put, sign, source, system
-from patches.system.ios16.rootfs.activation import _add_library
+from core.overlay import SourceItem, SourceOverlay
+from patches.lib.model import device_model, hw
 from patches.lib.userland import macho_patch
 
 LOCATIOND = "usr/libexec/locationd"
@@ -21,14 +19,13 @@ LIBRARY = "usr/lib/refract-closcar.dylib"
 FACTORY_SLOT = 0x101CEFDE8  # oscar_cl.c 的 FACTORY_SLOT
 STUB = bytes.fromhex("80068052b7f6ff17")             # mov w0,#0x34; b 出口（各份出口偏移相同）
 CAPS = 0x1457A03C01  # iOS 15 的 N56 能力位按 20H392 的布局换算
-PREVIOUS_CAPS = 0x10A03C01
 
 
-def _caps_stub(reg, branch, caps=CAPS):
+def _caps_stub(reg, branch):
     return struct.pack("<4I",
-                       0xD2800000 | ((caps & 0xFFFF) << 5) | reg,
-                       0xF2A00000 | (((caps >> 16) & 0xFFFF) << 5) | reg,
-                       0xF2C00000 | ((caps >> 32) << 5) | reg,
+                       0xD2800000 | ((CAPS & 0xFFFF) << 5) | reg,
+                       0xF2A00000 | (((CAPS >> 16) & 0xFFFF) << 5) | reg,
+                       0xF2C00000 | ((CAPS >> 32) << 5) | reg,
                        branch)
 
 
@@ -53,13 +50,9 @@ OSCAR_EDITS = (
 )
 
 LOCATIOND_EDITS = _N56_CAPS + OSCAR_EDITS
-# dyld cache VA
+# 共享缓存地址
 CORE_LOCATION_CAPS = 0x191D92EF8
 CORE_MOTION_CAPS = 0x1919BD1D4
-LEGACY_STUBS = {
-    CORE_LOCATION_CAPS: _caps_stub(20, 0x14017C24, PREVIOUS_CAPS),
-    CORE_MOTION_CAPS: _caps_stub(19, 0x14001FB1, PREVIOUS_CAPS),
-}
 EDITS = (
     # CoreLocation（掩码寄存器 x20）
     (0x191d92ef0, bytes.fromhex("404e22d000602f91"), STUB),
@@ -84,41 +77,6 @@ def for_model(edits, model):
     return tuple((at + shift if at in TABLES else at, old, new) for at, old, new in edits)
 
 
-def _file_edits(data, edits):
-    off, count = struct.unpack_from("<II", data, 0x10)
-    maps = [struct.unpack_from("<QQQ", data, off + 32 * i) for i in range(count)]
-    out = []
-    for va, old, new in edits:
-        for address, size, fileoff in maps:
-            if address <= va and va + len(old) <= address + size:
-                out.append((fileoff + va - address, old, new))
-    return out
-
-
-def file_edits(data, model):
-    return _file_edits(data, for_model(EDITS, model))
-
-
-def legacy_bytes(data):
-    edits = ((va, old, LEGACY_STUBS[va]) for va, old, _ in EDITS if va in LEGACY_STUBS)
-    return {pos: old_stub for pos, _, old_stub in _file_edits(data, edits)}
-
-
-def apply(data, model):
-    """在 bytearray 上打补丁（已打过的跳过），返回打了的条数。"""
-    done = 0
-    legacy = legacy_bytes(data)
-    for pos, old, new in file_edits(data, model):
-        cur = bytes(data[pos:pos + len(old)])
-        if cur == new:
-            continue
-        if cur not in (old, legacy.get(pos)):
-            raise ValueError(f"dyld cache {pos:#x}: 内容不是预期的原指令")
-        data[pos:pos + len(new)] = new
-        done += 1
-    return done
-
-
 def patch_locationd(source, edits=LOCATIOND_EDITS, section=0xDC0, slot=FACTORY_SLOT):
     """section 是 __bss 的节头文件偏移，slot 是补出来给 factory 指针的地址（默认值是 16.7.16 的）。"""
     data = macho_patch.edit(source, edits, "locationd")
@@ -128,42 +86,31 @@ def patch_locationd(source, edits=LOCATIOND_EDITS, section=0xDC0, slot=FACTORY_S
             b"__bss", b"__DATA", slot, 0):
         raise ValueError("locationd __bss 布局不匹配")
     struct.pack_into("<Q", data, section + 40, size + 8)
-    _add_library(data, LIBRARY)
+    macho_patch.add_library(data, LIBRARY)
     return data
 
 
-def build(src, edits=LOCATIOND_EDITS):
-    out = src.out
-    out.mkdir(parents=True, exist_ok=True)
-    path = out / "locationd"
-    library = out / Path(LIBRARY).name
-    source = Path(__file__).with_name("oscar_cl.c")
-    subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64",
-                    "-miphoneos-version-min=16.0", "-Os", "-fblocks", "-dynamiclib",
-                    "-framework", "CoreFoundation", "-framework", "IOKit", "-lc++",
-                    "-Wl,-no_fixup_chains", "-Wl,-no_warn_inits", "-install_name", f"/{LIBRARY}",
-                    "-compatibility_version", "1.0", "-current_version", "1.0",
-                    str(source), "-o", str(library)], check=True)
-    path.write_bytes(patch_locationd((src.os_root() / LOCATIOND).read_bytes(), edits))
-    cdhashes = [sign(library), sign(path)]
-    (out / "motion.cdhashes").write_text("\n".join(cdhashes) + "\n")
-    return cdhashes
-
-
-def deploy(rd, mnt, src):
-    for relative in (LIBRARY, LOCATIOND):
-        put(rd, src.out / Path(relative).name, f"{mnt}/{relative}")
-
-
-class Motion(Patch):
-    layer = "rootfs"
-    role = "overlay"
+class Motion(SourceOverlay):
+    id = "rootfs.motion"
     feature = "core"
-    requires = ("rootfs.base_stream",)
-    note = "locationd + CLOscar"
-    checkpoint_version = "product-table"      # N61 的表项改了位置，断点要重做
+    note = "locationd、CoreLocation、CoreMotion 认本机，补回 M8 的 CLOscar"
+    items = (SourceItem(source="patch:library", dest=LIBRARY, op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),
+             SourceItem(source="patch:locationd", dest=LOCATIOND, op="patch", depends_on_signing=True, mode=0o755, uid=0, gid=0))
 
-    def apply(self, ctx, art=None):
-        src = source(ctx)
-        ctx.patch_reports[self.id] = build(src, for_model(LOCATIOND_EDITS, device_model(ctx)))
-        deploy(ctx.ssh, system(ctx), src)
+    def patch(self, ctx, name, item):
+        output = Path(ctx.wk("motion")) / Path(item.dest).name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        if name == "library":
+            subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-miphoneos-version-min=16.0", "-Os", "-fblocks",
+                            "-dynamiclib", "-framework", "CoreFoundation", "-framework", "IOKit", "-lc++",
+                            "-Wl,-no_fixup_chains", "-Wl,-no_warn_inits", "-install_name", f"/{LIBRARY}",
+                            "-compatibility_version", "1.0", "-current_version", "1.0",
+                            str(Path(__file__).with_name("oscar_cl.c")), "-o", str(output)], check=True)
+        else:
+            output.write_bytes(patch_locationd((Path(ctx.mount_userland()) / LOCATIOND).read_bytes(),
+                                               for_model(LOCATIOND_EDITS, device_model(ctx))))
+        macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
+        return str(output)
+
+    def cache_edits(self, ctx, cache):
+        return for_model(EDITS, device_model(ctx))

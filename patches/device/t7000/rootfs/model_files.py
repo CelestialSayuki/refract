@@ -16,7 +16,6 @@ class ModelFiles(SourceOverlay):
     id = "rootfs.model_files"
     feature = "core"
     scope = "device"
-    checkpoint_version = 2
     note = "从本机 SystemA 补机型文件"
 
     def items_for(self, ctx):
@@ -33,7 +32,7 @@ class ModelFiles(SourceOverlay):
 
     def apply(self, ctx, art=None):
         super().apply(ctx, art)
-        from patches.shared.rootfs.regulatory_model import reader
+        from patches.device.t7000.rootfs.regulatory_model import reader
 
         session, name, images = ctx.ssh, device_model(ctx), hw(ctx)["regulatory"]
         helper = self.mount + "/.refract-regulatory-model"

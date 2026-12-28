@@ -23,6 +23,7 @@ DEVICE = {
     "codec": "cs42l81",
     "amp": "max98711",
     "charger": "k48",
+    "baseband": "Mav7Mav8",         # 基带固件目录名
     "memory": {"base": 0x800000000, "size": 0x40000000},
 
     "native": {

@@ -105,7 +105,7 @@ class SettingsApp(Patch):
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
     settings = {"settings_app": True}
     note = "Refract.app 与 refract-settingsd：在设备上改本项目各代理的偏好，按需运行，不常驻"
 

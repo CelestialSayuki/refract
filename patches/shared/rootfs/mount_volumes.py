@@ -112,12 +112,7 @@ def patched(build):
 
 
 def build(ctx, relative):
-    if ctx.t.get("userland"):
-        root = ctx.mount_userland()
-    else:                                            # 16 起取目标自己的系统镜像（ports 的 userland_profile）
-        from patches.system.ios16.rootfs.common import source
-        root = source(ctx).os_root()
-    data = bytearray((Path(root) / relative).read_bytes())
+    data = bytearray((Path(ctx.mount_userland()) / relative).read_bytes())
     patched(ctx.t["build"])[relative](data)
     output = Path(ctx.wk("mount-volumes")) / Path(relative).name
     output.parent.mkdir(parents=True, exist_ok=True)

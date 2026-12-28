@@ -66,6 +66,8 @@ def use(name):
     if name not in devices():
         raise KeyError(f"没有设备 {name}（可选 {', '.join(devices())}）")
     os.environ[DEVICE_ENV] = name
+    if "REFRACT_SLOTS_STATE" in os.environ:         # 离线对比之类的隔离运行，不改用户的“上次设备”
+        return
     try:
         os.makedirs(STATE_ROOT, exist_ok=True)
         with open(LAST_DEVICE, "w") as f:
@@ -270,6 +272,7 @@ def _base(dev):
         "ramdisk_port": ramdisk["port"],
         "source_profiles": {native["profile"]: profile},
         "derived": {},
+        "bases": {"dt": "dt.base", "kc": "kc.base"},
     }
 
 

@@ -20,9 +20,7 @@ CommCenter RootDomainUserClient、ptpd IOUSBDeviceInterfaceUserClient "failed MA
 第二份集合放进 __PLK_TEXT_EXEC 的零填充（只读取，不执行；其后补 0xff 护栏）。这样集合不再占可执行区（Wi-Fi 驱动要用）。
 构建时重扫全内核代码（adrp 配对）与 8 字节指针，确认整段除上述引用外无人指向。
 """
-import json
 import struct
-from pathlib import Path
 
 import numpy as np
 
@@ -30,7 +28,8 @@ from core import firmware
 from patches.lib.kernel.image import Kernel
 from patches.system.ios16.kc.sandbox_platform import IOS_KERNEL
 from patches.lib.kernel.cave import allocate_prelink
-from patches.system.ios16.kc.strip_tv import _targets
+from patches.lib.kernel.step import KernelStep
+from patches.lib.kernel.strip import _targets
 from patches.lib.epitaxy import isa
 
 IOS_BLOB, IOS_SIZE = 0xfffffff0052537a0, 0xcf95b
@@ -72,60 +71,58 @@ def _references(kernel, lo, hi):
     return out
 
 
-def build(input_path, output_dir):
-    work = Path(output_dir)
-    work.mkdir(parents=True, exist_ok=True)
-    kernel = Kernel(input_path)
-    data = bytearray(kernel.data)
+class SandboxCollection(KernelStep):
+    id = "kc.sandbox_collection"
+    requires = ("kc.base", "kc.strip", "kc.sandbox_platform")
+    note = "内置 profile 集合换 iOS 版"
 
-    def word(address):
-        return struct.unpack_from("<I", data, kernel.offset(address, 4))[0]
+    def edit(self, ctx, ed):
+        kernel, data = ed.kernel, ed.data
 
-    for address, old in OLD.items():
-        if word(address) != old:
-            raise ValueError(f"内置集合加载参数指令变化: {address:#x}")
-    blob = Kernel(firmware.get(IOS_KERNEL)).read(IOS_BLOB, IOS_SIZE)
-    if blob[:16] != IOS_HEADER:
-        raise ValueError("iOS 内置 profile 集合头不对")
+        def word(address):
+            return struct.unpack_from("<I", data, kernel.offset(address, 4))[0]
 
-    # 整段除已知引用外无人指向（tvOS 集合的唯一引用是本步要改的 ADRP 处，平台 profile 已由 sandbox_platform 改走）
-    known = set(BLOCK_REFS) | {SECOND_REF, ADRP}
-    refs = _references(kernel, *HOLE)
-    stray = [(hex(t), s if isinstance(s, str) else hex(s)) for t, s in refs if s not in known]
-    if stray:
-        raise ValueError(f"Sandbox __TEXT 待复用区还有别的引用: {stray[:8]}")
-    for t, s in refs:
-        if s == SECOND_REF and t != SECOND or s in BLOCK_REFS and not BLOCK <= t < BLOCK + BLOCK_SIZE:
-            raise ValueError(f"{s:#x} 指向 {t:#x}，不在预期块内")
+        for address, old in OLD.items():
+            if word(address) != old:
+                raise ValueError(f"内置集合加载参数指令变化: {address:#x}")
+        blob = Kernel(firmware.get(IOS_KERNEL)).read(IOS_BLOB, IOS_SIZE)
+        if blob[:16] != IOS_HEADER:
+            raise ValueError("iOS 内置 profile 集合头不对")
 
-    block = kernel.read(BLOCK, BLOCK_SIZE)
-    second = kernel.read(SECOND, SECOND_SIZE)
-    target = HOLE[0]
-    new_block = (target + IOS_SIZE + 15) & ~15 | (BLOCK & 15)
-    if target & 15 or new_block + BLOCK_SIZE > HOLE[1]:
-        raise ValueError("Sandbox __TEXT 放不下 iOS 集合 + 0x664 块")
-    # 集合以 NUL 结尾：其后补非零护栏，免得后续按"全零即空闲"分配的步骤从这个 NUL 开始占位
-    span = (SECOND_SIZE + 0x10 + 15) & ~15
-    new_second = allocate_prelink(kernel, span)
+        # 整段除已知引用外无人指向（tvOS 集合的唯一引用是本步要改的 ADRP 处，平台 profile 已由 sandbox_platform 改走）
+        known = set(BLOCK_REFS) | {SECOND_REF, ADRP}
+        refs = _references(kernel, *HOLE)
+        stray = [(hex(t), s if isinstance(s, str) else hex(s)) for t, s in refs if s not in known]
+        if stray:
+            raise ValueError(f"Sandbox __TEXT 待复用区还有别的引用: {stray[:8]}")
+        for t, s in refs:
+            if s == SECOND_REF and t != SECOND or s in BLOCK_REFS and not BLOCK <= t < BLOCK + BLOCK_SIZE:
+                raise ValueError(f"{s:#x} 指向 {t:#x}，不在预期块内")
 
-    lo, hi = kernel.offset(HOLE[0]), kernel.offset(HOLE[1] - 1) + 1
-    data[lo:hi] = bytes(hi - lo)
-    data[kernel.offset(target):kernel.offset(target) + IOS_SIZE] = blob
-    data[kernel.offset(new_block):kernel.offset(new_block) + BLOCK_SIZE] = block
-    off = kernel.offset(new_second, span)
-    data[off:off + span] = second + b"\xff" * (span - SECOND_SIZE)
+        block = kernel.read(BLOCK, BLOCK_SIZE)
+        second = kernel.read(SECOND, SECOND_SIZE)
+        target = HOLE[0]
+        new_block = (target + IOS_SIZE + 15) & ~15 | (BLOCK & 15)
+        if target & 15 or new_block + BLOCK_SIZE > HOLE[1]:
+            raise ValueError("Sandbox __TEXT 放不下 iOS 集合 + 0x664 块")
+        # 集合以 NUL 结尾：其后补非零护栏，免得后续按"全零即空闲"分配的步骤从这个 NUL 开始占位
+        span = (SECOND_SIZE + 0x10 + 15) & ~15
+        new_second = allocate_prelink(kernel, span)
 
-    for pc in BLOCK_REFS:
-        old = isa.address_target(*struct.unpack_from("<II", data, kernel.offset(pc, 8)), pc)
-        _repoint(kernel, data, pc, old, new_block + old - BLOCK)
-    _repoint(kernel, data, SECOND_REF, SECOND, new_second)
-    _repoint(kernel, data, ADRP, 0xfffffff0059f8670, target)
-    for address, new in NEW_SIZE.items():
-        struct.pack_into("<I", data, kernel.offset(address, 4), new)
+        lo, hi = kernel.offset(HOLE[0]), kernel.offset(HOLE[1] - 1) + 1
+        data[lo:hi] = bytes(hi - lo)
+        data[kernel.offset(target):kernel.offset(target) + IOS_SIZE] = blob
+        data[kernel.offset(new_block):kernel.offset(new_block) + BLOCK_SIZE] = block
+        off = kernel.offset(new_second, span)
+        data[off:off + span] = second + b"\xff" * (span - SECOND_SIZE)
 
-    out = work / "kc.sandbox-collection.raw"
-    out.write_bytes(data)
-    report = dict(blob=hex(target), size=hex(IOS_SIZE), block=hex(new_block), second=hex(new_second),
-                  hole=[hex(HOLE[0]), hex(HOLE[1])], output_kernel=str(out))
-    (work / "sandbox-collection.json").write_text(json.dumps(report, indent=2) + "\n")
-    return report
+        for pc in BLOCK_REFS:
+            old = isa.address_target(*struct.unpack_from("<II", data, kernel.offset(pc, 8)), pc)
+            _repoint(kernel, data, pc, old, new_block + old - BLOCK)
+        _repoint(kernel, data, SECOND_REF, SECOND, new_second)
+        _repoint(kernel, data, ADRP, 0xfffffff0059f8670, target)
+        for address, new in NEW_SIZE.items():
+            struct.pack_into("<I", data, kernel.offset(address, 4), new)
+
+        return dict(blob=hex(target), size=hex(IOS_SIZE), block=hex(new_block), second=hex(new_second),
+                    hole=[hex(HOLE[0]), hex(HOLE[1])])

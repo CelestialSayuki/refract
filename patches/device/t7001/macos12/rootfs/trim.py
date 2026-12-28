@@ -551,8 +551,8 @@ class Trim(Patch):
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
-    after = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
+    after = ("rootfs.userland",)
     # 开关与默认值（ports 没写按关），见 rootfs/trim.py SETTINGS；系统记录可覆盖（slots set --setting）
     settings = {name: False for name in ("trim_software_update", "trim_find_my", "trim_classroom_screentime",
                                          "trim_tips_gamecenter", "trim_spotlight_content", "trim_siri_suggestions",

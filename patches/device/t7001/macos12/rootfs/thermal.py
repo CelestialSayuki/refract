@@ -112,12 +112,12 @@ class IosThermal(Patch):
     """温控（端口配置 ios_thermalmonitord；补丁默认关，ports/j81.py 已开启、未上机验证）：iPadOS 15.8.8 自带 J81 模型的
     thermalmonitord 顶替 macOS 版。见 rootfs/thermal.py。
     """
-    id = "rootfs.ios_thermal"
+    id = "rootfs.thermal"
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
-    after = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
+    after = ("rootfs.userland",)
     settings = {"ios_thermalmonitord": False}
     note = "ios_thermalmonitord=True 时搬 iPadOS 的 thermalmonitord（J81 原生温控模型；j81 已开启，未上机验证）；关时恢复 macOS 原版"
 

@@ -57,10 +57,6 @@ def build(ctx):
     return out
 
 
-def machos(ctx):
-    return [str(build(ctx) / ENCODER)]
-
-
 class VideoEncoder(Patch):
     id = "rootfs.venc"
     versions = ("ios13", "ios14", "ios15")
@@ -68,6 +64,9 @@ class VideoEncoder(Patch):
     role = "overlay"
     requires = ("rootfs.base_stream",)
     note = "12.5.8 的 A7 H.264 编码器放进 13.7（没有它一录像 mediaserverd 就崩）"
+
+    def signing_inputs(self, ctx):
+        return {"paths": [build(ctx) / ENCODER]}
 
     def apply(self, ctx, art=None):
         root, ssh, mount = build(ctx), ctx.ssh, "/mnt6"

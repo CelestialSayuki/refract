@@ -32,13 +32,13 @@ docs/<设备>/             设备文档（README.md）与各系统结论（<版�
 
 ## 补丁组
 
-每个组下面只有 `ibss/`、`ibec/`、`kc/`、`dt/`、`rootfs/` 几个目录（用到哪个建哪个）。一个补丁一个文件：实现在前，`Patch` 子类在后。几个补丁共用的代码、要用的 `.c`、`.S` 和编到设备上跑的程序都放在旁边，文件多的单独一个子目录。只有 `core/` 自己用的设备程序在 `core/device/`。目录都是命名空间包，不写 `__init__.py`。
+每个组下面只有 `ibss/`、`ibec/`、`kc/`、`dt/`、`rootfs/` 几个目录（用到哪个建哪个）。一个补丁一个文件：实现在前，`Patch` 子类在后。几个补丁共用的代码、要用的 `.c`、`.S` 和编到设备上跑的程序都放在旁边；文件多的步骤整个放进同名目录，类写在 `__init__.py`（如 `rootfs/thermal/`）。只有 `core/` 自己用的设备程序在 `core/device/`。
 
-加载时只登记文件里自己写了 `id` 的补丁类；没写 `id` 的文件是辅助代码，不会加载。复用别处的补丁要继承它、再写一遍 `id`。只有部分芯片用的补丁，实现不写 `id` 放在通用层，由芯片目录继承登记（如 `system/ios16/rootfs/camera.py`）。
+加载时只登记文件里自己写了 `id` 的补丁类；没写 `id` 的文件是辅助代码，不会加载。文件名就是步骤名。复用别处的补丁要继承它、再写一遍 `id`。只有部分芯片用的，实现放在 `lib/`（如 `lib/userland/bluetoothd.py`），由芯片目录继承登记。
 
 放在能放的最通用的一层：
 
-- 和芯片无关的进 `system/<系统>`，连系统版本也无关的进 `shared`；
+- 和芯片无关的进 `system/<系统>`；几个系统做法相同的进 `shared`，用 `versions` 声明哪几个，只差地址的按版本查表；
 - 同一颗芯片几个系统相同的进 `device/<SoC>`，只差几个地址的也合成一份，按版本查表；只适用部分系统时用 `versions` 声明；
 - 同一颗芯片的机型之间只差数值的，补丁放 `device/<SoC>`，数值写进 `devices/<设备>.py`（补丁里用 `patches/lib/model.py` 的 `hw` 取），补丁里不按机型分支。
 
@@ -47,6 +47,24 @@ docs/<设备>/             设备文档（README.md）与各系统结论（<版�
 目标只加载 `patch_groups` 列出的组，按 `shared` → `system/<系统>` → `device/<SoC>` → `device/<SoC>/<系统>` 组合（没有的组不写），ID 相同的补丁以后面的组为准。依赖与顺序由 `requires`、`after` 描述；没有写明先后的按文件名排，各步骤在内核里依次占用空闲区，改名后要用 `refract.py compare` 确认内核没变。
 
 每个 `Patch` 子类是一个步骤；`patches/groups.py` 按用途把步骤收成补丁（如 `kc.drivers`、`rootfs.system`），`list`、`--patches`、`--exclude` 认补丁名也认步骤名，同名时指步骤。执行、断点和启动包指纹仍按步骤，先后不变。加新步骤时记得写进这张表。
+
+## 步骤的写法
+
+同一件事在每个系统、每台设备上用同一个步骤名、同一种写法：
+
+| 层 | 基类 | 只写 |
+| --- | --- | --- |
+| 内核 | `patches/lib/kernel/step.py` 的 `KernelStep` | `edit(ctx, ed)` 改字节，或 `build(ctx, source, work)` 产出新内核 |
+| 设备树 | `patches/lib/devicetree.py` 的 `DeviceTreeStep` | 改树 |
+| 系统卷 | `core/overlay.py` 的 `SourceOverlay` | `items`（从哪来、放哪、权限、要不要签名）和 `patch` / `derive`（产出文件） |
+
+几个步骤要改同一个文件、只能合成一次的，由各步骤声明，通用步骤收齐了一起做：
+
+| 步骤里写 | 收的是 |
+| --- | --- |
+| `cache_edits(ctx, cache)`：共享缓存的 `(地址, 原字节, 新字节)` | `rootfs.dyld_cache` |
+| `launchd_edit(ctx, cache)`：增删 launchd 任务 | `rootfs.launchd_cache` |
+| `signing_inputs(ctx)`：换进系统卷的程序（`SourceOverlay` 自动给出） | TrustCache |
 
 rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文件，用 `replaces(ctx)` 声明这些路径（整目录覆盖用 `core.patch.files_under`）；写系统（stream）时跳过它们，不先写原版再覆盖。底座写入用 `deploy_path(..., skip=stream_skip(ctx, 前缀))`。
 
@@ -75,8 +93,9 @@ rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文�
 
 | 要做的事 | 用 |
 | --- | --- |
-| 改几条指令再重签、取 cdhash、签 launchd 缓存 | `patches/lib/userland/macho_patch.py`：`edit`、`sign`、`cdhash`、`sign_detached` |
-| 改共享缓存 | `patches/lib/userland/dyld_cache.py`：`plan_edits` 按 VA 算出字节、页哈希和新 cdhash，`apply_edits` 写到设备；整库重签的用 `patch_words` |
+| 改几条指令、加依赖库、重签、取 cdhash | `patches/lib/userland/macho_patch.py`：`edit`、`add_library`、`sign`、`cdhash` |
+| 编译放到设备上的小程序 | `patches/lib/userland/helper.py` |
+| 改共享缓存 | 写 `cache_edits`；底下是 `patches/lib/userland/dyld_cache.py`：`plan_edits` 按 VA 算出字节、页哈希和新 cdhash，`apply_edits` 写到设备；整库重签的用 `patch_words` |
 | 读共享缓存 | `core/dyld_cache.py`（只读，支持分文件） |
 | 从共享缓存抽库、重建成独立 dylib | `patches/lib/userland/dsc_derive/`：各版本只写走哪几步（`derive.py` 的 `extract`、`sign`、`build_one`） |
 | 往 TrustCache 加 cdhash | `core/trustcache.py` 的 `TrustCache.merge` |
@@ -86,12 +105,12 @@ rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文�
 
 ## 钩子
 
-某个系统在通用阶段里需要额外步骤时，在 `systems/<系统>.py` 写 `hooks`（模块路径），core 在固定时机调用其中的同名函数，没有就跳过：`before_stage`、`build_before_rootfs`、`before_system_write`、`volumes_selected`、`save_layout`、`restore_layout`、`kernel_built`、`boot_manifest`。iOS 15 的设备要改 launchd 缓存，在 `ports/<设备>.py` 写 `launchd_transforms`（{步骤名: 模块}）。core 里不写某个版本、某台设备的判断。
+某个系统在通用阶段里需要额外步骤时，在 `systems/<系统>.py` 写 `hooks`（模块路径），core 在固定时机调用其中的同名函数，没有就跳过：`before_stage`、`build_before_rootfs`、`before_system_write`、`volumes_selected`、`save_layout`、`restore_layout`、`kernel_built`、`boot_manifest`。core 里不写某个版本、某台设备的判断。
 
 ## 新增设备
 
 1. `devices/<设备>.py`：硬件、原机最后一个系统（IPSW、build、iBSS/iBEC 解密件路径）、原机分区、ramdisk、donor 白名单，以及补丁要用的机型数值。
-2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、`patch_groups`、补丁基底和默认功能。新的 IPSW 在 `ports/ipsw_sources.py` 登记官方地址、sha256 和大小后会自动下载，没登记的要用户自己放进 `ipsw/`。只用到包里几个小文件的来源写上 `parts`，没有整包时从 Apple 只取那几个。
+2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、`patch_groups`、补丁基底和默认功能。芯片已有的（A7：`ports/s5l8960x.py`，A8 iPhone：`ports/t7000.py`）直接用它的 `ports()`，只写差别。新的 IPSW 在 `ports/ipsw_sources.py` 登记官方地址、sha256 和大小后会自动下载，没登记的要用户自己放进 `ipsw/`。只用到包里几个小文件的来源写上 `parts`，没有整包时从 Apple 只取那几个。
 3. 补丁进 `patches/device/<SoC>/`（及 `<SoC>/<系统>/`）。`shared`、`system/<系统>` 直接写进 `patch_groups` 复用；跨设备通用的工具提到 `patches/lib/`。
 4. 新系统版本另加 `systems/<系统>.py`。
 5. `docs/<设备>/README.md`：所需 IPSW、各系统可用功能；主 README 的设备表加一行。

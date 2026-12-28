@@ -6,8 +6,8 @@ from pathlib import Path
 
 from core.assembly import assemble_labels
 from patches.lib.kernel.cave import allocate_prelink
-from patches.lib.kernel.image import Editor, Kernel, write_output
 from patches.lib.epitaxy import isa
+from patches.lib.kernel.step import KernelStep
 
 SITE = 0xfffffff005f9d704          # mov x24, x0（getObject 之后）
 OLD = 0xaa0003f8
@@ -33,16 +33,17 @@ _w_empty:
 """
 
 
-def build(input_path, output_dir):
-    work = Path(output_dir)
-    work.mkdir(parents=True, exist_ok=True)
-    ed = Editor(Kernel(input_path))
-    src = work / "pmu_null.S"
-    src.write_text(SOURCE)
-    code, labels = assemble_labels(src, work)
-    base = allocate_prelink(ed.kernel, len(code))
-    isa.fix(code, labels, "w_resume", base, RESUME, isa.b)
-    isa.fix(code, labels, "w_empty", base, EMPTY, isa.b)
-    ed.place(base, code)
-    ed.write(SITE, OLD, isa.b(SITE, base + labels["w"]))
-    return dict(caves=ed.caves, output_kernel=write_output(work, "kc.pmu-null.raw", ed.data))
+class PmuNull(KernelStep):
+    id = "kc.pmu_null"
+    after = ("kc.strip", "kc.lse_emul")
+    note = "AppleARMPMU 采样判空"
+
+    def edit(self, ctx, ed):
+        source = Path(ctx.wk("pmu_null.S"))
+        source.write_text(SOURCE)
+        code, labels = assemble_labels(source, ctx.wk("pmu_null"))
+        base = allocate_prelink(ed.kernel, len(code))
+        isa.fix(code, labels, "w_resume", base, RESUME, isa.b)
+        isa.fix(code, labels, "w_empty", base, EMPTY, isa.b)
+        ed.place(base, code)
+        ed.write(SITE, OLD, isa.b(SITE, base + labels["w"]))

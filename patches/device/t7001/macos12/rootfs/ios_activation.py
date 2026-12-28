@@ -250,7 +250,7 @@ class IosActivation(Patch):
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
     note = "iPadOS 15.8.8 的 mobileactivationd 并列改名搬来（com.refract.ios.activationd，按需启动）"
 
     def replaces(self, ctx):

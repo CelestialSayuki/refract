@@ -63,7 +63,7 @@ ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw  # 15，J96
 - 已修、还没上机：运动传感器、相机和手电筒，见 [16.md](16.md)。
 - 未回归：iCloud 备份，它是 N56 的补丁，N61 没单独测。
 - 不可用：iOS 16 的 Touch ID（没有 SEP 收发桥，见 [16.md](16.md)）；13–15 未验证。
-- 沿用 N56 的值：`telephony` 的 DIAG HSIC 位置，只影响 USB 诊断。相机能力位按 N56 写，iPhone 6 无 OIS，需按 N61 原生表核。
+- 沿用 N56 的值：`rootfs.baseband_product` 的 DIAG HSIC 位置，只影响 USB 诊断。相机能力位按 N56 写，iPhone 6 无 OIS，需按 N61 原生表核。
 
 ### iOS 15.8.8
 
@@ -79,9 +79,10 @@ ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw  # 15，J96
 复用 N56 同版本补丁。
 
 - 系统镜像取 N71，与 iPhone 6 同为 4.7 英寸 @2x。
-- Wi-Fi：13 的内核按 `barbera` 名查固件，N61 板上是 `tempranillo`。所以 hashstore 键保持 `barbera`、字节取原机，部署时另存一份 `barbera` 名，由 `b1_alias_barbera` 控制。14 的 hashstore 直接用原机字节。
+- Wi-Fi：13 的内核按 `barbera` 名查固件，N61 板上是 `tempranillo`。所以 hashstore 键保持 `barbera`、字节取原机，部署时另存一份 `barbera` 名。14 的 hashstore 直接用原机字节。
 - 基带：13 的 CommCenter 产品表把 N61，product `0x1a`，指到 Mav10 分支。14 的产品指令与机型无关。
-- 仍是 N56 的值，没有按 N61 取证：13 与 14 的 thermal，13 的蓝牙身份。
+- 仍是 N56 的值，没有按 N61 取证：13 的蓝牙身份。13、14 的温控只认 N56 的产品号，在 N61 上不起作用。
+- 14 的蓝牙、相机、运动按机型取值，没有上机。
 - 13 与 14 的这些取值都没有用 N61 的 IPSW 核实过。
 
 ## 加一个新系统

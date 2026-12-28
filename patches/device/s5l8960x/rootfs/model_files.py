@@ -1,12 +1,12 @@
 """从本机 SystemA 补 A7 的机型文件：13.7 起的 iPad 镜像只带 J81/J82/J96/J97。
 
-iPad 的法规图只有一张 RegulatoryInfo-<机型>AP，不像 iPhone 按型号分 A/B，不需要读型号再换图；深色版和宽度见 shared/rootfs/regulatory_image.py。
+iPad 的法规图只有一张 RegulatoryInfo-<机型>AP，不像 iPhone 按型号分 A/B，不需要读型号再换图；深色版和宽度见 regulatory_image.py。
 """
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
 from patches.lib.model import device_model
-from patches.shared.rootfs import regulatory_image
+from patches.device.s5l8960x.rootfs import regulatory_image
 
 PATHS = (
     "System/Library/LaunchDaemons/com.apple.jetsamproperties.{}.plist",
@@ -44,5 +44,8 @@ class ModelFiles(SourceOverlay):
 
     def derive(self, ctx, name, item):
         out = Path(ctx.wk("regulatory"))
-        regulatory_image.build(Path(ctx.mount_rootfs(ctx.native)) / IMAGES, out, int(ctx.t["build"][:2]) - 4, device_model(ctx))
+        regulatory_image.build(Path(ctx.mount_rootfs(ctx.native)) / IMAGES, out, int(ctx.t["version"][3:]), device_model(ctx))
         return str(out / name)
+
+    def cache_edits(self, ctx, cache):
+        return regulatory_image.cache_edits(int(ctx.t["version"][3:]))

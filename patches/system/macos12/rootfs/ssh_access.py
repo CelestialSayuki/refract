@@ -3,13 +3,13 @@ from core.patch import Patch
 from patches.lib.jailbreak import ssh_access
 
 
-class MacosSshAccess(Patch):
-    id = "rootfs.macos_ssh_access"
+class SshAccess(Patch):
+    id = "rootfs.ssh_access"
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
-    after = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
+    after = ("rootfs.userland",)
     settings = ssh_access.SETTINGS
     note = "ssh_usb_only=True 时 SSH 只能经 USB；默认 Wi-Fi 也能连。两种都只认密钥"
 

@@ -7,10 +7,9 @@ PORTS = {
         "patch_groups": ["shared", "system/macos12", "device/t7001/macos12"],
         "userland": "mac",
         "kernel_family": "ios15",
-        "derived": {"j81_kernel": "j81-19H422/KernelCache",
+        "derived": {"kernel": "j81-19H422/KernelCache",
                     "j81_dt": "j81-19H422/DeviceTree",
                     "mac_kernel": "j274-21G115/kernel.raw"},
-        "kernel_ref": "j81_kernel",
         "source_profiles": {
             "mac": {"build": "21G115", "rootfs_entry": "078-70950-018.dmg",
                     "ipsw": "UniversalMac_12.6_21G115_Restore.ipsw"},
@@ -28,7 +27,7 @@ PORTS = {
                          # 亮度下限 / 自动亮度代理（开关 brightness_floor 默认开、auto_brightness 默认关）
                          "patches.device.t7001.macos12.rootfs.autobrightness",
                          # Home 键与电源键代理（开关 hardware_buttons 默认开）
-                         "patches.device.t7001.macos12.rootfs.homed",
+                         "patches.device.t7001.macos12.rootfs.hardware_buttons",
                          # 窗口按钮触摸放大：前台窗口关闭/最小化/缩放按钮位置发给触摸插件（开关 window_button_targets，默认开）
                          "patches.device.t7001.macos12.rootfs.winbuttons",
                          # Refract.app：在 iPad 上改上面这些代理的偏好（开关 settings_app，默认开）
@@ -43,9 +42,7 @@ PORTS = {
                         "patches.device.t7001.macos12.rootfs.gl_renderer",
                         # 放最后：在其他补丁打完的缓存上找 LSE/CAS/FP16 指令并换成原生跳板
                         "patches.device.t7001.macos12.rootfs.lse_tramp"],
-        "bases": {"dt": "dt.base", "kc": "kc.base"},
         "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],
-        "exclude": [],
         # 可选的精简后台服务与外观默认值（rootfs.trim）：默认全关，保留完整系统。按系统打开：网页「系统设置」或
         # slots set <编号> --setting trim_find_my=true；关回去时原版配置与偏好会恢复（见 docs/j81/macos12.md"精简后台服务"）
         "trim_software_update": False,          # 关自动检查/下载/安装更新（只支持 21G115），停更新通知代理

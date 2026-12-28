@@ -17,15 +17,13 @@ DEVICE = {
     "touch_fallback": "multi-touch,j96",
     "touch_merge": "C1F5A,1",       # 触摸 personality 的 mt-merge-personality
     "wifi_firmware": "barbera",     # Wi-Fi B1 固件文件名前缀
+    "baseband": "Mav10",            # 基带固件目录名
     "codec": "CS42L67",
     "charger": "SN2400",
     # 法规图：型号对应的那张（A/B）、文件名后缀
     "regulatory": {"variants": {"A1522": "A", "A1524": "B"}, "suffix": "_3only_@3x~iphone.png"},
     # 热管理：12.5.8 原生 ThermalMonitor 里该机型的配置和产品类
     "thermal": {
-        "config": "System/Library/Watchdog/ThermalMonitor.bundle/N56AP.bundle/Info.plist",
-        "config_dest": "System/Library/ThermalMonitor/N56AP-Info.plist",
-        "config_sha256": "4d2bcb80cce8af4819f02656b766896aade37151d88b346c3d11df6fc0501817",
         "product": 0x427ac, "compare": "89f584528900a0721f01096b", "branch": "b.eq",
         "filter_words": 3,
     },

@@ -15,8 +15,7 @@ w9、w10 在 END 之后到下一次 bl 之间没有人读。
 """
 import struct
 
-from core.patch import Patch
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 
 SITE = 0xfffffff00757339c
 OLD = (0x79C183E8, 0x36F80088, 0xB9404AA8, 0x32170108, 0xB9004AA8, 0xB940E7E8,
@@ -43,18 +42,11 @@ def apply_words(data, kernel):
     struct.pack_into(f"<{len(NEW)}I", data, offset, *NEW)
 
 
-class SpawnDisableAslr(Patch):
+class SpawnDisableAslr(KernelStep):
     id = "kc.spawn_disable_aslr"
-    layer = "kc"
     feature = "macos"
-    requires = ("kc.base",)
     note = "posix_spawn 的 _POSIX_SPAWN_DISABLE_ASLR 生效（要求固定地址的程序、调试器）"
 
-    def apply(self, ctx, art):
-        kernel = Kernel(art)
-        data = bytearray(kernel.data)
+    def edit(self, ctx, ed):
+        kernel, data = ed.kernel, ed.data
         apply_words(data, kernel)
-        out = ctx.wk("kc.spawn-disable-aslr.raw")
-        with open(out, "wb") as f:
-            f.write(data)
-        return out

@@ -1,6 +1,6 @@
 """DSC 用户态跳板：A8/A8X（ARMv8.0）没有的 LSE/CAS/CASP 原子指令和 FP16 比较/立即数，在 dyld shared cache 里换成原生代码。
 
-macOS 12 的系统库按 ARMv8.4+ 编译，这些指令在 A8X 上每条都陷入内核模拟（kc.macos_lse_emul），约 450 ns 一条；
+macOS 12 的系统库按 ARMv8.4+ 编译，这些指令在 A8X 上每条都陷入内核模拟（kc.lse_emul），约 450 ns 一条；
 swift_retain/swift_release、objc_retain/release、CFRetain/Release、os_unfair_lock、malloc、pthread_mutex 里到处都是，
 界面卡顿主要来自这里。这里把每条指令换成 `b 跳板`，跳板用 LDXR/STXR（或 LDXP/STXP、FCVT）做同样的事，再跳回下一条。
 

@@ -8,15 +8,16 @@ personality 取自 N56 原生内核 com.apple.driver.AppleMultitouchSPIN56 的 "
 IONameMatch 对应 N56 DT 的 spi2/multi-touch compatible 首项；寄存器地址与 J96 相同；
 没有 parser-options（15 N56 也没有）。
 
-写入方式与 strip_tv 相同：只改 __PRELINK_INFO 的 plist 文本，段大小不变。
+写入方式与 patches/lib/kernel/strip.py 相同：只改 __PRELINK_INFO 的 plist 文本，段大小不变。
 注意：这一步只解决 personality 匹配。DT 的 function-power_ana 指向 display-pmu,chestnut，
 tvOS 内核里没有 AppleChestnutDisplayPMU，需另行移植（N66 15 内核里有），否则 start 会阻塞。
 """
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from patches.lib.model import hw
+from patches.lib.model import device_model, hw
 from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 
 KEXT = "com.apple.driver.AppleMultitouchSPI"
 PERSONALITY = {
@@ -81,3 +82,12 @@ def build(input_path, output_dir, model):
     out.write_bytes(data)
     return dict(output_kernel=str(out), kext=KEXT, personality=key,
                 plist=dict(before=len(k.xml), after=len(xml), capacity=seg["fs"]))
+
+
+class TouchPersonality(KernelStep):
+    id = "kc.touch_personality"
+    after = ("kc.strip",)
+    note = "原机触摸 personality"
+
+    def build(self, ctx, source, work):
+        return build(source, work, device_model(ctx))

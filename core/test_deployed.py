@@ -9,7 +9,7 @@ from unittest import mock
 from core.flow import Flow
 from core.ramdisk import Ramdisk
 from patches.system.macos12.rootfs.data_volume import BOOT_UTIL, BOOT_UTIL_ORIG
-from patches.system.macos12.rootfs.macos_userland import MacosUserland
+from patches.system.macos12.rootfs.userland import Userland
 
 
 class Layer:
@@ -111,7 +111,7 @@ class BootUtil(unittest.TestCase):
             ctx = types.SimpleNamespace(ssh=ssh, mount_userland=lambda: tmp, installation=mock.Mock())
             userland = "patches.system.macos12.rootfs.userland."
             with mock.patch(userland + "build", return_value=Path(tmp)), mock.patch(userland + "special_modes", return_value=[]):
-                MacosUserland().apply(ctx)
+                Userland().apply(ctx)
             return ssh, str(util)
 
     def test_wrapper_not_overwritten(self):

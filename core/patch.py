@@ -73,12 +73,24 @@ class Patch:
         改了 feature 导致声明它的 patch 不再选中时，要重跑 rootfs。"""
         return ()
 
+    # 下面三样由通用步骤（patches/shared/rootfs 的 trustcache、dyld_cache、launchd_cache）从选中的步骤里收齐，各做一次
+    def signing_inputs(self, ctx):
+        """要进 TrustCache 的：{"paths": [换进系统卷的程序], "detached": [(文件, 分离签名)], "entries": [(cdhash, 哈希类型)]}"""
+        return {}
+
+    def cache_edits(self, ctx, cache):
+        """共享缓存的改动 [(地址, 原字节, 新字节)]，地址按 cache（iPad mini 4 同版本的 CacheIndex）写。"""
+        return ()
+
+    def launchd_edit(self, ctx, cache):
+        """原地修改 launchd 的任务缓存（plist 字典）。"""
+
     def __repr__(self):
         return f"<{self.id} {self.layer}/{self.role} feat={self.feature}>"
 
 
 def discover(target):
-    """加载目标用到的补丁组（清单的 patch_groups，即 patches/<组>/<层>/*.py）。
+    """加载目标用到的补丁组（清单的 patch_groups，即 patches/<组>/<层>/<步骤>.py；文件多的步骤是同名目录，类写在 __init__.py）。
     只登记文件里自己写了 id 的补丁类：同目录没写 id 的是辅助代码，不加载；从别处 import 来的不算，复用时继承它再写一遍 id。"""
     _REGISTRY.clear()
     version = target.get("version", "ios13")
@@ -88,13 +100,11 @@ def discover(target):
             ldir = os.path.join(patches_dir, group, layer)
             if not os.path.isdir(ldir):
                 continue
-            for fn in sorted(os.listdir(ldir)):
-                if not fn.endswith(".py"):
+            for path in sorted([*Path(ldir).glob("*.py"), *Path(ldir).glob("*/__init__.py")]):
+                if not re.search(r"^\s+id ?= ?", path.read_text(encoding="utf-8"), re.M):
                     continue
-                with open(os.path.join(ldir, fn), encoding="utf-8") as stream:
-                    if not re.search(r"^\s+id ?= ?", stream.read(), re.M):
-                        continue
-                name = f"patches.{group.replace('/', '.')}.{layer}.{fn[:-3]}"
+                step = path.parent.name if path.name == "__init__.py" else path.stem
+                name = f"patches.{group.replace('/', '.')}.{layer}.{step}"
                 importlib.import_module(name)
                 _REGISTRY.extend(cls for cls in _DEFINED if cls.__module__ == name)
     _REGISTRY[:] = [cls for cls in _REGISTRY if not cls.versions or version in cls.versions]
@@ -137,7 +147,7 @@ def code_digest(patch, tools=True):
                     if tools and re.fullmatch(r"(tools/(?!bin/)|patches/)[\w./-]+", node.value):
                         todo += _tool_sources(root / node.value)
                 continue
-            todo += [f for f in (root / (n.replace(".", "/") + ".py") for n in names) if f.is_file()]
+            todo += [f for n in names for f in (root / (n.replace(".", "/") + ".py"), root / n.replace(".", "/") / "__init__.py") if f.is_file()]
     return hashlib.sha256(repr(sorted(seen.items())).encode()).hexdigest()[:16]
 
 

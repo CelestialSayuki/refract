@@ -76,7 +76,7 @@ class Autobrightness(Patch):
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
     settings = {"brightness_floor": True, "auto_brightness": False}
     note = "refract-autobrightnessd：亮度下限约 4 nits（FloorNits 默认值）；auto_brightness 开时按环境光调亮度（CoreBrightness 自动亮度开着则让路）"
 

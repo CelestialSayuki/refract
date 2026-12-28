@@ -10,6 +10,7 @@ import struct
 from core.assembly import assemble
 from patches.lib.kernel.cave import allocate_hook
 from patches.lib.kernel.image import Kernel, write_output
+from patches.lib.kernel.step import KernelStep
 from patches.lib.epitaxy import isa
 
 SOURCE = Path(__file__).with_suffix(".S")
@@ -106,7 +107,13 @@ def adapt(kernel, name, work):
     return data, dict(protocol=10, caves=[dict(address=hex(cave), size=len(code))])
 
 
-def build(source, work, name):
-    Path(work).mkdir(parents=True, exist_ok=True)
-    data, report = adapt(Kernel(source), name, work)
-    return report | dict(output_kernel=write_output(work, "kc.rtbuddy_legacy.raw", data))
+class RtbuddyLegacy(KernelStep):
+    id = "kc.rtbuddy_legacy"
+    versions = tuple(LAYOUTS)
+    after = ("kc.legacy_sep",)
+    note = "原机 ANS 固件的旧协议：RTBuddy 0xA 握手、旧端点表"
+
+    def build(self, ctx, source, work):
+        Path(work).mkdir(parents=True, exist_ok=True)
+        data, report = adapt(Kernel(source), ctx.t["version"], work)
+        return report | dict(output_kernel=write_output(work, "kc.rtbuddy_legacy.raw", data))

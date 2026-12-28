@@ -1,5 +1,8 @@
-"""设备树卷表的 System/Data 写明卷号（vol.fs_spec）：14 起内核照它挂（kc.boot_volumes），13 是 mount 自己读（rootfs.mount_volumes）。"""
-from patches.lib.devicetree import add_prop, find_node_by_path
+"""卷表的 System/Data 写明卷号（vol.fs_spec）：原机和新装的系统角色相同，只按角色找会挂错卷。
+
+14 起内核照它挂（kc.boot_volumes），13 是 mount 自己读（rootfs.mount_volumes）。xnu 22 的 APFS 先合成整盘，卷名从 disk0s1sN 变成 disk1sN。
+"""
+from patches.lib.devicetree import DeviceTreeStep, add_prop, find_node_by_path, props
 
 
 def validate_slices(system, data):
@@ -9,20 +12,29 @@ def validate_slices(system, data):
         raise ValueError("System 和 Data 需要不同的卷号")
 
 
-def bind_tree(tree, system, data):
+def bind_tree(root, system, data, device="disk0s1s"):
     validate_slices(system, data)
-    fstab = find_node_by_path(tree["device-tree"], ["filesystems", "fstab"])
-    devices = {"System": system, "Data": data}
-    found = set()
-    for entry in fstab:
-        if not isinstance(entry, list):
+    slices, found = {"System": system, "Data": data}, {}
+    for entry in find_node_by_path(root, ["filesystems", "fstab"]):
+        own = props(entry) if isinstance(entry, list) else {}
+        name = own.get("vol.fs_name")
+        if name in slices:
+            spec = found[name] = f"/dev/{device}{slices[name]}"
+        elif own.get("vol.fs_spec"):
+            spec = own["vol.fs_spec"].replace("disk0s1s", device)
+        else:
             continue
-        props = {p["name"]: p for p in entry if isinstance(p, dict)}
-        name = props.get("vol.fs_name", {}).get("value")
-        if name in devices:
-            device = f"/dev/disk0s1s{devices[name]}"
-            add_prop(entry, "vol.fs_spec", device, len(device) + 1, 3)
-            found.add(name)
-    if found != set(devices):
+        add_prop(entry, "vol.fs_spec", spec, len(spec) + 1, 3)
+    if set(found) != set(slices):
         raise ValueError("DeviceTree fstab 需要 System 和 Data 条目")
-    return {name: f"/dev/disk0s1s{slice_no}" for name, slice_no in devices.items()}
+    return found
+
+
+class BootVolumes(DeviceTreeStep):
+    id = "dt.boot_volumes"
+    versions = ("ios13", "ios14", "ios15", "ios16")
+    note = "System/Data 的 vol.fs_spec"
+
+    def edit(self, ctx, tree):
+        mounts = ctx.t["mounts"]
+        return bind_tree(tree, mounts["system_b"], mounts["data_b"], ctx.t.get("root_device", "disk0s1s"))

@@ -8,12 +8,8 @@ routined、sleepd、wcd、ptpd、siriactionsd、fileproviderd、sensorkitd 等�
 改法：查不到（0x16）时跳到"没有 profile"的分支（和不带沙盒权限的平台二进制走同一条路），
 其他错误仍按原逻辑杀进程（报错文本借用相邻的 "failed to allocate sandbox"）。
 """
-import json
-import struct
-from pathlib import Path
-
-from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy import isa
+from patches.lib.kernel.step import KernelStep
 
 NO_PROFILE = 0xfffffff0065dab2c   # x1 == 0 分支：无 profile
 KILL = 0xfffffff0065daf9c         # adrp/add x8 报错文本 → 杀进程
@@ -22,22 +18,15 @@ SITE = 0xfffffff0065dabe8
 OLD = (0xd0ffa748,                # adrp x8, 0xfffffff005ac4000
        0x9103d908,                # add  x8, x8, #0xf6 ("failed to assign builtin profile")
        0x140000ed)                # b    0xfffffff0065dafa4
+NEW = (0x7100581f,                              # cmp  w0, #0x16
+       isa.b_cond(SITE + 4, NO_PROFILE, 0),     # b.eq 无 profile 分支
+       isa.b(SITE + 8, KILL))                   # b    原杀进程路径
 
 
-def build(input_path, output_dir):
-    work = Path(output_dir)
-    work.mkdir(parents=True, exist_ok=True)
-    kernel = Kernel(input_path)
-    data = bytearray(kernel.data)
-    off = kernel.offset(SITE, 12)
-    if struct.unpack_from("<3I", data, off) != OLD:
-        raise ValueError("Sandbox 内置 profile 查找失败分支变化")
-    new = (0x7100581f,                          # cmp  w0, #0x16
-           isa.b_cond(SITE + 4, NO_PROFILE, 0),   # b.eq 无 profile 分支
-           isa.b(SITE + 8, KILL))                 # b    原杀进程路径
-    struct.pack_into("<3I", data, off, *new)
-    out = work / "kc.sandbox-builtin.raw"
-    out.write_bytes(data)
-    report = dict(site=hex(SITE), words=[hex(w) for w in new], output_kernel=str(out))
-    (work / "sandbox-builtin.json").write_text(json.dumps(report, indent=2) + "\n")
-    return report
+class SandboxBuiltin(KernelStep):
+    id = "kc.sandbox_builtin"
+    note = "内置 profile 缺失按无 profile 放行"
+
+    def edit(self, ctx, ed):
+        for at, old, new in zip(range(SITE, SITE + 12, 4), OLD, NEW):
+            ed.write(at, old, new)

@@ -6,33 +6,22 @@ SCO PCM 线）。iOS 上由 mediaserverd 的路由层只露出虚拟设备；mac
 HAL 的 IOAudio2 驱动（HALS_IOA2Manager）读 IORegistry 的 "is private"，为真就不建这个设备。
 personality 里的键会并进驱动实例的属性表，给 Voice / Bluetooth Voice 两条加上。
 """
-from core.patch import Patch
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 
 PERSONALITIES = (b"<key>AppleVoiceAudio</key><dict>", b"<key>AppleBluetoothVoice</key><dict>")
 PRIVATE = b"<key>is private</key><true/>"
 
 
-class AudioPrivate(Patch):
+class AudioPrivate(KernelStep):
     id = "kc.audio_private"
-    layer = "kc"
     feature = "macos"
     note = "音频附属通路（Voice / Bluetooth Voice）在 macOS 设备列表里隐藏"
 
-    def apply(self, ctx, art):
-        kernel = Kernel(art)
-        xml = kernel.xml
+    def edit(self, ctx, ed):
+        xml = ed.kernel.xml
         for key in PERSONALITIES:
             if xml.count(key) != 1:
                 raise ValueError(f"{key.decode()} 结构变化")
             at = xml.index(key) + len(key)
             xml = xml[:at] + PRIVATE + xml[at:]
-        seg = next(s for s in kernel.segs if s["name"] == "__PRELINK_INFO")
-        if len(xml) > seg["fs"]:
-            raise ValueError("prelink plist 超出段")
-        data = bytearray(kernel.data)
-        data[seg["fo"]:seg["fo"] + seg["fs"]] = xml.ljust(seg["fs"], b"\0")
-        out = ctx.wk("kc.audio-private.raw")
-        with open(out, "wb") as f:
-            f.write(data)
-        return out
+        ed.set_prelink_info(xml)

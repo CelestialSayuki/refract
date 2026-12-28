@@ -2,8 +2,7 @@
 from pathlib import Path
 
 from patches.shared.kc.sep import install_endpoints
-from patches.system.ios14.kc.adapter import Transform
-from patches.lib.kernel.image import Editor
+from patches.lib.kernel.step import KernelStep
 from core.assembly import assemble_labels
 from patches.lib.kernel.cave import allocate_hook
 from patches.lib.epitaxy import isa
@@ -57,15 +56,13 @@ def install_controls(ed):
         ed.write(address, bytes.fromhex(before), after)
 
 
-class LegacySep(Transform):
+class LegacySep(KernelStep):
     id = "kc.legacy_sep"
-    feature = "core"
-    after = ("kc.boot_volumes", "kc.checkra1n")
+    after = ("kc.checkra1n",)
     note = "旧 SEP 协议、密钥与凭据管理兼容"
 
-    def transform(self, ctx, kernel):
-        work, ed = ctx.wk("sep"), Editor(kernel)
+    def edit(self, ctx, ed):
+        work = ctx.wk("legacy_sep")
         install_rpc(ed, work)
         install_controls(ed)
-        service_count = install_endpoints(ed, "ios14", work)
-        return ed.data, dict(service_count=hex(service_count), caves=ed.caves)
+        return dict(service_count=hex(install_endpoints(ed, "ios14", work)))

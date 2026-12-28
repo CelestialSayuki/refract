@@ -2,8 +2,6 @@
 from pathlib import Path
 import base64
 import copy
-import hashlib
-import json
 import struct
 import subprocess
 import platform
@@ -166,7 +164,7 @@ class Editor:
 
     def write(self, address, before, after):
         """before / after 是指令字或字节串；before 为 None 表示原内容应全是零。"""
-        before, after = (struct.pack('<I', v) if isinstance(v, int) else v for v in (before, after))
+        before, after = (struct.pack('<I', v & 0xffffffff) if isinstance(v, int) else v for v in (before, after))
         at = self.kernel.offset(address, len(after))
         old = self.data[at:at + len(before or after)]
         if old != before if before is not None else any(old):
@@ -177,6 +175,13 @@ class Editor:
         """把代码写进分配好的空闲区，并记进 caves（报告用）。"""
         self.write(address, None, bytes(code))
         self.caves.append(dict(address=hex(address), size=len(code)))
+
+    def set_prelink_info(self, xml):
+        """换掉 __PRELINK_INFO 里的 plist，段大小不变。"""
+        segment = next(s for s in self.kernel.segs if s["name"] == "__PRELINK_INFO")
+        if len(xml) > segment["fs"]:
+            raise ValueError("驱动清单放不进 __PRELINK_INFO")
+        self.data[segment["fo"]:segment["fo"] + segment["fs"]] = xml.ljust(segment["fs"], b"\0")
 
 
 def qwords(kernel, addresses, data=None):

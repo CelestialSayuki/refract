@@ -11,6 +11,7 @@
   - 远端 tar 后不接 | head；设备端 tar --numeric-owner。
 """
 import os
+from pathlib import Path
 import subprocess
 
 from core import log
@@ -21,6 +22,7 @@ from patches.lib.keys import keep_data
 from patches.lib.keys.systembag import (
     DataBCleanupError, ensure_systembag, filter_residual,
 )
+from patches.lib.userland.dsc_derive.macho import is_macho
 
 
 def install_sep_firmware(ssh):
@@ -47,6 +49,10 @@ class RootfsFinish(Patch):
     requires = ("rootfs.base_stream",)
     donors = ("apfs14",)
     note = "var→DataB / fsck / SEP固件 / keybags 等收尾"
+
+    def signing_inputs(self, ctx):
+        return {"paths": [path for path in sorted(Path(ctx.donor("apfs14")).rglob("*"))
+                          if path.is_file() and not path.is_symlink() and is_macho(path)]}
 
     @staticmethod
     def _clean_data_b(ssh):

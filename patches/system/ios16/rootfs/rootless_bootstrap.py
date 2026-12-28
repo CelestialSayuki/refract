@@ -2,7 +2,7 @@
 
 把 procursus bootstrap-ssh 解到 Data16 的 jb/（/var/jb ← /private/var/jb），生成本机 SSH 密钥对
 （私钥 state/<设备>/ios16-ssh/id_ed25519；登录方式由开关 ssh_usb_only 决定，见 patches/lib/jailbreak/ssh_access.py），
-写入开机初始化脚本（每次开机经 /usr/libexec/refract-paleinfo 从内核导出 paleinfo）。System16 的 launchd.plist 由 launchd_cache 注入开机任务。
+写入开机初始化脚本（每次开机经 /usr/libexec/refract-paleinfo 从内核导出 paleinfo）。开机任务用 launchd_edit 加进 launchd 的任务缓存。
 """
 import io
 import plistlib
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from core.patch import Patch
 from core import target
-from patches.system.ios16.rootfs.common import REPO, put, source, data
+from patches.system.ios16.rootfs.common import REPO, add_boot_job, data, put, source
 from patches.lib.jailbreak import ssh_access
 
 DOWNLOADS = REPO / "ipsw/cache/ios15-rootless"
@@ -95,7 +95,7 @@ def _ensure_keys():
 def _bootstrap_init_sh(pubkey_text, usb_only):
     return ("""\
 #!/var/jb/bin/sh
-# refract iOS 16 rootless 首次启动初始化——由 com.refract.ios16.bootstrap LaunchDaemon 调用
+# refract iOS 16 rootless 首次启动初始化——由 com.refract.ios16.rootless-bootstrap LaunchDaemon 调用
 set -u
 PATH=/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/usr/sbin:/sbin
 export PATH HOME=/var/jb/var/root TMPDIR=/var/tmp NO_PASSWORD_PROMPT=1
@@ -287,6 +287,11 @@ class RootlessBootstrap(Patch):
     requires = ("rootfs.finish", "rootfs.launchd_cache")
     after = ("rootfs.finish", "rootfs.baseband_firmware")
     note = "bootstrap-ssh → /var/jb，OpenSSH + Sileo 首次开机安装"
+
+    def launchd_edit(self, ctx, cache):
+        add_boot_job(
+            cache, "rootless", ["/var/jb/bin/sh", "/var/jb/etc/refract/bootstrap-init.sh"],
+            "/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/usr/sbin:/sbin", "/var/jb/var/root")
 
     def apply(self, ctx, art=None):
         ctx.patch_reports[self.id] = deploy(ctx, ctx.ssh, data(ctx))

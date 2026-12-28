@@ -8,9 +8,9 @@ import hashlib
 import struct
 from pathlib import Path
 
-from core.patch import Patch
 from patches.lib.model import hw
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.image import Kernel, write_output
+from patches.lib.kernel.step import KernelStep
 from patches.lib.epitaxy.emit import add_slots
 
 BUNDLE = "com.apple.driver.AppleBCMWLANFirmware.Hashstore"
@@ -67,17 +67,13 @@ def adapt(kernel, firmware, prefix):
     return data, edits
 
 
-class Wifi(Patch):
+class Wifi(KernelStep):
     id = "kc.wifi"
-    layer = "kc"
     feature = "wifi"
-    versions = ("ios13", "ios14", "ios15")          # 16 的 Wi-Fi 是另搬的驱动（ios16/kc/wlan_4345.py）
-    requires = ("kc.base",)
+    versions = ("ios13", "ios14", "ios15")          # 16 还要补芯片分派，见 ios16/kc/wifi.py
     after = ("kc.native_drivers",)
     note = "Wi-Fi B1 固件适配"
 
-    def apply(self, ctx, art):
-        data, ctx.patch_reports[self.id] = adapt(Kernel(art), ctx.native_firmware("wifi"), hw(ctx)["wifi_firmware"])
-        out = Path(ctx.wk("kc.wifi.raw"))
-        out.write_bytes(data)
-        return str(out)
+    def build(self, ctx, source, work):
+        data, files = adapt(Kernel(source), ctx.native_firmware("wifi"), hw(ctx)["wifi_firmware"])
+        return dict(firmware=files, output_kernel=write_output(work, "kc.wifi.raw", data))

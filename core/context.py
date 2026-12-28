@@ -278,7 +278,10 @@ class Context:
         self._device_system_verified = True
 
     def mount_userland(self):
-        """目标用户态底包（ports 的 userland 指向的 source profile）的只读 rootfs。"""
+        """目标用户态底包（清单的 userland 指向的 source_profiles）的只读系统卷。"""
+        if "images" in self.t["source_profiles"][self.t["userland"]]:       # 16 起系统分成系统卷和两个 cryptex
+            from patches.system.ios16.rootfs.common import source
+            return str(source(self).os_root())
         return self.mount_rootfs(self.t["userland"])
 
     def mount_rootfs(self, kind):

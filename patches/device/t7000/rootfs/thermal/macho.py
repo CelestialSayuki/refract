@@ -4,7 +4,7 @@ import struct
 from patches.lib.userland.dsc_derive.toolchain import setup
 
 setup()
-from runtime_libraries import commands, segments, bindings, encode_bindings, cstring, read_uleb
+from runtime_libraries import commands, segments, bindings, encode_bindings, cstring, read_uleb  # noqa: F401  inline.py 也用
 from runtime_rebase import uleb
 
 PAGE = 0x4000

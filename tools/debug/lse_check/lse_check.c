@@ -2,7 +2,7 @@
 //   lse_check equal N  ：每种形状 N 组随机输入，对照原指令与跳板：x0..x30（x18 与证明已死的临时寄存器除外）、sp、NZCV、32 字节内存。
 //   lse_check conc F I ：F 个线程各 I 次，一半原指令、一半跳板，操作同一内存（计数器、CAS +1、加锁/解锁、CASP 双计数）。
 //   lse_check time N   ：每次操作的耗时（扣掉框架开销），无竞争路径。
-// Apple Silicon Mac 上"原指令"是真指令；A8X 上是内核模拟（kc.macos_lse_emul）。
+// Apple Silicon Mac 上"原指令"是真指令；A8X 上是内核模拟（kc.lse_emul）。
 // 编译：clang -arch arm64 -mcpu=apple-a8 -O2 -I build/lse_tramp tools/debug/lse_check/lse_check.c build/lse_tramp/lse.S -o build/lse_tramp/lse_check
 //   （-mcpu=apple-a8：测试框架自己的原子操作（期望值、加锁）按 ARMv8.0 生成，在 A8X 上不陷入内核模拟、不混进测量）
 // 环境变量：CHECK_MODE（conc：0 一半一半，1 全原指令，2 全跳板）、CHECK_SITE / CHECK_FROM / CHECK_TO（只跑部分形状）、

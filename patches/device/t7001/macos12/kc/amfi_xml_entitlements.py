@@ -17,9 +17,8 @@ iPadOS 15 的 AMFI 直接拒绝（"binary has XML entitlements but no DER slot i
 """
 import struct
 
-from core.patch import Patch
 from patches.lib.kernel.cave import allocate_prelink
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 
 SITE, SITE_WORD = 0xfffffff005ba97cc, 0xB4000208        # cbz x8, <报错>（x8 = DER）
 FLAG, FLAG_WORD = 0xfffffff005ba98ac, 0x52800002        # mov w2, #0（不是转换来的）
@@ -63,22 +62,15 @@ def apply_words(data, kernel, cave):
     struct.pack_into("<I", data, kernel.offset(FLAG, 4), NEW_FLAG)
 
 
-class AmfiXmlEntitlements(Patch):
+class AmfiXmlEntitlements(KernelStep):
     id = "kc.amfi_xml_entitlements"
-    layer = "kc"
     feature = "macos"
-    requires = ("kc.base",)
-    after = ("kc.macos_kextport",)          # MESSAGE 是扩区之后的地址，扩区前读不到
+    after = ("kc.kextport",)          # MESSAGE 是扩区之后的地址，扩区前读不到
     note = "AMFI：只有 XML 权限的旧签名请 amfid 转成 DER，旧版 Mac 程序能启动、权限生效"
 
-    def apply(self, ctx, art):
-        kernel = Kernel(art)
-        data = bytearray(kernel.data)
+    def edit(self, ctx, ed):
+        kernel, data = ed.kernel, ed.data
         va, text = MESSAGE
         if kernel.read(va, len(text)) != text:
             raise ValueError("AMFI 的 DER 权限报错变化")
         apply_words(data, kernel, allocate_prelink(kernel, CAVE_SIZE))
-        out = ctx.wk("kc.amfi-xml-entitlements.raw")
-        with open(out, "wb") as f:
-            f.write(data)
-        return out

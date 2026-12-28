@@ -99,7 +99,7 @@ TABLE = {
     ("Daemon", "com.apple.oscard"): ACCESSORY,           # 加速度计（自动旋转）
     ("Daemon", "com.refract.rotate"): ACCESSORY,
     ("Daemon", "com.refract.autobrightness"): ACCESSORY,
-    ("Daemon", "com.refract.homed"): ACCESSORY,         # Home 键 / 电源键（homed.py）
+    ("Daemon", "com.refract.homed"): ACCESSORY,         # Home 键 / 电源键（hardware_buttons.py）
     ("Daemon", "com.refract.winbuttons"): ACCESSORY,    # 窗口按钮触摸放大（winbuttons.py）
     ("App", "com.apple.Dock.agent"): SHELL,
     ("App", "com.apple.SystemUIServer.agent"): SHELL,
@@ -261,7 +261,7 @@ class Jetsam(Patch):
     layer = "rootfs"
     role = "overlay"
     feature = "macos"
-    requires = ("rootfs.macos_userland",)
+    requires = ("rootfs.userland",)
     note = ("jetsam 表：WindowServer/hidd/触摸/屏幕键盘/watchdogd 19，登录与关键守护进程 18，音频蓝牙 Wi-Fi 12，Dock 等 11；"
             "显示、输入、登录、看门狗另给 1536 MB 非致命软上限（max_task_pmem 的 1024 MB 系统级上限是致命的）；"
             "系统设置面板等界面服务的软上限 15 → 300 MB、档位与 App 相同")

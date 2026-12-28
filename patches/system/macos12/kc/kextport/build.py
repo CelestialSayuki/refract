@@ -1,4 +1,4 @@
-"""macOS 12 kext 移植进宿主 iOS 内核（流水线步骤 kc.macos_kextport）。
+"""macOS 12 kext 移植进宿主 iOS 内核（流水线步骤 kc.kextport）。
 
 源是同版本 macOS 的 fileset KC（带符号）；宿主内核里同名 kext 没有符号，按 iosmap / iosalias 恢复，
 iOS 内核缺的接口走 shims。

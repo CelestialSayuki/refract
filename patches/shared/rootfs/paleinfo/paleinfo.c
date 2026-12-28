@@ -17,12 +17,7 @@
 
 #define REFRACT_PALEINFO_SELECTOR 0x1000
 #define REFRACT_PALEINFO_PATH "/private/var/run/refract-paleinfo"
-#ifndef REFRACT_PALEINFO_FLAGS
-#define REFRACT_PALEINFO_FLAGS UINT64_C(0x82)
-#endif
-#ifndef REFRACT_DARWIN_RELEASE
-#define REFRACT_DARWIN_RELEASE "21."   /* iOS 15；iOS 16 编译时给 "22." */
-#endif
+/* REFRACT_PALEINFO_FLAGS、REFRACT_DARWIN_RELEASE 编译时给（__init__.py） */
 
 static int error(const char *message) {
     fprintf(stderr,"refract paleinfo: %s (errno=%d)\n",message,errno);

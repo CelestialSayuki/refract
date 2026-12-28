@@ -11,8 +11,7 @@ iOS 的 "Magic Trackpad 2 (USB) - AppleMultitouchTrackpadHIDEventDriver" 带的 
 """
 import re
 
-from core.patch import Patch
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 
 PERSONALITY = b"<key>Magic Trackpad 2 (USB) - AppleMultitouchTrackpadHIDEventDriver</key>"
 PLUGIN = (b"<string>AppleMultitouchSPI.kext/PlugIns/MultitouchHID.plugin</string>",
@@ -28,16 +27,13 @@ def _integer(region, key, value):
     return pattern.sub(b"<key>" + key + b'</key><integer size="64">' + hex(value).encode() + b"</integer>", region)
 
 
-class TrackpadPersonality(Patch):
+class TrackpadPersonality(KernelStep):
     id = "kc.trackpad_personality"
-    layer = "kc"
     feature = "macos"
-    requires = ("kc.base",)
     note = "妙控板 2（USB）personality 用 macOS 的 parser-type 与原生 MultitouchHID 插件（虚拟妙控板）"
 
-    def apply(self, ctx, art):
-        kernel = Kernel(art)
-        xml = kernel.xml
+    def edit(self, ctx, ed):
+        xml = ed.kernel.xml
         if xml.count(PERSONALITY) != 1:
             raise ValueError("妙控板 2 personality 结构变化")
         start = xml.index(PERSONALITY)
@@ -52,12 +48,4 @@ class TrackpadPersonality(Patch):
         for key, value in INTEGERS.items():
             region = _integer(region, key, value)
         xml = xml[:start] + region + xml[end:]
-        seg = next(s for s in kernel.segs if s["name"] == "__PRELINK_INFO")
-        if len(xml) > seg["fs"]:
-            raise ValueError("prelink plist 超出段")
-        data = bytearray(kernel.data)
-        data[seg["fo"]:seg["fo"] + seg["fs"]] = xml.ljust(seg["fs"], b"\0")
-        out = ctx.wk("kc.trackpad-personality.raw")
-        with open(out, "wb") as f:
-            f.write(data)
-        return out
+        ed.set_prelink_info(xml)

@@ -38,9 +38,8 @@ import struct
 from pathlib import Path
 
 from core.assembly import assemble
-from core.patch import Patch
 from patches.lib.kernel.cave import allocate_hook, allocate_section_padding
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 from patches.lib.epitaxy import isa
 
 NOP = 0xD503201F
@@ -121,16 +120,13 @@ b_ret:
 """
 
 
-class PreciseCpuTime(Patch):
+class PreciseCpuTime(KernelStep):
     id = "kc.precise_cpu_time"
-    layer = "kc"
     feature = "macos"
-    requires = ("kc.base",)
     note = "补 EL0 进出内核的 user/system 计时切换并开 precise_user_kernel_time（% sys 不再恒为 0）"
 
-    def apply(self, ctx, art):
-        kernel = Kernel(art)
-        data = bytearray(kernel.data)
+    def edit(self, ctx, ed):
+        kernel, data = ed.kernel, ed.data
 
         source = Path(ctx.wk("precise_cpu_time.S"))
         source.write_text(SOURCE)
@@ -166,8 +162,3 @@ class PreciseCpuTime(Patch):
             struct.pack_into("<I", data, kernel.offset(site, 4), 0x52800020 | rd)   # mov w<rd>, #1
         struct.pack_into("<I", data, kernel.offset(HOOK_A[0], 4), isa.b(HOOK_A[0], base + labels["precise_a"]))
         struct.pack_into("<I", data, kernel.offset(HOOK_B[0], 4), isa.b(HOOK_B[0], base + labels["precise_b"]))
-
-        out = ctx.wk("kc.precise-cpu-time.raw")
-        with open(out, "wb") as f:
-            f.write(data)
-        return out

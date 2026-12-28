@@ -10,30 +10,17 @@ Protobox 是给"没有自己 sandbox profile 的平台二进制"套的限制 pro
 把紧随其后的 `cbz x23, <空索引>` 改成 `b <未命中>`（0xfffffff0065da794，树里遍历不到时的同一出口）。
 进程自己的 sandbox profile 和平台 profile 不受影响。
 """
-import json
-import struct
-from pathlib import Path
-
-from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy import isa
+from patches.lib.kernel.step import KernelStep
 
 SITE = 0xfffffff0065da448
 OLD = 0xb4001ab7                  # cbz x23, 0xfffffff0065da79c
 NOT_FOUND = 0xfffffff0065da794    # ldr x8, [sp, #0x60]（索引遍历未命中的出口）
 
 
-def build(input_path, output_dir):
-    work = Path(output_dir)
-    work.mkdir(parents=True, exist_ok=True)
-    kernel = Kernel(input_path)
-    data = bytearray(kernel.data)
-    off = kernel.offset(SITE, 4)
-    if struct.unpack_from("<I", data, off)[0] != OLD:
-        raise ValueError("Sandbox protobox 索引查找点变化")
-    new = isa.b(SITE, NOT_FOUND)
-    struct.pack_into("<I", data, off, new)
-    out = work / "kc.sandbox-protobox.raw"
-    out.write_bytes(data)
-    report = dict(site=hex(SITE), word=hex(new), output_kernel=str(out))
-    (work / "sandbox-protobox.json").write_text(json.dumps(report, indent=2) + "\n")
-    return report
+class SandboxProtobox(KernelStep):
+    id = "kc.sandbox_protobox"
+    note = "关 Protobox"
+
+    def edit(self, ctx, ed):
+        ed.write(SITE, OLD, isa.b(SITE, NOT_FOUND))

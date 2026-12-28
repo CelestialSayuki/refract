@@ -6,11 +6,10 @@
 import struct
 from pathlib import Path
 
-from core.patch import Patch
 from patches.lib.epitaxy import isa
 from patches.lib.kernel import kcc
 from patches.lib.kernel.cave import allocate_prelink
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 from patches.system.macos12.kc import _sites
 
 HERE = Path(__file__).parent
@@ -23,7 +22,7 @@ SETMNT = {"vfs_setmntsystem": (0x20, 0x321a0108),        # orr w8, w8, #0x40
           "vfs_setmntswap": (0x24, 0x2a090108)}          # orr w8, w8, w9（w9 = 0x140）
 
 
-def build(ctx, art):
+def install(ctx, ed):
     cfg = _sites.load(ctx, "APFS_VOLUME_GROUP_DATA")
     call_update = cfg["call_update"]
     site = cfg["site"]
@@ -31,7 +30,7 @@ def build(ctx, art):
     nx_volume_group_update = cfg["nx_volume_group_update"]
     fingerprints = cfg["fingerprints"]
 
-    kernel = Kernel(art)
+    kernel, data = ed.kernel, ed.data
     for va, word in fingerprints.items():
         if struct.unpack_from("<I", kernel.data, kernel.offset(va, 4))[0] != word:
             raise ValueError(f"APFS handle_mount @ {va:#x} 原指令不符")
@@ -61,22 +60,16 @@ def build(ctx, art):
         raise ValueError("占位 hk_vg_data_back 不是 NOP")
     struct.pack_into("<I", code, back, isa.b(labels["hk_vg_data_back"], return_va))
 
-    data = bytearray(kernel.data)
     hook = isa.cbz(site, labels["hk_vg_data"], 0, x=False)
     struct.pack_into("<I", data, kernel.offset(site, 4), hook)
     off = kernel.offset(base, len(code))
     data[off:off + len(code)] = code
-    out = ctx.wk("kc.apfs-volume-group-data.raw")
-    with open(out, "wb") as f:
-        f.write(data)
-    return out
 
 
-class ApfsVolumeGroupData(Patch):
+class ApfsVolumeGroupData(KernelStep):
     id = "kc.apfs_volume_group_data"
-    layer = "kc"
     feature = "macos"
     note = "APFS 识别根卷组的 Data（互联位、MNTK_SYSTEMDATA）与 VM 卷（swap）"
 
-    def apply(self, ctx, art):
-        return build(ctx, art)
+    def edit(self, ctx, ed):
+        return install(ctx, ed)

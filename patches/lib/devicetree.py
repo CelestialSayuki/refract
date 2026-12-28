@@ -1,6 +1,10 @@
 """设备树 jsonc（devicetree 工具导出的节点列表）读取与改写。"""
+import codecs
 import json
 import re
+
+from core.patch import Patch
+from core.tools import run
 
 
 def load_jsonc(path: str) -> dict:
@@ -30,6 +34,14 @@ def find_node_by_path(items: list, parts: list):
 def props(node: list):
     """节点自己的属性 {名字: 值}。"""
     return {item["name"]: item.get("value") for item in node if isinstance(item, dict)}
+
+
+def walk(node: list):
+    """节点和它下面的全部节点。"""
+    yield node
+    for child in node:
+        if isinstance(child, list):
+            yield from walk(child)
 
 
 def find_top_node(items: list, name: str):
@@ -67,14 +79,39 @@ def collect_phandles(items: list, out: list):
             out.append(item.get("value", 0))
 
 
-def edit(ctx, name, change):
-    """改工作目录里的 DeviceTree.jsonc（change 收树，返回报告）并重新打包，返回 (二进制路径, 报告)。"""
-    from core.tools import run
-    source = ctx.wk("DeviceTree.jsonc")
-    tree = load_jsonc(source)
-    report = change(tree)
+def decode(value: str) -> bytes:
+    """jsonc 里按字符串写的二进制属性 → 字节。"""
+    return codecs.escape_decode(value.replace("\\\\", "\\").encode("latin1"))[0]
+
+
+def encode(raw: bytes) -> str:
+    return "".join(f"\\x{byte:02x}" for byte in raw)
+
+
+def set_compatible(node: list, *names):
+    value = "".join(name + "\0" for name in names)
+    add_prop(node, "compatible", value, len(value), 4 if len(names) > 1 else 3)
+
+
+class DeviceTreeStep(Patch):
+    """设备树步骤：实现 edit，改 tree（根节点），可以返回要记进报告的内容。"""
+    layer = "dt"
+    requires = ("dt.base",)
+
+    def edit(self, ctx, tree):
+        raise NotImplementedError(f"{self.id} 未实现 edit")
+
+    def apply(self, ctx, art=None):
+        source = ctx.wk("DeviceTree.jsonc")
+        document = load_jsonc(source)
+        ctx.patch_reports[self.id] = self.edit(ctx, document["device-tree"]) or {}
+        return write(ctx, document, f"DeviceTree.{self.id.partition('.')[2]}.raw")
+
+
+def write(ctx, document, name):
+    """存回工作目录的 DeviceTree.jsonc 并打包成 name，返回二进制路径。"""
+    source, output = ctx.wk("DeviceTree.jsonc"), ctx.wk(name)
     with open(source, "w", encoding="utf-8") as stream:
-        stream.write(json.dumps(tree, ensure_ascii=False, indent=2) + "\n")
-    output = ctx.wk(f"DeviceTree.{name}.raw")
+        stream.write(json.dumps(document, ensure_ascii=False, indent=2) + "\n")
     run([ctx.tool("devicetree-repack"), source, output])
-    return output, report
+    return output

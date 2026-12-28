@@ -1,9 +1,13 @@
 """旧 SEP 协议兼容：APFS 的 class-M 升级和密钥请求。"""
-import struct
+from patches.lib.epitaxy import isa
+from patches.lib.kernel.step import KernelStep
 
-from core.patch import Patch
-from patches.lib.kernel.image import Kernel, write_output
-
+CONTROLS = (
+    (0xfffffff0069123d8, "686a40f9", 0x52800008),               # class M 迁移：直接到清理
+    (0xfffffff0069123dc, "088d42f9", 0x14000069),
+    (0xfffffff006a14d7c, "ff8300d1", 0x52800000),               # 没有 locker
+    (0xfffffff006a14d80, "fd7b01a9", isa.RET),
+)
 # 密钥请求改走内核保留的旧编码器：第一条是一段转发代码，其余是调用它的地方
 DATA = (
     (0xfffffff005f31c40, bytes(316),
@@ -24,37 +28,13 @@ DATA = (
 )
 
 
-def build(input_path, work):
-    kernel = Kernel(input_path)
-    patches = [
-        # Finish the optional class-M upgrade through the existing APFS cleanup.
-        (0xfffffff0069123d8, bytes.fromhex('686a40f9088d42f9'),
-         struct.pack('<II', 0x52800008, 0x14000069)),
-        # The installed SEP has no locker capability variable 7.
-        (0xfffffff006a14d7c, bytes.fromhex('ff8300d1fd7b01a9'),
-         struct.pack('<II', 0x52800000, 0xd65f03c0)),
-    ]
-    # Retain the existing DataB RPC compatibility hooks and their trampoline.
-    patches.extend((a, b if isinstance(b, bytes) else bytes.fromhex(b), bytes.fromhex(c)) for a, b, c in DATA)
-    data = bytearray(kernel.data)
-    for address, before, after in patches:
-        offset = kernel.offset(address, len(before))
-        if data[offset:offset + len(before)] != before:
-            raise ValueError(f"{address:#x} 原字节不符")
-        data[offset:offset + len(after)] = after
-    return write_output(work, "kc.legacy-sep.raw", data)
-
-
-class KcLegacySep(Patch):
+class LegacySep(KernelStep):
     id = "kc.legacy_sep"
-    layer = "kc"
-    feature = "core"
-    requires = ('kc.base',)
-    after = (
-        'kc.native_drivers',
-        'kc.wifi',
-    )
-    note = "旧 SEP 协议兼容"
+    after = ("kc.native_drivers", "kc.wifi")
+    note = "旧 SEP 协议与密钥请求兼容"
 
-    def apply(self, ctx, art):
-        return build(art, ctx.wk("legacy-sep"))
+    def edit(self, ctx, ed):
+        for address, before, after in CONTROLS:
+            ed.write(address, bytes.fromhex(before), after)
+        for address, before, after in DATA:
+            ed.write(address, before if isinstance(before, bytes) else bytes.fromhex(before), bytes.fromhex(after))

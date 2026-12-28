@@ -22,9 +22,8 @@ from patches.device.s5l8960x.kc.common import ROOT, USB, new              # noqa
 from core.target import device                                   # noqa: E402
 from patches.device.s5l8960x.kc import wifi_abi                    # noqa: E402
 from patches.device.s5l8960x.kc.native13 import BOARD                   # noqa: E402
-from patches.system.ios16.kc import strip_tv                 # noqa: E402
 from patches.lib.epitaxy import isa                                      # noqa: E402
-from patches.lib.kernel import kc_expand                                       # noqa: E402
+from patches.lib.kernel import kc_expand, strip                                 # noqa: E402
 from patches.lib.kernel.image import Kernel                                   # noqa: E402
 from patches.lib.epitaxy.classes.transplant import HOSTS_BY_KIND, _alloc, _claims      # noqa: E402
 from patches.lib.epitaxy.classes.kc import KC                       # noqa: E402
@@ -35,8 +34,8 @@ AMPS = rf"(?!(?i:{device(BOARD)['amp']}))(?:CS35L|MAX98721)"
 UNUSED = re.compile(r"(?<!USBHost)T7000|T7001|AGXG4|AGXFirmwareKextG4|H7ADBE|D2186|D2207|BCMWLANBusInterfacePCI|BCMWLANCore$|" + AMPS + r"|SN2400|Stockholm|Mesa|"
                     r"BiometricS|H7Camera|Baseband|SSE$|\.ApplePMGR$" + (r"|IO80211Family|corecapture|IOgPTPPlugin|IOImageLoader|AppleOLYHAL|BCMWLANFirmware" if int(VERSION) > 15 else ""))
 # 核对过不是引用：corecrypto、Libm 代码区里的数据，LSKDIOKit 的混淆死分支，还有 adrp 的寄存器后来换了值的
-strip_tv.IGNORED_BRANCH_SOURCES += ("com.apple.kec.corecrypto", "com.apple.kec.Libm", "com.apple.driver.LSKDIOKit")
-strip_tv.IGNORED_SITES = frozenset({14: (0xfffffff006cbafe4, 0xfffffff006ce0f6c), 15: (0xfffffff006c44d30,), 16: (0xfffffff006a21ae4,), 17: (0xfffffff0069b8b48, 0xfffffff00652f8d0, 0xfffffff006b1c694, 0xfffffff006337734, 0xfffffff005f7df20, 0xfffffff005f80b38, 0xfffffff005f80bcc, 0xfffffff005f80e30)}.get(int(VERSION), ()))
+strip.IGNORED_BRANCH_SOURCES += ("com.apple.kec.corecrypto", "com.apple.kec.Libm", "com.apple.driver.LSKDIOKit")
+strip.IGNORED_SITES = frozenset({14: (0xfffffff006cbafe4, 0xfffffff006ce0f6c), 15: (0xfffffff006c44d30,), 16: (0xfffffff006a21ae4,), 17: (0xfffffff0069b8b48, 0xfffffff00652f8d0, 0xfffffff006b1c694, 0xfffffff006337734, 0xfffffff005f7df20, 0xfffffff005f80b38, 0xfffffff005f80bcc, 0xfffffff005f80e30)}.get(int(VERSION), ()))
 # 17 的代码区多 2 MB，给沙盒数据（约 1.4 MB，见 system/ios17/kc/sandbox.py）
 SIZES = (0x500000 if VERSION == "17" else 0x300000, 0x100000, 0x100000, 0x100000)
 # tvOS 的 AMFI 把「开发者模式强制开启」记进 A8 电源管理的常供电寄存器，等不到那个对象就崩溃；A7 没有这个寄存器，跳过这一段。
@@ -178,14 +177,14 @@ def base(source, output_dir, expand=True):
     """剥掉用不到的驱动再扩容。expand=False 只剥（16 的整机接入要在两步之间打补丁）。"""
     source = amfi(source, output_dir)
     kexts = Kernel(source).kexts
-    drop = {b for b in kexts if UNUSED.search(b)} | ({*strip_tv.REMOVE, *strip_tv.OPTIONAL} - {"com.apple.iokit.IODisplayPortFamily"}) & set(kexts)
+    drop = {b for b in kexts if UNUSED.search(b)} | ({*strip.REMOVE, *strip.OPTIONAL} - {"com.apple.iokit.IODisplayPortFamily"}) & set(kexts)
     drop |= {USB} if int(VERSION) >= 16 else set()          # 换成 15.8.8 的，见 common.py
     while keep := {d for d in drop if any(d in i.get("OSBundleLibraries", {}) for b, i in kexts.items() if b not in drop)} - FORCED:
         drop -= keep                                        # 还有别人依赖的不剥
     while True:
-        strip_tv.select = lambda *_, **__: dict.fromkeys(drop, "J72 用不到")
+        strip.select = lambda *_, **__: dict.fromkeys(drop, "J72 用不到")
         try:
-            stripped = strip_tv.build(source, output_dir / "strip")["output_kernel"]
+            stripped = strip.build(source, output_dir / "strip")["output_kernel"]
             return grow(stripped, output_dir) if expand else stripped
         except ValueError as e:                             # 保留区还在引用的也不剥
             keep = {b for b in drop if f'"{b}/' in str(e)}

@@ -125,7 +125,7 @@ def _remote(ssh, cmd, check=True):
 def _prepare_remote(ssh):
     """在部署 helper 之前建好 REMOTE，权限要过 create_systembag 的 trusted_framework 检查。
 
-    ramdisk 的 umask 是 0（见 patches/system/macos12/rootfs/macos_data.py），直接 mkdir -p 得到 0777，
+    ramdisk 的 umask 是 0（见 patches/system/macos12/rootfs/data_volume.py），直接 mkdir -p 得到 0777，
     helper 会以“祖先目录可被组/其他用户写”为由拒绝加载 framework，全新的加密 Data 安装因此失败。
     这里显式 umask 022、属主 0:0、权限 700；REMOTE 的父目录是 /mnt6（卷根，不由 refract 创建），
     它若可被组/其他用户写，helper 会报出具体路径（见 create_systembag.c 的 trusted_framework）。

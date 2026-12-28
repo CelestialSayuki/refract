@@ -14,14 +14,13 @@ IOUSBDeviceInterfaceUserClient、duetexpertd/suggestd file-read-metadata。
   解析参数    w1 0x14 → 0x20；w1 3 → 9
 iOS profile 比原位置大 0xea0，放到 __PLK_TEXT_EXEC 里一段未占用的零填充（只读取，不执行）。
 """
-import json
 import struct
-from pathlib import Path
 
 from core import firmware
 from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy import isa
+from patches.lib.kernel.step import KernelStep
 
 IOS_KERNEL = "d21-20H392/kernel.raw"
 IOS_BLOB, IOS_SIZE = 0xfffffff0052399c0, 0x19779
@@ -32,7 +31,7 @@ GAP = 0xfffffff0066c6040
 GAP_END = 0xfffffff0066c6034 + 0x3afcc
 Q0_DATA = 0xfffffff0059df690
 
-# (地址, 原指令, 新指令)；ADRP/ADD 在 build() 里按新位置算
+# (地址, 原指令, 新指令)；ADRP/ADD 在 edit() 里按新位置算
 EDITS = (
     (0xfffffff0065c2c10, 0x52911b29, 0x5292ef29),   # mov  w9, #0x88d9 → #0x9779
     (0xfffffff0065c2c14, 0x72a00029, 0x72a00029),   # movk w9, #1, lsl #16（不变，校验用）
@@ -45,39 +44,21 @@ ADRP, ADD = 0xfffffff0065c2c08, 0xfffffff0065c2c0c
 OLD_ADRP, OLD_ADD = 0xb0ffa0e8, 0x911cc108
 
 
-def build(input_path, output_dir):
-    work = Path(output_dir)
-    work.mkdir(parents=True, exist_ok=True)
-    kernel = Kernel(input_path)
-    data = bytearray(kernel.data)
+class SandboxPlatform(KernelStep):
+    id = "kc.sandbox_platform"
+    after = ("kc.strip", "kc.pmu_null")
+    note = "平台 profile 换 iOS 版"
 
-    blob = Kernel(firmware.get(IOS_KERNEL)).read(IOS_BLOB, IOS_SIZE)
-    if blob[:16] != IOS_HEADER:
-        raise ValueError("iOS 平台 profile 头不对")
-    if GAP + IOS_SIZE > GAP_END:
-        raise ValueError("放不下 iOS 平台 profile")
-    target = GAP if not any(kernel.read(GAP, IOS_SIZE)) else allocate_prelink(kernel, IOS_SIZE)
-    gap = kernel.offset(target, IOS_SIZE)
-    data[gap:gap + IOS_SIZE] = blob
-
-    def word(address):
-        return struct.unpack_from("<I", data, kernel.offset(address, 4))[0]
-
-    if (word(ADRP), word(ADD)) != (OLD_ADRP, OLD_ADD):
-        raise ValueError("平台 profile 地址指令变化")
-    struct.pack_into("<I", data, kernel.offset(ADRP, 4), isa.adrp(ADRP, target, 8))
-    struct.pack_into("<I", data, kernel.offset(ADD, 4), isa.add_lo12(target, 8))
-    for address, old, new in EDITS:
-        if word(address) != old:
-            raise ValueError(f"平台 profile 参数指令变化: {address:#x}")
-        struct.pack_into("<I", data, kernel.offset(address, 4), new)
-    q0 = kernel.offset(Q0_DATA, 16)
-    if struct.unpack_from("<QQ", data, q0) != (0x20, 0x198):
-        raise ValueError("平台 profile q0 参数变化")
-    struct.pack_into("<QQ", data, q0, 0x2c, 0x1a0)
-
-    out = work / "kc.sandbox-platform.raw"
-    out.write_bytes(data)
-    report = dict(blob=hex(target), size=hex(IOS_SIZE), output_kernel=str(out))
-    (work / "sandbox-platform.json").write_text(json.dumps(report, indent=2) + "\n")
-    return report
+    def edit(self, ctx, ed):
+        blob = Kernel(firmware.get(IOS_KERNEL)).read(IOS_BLOB, IOS_SIZE)
+        if blob[:16] != IOS_HEADER:
+            raise ValueError("iOS 平台 profile 头不对")
+        if GAP + IOS_SIZE > GAP_END:
+            raise ValueError("放不下 iOS 平台 profile")
+        target = GAP if not any(ed.kernel.read(GAP, IOS_SIZE)) else allocate_prelink(ed.kernel, IOS_SIZE)
+        ed.place(target, blob)
+        ed.write(ADRP, OLD_ADRP, isa.adrp(ADRP, target, 8))
+        ed.write(ADD, OLD_ADD, isa.add_lo12(target, 8))
+        for site in EDITS:
+            ed.write(*site)
+        ed.write(Q0_DATA, struct.pack("<QQ", 0x20, 0x198), struct.pack("<QQ", 0x2c, 0x1a0))

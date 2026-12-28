@@ -1,23 +1,23 @@
-"""N56 的 jetsam 配置：以同版本原厂机型的表为底，只从本机 iOS 12 的 N56 表取跟 1 GB 内存相关的几项。
+"""本机的 jetsam 配置：以同版本原厂机型的表为底（清单的 jetsam_base，默认就是系统镜像那台），只从本机 iOS 12 的表取跟 1 GB 内存相关的几项。
 
-iOS 12 的 N56 表直接用在新系统上有三个问题：
+iOS 12 的表直接用在新系统上有三个问题：
 - SystemXPCService/Default/Global 的 ExecuteAllowed=false 是白名单制，名单停在 12，launchd 会静默拒绝名单外的
   框架 XPC 服务（13–16 都挡掉了 TrustedPeersHelper，15 还挡了 CallKit.CallDirectory 等）。底表自带本版本的名单。
 - 单进程内存上限是按 12 的进程体积定的（budd 9 MB、kbd 27 MB 等），新系统的同名进程更大，会被 per-process-limit 杀。
 - 16 起 JetsamPriority 刻度从 0–21 变成 0–210。
-从 N56 取的只有按物理内存定的值：PListDevice、内核水位线、WebContent 上限、几个系统 App 的后台上限。
-结果写回 N56 表的位置；输入是 N56 原表或本函数的输出都得到同一结果，可重复执行。
+从本机取的只有按物理内存定的值：PListDevice、内核水位线、WebContent 上限、几个系统 App 的后台上限。
+结果写回本机表的位置；输入是原表或本函数的输出都得到同一结果，可重复执行。
 """
-import os
 import copy
+from pathlib import Path
 import plistlib
-import tempfile
 
 from core.patch import Patch
+from patches.lib.model import device_model
 
 PLIST = "System/Library/LaunchDaemons/com.apple.jetsamproperties.{}.plist"
 
-# 从 N56 表原样取的值（路径相对 Version4）。
+# 从本机表原样取的值（路径相对 Version4）。
 NATIVE_VALUES = (
     ("PListDevice",),
     ("System", "Override", "Global", "KernelHighWaterMark"),
@@ -44,30 +44,23 @@ def compose(native, base):
     return out
 
 
-def deploy(rd, mnt, base, model):
-    """读设备上的本机机型表，与 base 合成后写回。"""
-    dest = f"{mnt}/{PLIST.format(model)}"
-    table = compose(plistlib.loads(rd.sh(f'cat "{dest}"')), base)
-    with tempfile.NamedTemporaryFile(suffix=".plist") as tmp:
-        tmp.write(plistlib.dumps(table, fmt=plistlib.FMT_BINARY))
-        tmp.flush()
-        rd.deploy_path(tmp.name, dest)
-    rd.sh(f'/usr/sbin/chown 0:0 "{dest}" && chmod 644 "{dest}" && sync')
-    return len(NATIVE_VALUES)
-
-
 class Jetsam(Patch):
     id = "rootfs.jetsam"
     layer = "rootfs"
     role = "overlay"
-    versions = ("ios13", "ios14", "ios15")
+    versions = ("ios13", "ios14", "ios15", "ios16")
     requires = ("rootfs.model_files",)
     after = ("rootfs.model_files",)
-    note = "jetsam 表以同版本 6s 系为底"
+    note = "本机 jetsam 表以同版本原厂机型的为底"
 
     def apply(self, ctx, art=None):
-        with open(os.path.join(ctx.mount_userland(), PLIST.format(ctx.t["userland"].upper())), "rb") as stream:
-            base = plistlib.load(stream)
-        mnt = "/mnt6"
-        ctx.ssh.mount(ctx.t["mounts"]["system_b"], mnt)
-        ctx.patch_reports[self.id] = dict(native_values=deploy(ctx.ssh, mnt, base))
+        base = PLIST.format(ctx.t.get("jetsam_base", ctx.t["userland"].upper()))
+        dest = "/mnt6/" + PLIST.format(device_model(ctx))
+        ssh = ctx.ssh
+        ssh.mount(ctx.t["mounts"]["system_b"], "/mnt6")
+        table = compose(plistlib.loads(ssh.sh(f'cat "{dest}"')), plistlib.loads((Path(ctx.mount_userland()) / base).read_bytes()))
+        output = Path(ctx.wk("jetsam.plist"))
+        output.write_bytes(plistlib.dumps(table, fmt=plistlib.FMT_BINARY))
+        ssh.deploy_path(str(output), dest)
+        ssh.sh(f'/usr/sbin/chown 0:0 "{dest}" && chmod 644 "{dest}"')
+        ssh.sync()

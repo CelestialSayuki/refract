@@ -6,12 +6,9 @@ from pathlib import Path
 import plistlib
 import posixpath
 from shlex import quote as q
-import struct
 import subprocess
 import shutil
 import tarfile
-from types import SimpleNamespace
-from core.patch import select
 
 from patches.lib.jailbreak import ssh_access
 from patches.lib.jailbreak.palera1n_upstream import artifacts as a
@@ -24,7 +21,6 @@ LABEL = 'com.refract.ios15.rootless-bootstrap'
 DAEMON = '/System/Library/LaunchDaemons/' + LABEL + '.plist'
 BASE = '/.refract-bootstrap/rootless'
 HERE = Path(__file__).resolve().parent
-COMPOSER = 'patches.system.ios15.rootfs.launchd_cache'
 DATA_MOUNT_POLICY = dict(nodev_required=True)
 STAGE_EXECUTABLES = ('tar', 'mkdir', 'rm', 'mv', 'ln', 'readlink')
 STAGE_LIBRARIES = ('libiosexec.1.dylib', 'libintl.8.dylib')
@@ -129,16 +125,8 @@ def dependency_plan(records, index, inventory_path, inventory):
 
 
 def runtime_dependency(ctx):
-    """Call main's real helper API unchanged, confining its artifacts to our allowed build tree."""
-    from patches.system.ios15.rootfs import rootless_runtime
-    out = output(ctx)
-    proxy = SimpleNamespace(t=ctx.t, patch_reports=ctx.patch_reports,
-                            wk=lambda name: str(out / 'runtime-helper'))
-    report = rootless_runtime.prepare(proxy)
-    inputs = rootless_runtime.signing_inputs(proxy)
-    if inputs != dict(paths=[report['path']], detached=[], cache_plans=[]):
-        raise ValueError('main runtime helper signing-input contract changed')
-    if report['sha256'] != a.sha(report['path']): raise ValueError('main runtime helper changed')
+    from patches.system.ios15.rootfs import runtime
+    report = runtime.prepare(output(ctx) / 'runtime-helper', 'rootless')
     from patches.lib.jailbreak.palera1n_upstream.macho import inspect
     _, facts = inspect(Path(report['path']).read_bytes())
     if facts['cdhash'] != report['cdhash'] or facts['hash_type'] != report['hash_type']:
@@ -221,10 +209,6 @@ def validate(package, ctx):
 def prepare(ctx):
     """Offline real package reuse; main helper API plus one-shot Sileo reseal, no device/composer/KPF."""
     _ctx(ctx)
-    if getattr(ctx, 'completed_package', False):
-        package = validate(ctx.patch_reports[PATCH_ID], ctx)
-        install_plan(ctx, package)
-        return package
     out = output(ctx); out.mkdir(parents=True, exist_ok=True)
     manifest = out / 'package.json'
     if manifest.is_file():
@@ -260,7 +244,7 @@ def prepare(ctx):
                        dependencies=assets['dependencies'],
                        dyld=dependency_plan(records, assets['index'], *a.native_inventory(ctx)),
                        case_collisions_preserved_in_tar=assets['case_collisions'],
-                       launchd_owner=COMPOSER, static_tc_registered=False, dynamic_tc_ready=False,
+                       static_tc_registered=False, dynamic_tc_ready=False,
                        runtime_helper=runtime, ssh=json.loads((out / 'ssh-plan.json').read_text()),
                        sileo=json.loads((out / 'sileo-seal.json').read_text()),
                        system_staging=dict(
@@ -297,73 +281,11 @@ def prepare(ctx):
     return package
 
 
-def signing_inputs(ctx):
-    package = prepare(ctx)
-    return dict(paths=[r['path'] for r in package['signing_records']], detached=[], cache_plans=[])
-
-
-def launchd_transform(ctx, composed_dict):
-    """Only our job delta; preserve caller dict, every Apple/FairPlay/companion job."""
-    package = prepare(ctx)
-    result = deepcopy(composed_dict)
-    jobs = result.get('LaunchDaemons')
-    if not isinstance(jobs, dict): raise ValueError('composer lacks LaunchDaemons dict')
-    expected = package['daemons'][DAEMON]
-    for key, value in jobs.items():
-        if isinstance(value, dict) and value.get('Label') == LABEL and key != DAEMON:
-            raise ValueError('rootless bootstrap label already owned by a different job')
-    if DAEMON in jobs and jobs[DAEMON] != expected:
-        raise ValueError('conflicting rootless bootstrap job; refusing replacement')
-    jobs[DAEMON] = deepcopy(expected)
-    return result
-
-
-def _registered(ctx, package):
-    """TC 离线可算（不依赖设备上的 rootfs 产物）：没登记就现场构建，与 companion / launchd_cache 相同。"""
-    from patches.system.ios15.rootfs.tc_registry import require_registered
-    require_registered(ctx, {})
-    tc = ctx.patch_reports.get('rootfs.trustcache', {})
-    if not ctx.t.get('full_trustcache') or not ctx.t.get('trustcache_builder'):
-        raise ValueError('rootless requires the combined ios15 TC builder')
-    path = Path(tc.get('output', ''))
-    if not path.is_file() or a.sha(path) != tc.get('output_sha256'):
-        raise ValueError('TC must already be registered and content-verified before deploy')
-    raw = path.read_bytes()
-    if len(raw) < 24: raise ValueError('missing TC header')
-    version, = struct.unpack_from('<I', raw); count, = struct.unpack_from('<I', raw, 20)
-    if version != 1 or len(raw) != 24 + count * 22: raise ValueError('invalid v1 TC')
-    actual = {raw[24+i*22:44+i*22].hex(): raw[44+i*22] for i in range(count)}
-    required = {r['cdhash']: r['hash_type'] for r in package['signing_records']}
-    launch = ctx.patch_reports.get('rootfs.launchd_cache', {})
-    if launch.get('composer') != COMPOSER:
-        raise ValueError('rootless is not integrated into the public launchd composer')
-    plist, sig = Path(launch.get('plist', '')), Path(launch.get('sig', ''))
-    if not plist.is_file() or not sig.is_file() or a.sha(plist) != launch.get('plist_sha256') or a.sha(sig) != launch.get('sig_sha256'):
-        raise ValueError('missing/stale single composed launchd payload/signature')
-    expected_job = package['daemons'][DAEMON]
-    if 'rootfs.paleinfo_runtime' in {p.id for p in select(ctx.t)['rootfs']}:
-        if 'paleinfo_runtime' not in launch.get('transforms', []):
-            raise ValueError('selected paleinfo transform is missing from the launchd composition')
-    if plistlib.loads(plist.read_bytes()).get('LaunchDaemons', {}).get(DAEMON) != expected_job:
-        raise ValueError('composed launchd does not contain the exact rootless job')
-    subprocess.run(['codesign', '--verify', '--strict', '--detached', str(sig), str(plist)],
-                   check=True, capture_output=True)
-    from core.trustcache import TrustCache
-    if TrustCache._cdhash(str(plist), str(sig)).hex() != launch.get('cdhash'):
-        raise ValueError('composed launchd detached CodeDirectory mismatch')
-    required[launch.get('cdhash')] = 2
-    signed = {r['cdhash']: r['hash_type'] for r in tc.get('signed_files', [])}
-    if any(actual.get(d) != h or signed.get(d) != h for d, h in required.items()):
-        raise ValueError('actual combined TC misses a required signature/hash-type entry')
-    return tc
-
-
 def deploy(ctx, package):
     """Authorized main installation after finish/TC/UUID binding; basic job starts automatically at boot."""
     validate(package, ctx)
     identity = b.validate(ctx, getattr(ctx, 'rootless_binding', None))
     identity.update(package_fingerprint=package['fingerprint'], amfi_policy=package['amfi_policy'])
-    _registered(ctx, package)  # all offline gates finish before the first SSH access
     if (package['dependencies']['non_firmware_unresolved'] or package['dyld']['rootless_unresolved']
             or package['dyld']['native_j96_images_missing']):
         raise ValueError('incomplete non-native dependency closure; refuse installation')
@@ -408,7 +330,7 @@ def deploy(ctx, package):
     session.sync()
     report = dict(schema=1, staged=True, system_firstboot_staged=True, data_written=False,
                   ready=False, activated=False, binding=identity,
-                  package_fingerprint=package['fingerprint'], tc_sha256=tc_sha(ctx),
+                  package_fingerprint=package['fingerprint'],
                   pending_state='created and recovered by userland stage0 after Data unlock',
                   firstboot_authorization='main installation flow; no separate token', basic_job_auto_start=True,
                   launchd_written=False, device_firstboot_validated=False)
@@ -442,10 +364,6 @@ def _replace_unconfigured(ctx, session, identity, fingerprint):
     for path in ('/mnt6' + BASE, parent + '.pending', parent):
         if present(path):
             session.sh('rm -rf -- ' + q(path))
-
-
-def tc_sha(ctx):
-    return ctx.patch_reports['rootfs.trustcache']['output_sha256']
 
 
 def install_plan(ctx, package):

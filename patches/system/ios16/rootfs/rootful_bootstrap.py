@@ -1,12 +1,12 @@
 """iOS 16 palera1n rootful bootstrap 部署（与 rootless_bootstrap.py 二选一，照 15 rootful_bootstrap）。
 
-- 内核：probe --jailbreak-mode rootful（KPF 带根卷 RW 重挂载补丁）；DT 的 System 条目改 rw（probe.build_dt）。
+- 内核：KPF 带根卷 RW 重挂载补丁；设备树的 System 条目改 rw（dt.rootful_data）。
 - 用户态：procursus CF1800 rootful bootstrap 解到 System16 根；其中 private/var/* 落到 Data16。
 - SSH：CF1800 不带 openssh，与 15 一样用 checkra1n overlay 的 dropbearmulti（端口 22，密钥 + root/alpine）；
   开关 ssh_usb_only 打开时照 15 rootful 只听 127.0.0.1:44、`-s` 只认密钥，root 口令随机且不保存。dropbear 不支持 ed25519，客户端私钥是
   state/<设备>/ios16-ssh/id_rsa（公钥写到设备 /var/root/.ssh/authorized_keys）；
   仅 USB 时登录：iproxy 2244 44，再 ssh -i <私钥> -p 2244 root@127.0.0.1。
-- 首次开机由 launchd_cache 注入的 com.refract.ios16.bootstrap 跑 /usr/libexec/refract/bootstrap-init.sh：
+- 首次开机由 launchd 任务 com.refract.ios16.rootful-bootstrap（launchd_edit）跑 /usr/libexec/refract/bootstrap-init.sh：
   prep_bootstrap、root 口令、dropbear、离线装 Sileo（只一次）。
 """
 import io
@@ -20,7 +20,7 @@ from pathlib import Path
 from core.patch import Patch
 from patches.lib.jailbreak import ssh_access
 from core import target
-from patches.system.ios16.rootfs.common import REPO, data, system
+from patches.system.ios16.rootfs.common import REPO, add_boot_job, data, system
 
 DOWNLOADS = REPO / "ipsw/cache/ios15-rootless"           # 15 rootless/rootful 共用的固定下载目录
 SOURCES = REPO / "patches/lib/jailbreak/palera1n_upstream/rootful-sources.json"
@@ -160,7 +160,7 @@ def _dropbear_job(usb_only):
 def _init_sh(pubkey_text, usb_only):
     return ("""\
 #!/bin/sh
-# refract iOS 16 rootful 开机初始化——由 com.refract.ios16.bootstrap LaunchDaemon 调用
+# refract iOS 16 rootful 开机初始化——由 com.refract.ios16.rootful-bootstrap LaunchDaemon 调用
 set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH HOME=/var/root TMPDIR=/var/tmp NO_PASSWORD_PROMPT=1
@@ -285,6 +285,9 @@ class RootfulBootstrap(Patch):
 
     def fetch(self, ctx):
         _artifacts()
+
+    def launchd_edit(self, ctx, cache):
+        add_boot_job(cache, "rootful", ["/bin/sh", INIT], "/usr/bin:/bin:/usr/sbin:/sbin", "/var/root")
 
     def apply(self, ctx, art=None):
         ctx.patch_reports[self.id] = deploy(ctx.ssh, system(ctx), data(ctx), ssh_access.usb_only(ctx))

@@ -16,6 +16,7 @@ from core.context import REPO
 from core.host import architecture_issue, tool_issue
 from core.tools import run
 from patches.lib.kernel.image import Editor, Kernel, write_output
+from patches.lib.kernel.step import KernelStep
 from patches.lib.epitaxy import isa
 
 KERNEL_BASE = 0xfffffff007004000
@@ -152,3 +153,15 @@ def build(ctx, stock, generic, version):
     ed.place(layout.code, _code(layout, offsets, entries))
     ed.write(layout.hook, 0xd2800001, isa.bl(layout.hook, layout.code))
     return write_output(Path(kpf).parent, "kc.kerninfo.raw", ed.data)
+
+
+class Checkra1n(KernelStep):
+    id = "kc.checkra1n"
+    feature = "checkra1n"
+    versions = tuple(LAYOUTS)
+    after = ("kc.kernel64patcher",)
+    note = "checkra1n KPF 与 bsd_init 里的 kerninfo"
+
+    def build(self, ctx, source, work):
+        # KPF 要在没改过的原版内核上匹配
+        return dict(output_kernel=build(ctx, ctx.wk("kc.stock.raw"), source, ctx.t["version"]))

@@ -14,7 +14,7 @@ class DonorWhitelistTests(unittest.TestCase):
             entries = donors.whitelist(device)
             for name in target.versions(device).values():
                 loaded = load_target(name)
-                ctx = SimpleNamespace(t=loaded, mount_rootfs=lambda profile: "/nonexistent")
+                ctx = SimpleNamespace(im4m=lambda: __file__, t=loaded, mount_rootfs=lambda profile: "/nonexistent")
                 sel = pm.select(loaded)
                 sources = {item.source.split(":", 1)[1]
                            for patch in sel["rootfs"] + sel.get("kc", [])

@@ -12,7 +12,6 @@ tvOS 20M73、目标 cache 换成 20H392。提取器额外补一处：tvOS 的 li
 LC_BUILD_VERSION 平台 tvOS → iOS（否则 dyld 拒绝装进 iOS 进程，第 30 轮仍卡），Info.plist 平台键同改。
 最后按 4K 页重签（A8 内核只认 4K）。bundle 资源（Info.plist、metal_rt.metallib、ds.g4p 等）原样复制。
 
-产物在 ipsw/cache/derived/ios16-20H392/rootfs/agx/，cdhash 写 rootfs/agx.cdhashes。
 """
 import os
 from pathlib import Path
@@ -24,7 +23,8 @@ import subprocess
 from core.patch import Patch
 from patches.lib.userland import macho_patch
 
-from patches.system.ios16.rootfs.common import put, source, system
+from patches.system.ios16.rootfs import gpu_compat
+from patches.system.ios16.rootfs.common import put, record, recorded, source, system
 from patches.lib.epitaxy import isa
 
 CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
@@ -460,7 +460,7 @@ def build(tv_root, src):
     os.chmod(binary, 0o755)
     cdhash = _sign(binary)
     gl_cdhash = _build_gl(tv, work)
-    (src.out / "agx.cdhashes").write_text(cdhash + "\n" + gl_cdhash + "\n")
+    record(src, "agx", (cdhash, gl_cdhash))
     return dict(cdhash=cdhash, gl_cdhash=gl_cdhash, repaired=counts, got_slots=len(final), aliases=aliases,
                 bindings=entry.get("binding_records"))
 
@@ -515,12 +515,18 @@ def deploy_gl(rd, mnt, work):
 
 
 class Agx(Patch):
+    id = "rootfs.agx"
     layer = "rootfs"
     role = "overlay"
     feature = "core"
     requires = ("rootfs.base_stream",)
-    after = ("rootfs.dyld_cache",)
     note = "tvOS AGXMetalA8 移植到 iOS 用户态"
+
+    def signing_inputs(self, ctx):
+        return recorded(ctx, "agx")
+
+    def cache_edits(self, ctx, cache):
+        return gpu_compat.cache_edits(cache)
 
     def apply(self, ctx, art=None):
         src = source(ctx)

@@ -40,7 +40,7 @@
 #endif
 
 /* Offsets inside MobileKeyBag. Defaults: iOS 12.5.8 (16H88). Other builds pass -DOFF_*
- * (patches/lib/systembag.py PROFILES, picked by matching the framework bytes). */
+ * (patches/lib/keys/systembag.py PROFILES, picked by matching the framework bytes). */
 #ifndef OFF_MKB_KEYBAG_CREATE_SYSTEM
 #define OFF_MKB_KEYBAG_CREATE_SYSTEM 0x8df4
 #endif

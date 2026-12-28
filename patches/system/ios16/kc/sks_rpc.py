@@ -15,6 +15,7 @@ from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.kernel.image import Editor, Kernel, write_output
 from patches.lib.epitaxy import isa
 from patches.lib.epitaxy.relocate import relocate_code
+from patches.lib.kernel.step import KernelStep
 
 DONOR = "j96-19H422/kernel.raw"
 MASK = (1 << 64) - 1
@@ -94,3 +95,13 @@ def build(input_path, output_dir, modern=MODERN, stock_v0=V0, align=ALIGN, defin
     for name, (address, stock) in modern.items():
         ed.write(address, bytes.fromhex(stock)[:4], isa.b(address, base + labels[name]))
     return dict(caves=ed.caves, output_kernel=write_output(output_dir, "kc.sks_rpc.raw", ed.data))
+
+
+class SksRpc(KernelStep):
+    id = "kc.sks_rpc"
+    requires = ("kc.base", "kc.legacy_sep")
+    after = ("kc.rtbuddy_legacy", "kc.boot_volumes")
+    note = "新式 SKS → 12 v0 封装"
+
+    def build(self, ctx, source, work):
+        return build(source, work)

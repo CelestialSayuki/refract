@@ -9,12 +9,10 @@ iOS 内核没编进去的调用（SysV IPC、identitysvc、sendfile、nfs 等，
 
 sysent 按 exit/fork/read/write 的参数字节数特征定位；表项是裸指针，sysent[0]（间接调用）就是 nosys。
 """
-import json
 import re
 import struct
-from pathlib import Path
 
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 from patches.lib.epitaxy import isa
 
 NOP = 0xd503201f
@@ -73,14 +71,11 @@ def quiet_nosys(kernel, data):
     return dict(sysent=hex(table), nosys=hex(nosys), psignal_call=hex(site), entries=users)
 
 
-def build(input_path, output_dir):
-    work = Path(output_dir)
-    work.mkdir(parents=True, exist_ok=True)
-    kernel = Kernel(input_path)
-    data = bytearray(kernel.data)
-    report = dict(nosys=quiet_nosys(kernel, data))
-    out = work / "kc.syscalls.raw"
-    out.write_bytes(data)
-    report["output_kernel"] = str(out)
-    (work / "syscalls.json").write_text(json.dumps(report, indent=2) + "\n")
-    return report
+class Syscalls(KernelStep):
+    id = "kc.syscalls"
+    feature = "macos"
+    after = ("kc.lse_emul",)
+    note = "nosys 不发 SIGSYS，只返回 ENOSYS"
+
+    def edit(self, ctx, ed):
+        return dict(nosys=quiet_nosys(ed.kernel, ed.data))
