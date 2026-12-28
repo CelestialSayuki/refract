@@ -14,7 +14,7 @@ from web.runner import RUNNER
 
 ROOT = REPO              # --demo 时换成临时目录
 # ipsw/cache/derived 里由构建自己生成的：按系统、按机型的目录和搬驱动的中间结果
-DERIVED = re.compile(r"^(epitaxy|firmware|steps|words-.*\.bin|ios\d+-.+|(j72|j81|j96|n56|n61|t7000)-.+)$")
+DERIVED = re.compile(r"^(epitaxy|firmware|steps|words-.*\.bin|ios\d+-.+|[djnt]\d+[a-z]?-.+)$")
 PACKAGES = ("cydia", "ios15-rootless")
 
 

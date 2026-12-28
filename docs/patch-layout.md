@@ -24,7 +24,7 @@ patches/
     devicetree.py        设备树读写；model.py 取机型数值；parallel.py 多核
   shared/                跨设备、跨系统（如 set_roles、kernelcache、apticket）；kc/carry/ 是搬驱动时几个芯片共用的对照事实
   system/<系统>/         某系统、不止一种芯片用（如旧 SEP 与闪存协议、写系统、越狱用户态）
-  device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J72、J85；t7000 = A8：N56、N61；t7001 = A8X：J81）
+  device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J71、J72、J85；t7000 = A8：N56、N61；t7001 = A8X：J81）
   device/<SoC>/<系统>/   SoC × 系统：只有这颗芯片的这个系统用的
 state/<设备>/            本机状态（不进 Git）：<ECID>/<标记>/ 下是随刷机作废的分区记录、IM4M、donor 快照、LLB 备份（core/generation.py）
 docs/<设备>/             设备文档（README.md）与各系统结论（<版本>.md）

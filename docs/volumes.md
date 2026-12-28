@@ -92,7 +92,7 @@ python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
 
 `refract.py llb status|dfu|restore`（需要 ramdisk）：
 
-- `dfu`：把 LLB 位置换成 logo（同一张 ticket、类型不对），SecureROM 加载失败落进 DFU，开机默认进 DFU，不用按键。之后 `boot` 发现设备在 ramdisk 且 LLB 是 logo 时会自动重启等 DFU。A7（J72、J85）禁用：改完后 ramdisk 也起不来，没法写回原版 LLB，只能用 Finder 恢复。
+- `dfu`：把 LLB 位置换成 logo（同一张 ticket、类型不对），SecureROM 加载失败落进 DFU，开机默认进 DFU，不用按键。之后 `boot` 发现设备在 ramdisk 且 LLB 是 logo 时会自动重启等 DFU。A7（J71、J72、J85）禁用：改完后 ramdisk 也起不来，没法写回原版 LLB，只能用 Finder 恢复。
 - `restore`：写回原版 LLB，正常开机进原机 iOS 12。
 - 原版 LLB 备份在 `state/llb/<ECID>/llb.img4`，每次读到原版都会更新（刷机后 ticket 会变）。
 - 端到端可用 `all --llb dfu|restore` 在启动前设置，网页里是“装完后的开机方式”。
