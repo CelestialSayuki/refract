@@ -1,45 +1,4 @@
-"""J82 能装的系统；J81 的 macOS 12.6 移植在蜂窝版上的离线适配。"""
+"""iPad Air 2 蜂窝版（J82）能装的系统。基带没有移植。"""
+from ports.t7001 import ports
 
-PORTS = {
-    "macos12": {
-        "experimental": True,
-        "userland": "mac",
-        "kernel_family": "ios15",
-        "derived": {"kernel": "j82-19H422/KernelCache",
-                    "j82_dt": "j82-19H422/DeviceTree",
-                    "mac_kernel": "j274-21G115/kernel.raw"},
-        "source_profiles": {
-            "mac": {"build": "21G115", "rootfs_entry": "078-70950-018.dmg",
-                    "ipsw": "UniversalMac_12.6_21G115_Restore.ipsw"},
-        },
-        "xnu_sites": "patches.device.t7001.macos12.kc.xnu_sites",
-        "kc_sites": "patches.device.t7001.macos12.kc.kc_sites",
-        "gpu_source": "j82",
-        "macos_extras": ["patches.device.t7001.macos12.rootfs.ipados",
-                         "patches.device.t7001.macos12.rootfs.oscar",
-                         "patches.device.t7001.macos12.rootfs.ios_activation",
-                         "patches.device.t7001.macos12.rootfs.thermal",
-                         "patches.device.t7001.macos12.rootfs.autobrightness",
-                         "patches.device.t7001.macos12.rootfs.hardware_buttons",
-                         "patches.device.t7001.macos12.rootfs.winbuttons",
-                         "patches.device.t7001.macos12.rootfs.settings_app"],
-        "dsc_patches": ["patches.device.t7001.macos12.rootfs.metal_compiler",
-                        "patches.device.t7001.macos12.rootfs.native_rotation",
-                        "patches.device.t7001.macos12.rootfs.nanozone",
-                        "patches.device.t7001.macos12.rootfs.jsc_jit",
-                        "patches.device.t7001.macos12.rootfs.gl_renderer",
-                        "patches.device.t7001.macos12.rootfs.lse_tramp"],
-        "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],
-        "trim_software_update": False,
-        "trim_find_my": False,
-        "trim_classroom_screentime": False,
-        "trim_tips_gamecenter": False,
-        "trim_spotlight_content": False,
-        "trim_siri_suggestions": False,
-        "trim_analytics_submission": False,
-        "visual_defaults": False,
-        "reduce_transparency": False,
-        "ios_thermalmonitord": True,
-        "features": ["macos"],
-    },
-}
+PORTS = ports("j82")

@@ -11,9 +11,9 @@ core/                    与设备无关的框架
   flow.py                构建、安装、启动的阶段
   patch.py               按目标的设备、系统、越狱方式找到补丁目录，按功能选择、排依赖
   slots*.py              系统记录与分区（原机分区布局取自设备配置）
-devices/<设备>.py        机型：硬件、原机系统 native、原机分区 slices、ramdisk、donor 白名单、补丁要用的机型数值
+devices/<设备>.py        机型：硬件、原机系统 native、原机分区 slices、ramdisk、donor 白名单、补丁要用的机型数值；几乎一样的机型共用 devices/_<SoC>.py
 systems/<系统>.py        系统本身：版本、卷命名、越狱方式、Data 保护、hooks
-ports/<设备>.py          设备装各系统：donor 来源、补丁基底、默认功能
+ports/<设备>.py          设备装各系统：donor 来源、补丁基底、默认功能；同芯片共用 ports/<SoC>.py
 patches/
   lib/                   工具库（不注册补丁）
     epitaxy/             把别的内核里的驱动搬进来的引擎
@@ -24,7 +24,7 @@ patches/
   shared/                跨设备、跨系统（如 set_roles、kernelcache、apticket）；kc/carry/ 是搬驱动时几个芯片共用的对照事实
   jailbreak/<越狱>/      只为越狱做的：checkra1n（13、14）、palera1n（15 起，另有 upstream/ 固定的上游包、runtime/ 首次开机的核对程序）；下面的 <系统>/ 是各系统的数据。common/ 是 SSH 登录方式和密钥
   system/<系统>/         某系统、不止一种芯片用（如旧 SEP 与闪存协议、写系统）
-  device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J71、J72、J85；t7000 = A8：N56、N61；t7001 = A8X：J81）
+  device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J71、J72、J85；t7000 = A8：N56、N61；t7001 = A8X：J81、J82）
   device/<SoC>/<系统>/   SoC × 系统：只有这颗芯片的这个系统用的
 state/<设备>/            本机状态（不进 Git）：<ECID>/<标记>/ 下是随刷机作废的分区记录、IM4M、donor 快照、LLB 备份（core/generation.py）
 docs/<设备>/             设备文档（README.md）与各系统结论（<版本>.md）
@@ -120,8 +120,8 @@ rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文�
 
 ## 新增设备
 
-1. `devices/<设备>.py`：硬件、原机最后一个系统（IPSW、build、iBSS/iBEC 解密件路径）、原机分区、ramdisk、donor 白名单，以及补丁要用的机型数值。
-2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、补丁基底和默认功能。芯片已有的（A7：`ports/s5l8960x.py`，A8 iPhone：`ports/t7000.py`）直接用它的 `ports()`，只写差别。新的 IPSW 在 `ports/ipsw_sources.py` 登记官方地址、sha256 和大小后会自动下载，没登记的要用户自己放进 `ipsw/`。只用到包里几个小文件的来源写上 `parts`，没有整包时从 Apple 只取那几个。
+1. `devices/<设备>.py`：硬件、原机最后一个系统（IPSW、build、iBSS/iBEC 解密件路径）、原机分区、ramdisk、donor 白名单，以及补丁要用的机型数值。和已有机型几乎一样的（A7 iPad：`devices/_s5l8960x.py`，iPad Air 2：`devices/_t7001.py`）调用它的 `ipad()`，只写差别。
+2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、补丁基底和默认功能。芯片已有的（A7：`ports/s5l8960x.py`，A8 iPhone：`ports/t7000.py`，iPad Air 2：`ports/t7001.py`）直接用它的 `ports()`，只写差别。新的 IPSW 在 `ports/ipsw_sources.py` 登记官方地址、sha256 和大小后会自动下载，没登记的要用户自己放进 `ipsw/`。只用到包里几个小文件的来源写上 `parts`，没有整包时从 Apple 只取那几个。
 3. 补丁进 `patches/device/<SoC>/`（及 `<SoC>/<系统>/`）。`shared`、`system/<系统>` 自动复用；跨设备通用的工具提到 `patches/lib/`。
 4. 新系统版本另加 `systems/<系统>.py`。
 5. `docs/<设备>/README.md`：所需 IPSW、各系统可用功能；主 README 的设备表加一行。
