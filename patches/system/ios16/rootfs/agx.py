@@ -286,6 +286,7 @@ def _rename_binds(path, plan, final):
     （_dispatch_source_cancel → _dispatch_channel_cancel），而 iOS 缓存里两者是不同函数。
     __got 槽一律改回间接符号表里的原导入名（<redacted> 除外），新 bind 流追加到 LINKEDIT 末尾。"""
     from runtime_libraries import commands, segments, bindings, encode_bindings
+    from patches.lib.userland.dsc_derive.macho import order_linkedit
     subprocess.run(["codesign", "--remove-signature", str(path)], check=True, capture_output=True)
     data = bytearray(path.read_bytes())
     layout = segments(data)
@@ -308,8 +309,7 @@ def _rename_binds(path, plan, final):
     data.extend(payload)
     link = next(s for s in layout if s["name"] == "__LINKEDIT")
     struct.pack_into("<Q", data, link["command"] + 48, len(data) - link["file"])
-    struct.pack_into("<Q", data, link["command"] + 32, (len(data) - link["file"] + 16383) & -16384)
-    path.write_bytes(data)
+    path.write_bytes(order_linkedit(data))
     return renamed
 
 
