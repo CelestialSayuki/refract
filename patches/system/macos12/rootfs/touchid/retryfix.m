@@ -6,6 +6,8 @@
 //
 // 这里把"认出了但没有授权"当成没认出来：对话框照 macOS 的样子晃一下、继续等手指。没有放宽任何判断。
 // 匹配操作设了 stopOnSuccess，报过匹配就自己结束，所以结束之后要重新开始匹配。
+// 结束时先来状态 4（已结束），再来 finishedWithReason:。MechTouchId 收到状态 4 时如果还没认出来，就按"传感器没了"
+// （Biometry lost）判失败，锁屏只剩输密码；所以等着重试的那次操作，状态 4 不交给它。
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #include <os/log.h>
@@ -29,6 +31,7 @@ static const char kRetry;
 static Ivar sOperation;                 // 正在进行的匹配操作；结束后为 nil
 static void (*sMatched)(id, SEL, id, id);
 static void (*sFinished)(id, SEL, id, NSInteger);
+static void (*sState)(id, SEL, id, NSInteger);
 
 static void restart(id<MechanismTouchId> self) {
     if (!objc_getAssociatedObject(self, &kRetry) || object_getIvar(self, sOperation)) return;
@@ -54,6 +57,13 @@ static void matched(id<MechanismTouchId> self, SEL cmd, id<BKMatchOperation> ope
     restart(self);
 }
 
+static void stateChanged(id<MechanismTouchId> self, SEL cmd, id operation, NSInteger state) {
+    if (state == 4 && operation && operation == object_getIvar(self, sOperation) &&
+        objc_getAssociatedObject(self, &kRetry) && [self isRunning])
+        return;                                          // 紧接着的 finishedWithReason: 里重新开始
+    sState(self, cmd, operation, state);
+}
+
 static void finished(id<MechanismTouchId> self, SEL cmd, id operation, NSInteger reason) {
     sFinished(self, cmd, operation, reason);
     restart(self);
@@ -63,12 +73,15 @@ __attribute__((constructor)) static void install(void) {
     Class mechanism = objc_getClass("MechanismTouchId");
     Method onMatched = class_getInstanceMethod(mechanism, NSSelectorFromString(@"_matchOperation:matchedWithResult:"));
     Method onFinished = class_getInstanceMethod(mechanism, NSSelectorFromString(@"_operation:finishedWithReason:"));
+    Method onState = class_getInstanceMethod(mechanism, NSSelectorFromString(@"_operation:stateChanged:"));
     sOperation = class_getInstanceVariable(mechanism, "_matchOperation");
-    if (!onMatched || !onFinished || !sOperation || ![mechanism instancesRespondToSelector:@selector(_startMatching)] ||
+    if (!onMatched || !onFinished || !onState || !sOperation || ![mechanism instancesRespondToSelector:@selector(_startMatching)] ||
         ![mechanism instancesRespondToSelector:@selector(isRunning)])
         return;
     sMatched = (void *)method_getImplementation(onMatched);
     sFinished = (void *)method_getImplementation(onFinished);
+    sState = (void *)method_getImplementation(onState);
     method_setImplementation(onMatched, (IMP)matched);
+    method_setImplementation(onState, (IMP)stateChanged);
     method_setImplementation(onFinished, (IMP)finished);
 }
