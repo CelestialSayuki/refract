@@ -4,7 +4,7 @@ A tiny ordinary arm64/ARMv8-A iOS12-compatible executable, linked only to native
 libSystem using shared Darwin POSIX headers. It runs on the iOS15 system, not the
 Intel host. No full iPhone SDK, kernel-RW, raw-device access or paleinfo is invented.
 
-`patches.system.ios15.rootfs.rootless_runtime.prepare(ctx)` builds/signs once and
+`build.prepare(work, mode)` builds/signs once and
 reuses the content-bound result. Device path:
 `/var/jb/usr/libexec/refract-rootless-runtime`.
 

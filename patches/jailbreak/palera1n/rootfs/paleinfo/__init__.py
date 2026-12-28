@@ -7,7 +7,7 @@ from pathlib import Path
 from core.context import REPO
 from core.jailbreak_mode import selected_mode
 from core.overlay import SourceItem, SourceOverlay
-from patches.lib.userland import helper
+from patches.jailbreak.palera1n.runtime import helper
 
 SOURCE = Path(__file__).parent
 DEVICE_PATH = "/usr/libexec/refract-paleinfo"

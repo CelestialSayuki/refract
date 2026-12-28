@@ -119,7 +119,7 @@ def before_system_write(ctx):
     if 'rootless' in ctx.t.get('features', ()):
         bind_rootless(ctx, infos)
     if 'rootful' in ctx.t.get('features', ()):
-        from patches.system.ios15.rootfs.rootful.package import LAYOUT, validate_binding
+        from patches.jailbreak.palera1n.rootfs.rootful_bootstrap.ios15.package import LAYOUT, validate_binding
         value = dict(schema=1, build='19H422', layout=LAYOUT, runtime_root='/',
             system_slice=infos['system']['slice'], data_slice=infos['data']['slice'],
             system_uuid=str(uuid.UUID(hex=infos['system']['uuid'])).upper(),

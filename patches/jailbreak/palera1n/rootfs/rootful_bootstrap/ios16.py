@@ -10,23 +10,20 @@
   prep_bootstrap、root 口令、dropbear、离线装 Sileo（只一次）。
 """
 import io
-import json
 import plistlib
 import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
 
-from core.patch import Patch
-from patches.lib.jailbreak import ssh_access
 from core import target
-from patches.system.ios16.rootfs.common import REPO, add_boot_job, data, system
+from patches.jailbreak.common import ssh_access
+from patches.jailbreak.palera1n.rootfs.rootful_bootstrap.paths import relative, storage
+from patches.jailbreak.palera1n.upstream import artifacts, sileo
+from patches.system.ios16.rootfs.common import REPO, add_boot_job, source
 
-DOWNLOADS = REPO / "ipsw/cache/ios15-rootless"           # 15 rootless/rootful 共用的固定下载目录
-SOURCES = REPO / "patches/lib/jailbreak/palera1n_upstream/rootful-sources.json"
 DROPBEAR = REPO / "donors/checkra1n/overlay-files/usr/bin/dropbearmulti"
-ENTITLEMENTS = REPO / "patches/shared/rootfs/paleinfo/runtime.entitlements"
-OUT = REPO / "ipsw/cache/derived/ios16-20H392/rootful"
+ENTITLEMENTS = REPO / "patches/jailbreak/palera1n/runtime/runtime.entitlements"
 KEYDIR = Path(target.state_dir()) / "ios16-ssh"
 OFFLINE_DEBS = ("dhinakg-keyring_2023.04.02_all-rootful.deb", "libkrw0-tfp0_1.1.1_iphoneos-arm.deb")
 
@@ -37,41 +34,14 @@ SSH_LABEL = "com.refract.ios16.dropbear"
 HOST_KEY = "/var/lib/refract/dropbear_rsa_host_key"
 
 
-def _artifacts():
-    """固定 sha256 的下载：先落到同目录临时文件，校验通过才原子改名，失败不留半截文件。"""
-    import hashlib
-    import os
-    spec = json.loads(SOURCES.read_text())["artifacts"]
-    DOWNLOADS.mkdir(parents=True, exist_ok=True)
-    for name, row in spec.items():
-        if Path(row["filename"]).name != row["filename"]:
-            raise ValueError(f"{name}: 文件名不能带路径 {row['filename']!r}")
-        path = DOWNLOADS / row["filename"]
-        if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == row["sha256"]:
-            continue
-        fd, tmp = tempfile.mkstemp(dir=DOWNLOADS, prefix=f".{row['filename']}.", suffix=".part")
-        os.close(fd)
-        try:
-            subprocess.run(["curl", "-fsSL", "--proto", "=https", "-o", tmp, row["url"]], check=True)
-            if hashlib.sha256(Path(tmp).read_bytes()).hexdigest() != row["sha256"]:
-                raise ValueError(f"{name} sha256 不符")
-            os.replace(tmp, path)
-        finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-    return spec
-
-
-def _sileo(spec):
+def _sileo(spec, out):
     """rootful Sileo：15 同一套 ad-hoc 重签（app 前缀 Applications/Sileo.app）。"""
-    from patches.lib.jailbreak.palera1n_upstream import artifacts, sileo
-    OUT.mkdir(parents=True, exist_ok=True)
-    deb, _ = sileo.prepare(OUT, spec["sileo.deb"], artifacts._zstd(), app_prefix="Applications/Sileo.app")
+    deb, _ = sileo.prepare(out, spec["sileo.deb"], artifacts._zstd(), app_prefix="Applications/Sileo.app")
     return Path(deb)
 
 
-def _dropbear():
-    out = OUT / "dropbearmulti"
+def _dropbear(directory):
+    out = directory / "dropbearmulti"
     out.write_bytes(DROPBEAR.read_bytes())
     subprocess.run(["codesign", "-s", "-", "-f", "--timestamp=none", "--pagesize", "4096",
                     "--identifier", "com.refract.ios16.dropbear", "--entitlements", str(ENTITLEMENTS), str(out)],
@@ -80,61 +50,32 @@ def _dropbear():
     return out
 
 
-def _rsa_key():
-    KEYDIR.mkdir(parents=True, exist_ok=True)
-    private = KEYDIR / "id_rsa"
-    if not private.exists():
-        subprocess.run(["ssh-keygen", "-q", "-t", "rsa", "-b", "3072", "-N", "", "-C", "refract-ios16-rootful",
-                        "-f", str(private)], check=True, capture_output=True)
-    return private, Path(str(private) + ".pub")
-
-
-def _member_path(raw):
-    """tar 成员名 / 硬链接目标规整成相对路径；绝对路径、..、空名一律拒绝（防止解到挂载点外）。"""
-    name = raw[2:] if raw.startswith("./") else raw
-    name = name.rstrip("/")
-    parts = name.split("/")
-    if name.startswith("/") or ".." in parts or "\0" in name:
-        raise ValueError(f"bootstrap tar 成员路径不安全：{raw!r}")
-    name = "/".join(part for part in parts if part not in ("", "."))
-    if name.split("/")[0] in ("var", "etc"):          # 防御：裸 var/etc 视同 private/*
-        name = "private/" + name
-    return name
-
-
-def _route(name):
-    """运行时落点：private/var/* → Data 根，其余 → System 根。返回 (kind, 卷内相对路径)。"""
-    if name == "private/var" or name.startswith("private/var/"):
-        return "data", name[len("private/var/"):]
-    return "system", name
-
-
 def _split_bootstrap():
     """CF1800 成员按运行时落点拆成 System16 / Data16 两个 tar（private/var/* → Data 根）。
 
-    成员名先规整（拒绝绝对路径和 ..）；硬链接目标按同样规则改写，且必须落在同一个卷里、指向
+    成员名先按 paths.relative 规整；硬链接目标按同样规则改写，且必须落在同一个卷里、指向
     已出现过的成员；任何成员都不能穿过前面出现的符号链接父目录（否则 tar 会顺着链接写到挂载点外）。"""
     tars = {k: io.BytesIO() for k in ("system", "data")}
     writers = {k: tarfile.open(fileobj=v, mode="w", format=tarfile.PAX_FORMAT) for k, v in tars.items()}
     seen = {"system": {}, "data": {}}                 # 卷内路径 → 成员类型
-    raw = subprocess.run(["zstd", "-dc", str(DOWNLOADS / "bootstrap-1800.tar.zst")],
+    raw = subprocess.run(["zstd", "-dc", str(artifacts.DOWNLOADS / "bootstrap-1800.tar.zst")],
                          check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as src:
         for m in src:
             if not (m.isfile() or m.isdir() or m.issym() or m.islnk()):
                 raise ValueError(f"bootstrap tar 含不支持的成员类型：{m.name!r}")
-            name = _member_path(m.name)
-            if not name:
+            name = relative(m.name)
+            if name is None:
                 continue
-            kind, name = _route(name)
-            if not name:
+            kind, name = storage(name)
+            if name is None:
                 continue
             parts = name.split("/")
             for i in range(1, len(parts)):
                 if seen[kind].get("/".join(parts[:i])) == "sym":
                     raise ValueError(f"bootstrap tar 成员穿过符号链接父目录：{m.name!r}")
             if m.islnk():
-                link_kind, link = _route(_member_path(m.linkname))
+                link_kind, link = storage(relative(m.linkname))
                 if link_kind != kind or not link or seen[kind].get(link) not in ("file",):
                     raise ValueError(f"bootstrap tar 硬链接目标无效或跨卷：{m.name!r} -> {m.linkname!r}")
                 m.linkname = link
@@ -238,12 +179,15 @@ echo 'refract ios16 rootful: bootstrap-init done'
 """).replace("@SSH_USB_ONLY@", "1" if usb_only else "0")
 
 
-def deploy(rd, system, data, usb_only=False):
+def deploy(ctx, rd, system, data):
     """system / data：System16、Data16 挂载点（Data16 已初始化，未装过 rootless）。"""
-    spec = _artifacts()
-    debs = [DOWNLOADS / n for n in OFFLINE_DEBS] + [_sileo(spec)]
-    dropbear = _dropbear()
-    private_key, public_key = _rsa_key()
+    usb_only = ssh_access.usb_only(ctx)
+    out = source(ctx).out / "rootful"
+    out.mkdir(parents=True, exist_ok=True)
+    spec = artifacts.fetch(artifacts.ROOTFUL_PROFILE)
+    debs = [artifacts.DOWNLOADS / n for n in OFFLINE_DEBS] + [_sileo(spec, out)]
+    dropbear = _dropbear(out)
+    private_key, public_key = ssh_access.client_key(KEYDIR, "rsa", "refract-ios16-rootful")
     rd.sh(f"test -f {data}/.refract-ios16-data")
     if rd.sh(f"test -e {data}/jb && echo yes || true").strip() == b"yes":
         raise RuntimeError("Data16 已装 rootless（/var/jb），rootful 只能装在干净的 System16/Data16 上")
@@ -273,21 +217,5 @@ def deploy(rd, system, data, usb_only=False):
     return dict(private_key=str(private_key))
 
 
-class RootfulBootstrap(Patch):
-    id = "rootfs.rootful_bootstrap"
-    layer = "rootfs"
-    role = "finalize"
-    feature = "rootful"
-    settings = ssh_access.SETTINGS
-    requires = ("rootfs.finish", "rootfs.launchd_cache", "dt.rootful_data")
-    after = ("rootfs.finish", "rootfs.baseband_firmware")
-    note = "CF1800 rootful bootstrap + dropbear"
-
-    def fetch(self, ctx):
-        _artifacts()
-
-    def launchd_edit(self, ctx, cache):
-        add_boot_job(cache, "rootful", ["/bin/sh", INIT], "/usr/bin:/bin:/usr/sbin:/sbin", "/var/root")
-
-    def apply(self, ctx, art=None):
-        ctx.patch_reports[self.id] = deploy(ctx.ssh, system(ctx), data(ctx), ssh_access.usb_only(ctx))
+def boot_job(cache):
+    add_boot_job(cache, "rootful", ["/bin/sh", INIT], "/usr/bin:/bin:/usr/sbin:/sbin", "/var/root")

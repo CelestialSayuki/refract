@@ -1,7 +1,7 @@
 """iOS 16 palera1n rootless bootstrap 部署（只动 Data16）。
 
 把 procursus bootstrap-ssh 解到 Data16 的 jb/（/var/jb ← /private/var/jb），生成本机 SSH 密钥对
-（私钥 state/<设备>/ios16-ssh/id_ed25519；登录方式由开关 ssh_usb_only 决定，见 patches/lib/jailbreak/ssh_access.py），
+（私钥 state/<设备>/ios16-ssh/id_ed25519；登录方式由开关 ssh_usb_only 决定，见 patches/jailbreak/common/ssh_access.py），
 写入开机初始化脚本（每次开机经 /usr/libexec/refract-paleinfo 从内核导出 paleinfo）。开机任务用 launchd_edit 加进 launchd 的任务缓存。
 """
 import io
@@ -11,85 +11,21 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from core.patch import Patch
 from core import target
-from patches.system.ios16.rootfs.common import REPO, add_boot_job, data, put, source
-from patches.lib.jailbreak import ssh_access
+from patches.jailbreak.common import ssh_access
+from patches.jailbreak.palera1n.rootfs.rootless_bootstrap import openssh
+from patches.jailbreak.palera1n.upstream import artifacts, sileo
+from patches.system.ios16.rootfs.common import add_boot_job, put, source
 
-DOWNLOADS = REPO / "ipsw/cache/ios15-rootless"
-BOOTSTRAP_TAR = DOWNLOADS / "bootstrap-ssh-iphoneos-arm64.tar.zst"
+BOOTSTRAP_TAR = artifacts.DOWNLOADS / "bootstrap-ssh-iphoneos-arm64.tar.zst"
 KEYDIR = Path(target.state_dir()) / "ios16-ssh"
 OFFLINE_DEBS = ("dhinakg-keyring_2023.04.02_all.deb", "libkrw0-tfp0_1.1.1_iphoneos-arm64.deb",
                 "libxo0_1.4.0_iphoneos-arm64.deb")
 # ssh_usb_only 打开时用的 sshd 任务：只听 127.0.0.1:44、只认公钥（照 15 rootful 的 dropbear :44）。
 # 上游 com.openssh.sshd（22、所有网卡、可密码）在 bootstrap-init.sh 里停用。
 SSH_LABEL = "com.refract.ios16.sshd"
-SSH_PLIST = "/var/jb/.refract/sshd.plist"
-# 包升级守护：openssh-server 升级时 postinst 会 `launchctl load -w` 上游任务（-w 还清掉 disable），
-# 22 端口要到下次开机 bootstrap-init.sh 再跑才关。WatchPaths 任务在上游 plist 或 dpkg 状态文件变化时
-# 把它重新 disable + bootout；触发时 postinst 可能还没跑，所以先处理一次再每 5 秒复查，共 2 分钟。
-# 不用 dpkg 的 post-invoke 钩子：不改包管理器行为，钩子出错也不会让 dpkg 失败。
 GUARD_LABEL = "com.refract.ios16.sshd-guard"
-GUARD_PLIST = "/var/jb/.refract/sshd-guard.plist"
-GUARD_SCRIPT = "/var/jb/.refract/sshd-guard.sh"
-GUARD_SH = """\
-#!/var/jb/bin/sh
-# refract：包安装/升级后把上游 com.openssh.sshd（22 端口、所有网卡、可密码）重新停用
-PATH=/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/usr/sbin:/sbin
-export PATH
-/var/jb/usr/bin/launchctl disable system/com.openssh.sshd 2>/dev/null || true
-i=0
-while [ "$i" -lt 24 ]; do
-    if /var/jb/usr/bin/launchctl print system/com.openssh.sshd >/dev/null 2>&1; then
-        /var/jb/usr/bin/launchctl disable system/com.openssh.sshd 2>/dev/null || true
-        /var/jb/usr/bin/launchctl bootout system/com.openssh.sshd 2>/dev/null || true
-        echo "$(date '+%F %T') refract: 上游 sshd 被包安装重新加载，已再次停用"
-    fi
-    i=$((i + 1))
-    sleep 5
-done
-exit 0
-"""
-
-
-def _guard_job():
-    return {
-        "Label": GUARD_LABEL,
-        "ProgramArguments": ["/var/jb/bin/sh", GUARD_SCRIPT],
-        "UserName": "root", "RunAtLoad": False,
-        "WatchPaths": ["/var/jb/Library/LaunchDaemons/com.openssh.sshd.plist", "/var/jb/Library/dpkg/status"],
-        "StandardOutPath": "/var/jb/var/log/refract-sshd-guard.log",
-        "StandardErrorPath": "/var/jb/var/log/refract-sshd-guard.log",
-    }
-
-
-def _sshd_job():
-    # 命令行 -o 优先于 sshd_config（sshd 取第一个得到的值）
-    return {
-        "Label": SSH_LABEL,
-        "ProgramArguments": ["/var/jb/usr/sbin/sshd", "-D", "-e",
-                             "-o", "ListenAddress=127.0.0.1:44",
-                             "-o", "PasswordAuthentication=no",
-                             "-o", "KbdInteractiveAuthentication=no",
-                             "-o", "PermitRootLogin=prohibit-password",
-                             "-o", "AuthenticationMethods=publickey",
-                             "-o", "StrictModes=yes"],
-        "UserName": "root", "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 10,
-        "StandardOutPath": "/var/jb/var/log/refract-sshd.log",
-        "StandardErrorPath": "/var/jb/var/log/refract-sshd.log",
-    }
-
-def _ensure_keys():
-    KEYDIR.mkdir(parents=True, exist_ok=True)
-    private = KEYDIR / "id_ed25519"
-    if not private.exists():
-        subprocess.run(
-            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "refract-ios16-rootless",
-             "-f", str(private)],
-            check=True, capture_output=True
-        )
-        private.chmod(0o600)
-    return private, private.with_suffix(".pub")
+LAUNCHCTL = "/var/jb/usr/bin/launchctl"
 
 
 def _bootstrap_init_sh(pubkey_text, usb_only):
@@ -142,9 +78,9 @@ if ! /var/jb/usr/bin/grep -q '^sshd:' /var/jb/etc/master.passwd 2>/dev/null; the
     /var/jb/usr/sbin/pwd_mkdb -p /var/jb/etc/master.passwd
 fi
 
-# SSH 登录方式（开关 ssh_usb_only，见 patches/lib/jailbreak/ssh_access.py）
+# SSH 登录方式（开关 ssh_usb_only，见 patches/jailbreak/common/ssh_access.py）
 SSH_USB_ONLY=@SSH_USB_ONLY@
-LC=/var/jb/usr/bin/launchctl
+LC=""" + LAUNCHCTL + """
 mkdir -p /var/jb/.refract
 if [ "$SSH_USB_ONLY" = 1 ]; then
     # root 不留已知口令：写入 13 位随机 crypt 字符（不对应任何可知密码，等同 15 rootful 的随机口令）。
@@ -163,11 +99,11 @@ if [ "$SSH_USB_ONLY" = 1 ]; then
     "$LC" bootout system/com.openssh.sshd 2>/dev/null || true
     if ! "$LC" print system/""" + SSH_LABEL + """ >/dev/null 2>&1; then
         echo 'refract ios16: loading loopback sshd'
-        "$LC" bootstrap system """ + SSH_PLIST + """
+        "$LC" bootstrap system """ + openssh.PLIST + """
     fi
     # 包升级会在本次开机期间把上游 sshd 重新拉起来，由守护任务再停掉
     if ! "$LC" print system/""" + GUARD_LABEL + """ >/dev/null 2>&1; then
-        "$LC" bootstrap system """ + GUARD_PLIST + """ 2>/dev/null || true
+        "$LC" bootstrap system """ + openssh.GUARD_PLIST + """ 2>/dev/null || true
     fi
 else
     # root 密码 alpine（经典 DES 哈希，与 iOS 15 相同）
@@ -217,10 +153,9 @@ echo 'refract ios16: bootstrap-init done'
 
 def _offline_debs(out):
     """离线包与 15 rootless 相同；Sileo 按 15 的方式一次性 ad-hoc 重签（产物放 rootfs/）。"""
-    from patches.lib.jailbreak.palera1n_upstream import artifacts, sileo
-    record = artifacts.profile()["artifacts"]["deb_sileo"]
+    record = artifacts.fetch()["deb_sileo"]
     deb, _ = sileo.prepare(out, record, artifacts._zstd())
-    return [DOWNLOADS / n for n in OFFLINE_DEBS] + [Path(deb)]
+    return [artifacts.DOWNLOADS / n for n in OFFLINE_DEBS] + [Path(deb)]
 
 
 def _upstream_tar():
@@ -246,7 +181,7 @@ def deploy(ctx, rd, mnt):
     """mnt：Data16 挂载点（已 protect 挂载、已初始化）。"""
     jb, state = f"{mnt}/jb", f"{mnt}/.refract-ios16"
     debs = _offline_debs(source(ctx).out)
-    private_key, public_key = _ensure_keys()
+    private_key, public_key = ssh_access.client_key(KEYDIR, "ed25519", "refract-ios16-rootless")
     pubkey_text = public_key.read_text().strip()
     rd.sh(f"test -f {mnt}/.refract-{ctx.t['version']}-data")
     if rd.sh(f"test -f {state}/bootstrap-ssh-installed && echo yes || true").strip() != b"yes":
@@ -263,11 +198,11 @@ def deploy(ctx, rd, mnt):
     with tempfile.TemporaryDirectory() as tmp:
         files = {"init": (_bootstrap_init_sh(pubkey_text, ssh_access.usb_only(ctx)).encode(), f"{jb}/etc/refract/bootstrap-init.sh", 0o755),
                  "keys": ((pubkey_text + "\n").encode(), f"{jb}/var/root/.ssh/authorized_keys", 0o600),
-                 "sshd": (plistlib.dumps(_sshd_job(), fmt=plistlib.FMT_XML),
-                          f"{mnt}/{SSH_PLIST[len('/var/'):]}", 0o644),
-                 "guard_sh": (GUARD_SH.encode(), f"{mnt}/{GUARD_SCRIPT[len('/var/'):]}", 0o755),
-                 "guard": (plistlib.dumps(_guard_job(), fmt=plistlib.FMT_XML),
-                           f"{mnt}/{GUARD_PLIST[len('/var/'):]}", 0o644)}
+                 "sshd": (plistlib.dumps(openssh.daemon(SSH_LABEL), fmt=plistlib.FMT_XML),
+                          f"{mnt}/{openssh.PLIST[len('/var/'):]}", 0o644),
+                 "guard_sh": (openssh.guard_script(LAUNCHCTL).encode(), f"{mnt}/{openssh.GUARD_SCRIPT[len('/var/'):]}", 0o755),
+                 "guard": (plistlib.dumps(openssh.guard(GUARD_LABEL), fmt=plistlib.FMT_XML),
+                           f"{mnt}/{openssh.GUARD_PLIST[len('/var/'):]}", 0o644)}
         for name, (data, dest, mode) in files.items():
             (Path(tmp) / name).write_bytes(data)
             put(rd, Path(tmp) / name, dest, mode)
@@ -278,20 +213,5 @@ def deploy(ctx, rd, mnt):
     return dict(private_key=str(private_key))
 
 
-class RootlessBootstrap(Patch):
-    id = "rootfs.rootless_bootstrap"
-    layer = "rootfs"
-    role = "finalize"
-    feature = "rootless"
-    settings = ssh_access.SETTINGS
-    requires = ("rootfs.finish", "rootfs.launchd_cache")
-    after = ("rootfs.finish", "rootfs.baseband_firmware")
-    note = "bootstrap-ssh → /var/jb，OpenSSH + Sileo 首次开机安装"
-
-    def launchd_edit(self, ctx, cache):
-        add_boot_job(
-            cache, "rootless", ["/var/jb/bin/sh", "/var/jb/etc/refract/bootstrap-init.sh"],
-            "/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/usr/sbin:/sbin", "/var/jb/var/root")
-
-    def apply(self, ctx, art=None):
-        ctx.patch_reports[self.id] = deploy(ctx, ctx.ssh, data(ctx))
+def boot_job(cache):
+    add_boot_job(cache, "rootless", ["/var/jb/bin/sh", "/var/jb/etc/refract/bootstrap-init.sh"], openssh.PATH, "/var/jb/var/root")

@@ -11,7 +11,8 @@ import tarfile
 import tempfile
 import urllib.request
 
-from patches.lib.jailbreak.palera1n_upstream import macho
+from core import log
+from patches.jailbreak.palera1n.upstream import macho
 
 HERE = Path(__file__).resolve().parent
 REPO = next(p for p in HERE.parents if (p / "core" / "target.py").is_file())
@@ -85,36 +86,44 @@ def _carve_dmg(blob, want):
     return None
 
 
-def fetch():
-    """补齐固定上游包：原地址下载或从官方发布内嵌切出，任何来源都必须对上固定 SHA-256。"""
-    directory = DOWNLOADS
-    directory.mkdir(parents=True, exist_ok=True)
-    for record in profile()['artifacts'].values():
-        path = directory / record['filename']
+def fetch(sources=PROFILE):
+    """补齐一份清单（PROFILE / ROOTFUL_PROFILE）里的上游包，返回清单的 artifacts。已有且哈希对得上的跳过；
+    原地址下不到的从官方发布里内嵌的那份切出。先下到 .pending，对上固定 SHA-256 才改名。两份清单共用下载目录，同名的包 filename 不同。"""
+    records = json.loads(Path(sources).read_text())['artifacts']
+    DOWNLOADS.mkdir(parents=True, exist_ok=True)
+    for record in records.values():
+        path = DOWNLOADS / record['filename']
         if path.is_file() and sha(path) == record['sha256']:
             continue
+        log.log(f"下载越狱上游包 {record['filename']}…")
         temp = path.with_name(path.name + '.pending')
-        for url in [record['url']]:
-            try:
-                _download(url, temp)
-            except (OSError, subprocess.CalledProcessError):
-                continue
-            if sha(temp) == record['sha256']:
-                break
-        else:
-            image = None
-            if record.get('embedded_in'):
-                try:
-                    _download(record['embedded_in'], temp)
-                    image = _carve_dmg(temp.read_bytes(), record['sha256'])
-                except (OSError, subprocess.CalledProcessError):
-                    pass
-            if image is None:
-                temp.unlink(missing_ok=True)
+        try:
+            if not _fetched(record, temp):
                 raise ValueError('无法获取固定哈希的上游包: ' + record['filename'])
-            temp.write_bytes(image)
-        temp.replace(path)
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
     _zstd()
+    return records
+
+
+def _fetched(record, temp):
+    try:
+        _download(record['url'], temp)
+        if sha(temp) == record['sha256']:
+            return True
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    if not record.get('embedded_in'):
+        return False
+    try:
+        _download(record['embedded_in'], temp)
+        image = _carve_dmg(temp.read_bytes(), record['sha256'])
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    if image is not None:
+        temp.write_bytes(image)
+    return image is not None
 
 
 class _ZstdReader:

@@ -52,7 +52,7 @@ def build_systemhook(work, jb_prefix, sign):
 
 def stage_ellekit(work, jb_prefix, sign):
     """从 binpack 取 ellekit 运行时，重定 id 到 <jb_prefix>，4K 重签。返回 [(本地路径, 相对路径)]。"""
-    from patches.lib.jailbreak.palera1n_upstream import artifacts
+    from patches.jailbreak.palera1n.upstream import artifacts
     work = Path(work)
     staged = []
     with artifacts.binpack_volume(work) as volume:

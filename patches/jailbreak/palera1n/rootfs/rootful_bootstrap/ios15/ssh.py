@@ -4,8 +4,9 @@ import json
 from pathlib import Path
 import plistlib
 import subprocess
-from patches.lib.jailbreak.palera1n_upstream import artifacts as a, macho
-from patches.lib.userland import helper
+from patches.jailbreak.common import ssh_access
+from patches.jailbreak.palera1n.upstream import artifacts as a, macho
+from patches.jailbreak.palera1n.runtime import helper
 
 HERE=Path(__file__).resolve().parent
 BASE='/.refract-bootstrap/rootful'
@@ -46,20 +47,15 @@ def material(out,public_key=None):
         if a.sha(source)!=expected:raise ValueError('iOS14 SSH source pin changed: '+rel)
         data,_=macho.device_slice(source.read_bytes())
         path=out/'legacy-ssh'/rel;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data);path.chmod(0o755)
-        ent=a.REPO/'patches/shared/rootfs/paleinfo/runtime.entitlements'
+        ent=a.REPO/'patches/jailbreak/palera1n/runtime/runtime.entitlements'
         # iOS14's packager likewise gives its shipped binpack a real ad-hoc seal.
         subprocess.run(['codesign','-s','-','-f','--timestamp=none','--digest-algorithm=sha256',
             '--identifier','com.refract.ios15.ssh.'+path.name,'--entitlements',str(ent),str(path)],check=True,capture_output=True)
         raw,f=macho.inspect(path.read_bytes());files['binpack/'+rel]=(raw,0o755);facts.append(dict(path=rel,source_sha256=expected,**f))
-    raw=(assets/'usr/bin/dropbearmulti').read_bytes();alg='ed25519' if b'ssh-ed25519' in raw else 'rsa'
     private=None
     if public_key is None:
-        directory=out/'ssh/client';directory.mkdir(parents=True,exist_ok=True);private=directory/('id_'+alg)
-        if not private.exists():
-            args=['ssh-keygen','-q','-t',alg,'-N','','-C','refract-ios15-rootful-client','-f',str(private)]
-            if alg=='rsa':args[4:4]=['-b','3072']
-            subprocess.run(args,check=True,capture_output=True)
-        private.chmod(0o600);public_key=private.with_name(private.name+'.pub')
+        alg=ssh_access.dropbear_algorithm(assets/'usr/bin/dropbearmulti')
+        private,public_key=ssh_access.client_key(out/'ssh/client',alg,'refract-ios15-rootful-client')
     public_key=Path(public_key);text=public_key.read_text().strip();parts=text.split()
     if len(parts)<2 or parts[0] not in ('ssh-ed25519','ssh-rsa','ecdsa-sha2-nistp256') or '\n' in text:raise ValueError('ordinary public SSH key required')
     base64.b64decode(parts[1],validate=True)
@@ -70,7 +66,7 @@ def material(out,public_key=None):
     files.update({'private/var/root/.ssh/authorized_keys':((text+'\n').encode(),0o600),
                   BASE.lstrip('/')+'/setup-ssh.sh':(SETUP.encode(),0o755),
                   BASE.lstrip('/')+'/ssh.plist':(plistlib.dumps(daemon,fmt=plistlib.FMT_BINARY),0o644)})
-    sources=a.REPO/'patches/system/ios15/rootfs/rootless-runtime';random=out/'legacy-helpers/refract-random-secret'
+    sources=a.REPO/'patches/jailbreak/palera1n/runtime';random=out/'legacy-helpers/refract-random-secret'
     helper.build(sources/'random-secret.c',sources/'legacy-libSystem-ios12.tbd',random,'com.refract.ios15.refract-random-secret','-Os')
     files['usr/libexec/refract-random-secret']=(random.read_bytes(),0o755)
     report=dict(baseline='ios14 dropbear loopback service',port=44,listen_address='127.0.0.1',

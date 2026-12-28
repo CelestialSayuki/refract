@@ -15,8 +15,8 @@ import struct
 import subprocess
 import tarfile
 
-from patches.lib.jailbreak.palera1n_upstream import artifacts as a
-from patches.lib.jailbreak.palera1n_upstream import macho
+from patches.jailbreak.palera1n.upstream import artifacts as a
+from patches.jailbreak.palera1n.upstream import macho
 
 POLICY = 'sileo-arm64-adhoc-sha256-preserve-entitlements-resources-v1'
 

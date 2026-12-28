@@ -5,10 +5,10 @@ from pathlib import Path
 
 from core.context import REPO
 from core.trustcache import TrustCache
-from patches.lib.userland import helper
+from patches.jailbreak.palera1n.runtime import helper
 
 ROOT = Path(REPO)
-SRC = ROOT / "patches/system/ios15/rootfs/rootless-runtime"
+SRC = ROOT / "patches/jailbreak/palera1n/runtime"
 # 布局: (源码, libSystem 存根, 设备上的路径, 另外算进来源的文件)
 MODES = {
     "rootless": ("runtime.c", "libSystem-ios12.tbd", "/var/jb/usr/libexec/refract-rootless-runtime", ()),

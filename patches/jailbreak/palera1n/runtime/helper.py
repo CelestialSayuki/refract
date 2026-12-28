@@ -5,7 +5,7 @@ import subprocess
 
 from core.context import REPO
 
-ENTITLEMENTS = Path(REPO) / "patches/shared/rootfs/paleinfo/runtime.entitlements"
+ENTITLEMENTS = Path(REPO) / "patches/jailbreak/palera1n/runtime/runtime.entitlements"
 
 
 def inspect(path):

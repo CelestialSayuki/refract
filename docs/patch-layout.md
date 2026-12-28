@@ -20,10 +20,10 @@ patches/
     kernel/              内核：image 读写、kc_expand 扩容、kext_layout 找空位、merged_kc 读 12 的合并式内核、cave 代码洞、kcc 与 macho_object 编译载荷、lse_emul 补指令、KC 打包
     userland/            系统卷：macho_patch 改写重签、dyld_cache 改共享缓存、dsc_derive 派生库、arm64e 改写
     keys/                钥匙包：bagkey、systembag
-    jailbreak/           越狱环境：tweak 注入、Cydia、SSH、palera1n 上游包
     devicetree.py        设备树读写；model.py 取机型数值；parallel.py 多核
   shared/                跨设备、跨系统（如 set_roles、kernelcache、apticket）；kc/carry/ 是搬驱动时几个芯片共用的对照事实
-  system/<系统>/         某系统、不止一种芯片用（如旧 SEP 与闪存协议、写系统、越狱用户态）
+  jailbreak/             越狱，和芯片、系统都无关的单独一处：checkra1n/（13、14）、palera1n/（15 起：kc、dt、rootfs，另有 upstream/ 固定的上游包、runtime/ 首次开机的核对程序）、common/（SSH 登录方式和密钥）
+  system/<系统>/         某系统、不止一种芯片用（如旧 SEP 与闪存协议、写系统）
   device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J71、J72、J85；t7000 = A8：N56、N61；t7001 = A8X：J81）
   device/<SoC>/<系统>/   SoC × 系统：只有这颗芯片的这个系统用的
 state/<设备>/            本机状态（不进 Git）：<ECID>/<标记>/ 下是随刷机作废的分区记录、IM4M、donor 快照、LLB 备份（core/generation.py）
@@ -39,12 +39,13 @@ docs/<设备>/             设备文档（README.md）与各系统结论（<版�
 放在能放的最通用的一层：
 
 - 和芯片无关的进 `system/<系统>`；几个系统做法相同的进 `shared`，用 `versions` 声明哪几个，只差地址的按版本查表；
+- 只为越狱做的都进 `jailbreak/`，几个系统做法不同时在同一个步骤目录里按 `versions` 分类写（如 `rootfs/rootless_bootstrap/`）；
 - 同一颗芯片几个系统相同的进 `device/<SoC>`，只差几个地址的也合成一份，按版本查表；只适用部分系统时用 `versions` 声明；
 - 同一颗芯片的机型之间只差数值的，补丁放 `device/<SoC>`，数值写进 `devices/<设备>.py`（补丁里用 `patches/lib/model.py` 的 `hw` 取），补丁里不按机型分支。
 
-**`device/` 下的目录之间不能互相引用**，`lib/`、`shared/`、`system/` 也不能反过来引用 `device/`（`core/test_patch_layout.py` 会查）。第二颗芯片也要用的，挪到通用层；只挪真的共用的那部分，别把一颗芯片自己的事实一起带过去。通用层的文件名、补丁 ID 按功能起，不带机型和 donor 的名字：内核底包都叫 `kc.base`，设备树底包都叫 `dt.base`，原机驱动都叫 `kc.native_drivers`。
+**`device/` 下的目录之间不能互相引用**，`lib/`、`shared/`、`jailbreak/`、`system/` 也不能反过来引用 `device/`（`core/test_patch_layout.py` 会查）。第二颗芯片也要用的，挪到通用层；只挪真的共用的那部分，别把一颗芯片自己的事实一起带过去。通用层的文件名、补丁 ID 按功能起，不带机型和 donor 的名字：内核底包都叫 `kc.base`，设备树底包都叫 `dt.base`，原机驱动都叫 `kc.native_drivers`。
 
-目标只加载 `patch_groups` 列出的组，按 `shared` → `system/<系统>` → `device/<SoC>` → `device/<SoC>/<系统>` 组合（没有的组不写），ID 相同的补丁以后面的组为准。依赖与顺序由 `requires`、`after` 描述；没有写明先后的按文件名排，各步骤在内核里依次占用空闲区，改名后要用 `refract.py compare` 确认内核没变。
+目标只加载 `patch_groups` 列出的组，按 `shared` → `jailbreak/<越狱>` → `system/<系统>` → `device/<SoC>` → `device/<SoC>/<系统>` 组合（没有的组不写），ID 相同的补丁以后面的组为准。依赖与顺序由 `requires`、`after` 描述；没有写明先后的按文件名排，各步骤在内核里依次占用空闲区，改名后要用 `refract.py compare` 确认内核没变。
 
 每个 `Patch` 子类是一个步骤；`patches/groups.py` 按用途把步骤收成补丁（如 `kc.drivers`、`rootfs.system`），`list`、`--patches`、`--exclude` 认补丁名也认步骤名，同名时指步骤。执行、断点和启动包指纹仍按步骤，先后不变。加新步骤时记得写进这张表。
 

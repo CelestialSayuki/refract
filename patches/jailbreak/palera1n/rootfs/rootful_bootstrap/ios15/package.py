@@ -14,9 +14,10 @@ import re
 import shlex
 import tarfile
 
-from patches.system.ios15.rootfs import runtime as rootful_runtime
-from patches.lib.jailbreak.palera1n_upstream import artifacts as a, dependencies, macho, sileo
-from patches.lib.jailbreak.palera1n_upstream.dependencies import audit, paragraphs
+from patches.jailbreak.palera1n.runtime import build as rootful_runtime
+from patches.jailbreak.palera1n.rootfs.rootful_bootstrap.paths import relative, storage
+from patches.jailbreak.palera1n.upstream import artifacts as a, dependencies, macho, sileo
+from patches.jailbreak.palera1n.upstream.dependencies import audit, paragraphs
 
 HERE = Path(__file__).resolve().parent
 PATCH_ID = 'rootfs.rootful_bootstrap'
@@ -41,8 +42,8 @@ def _ctx(ctx):
 
 def fingerprint():
     paths = [p for p in HERE.rglob('*') if p.is_file() and p.suffix in ('.py', '.sh', '.json')]
-    paths += [Path(rootful_runtime.__file__), Path(a.__file__), Path(macho.__file__), Path(sileo.__file__), Path(dependencies.__file__), a.REPO/'patches/system/ios15/rootfs/rootless-runtime/random-secret.c', a.REPO/'patches/system/ios15/rootfs/rootless-runtime/rootful-runtime.c',
-              a.REPO/'patches/system/ios15/rootfs/rootless-runtime/legacy-libSystem-ios12.tbd']
+    paths += [HERE.parent/'paths.py', Path(rootful_runtime.__file__), Path(a.__file__), Path(macho.__file__), Path(sileo.__file__), Path(dependencies.__file__), a.REPO/'patches/jailbreak/palera1n/runtime/random-secret.c', a.REPO/'patches/jailbreak/palera1n/runtime/rootful-runtime.c',
+              a.REPO/'patches/jailbreak/palera1n/runtime/legacy-libSystem-ios12.tbd']
     return hashlib.sha256(b''.join(str(p.relative_to(a.REPO)).encode()+p.read_bytes()
                                   for p in sorted(paths) if '__pycache__' not in p.parts)).hexdigest()
 
@@ -53,32 +54,6 @@ def job():
                 ThrottleInterval=15, ProcessType='Background',
                 EnvironmentVariables=dict(PATH='/usr/bin:/bin:/usr/sbin:/sbin', HOME='/var/root', TMPDIR='/var/tmp'),
                 StandardOutPath='/var/log/refract-rootful-bootstrap.log', StandardErrorPath='/var/log/refract-rootful-bootstrap.log')
-
-
-def relative(name):
-    path = PurePosixPath(name)
-    if path.is_absolute() or '..' in path.parts or '\\' in name or any(ord(c)<32 for c in name):
-        raise ValueError('unsafe rootful archive path: '+name)
-    normalized = path.as_posix()
-    if normalized == '.': return None
-    if path.parts[:2] == ('var', 'jb') or path.parts[:3] == ('private', 'var', 'jb'):
-        raise ValueError('rootless payload supplied to rootful')
-    if path.parts[0] in ('etc', 'var'):
-        path = PurePosixPath('private') / path
-        normalized = path.as_posix()
-    if path.parts[0] not in ('usr','bin','sbin','binpack','Library','Applications','private','lib',
-                             '.refract-bootstrap','.procursus_strapped','prep_bootstrap.sh','boot','mnt'):
-        raise ValueError('unexpected rootful archive namespace: '+name)
-    if path.parts[:2] == ('usr','lib') and path.name.startswith(('libSystem.','libobjc.')):
-        raise ValueError('rootful must preserve native J96 libSystem/libobjc')
-    return normalized
-
-
-def storage(path):
-    """The runtime /private/var subtree is physically selected Data15."""
-    if path == 'private/var': return 'data', None
-    if path.startswith('private/var/'): return 'data', path[len('private/var/'):]
-    return 'system', path
 
 
 def _dependencies(records, index, inventory_path, inventory):
@@ -109,22 +84,14 @@ def _dependencies(records, index, inventory_path, inventory):
 
 def _build(ctx):
     out=output(ctx);out.mkdir(parents=True,exist_ok=True)
-    downloads=a.DOWNLOADS;downloads.mkdir(parents=True,exist_ok=True)
-    spec=json.loads(a.ROOTFUL_PROFILE.read_text())
-    for name,row in spec['artifacts'].items():
-        # rootful 与 rootless 共用下载目录，清单里同名的包已用不同 filename 区分
-        path=downloads/row['filename']
-        if not path.is_file() or a.sha(path)!=row['sha256']:a._download(row['url'],path)
-        if a.sha(path)!=row['sha256']:raise ValueError('missing/pin-changed rootful download: '+name)
+    downloads=a.DOWNLOADS
+    a.fetch();spec=dict(artifacts=a.fetch(a.ROOTFUL_PROFILE))
     zstd=a._zstd()
-    # Binpack remains the pinned, ordinary-arm64 upstream tool supply.
-    binpack=downloads/'binpack.dmg'
-    pass
     tools=a.tools(out)
     runtime=rootful_runtime.prepare(out/'runtime-helper','rootful')
     helper_path=Path(runtime['path']);_,helper_facts=macho.inspect(helper_path.read_bytes())
     derived,seal=sileo.prepare(out,spec['artifacts']['sileo.deb'],zstd,app_prefix='Applications/Sileo.app')
-    from patches.system.ios15.rootfs.rootful import ssh
+    from patches.jailbreak.palera1n.rootfs.rootful_bootstrap.ios15 import ssh
     ssh_files,ssh_report=ssh.material(out,getattr(ctx,'rootful_ssh_public_key',None))
     index={};records=[];cases={};status='';controls=[];prep=None
     archives={kind:tarfile.open(out/(kind+'.tar'),mode='w',format=tarfile.PAX_FORMAT) for kind in ('system','data')}
@@ -243,7 +210,7 @@ def validate(package,ctx):
     if package.get('source_fingerprint')!=fingerprint() or package.get('output')!=str(output(ctx)):
         raise ValueError('rootful source/cache selection changed; rebuild offline')
     if package.get('layout')!=LAYOUT or package.get('jailbreak_mode')!='rootful':raise ValueError('rootful layout mismatch')
-    from patches.system.ios15.rootfs.signed_artifacts import validate_helper
+    from patches.jailbreak.palera1n.runtime.validate import validate_helper
     validate_helper(package['runtime_helper'],package['runtime_helper']['sources'])
     for row in package['files']:
         path=Path(row['path'])
@@ -283,7 +250,7 @@ def deploy(ctx,package):
         facts=inspect_volume(volumes[identity[name+'_slice']],identity[name+'_slice'],require_live_system=name=='system')
         if str(uuid.UUID(hex=facts['uuid'])).upper()!=identity[name+'_uuid']:raise ValueError('rootful selected UUID changed')
     ctx.installation.mount_system();ctx.installation.mount_data();session=ctx.ssh
-    from patches.system.ios15.rootfs.rootless.binding import check_mounts
+    from patches.jailbreak.palera1n.rootfs.rootless_bootstrap.ios15.binding import check_mounts
     check_mounts(session.sh('/sbin/mount').decode(),identity)
     version=plistlib.loads(session.sh('cat /mnt6/System/Library/CoreServices/SystemVersion.plist'))
     if version.get('ProductBuildVersion')!='19H422':raise ValueError('foreign rootful System at /mnt6')

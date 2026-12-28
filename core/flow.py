@@ -77,11 +77,6 @@ class Flow:
             self.ctx.ensure_ipsws()
             for p in self.sel.get("rootfs", []):
                 p.fetch(self.ctx)
-        if install and ios_major(self.ctx.t) >= 15:
-            # rootless/rootful 用到的固定上游包（bootstrap、Sileo…），已有且哈希对得上的跳过
-            from patches.lib.jailbreak.palera1n_upstream import artifacts
-            log.log("补齐 iOS 15+ 越狱上游包…")
-            artifacts.fetch()
         self._ensure_sshramdisk()
         self._ensure_iboot()
         log.log("donor 与派生输入已就绪。")

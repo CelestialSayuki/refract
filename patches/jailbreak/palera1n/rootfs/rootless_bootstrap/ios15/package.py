@@ -10,11 +10,11 @@ import subprocess
 import shutil
 import tarfile
 
-from patches.lib.jailbreak import ssh_access
-from patches.lib.jailbreak.palera1n_upstream import artifacts as a
-from patches.system.ios15.rootfs.rootless.assets import package_assets
-from patches.system.ios15.rootfs.rootless import binding as b
-from patches.lib.jailbreak.palera1n_upstream import macho
+from patches.jailbreak.common import ssh_access
+from patches.jailbreak.palera1n.upstream import artifacts as a
+from patches.jailbreak.palera1n.rootfs.rootless_bootstrap.ios15.assets import package_assets
+from patches.jailbreak.palera1n.rootfs.rootless_bootstrap.ios15 import binding as b
+from patches.jailbreak.palera1n.upstream import macho
 
 PATCH_ID = 'rootfs.rootless_bootstrap'
 LABEL = 'com.refract.ios15.rootless-bootstrap'
@@ -41,13 +41,14 @@ def output(ctx):
 
 
 def fingerprint():
-    """本包与上游包下载（palera1n_upstream）的源码指纹，决定 rootless-final 下的产物目录。"""
+    """本包与上游包下载（upstream/）的源码指纹，决定 rootless-final 下的产物目录。"""
     digest = hashlib.sha256()
     for base in (HERE, a.HERE):
         for p in sorted(base.rglob('*')):
             if p.is_file() and p.suffix in ('.py', '.json', '.sh') and '__pycache__' not in p.parts:
                 digest.update(str(p.relative_to(base)).encode()); digest.update(p.read_bytes())
-    digest.update((a.REPO / 'patches/system/ios15/rootfs/rootless-runtime/runtime.c').read_bytes())      # 改了它也要另出一份包
+    for p in (HERE.parent / 'openssh.py', a.REPO / 'patches/jailbreak/palera1n/runtime/runtime.c'):      # 改了它们也要另出一份包
+        digest.update(p.read_bytes())
     return digest.hexdigest()
 
 
@@ -125,9 +126,9 @@ def dependency_plan(records, index, inventory_path, inventory):
 
 
 def runtime_dependency(ctx):
-    from patches.system.ios15.rootfs import runtime
+    from patches.jailbreak.palera1n.runtime import build as runtime
     report = runtime.prepare(output(ctx) / 'runtime-helper', 'rootless')
-    from patches.lib.jailbreak.palera1n_upstream.macho import inspect
+    from patches.jailbreak.palera1n.upstream.macho import inspect
     _, facts = inspect(Path(report['path']).read_bytes())
     if facts['cdhash'] != report['cdhash'] or facts['hash_type'] != report['hash_type']:
         raise ValueError('main runtime helper embedded signature/type mismatch')
@@ -190,7 +191,7 @@ def validate(package, ctx):
             raise ValueError('rootless artifact changed since preparation: ' + str(p))
     # Validation of a completed package must not call prepare(), which can
     # compile/reseal the runtime helper and silently change its TC identity.
-    from patches.system.ios15.rootfs.signed_artifacts import validate_helper
+    from patches.jailbreak.palera1n.runtime.validate import validate_helper
     runtime = validate_helper(package['runtime_helper'])
     if runtime['sha256'] != package['runtime_helper']['sha256']:
         raise ValueError('runtime helper changed since bootstrap packaging')

@@ -2,11 +2,13 @@
 import base64
 from pathlib import Path
 import plistlib
-import subprocess
 
-from patches.lib.jailbreak.palera1n_upstream import artifacts as a
+from patches.jailbreak.common import ssh_access
+from patches.jailbreak.palera1n.rootfs.rootless_bootstrap.openssh import (
+    GUARD_PLIST, GUARD_SCRIPT, LISTEN, PLIST, STOCK_LABEL, STOCK_PLIST, daemon, guard, guard_script)
+from patches.jailbreak.palera1n.upstream import artifacts as a
 
-# 两种登录方式，由开关 ssh_usb_only 决定（patches/lib/jailbreak/ssh_access.py）；包里两套都带，开机时 setup-ssh.sh 按
+# 两种登录方式，由开关 ssh_usb_only 决定（patches/jailbreak/common/ssh_access.py）；包里两套都带，开机时 setup-ssh.sh 按
 # 系统卷上的 MODE_FILE 选一种：
 # - wifi（默认）：上游 com.openssh.sshd，22 端口听所有网卡，密钥或 root/alpine；
 # - usb：refract 自己的 sshd 任务只听 127.0.0.1:44、只认密钥，root 口令随机且不保存，上游任务停用。
@@ -14,41 +16,12 @@ from patches.lib.jailbreak.palera1n_upstream import artifacts as a
 # 客户端私钥在主机上生成（<prepare out>/ssh/client/id_ed25519，见 material()）或由调用方给公钥。
 MODE_FILE = '/.refract-bootstrap/rootless/ssh-mode'
 LABEL = 'com.refract.ios15.sshd'
-STOCK_LABEL = 'com.openssh.sshd'
-PLIST = '/var/jb/.refract/sshd.plist'
-LISTEN = '127.0.0.1:44'
-# 包升级守护：openssh-server 升级时 postinst 会 `launchctl load -w` 上游任务，-w 还清掉 disable，
-# 22 端口要到下次开机 SETUP 再跑才关。这里加一个 WatchPaths 任务：上游 plist 或 dpkg 状态文件一变
-# （dpkg 解包、配置完成都会改写 status），就把上游任务重新 disable + bootout。
-# 选 WatchPaths 而不是 dpkg 的 post-invoke 钩子：不改包管理器行为，钩子脚本出错或缺失时也不会让 dpkg 失败。
-# 触发时 postinst 可能还没跑（解包先于配置），所以脚本先处理一次，再每 5 秒复查，共 2 分钟。
 GUARD_LABEL = 'com.refract.ios15.sshd-guard'
-GUARD_PLIST = '/var/jb/.refract/sshd-guard.plist'
-GUARD_SCRIPT = '/var/jb/.refract/sshd-guard.sh'
-STOCK_PLIST = '/var/jb/Library/LaunchDaemons/' + STOCK_LABEL + '.plist'
-DPKG_STATUS = '/var/jb/Library/dpkg/status'
-GUARD = '''#!/var/jb/bin/sh
-# refract：包安装/升级后把上游 com.openssh.sshd（22 端口、所有网卡、可密码）重新停用
-PATH=/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/usr/sbin:/sbin
-export PATH
-LAUNCHCTL=/var/jb/usr/libexec/refract-binpack/bin/launchctl
-"$LAUNCHCTL" disable system/''' + STOCK_LABEL + ''' 2>/dev/null || true
-i=0
-while [ "$i" -lt 24 ]; do
-    if "$LAUNCHCTL" print system/''' + STOCK_LABEL + ''' >/dev/null 2>&1; then
-        "$LAUNCHCTL" disable system/''' + STOCK_LABEL + ''' 2>/dev/null || true
-        "$LAUNCHCTL" bootout system/''' + STOCK_LABEL + ''' 2>/dev/null || true
-        echo "$(date '+%F %T') refract: 上游 sshd 被包安装重新加载，已再次停用"
-    fi
-    i=$((i + 1))
-    sleep 5
-done
-exit 0
-'''
+LAUNCHCTL = '/var/jb/usr/libexec/refract-binpack/bin/launchctl'
 SETUP = '''#!/var/jb/bin/sh
 PATH=/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
-LAUNCHCTL=/var/jb/usr/libexec/refract-binpack/bin/launchctl
+LAUNCHCTL=''' + LAUNCHCTL + '''
 mkdir -p /var/jb/var/empty /var/jb/var/run /var/jb/var/log
 chmod 0755 /var/jb/var/empty
 # OpenSSH 9.7 always uses privilege separation with the compiled-in user "sshd";
@@ -107,37 +80,9 @@ fi
 '''
 
 
-def _daemon():
-    # -o on the command line wins over sshd_config (first value obtained is used).
-    args = ['/var/jb/usr/sbin/sshd', '-D', '-e',
-            '-o', 'ListenAddress=' + LISTEN,
-            '-o', 'PasswordAuthentication=no',
-            '-o', 'KbdInteractiveAuthentication=no',
-            '-o', 'PermitRootLogin=prohibit-password',
-            '-o', 'AuthenticationMethods=publickey',
-            '-o', 'StrictModes=yes']
-    return dict(Label=LABEL, ProgramArguments=args, UserName='root', RunAtLoad=True, KeepAlive=True,
-                ThrottleInterval=10, StandardOutPath='/var/jb/var/log/refract-sshd.log',
-                StandardErrorPath='/var/jb/var/log/refract-sshd.log',
-                EnvironmentVariables=dict(PATH='/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin:/usr/sbin:/sbin'))
-
-
-def _guard():
-    return dict(Label=GUARD_LABEL, ProgramArguments=['/var/jb/bin/sh', GUARD_SCRIPT], UserName='root',
-                WatchPaths=[STOCK_PLIST, DPKG_STATUS], RunAtLoad=False,
-                StandardOutPath='/var/jb/var/log/refract-sshd-guard.log',
-                StandardErrorPath='/var/jb/var/log/refract-sshd-guard.log')
-
-
 def material(out, public_key=None):
     if public_key is None:
-        directory = out / 'ssh/client'; directory.mkdir(parents=True, exist_ok=True)
-        private = directory / 'id_ed25519'
-        if not private.exists():
-            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'refract-ios15-rootless-client',
-                            '-f', str(private)], check=True, capture_output=True)
-        private.chmod(0o600)
-        public_key = private.with_name(private.name + '.pub')
+        private, public_key = ssh_access.client_key(out / 'ssh/client', 'ed25519', 'refract-ios15-rootless-client')
         source = 'dedicated generated local key; private key stays outside payload/TC'
     else:
         public_key = Path(public_key)
@@ -152,17 +97,17 @@ def material(out, public_key=None):
     files = {
         'etc/ssh/refract-authorized_keys/root': ((text + '\n').encode(), 0o600),
         '.refract/setup-ssh.sh': (SETUP.encode(), 0o755),
-        PLIST[len('/var/jb/'):]: (plistlib.dumps(_daemon(), fmt=plistlib.FMT_XML), 0o644),
-        GUARD_SCRIPT[len('/var/jb/'):]: (GUARD.encode(), 0o755),
-        GUARD_PLIST[len('/var/jb/'):]: (plistlib.dumps(_guard(), fmt=plistlib.FMT_XML), 0o644),
+        PLIST[len('/var/jb/'):]: (plistlib.dumps(daemon(LABEL), fmt=plistlib.FMT_XML), 0o644),
+        GUARD_SCRIPT[len('/var/jb/'):]: (guard_script(LAUNCHCTL).encode(), 0o755),
+        GUARD_PLIST[len('/var/jb/'):]: (plistlib.dumps(guard(GUARD_LABEL), fmt=plistlib.FMT_XML), 0o644),
     }
     report = dict(schema=3, configured=True, started_on_device=False, mode_file=MODE_FILE, user='root',
                   modes=dict(wifi=dict(listen='0.0.0.0:22', authentication='publickey+password', root_password='alpine'),
                              usb=dict(listen=LISTEN, authentication='publickey-only', root_password='random, discarded')),
                   public_key_source=source, public_key_sha256=a.sha(public_key),
                   private_client_key=str(private) if private else None,
-                  host_keys_generated_on_firstboot=True, stock_daemon=STOCK_LABEL, launchd_label=LABEL, daemon=_daemon(),
-                  stock_daemon_guard=_guard(),
+                  host_keys_generated_on_firstboot=True, stock_daemon=STOCK_LABEL, launchd_label=LABEL, daemon=daemon(LABEL),
+                  stock_daemon_guard=guard(GUARD_LABEL),
                   usb_usage='iproxy 2244 44; ssh -i <private_client_key> -p 2244 root@127.0.0.1',
                   package_files=list(files), separate_firstboot_approval=False)
     a.write_json(out / 'ssh-plan.json', report)

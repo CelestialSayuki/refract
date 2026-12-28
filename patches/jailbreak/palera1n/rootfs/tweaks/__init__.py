@@ -1,4 +1,4 @@
-"""tweak 注入（15 起，rootless 和 rootful）：systemhook（DYLD_INTERPOSE 传播）+ launchd 弱加载它 + ellekit 运行时。底料见 patches/lib/jailbreak/tweaks。
+"""tweak 注入（15 起，rootless 和 rootful）：systemhook（DYLD_INTERPOSE 传播）+ launchd 弱加载它 + ellekit 运行时。底料见 inject.py。
 
 systemhook 和改过的 launchd 在 System。ellekit 和 TweakInject 在越狱目录：rootful 是 System 根；rootless 是 /var/jb，
 16 直接写 Data 的 jb/，15 的 /var/jb 到首次开机才建，先放 System 的 STAGE，由 firstboot 拷过去。
@@ -7,7 +7,7 @@ systemhook 和改过的 launchd 在 System。ellekit 和 TweakInject 在越狱�
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.lib.jailbreak import tweaks as common
+from patches.jailbreak.palera1n.rootfs.tweaks import inject as common
 from patches.lib.userland import macho_patch
 
 LAUNCHD = "sbin/launchd"

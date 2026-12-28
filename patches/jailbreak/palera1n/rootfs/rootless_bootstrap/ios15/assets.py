@@ -1,4 +1,4 @@
-"""iOS 15 rootless 安装包内容（上游 bootstrap + 离线包 + 本机 SSH 配置），上游包下载见 palera1n_upstream。"""
+"""iOS 15 rootless 安装包内容（上游 bootstrap + 离线包 + 本机 SSH 配置），上游包下载见 upstream/。"""
 from copy import copy
 import hashlib
 import io
@@ -6,9 +6,9 @@ import re
 from pathlib import Path, PurePosixPath
 import shutil
 import tarfile
-from patches.lib.jailbreak.palera1n_upstream import macho
-from patches.lib.jailbreak.palera1n_upstream.dependencies import audit, paragraphs
-from patches.lib.jailbreak.palera1n_upstream.artifacts import (
+from patches.jailbreak.palera1n.upstream import macho
+from patches.jailbreak.palera1n.upstream.dependencies import audit, paragraphs
+from patches.jailbreak.palera1n.upstream.artifacts import (
     DOWNLOADS, _archive, _zstd, ar_members, profile, relative, sha, write_json)
 
 
@@ -88,7 +88,7 @@ def package_assets(out, public_key=None, runtime=None):
             if sha(path) != rec['sha256']: raise ValueError('untrusted poststrap Debian package')
             source_sha256 = rec['sha256']
             if name == 'deb_sileo':
-                from patches.lib.jailbreak.palera1n_upstream import sileo
+                from patches.jailbreak.palera1n.upstream import sileo
                 path, sealed = sileo.prepare(out, rec, zstd)
                 write_json(out / 'sileo-seal.json', sealed)
             ar = ar_members(path)
@@ -145,7 +145,7 @@ def package_assets(out, public_key=None, runtime=None):
             member = tarfile.TarInfo('var/jb/usr/libexec/refract-rootless-runtime')
             member.mode = 0o755; member.uid = member.gid = 0; member.size = path.stat().st_size
             with path.open('rb') as src: emit(member, src, 'main-rootless-runtime')
-        from patches.system.ios15.rootfs.rootless import ssh
+        from patches.jailbreak.palera1n.rootfs.rootless_bootstrap.ios15 import ssh
         ssh_files, ssh_report = ssh.material(out, public_key)
         for name, (raw, mode) in ssh_files.items():
             member = tarfile.TarInfo('var/jb/' + name)
