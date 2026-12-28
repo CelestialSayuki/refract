@@ -29,7 +29,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import decmpfs, log, rootread
+from . import decmpfs, img4, log, rootread
 from .tarutil import normalize_args, owner_args
 from .tools import run, wait_mode
 from .usbmux import LegacyUsbMuxd
@@ -41,24 +41,6 @@ PREBOOT_MOUNT = "/mnt8"                          # 原机 Preboot 只读挂载�
 # 没有绑定系统时暂存 SEP 固件的 ramdisk 内存盘挂载点（依次找第一个存在且空闲的）；
 # /mnt1、/mnt5–9 由安装、卷识别、Preboot、Hardware 占用，/mnt4 也是 llb 工具内存盘的位置
 SEP_RAM_MOUNTS = ("/mnt3", "/mnt4", "/mnt2")
-
-def resign_img4(img4, ticket):
-    """换掉 IMG4 里的 IM4M，IM4P 原样保留。"""
-    def header(data, at):                                    # DER：返回 (内容起点, 终点)
-        size, start = data[at + 1], at + 2
-        if size & 0x80:
-            start += size & 0x7f
-            size = int.from_bytes(data[at + 2:start], "big")
-        return start, start + size
-
-    def wrap(tag, body):
-        size = len(body)
-        raw = size.to_bytes((size.bit_length() + 7) // 8 or 1, "big")
-        return bytes([tag]) + (raw if size < 0x80 else bytes([0x80 | len(raw)]) + raw) + body
-    start, _ = header(img4, 0)
-    _, magic = header(img4, start)
-    _, end = header(img4, magic)
-    return wrap(0x30, img4[start:end] + wrap(0xa0, ticket))
 
 
 DROPBEAR = "usr/local/bin/dropbear"
@@ -271,7 +253,7 @@ class Ramdisk:
         if b"\x16\x04rtsc1" not in ticket:
             return path                 # 还没提过票据：s1 上还是原机系统，用它的
         output = self.ctx.wk("ramdisk-trustcache.img4")
-        Path(output).write_bytes(resign_img4(data, ticket))
+        Path(output).write_bytes(img4.personalize(data, ticket))
         return output
 
     def _send_chain(self, irecovery, img):
@@ -625,9 +607,7 @@ class Ramdisk:
             with archive.open(sep_member) as source, open(im4p, "wb") as target:
                 shutil.copyfileobj(source, target)
         log.log(f"从原机 IPSW 个性化 SEP firmware: {sep_member} (sepi)…")
-        run([self.ctx.tool("img4"), "-i", im4p, "-o", output, "-M", im4m, "-T", "sepi"])
-        if not os.path.isfile(output) or os.path.getsize(output) == 0:
-            log.die("个性化 SEP IMG4 为空")
+        Path(output).write_bytes(img4.personalize(Path(im4p).read_bytes(), Path(im4m).read_bytes(), "sepi"))
         return output
 
     def ensure_sep(self):

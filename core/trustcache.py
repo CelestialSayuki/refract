@@ -14,8 +14,7 @@ import re
 import struct
 import subprocess
 
-from . import log
-from .tools import run
+from . import img4, log
 
 
 class TrustCache:
@@ -30,7 +29,6 @@ class TrustCache:
         out_dir = out_dir or self.ctx.wk("launchd_cache")
         os.makedirs(out_dir, exist_ok=True)
         orig_plist = self.ctx.donor("launchd_orig")
-        img4 = self.ctx.tool("img4")
 
         plist = os.path.join(out_dir, "mrm.plist")
         raw = os.path.join(out_dir, "trustcache.raw")
@@ -54,10 +52,8 @@ class TrustCache:
         log.log(f"  新缓存 cdhash(sha256): {cdhash.hex()}")
 
         # 3. 插入静态 TC
-        stock = os.path.join(out_dir, "trustcache.stock.raw")
-        run([img4, "-i", self.ctx.donor("trustcache"), "-o", stock])
-        with open(stock, "rb") as stream:
-            merged = self.merge(stream.read(), {cdhash: self.HASH_SHA256})
+        with open(self.ctx.donor("trustcache"), "rb") as stream:
+            merged = self.merge(img4.extract(stream.read()), {cdhash: self.HASH_SHA256})
         with open(raw, "wb") as stream:
             stream.write(merged)
         log.log(f"  TrustCache: {(len(merged) - 24) // 22} 条")

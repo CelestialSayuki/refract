@@ -1,25 +1,20 @@
 """iOS 16 trust cache：用户态镜像（N56/N61 是 8 Plus，J81 是 iPad 5）的三份 v2 trust cache（系统卷、两个已展平的 cryptex）合并，
 再并入各步骤换进系统卷的程序和 4K 页重签的共享缓存。"""
 import struct
-import subprocess
 import uuid
 import zipfile
 from pathlib import Path
 
+from core import img4
 from patches.shared.rootfs.trustcache import collect
 from patches.system.ios16.rootfs.common import source
 
 
 def build(ctx):
-    work = Path(ctx.wk("trustcache"))
-    work.mkdir(parents=True, exist_ok=True)
     entries, src_image = {}, source(ctx)
     with zipfile.ZipFile(ctx.ipsw_input(src_image.profile)) as z:
         for name in src_image.trustcaches:
-            src, raw = work / Path(name).name, work / (Path(name).name + ".raw")
-            src.write_bytes(z.read(name))
-            subprocess.run([ctx.tool("img4"), "-i", str(src), "-o", str(raw)], check=True, capture_output=True)
-            data = raw.read_bytes()
+            data = img4.extract(z.read(name))
             version, count = struct.unpack_from("<I", data)[0], struct.unpack_from("<I", data, 20)[0]
             if version != 2 or len(data) != 24 + count * 24:
                 raise ValueError(f"{name}: 不是 v2 trust cache")

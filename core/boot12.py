@@ -15,7 +15,7 @@ from . import log, target
 from .context import Context, REPO
 from .flow import build_logo, send_chain
 from .ramdisk import Ramdisk
-from .tools import Tools, run
+from .tools import Tools
 
 BOOTARGS = "rd=disk0s1s1"
 ROOT_PART = 1
@@ -60,7 +60,7 @@ def build(ctx):
             im4p = w(os.path.basename(member))
             with archive.open(member) as src, open(im4p, "wb") as dst:
                 dst.write(src.read())
-            run([ctx.tool("img4"), "-i", im4p, "-o", w(f"boot_{name}.img4"), "-M", ctx.im4m(), "-T", tag])
+            t.img4_personalize(im4p, w(f"boot_{name}.img4"), tag)
     build_logo(ctx, w("boot_logo.img4"))
     imgs = {n: w(f"boot_{n}.img4") for n in ("iBSS", "iBEC", "DT", "TC", "KC")}
     imgs["logo"] = w("boot_logo.img4")

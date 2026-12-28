@@ -68,7 +68,7 @@ source .venv/bin/activate
 Linux（Ubuntu / Debian）上还需先装系统包：
 
 ```sh
-sudo apt install libssl-dev p7zip-full libusb-1.0-0-dev usbmuxd libimobiledevice-utils usbutils libattr1-dev libbz2-dev zlib1g-dev clang lld cmake pkg-config
+sudo apt install p7zip-full libusb-1.0-0-dev usbmuxd libimobiledevice-utils usbutils libattr1-dev libbz2-dev zlib1g-dev clang lld cmake
 ```
 
 Python 依赖不入库：`tools/bin/pydeps/` 由 `tools/setup.py` 按当前系统、CPU 和 Python ABI 现场安装并校验（macOS 装 `libcapstone.dylib`，Linux 装 `libcapstone.so`），换机器或换 Python 后重新运行即可。只需重装依赖时可执行 `python3 tools/setup.py --deps-only`。

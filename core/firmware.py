@@ -16,12 +16,11 @@ import zipfile
 from pathlib import Path
 
 from ports.ipsw_sources import SOURCES, ipsw_for
-from . import log
+from . import img4, log
 
 REPO = Path(__file__).resolve().parents[1]
 IPSW_DIR = REPO / "ipsw"                                     # 自动下载或用户自己放的 IPSW，不进 Git
 ROOT = IPSW_DIR / "cache/derived/firmware"
-IMG4 = REPO / "tools/img4lib/img4"
 WIFI = "usr/share/firmware/wifi"
 CHIP = "C-4345__s-B1"                                        # N56、N61 的 Wi-Fi
 CUSTOM = "REFRACT_IPSW_FILES"                                # 用户另外指定的 IPSW：{文件名: 路径}，放环境变量里子进程也认
@@ -54,7 +53,7 @@ def _component(source, key, out):
 
 
 def _unpack(source, name, out):
-    subprocess.run([str(IMG4), "-i", str(get(f"{source}/{name}")), "-o", str(out)], check=True, stdout=subprocess.DEVNULL)
+    out.write_bytes(img4.extract(get(f"{source}/{name}").read_bytes()))
 
 
 def _kernel(source, out):
