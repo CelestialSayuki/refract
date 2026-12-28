@@ -22,7 +22,6 @@ REPO = Path(__file__).resolve().parents[1]
 IPSW_DIR = REPO / "ipsw"                                     # 自动下载或用户自己放的 IPSW，不进 Git
 ROOT = IPSW_DIR / "cache/derived/firmware"
 IMG4 = REPO / "tools/img4lib/img4"
-DT_PARSE = REPO / "tools/devicetree-parse/devicetree-parse"
 WIFI = "usr/share/firmware/wifi"
 CHIP = "C-4345__s-B1"                                        # N56、N61 的 Wi-Fi
 CUSTOM = "REFRACT_IPSW_FILES"                                # 用户另外指定的 IPSW：{文件名: 路径}，放环境变量里子进程也认
@@ -70,8 +69,8 @@ def _kernel(source, out):
 def _devicetree(source, out):
     raw = out.with_name("raw")
     _unpack(source, "DeviceTree", raw)
-    with open(out, "wb") as dst:
-        subprocess.run([str(DT_PARSE), str(raw)], stdout=dst, check=True)
+    from patches.lib import devicetree
+    out.write_text(json.dumps(devicetree.parse(raw.read_bytes()), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def _wifi(source, out):

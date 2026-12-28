@@ -8,20 +8,20 @@ def configure(root, memory):
     find = lambda *path: find_node_by_path(root, list(path))
     chosen = find("chosen")
     nvram = next(p["length"] for p in chosen if isinstance(p, dict) and p["name"] == "nvram-proxy-data")
-    add_prop(chosen, "dram-base", memory["base"], 8, 1)
-    add_prop(chosen, "dram-size", memory["size"], 8, 1)
-    add_prop(chosen, "nvram-total-size", nvram, 4, 1)
+    add_prop(chosen, "dram-base", memory["base"], 8)
+    add_prop(chosen, "dram-size", memory["size"], 8)
+    add_prop(chosen, "nvram-total-size", nvram, 4)
 
-    add_prop(find("arm-io", "gpio"), "role", "AP", 3, 3)
+    add_prop(find("arm-io", "gpio"), "role", "AP", 3)
     for node in find("arm-io"):
         own = props(node) if isinstance(node, list) else {}
         for signal in ("iic_sda", "iic_scl"):
             if f"function-{signal}" in own:
-                add_prop(node, f"gpio-{signal}", encode(decode(own[f"function-{signal}"])[8:16] + b"AP\0\0"), 12, 0)
+                add_prop(node, f"gpio-{signal}", encode(decode(own[f"function-{signal}"])[8:16] + b"AP\0\0"), 12)
 
     mapper = find("arm-io", "dart-jpeg", "mapper-jpeg")
     mapping = props(mapper)["dead-mappings"]                    # 32 位的（地址, 长度）→ 64 位
-    add_prop(mapper, "dead-mappings", encode(struct.pack("<QQ", mapping & 0xffffffff, mapping >> 32)), 16, 6)
+    add_prop(mapper, "dead-mappings", encode(struct.pack("<QQ", mapping & 0xffffffff, mapping >> 32)), 16)
 
 
 class Platform(DeviceTreeStep):

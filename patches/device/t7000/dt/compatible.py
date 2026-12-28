@@ -16,8 +16,8 @@ class Compatible(DeviceTreeStep):
         stockholm = find_node_by_path(tree, ["arm-io", "uart3", "stockholm"])
         enable = next((p for p in stockholm if isinstance(p, dict) and p["name"] == "function-enable"), None)
         if enable:
-            add_prop(stockholm, "function-enable-gpio", enable["value"], enable["length"], enable["disp"])
+            add_prop(stockholm, "function-enable-gpio", enable["value"], enable["length"])
         required = "support_wake_stockholm\0support_venable\0support_download_request\0"
-        add_prop(stockholm, "required-gpios", required, len(required), 4)
+        add_prop(stockholm, "required-gpios", required, len(required))
         if int(ctx.t["version"][3:]) >= 15:             # 14 及以前按节点名 stockholm 匹配
             set_compatible(stockholm, "nfc,primary,gpio")

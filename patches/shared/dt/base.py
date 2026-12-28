@@ -11,20 +11,20 @@ from patches.lib.devicetree import add_prop, collect_phandles, find_node_by_path
 ROLES = {"System": 1, "Data": 64}
 PORTED = ("filesystems", "osenvironments")
 CHOSEN = (
-    ("amfi-allows-trust-cache-load", 0, 4, 1),
-    ("amfi-only-platform-code", 0, 4, 1),
-    ("disable-accessory-firmware", 0, 4, 1),
-    ("disable-av-content-protection", 0, 4, 1),
-    ("disable-transport-rm", 0, 4, 1),
-    ("display-boot-rotation", 0, 4, 1),
-    ("ephemeral-storage", 0, 4, 1),
-    ("max-env-partition", 0, 4, 1),
-    ("max-env-var-data-size", 0, 4, 1),
-    ("max-env-var-name-size", 0, 4, 1),
-    ("osenvironment", "", 32, 3),
-    ("protected-data-access", 1, 4, 1),
-    ("sepfw-load-at-boot", 1, 4, 1),
-    ("use-recovery-securityd", 0, 4, 1),
+    ("amfi-allows-trust-cache-load", 0, 4),
+    ("amfi-only-platform-code", 0, 4),
+    ("disable-accessory-firmware", 0, 4),
+    ("disable-av-content-protection", 0, 4),
+    ("disable-transport-rm", 0, 4),
+    ("display-boot-rotation", 0, 4),
+    ("ephemeral-storage", 0, 4),
+    ("max-env-partition", 0, 4),
+    ("max-env-var-data-size", 0, 4),
+    ("max-env-var-name-size", 0, 4),
+    ("osenvironment", "", 32),
+    ("protected-data-access", 1, 4),
+    ("sepfw-load-at-boot", 1, 4),
+    ("use-recovery-securityd", 0, 4),
 )
 
 
@@ -72,5 +72,5 @@ class Base(Patch):
         for prop in CHOSEN:
             add_prop(find_node_by_path(root, ["chosen"]), *prop)
         port_filesystems(root, load_jsonc(ctx.donor("fstab_dt"))["device-tree"], bool(ctx.t["slices"].get("baseband")))
-        add_prop(find_node_by_path(root, ["arm-io", "sep", "iop-sep-nub"]), "rom-panic-bytes", 0, 4, 1)
+        add_prop(find_node_by_path(root, ["arm-io", "sep", "iop-sep-nub"]), "rom-panic-bytes", 0, 4)
         return write(ctx, document, "DeviceTree.raw")

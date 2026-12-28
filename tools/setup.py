@@ -51,37 +51,14 @@ def img4_build_args(system=None):
     return ["COMMONCRYPTO=1"] if (system or platform.system()) == "Darwin" else []
 
 
-DEVICETREE_EXCLUDE = "*.o\n/devicetree-parse\n/devicetree-repack\n"
-
-
-def build_devicetree_tools(dtparse, system=None):
-    """Build only what the host needs; Linux has no Apple SDK/Foundation."""
-    exclude_built(dtparse, DEVICETREE_EXCLUDE)
-    if (system or platform.system()) == "Linux":
-        source_dir = REPO / "tools/host"
-        for name in ("devicetree-parse", "devicetree-repack"):
-            source = source_dir / (name.replace("-", "_") + ".py")
-            target = dtparse / name
-            shutil.copy2(source, target)
-            target.chmod(0o755)
-    else:
-        run("make", "-C", str(dtparse), f"ARCH={platform.machine()}")
-
-
 def ensure_firmware_tools(*, rebuild=False):
-    """Prepare the host tools that unpack IPSWs and read device trees."""
+    """Prepare the host tools that unpack IPSWs."""
     img4lib = REPO / "tools/img4lib"
     if rebuild or not os.access(img4lib / "img4", os.X_OK):
         run("git", "submodule", "update", "--init", "tools/img4lib")
         run("git", "submodule", "update", "--init", "lzfse", cwd=img4lib)
         run("make", "-C", str(img4lib / "lzfse"))
         run("make", "-C", str(img4lib), *img4_build_args())
-
-    dtparse = REPO / "tools/devicetree-parse"
-    if rebuild or not all(os.access(dtparse / name, os.X_OK)
-                          for name in ("devicetree-parse", "devicetree-repack")):
-        run("git", "submodule", "update", "--init", "tools/devicetree-parse")
-        build_devicetree_tools(dtparse)
 
 
 def ensure_linux_gaster():

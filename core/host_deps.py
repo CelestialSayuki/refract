@@ -15,7 +15,7 @@ from core import vendor  # noqa: E402
 # (命令, apt 包, 用途)。每次 init 都要用到。
 COMMANDS = [
     ("git", "git", "拉取子模块、克隆源码"),
-    ("make", "build-essential", "编 img4lib、lzfse、devicetree-parse"),
+    ("make", "build-essential", "编 img4lib、lzfse"),
     ("cc", "build-essential", "C 编译器"),
     ("pkg-config", "pkg-config", "查找 openssl 等开发文件"),
     ("clang", "clang", "Linux 上编 ARM64 汇编与内核补丁"),

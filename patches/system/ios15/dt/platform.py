@@ -15,5 +15,5 @@ class Platform(platform.Platform):
         super().edit(ctx, tree)
         chosen = find_node_by_path(tree, ["chosen"])
         # 没有 nvram-bank-size，xnu 不装 NVRAM 处理对象，随后空指针；处理对象按它拷贝，不能超过 proxy 的大小
-        add_prop(chosen, "nvram-bank-size", props(chosen)["nvram-total-size"], 4, 1)
-        add_prop(find_node_by_path(tree, ["arm-io", "sep", "iop-sep-nub"]), "rom-panic-bytes", SEP_ROM_PANIC_BYTES, 4, 1)
+        add_prop(chosen, "nvram-bank-size", props(chosen)["nvram-total-size"], 4)
+        add_prop(find_node_by_path(tree, ["arm-io", "sep", "iop-sep-nub"]), "rom-panic-bytes", SEP_ROM_PANIC_BYTES, 4)

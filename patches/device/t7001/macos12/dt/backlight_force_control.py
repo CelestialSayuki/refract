@@ -27,4 +27,4 @@ class BacklightForceControl(DeviceTreeStep):
         node = find_node_by_path(tree, NODE)
         if node is None:
             raise ValueError("DeviceTree 缺少 /" + "/".join(NODE))
-        add_prop(node, "force-brightness-control", 1, 4, 1)
+        add_prop(node, "force-brightness-control", 1, 4)

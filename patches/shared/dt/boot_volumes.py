@@ -24,7 +24,7 @@ def bind_tree(root, system, data, device="disk0s1s"):
             spec = own["vol.fs_spec"].replace("disk0s1s", device)
         else:
             continue
-        add_prop(entry, "vol.fs_spec", spec, len(spec) + 1, 3)
+        add_prop(entry, "vol.fs_spec", spec, len(spec) + 1)
     if set(found) != set(slices):
         raise ValueError("DeviceTree fstab 需要 System 和 Data 条目")
     return found
