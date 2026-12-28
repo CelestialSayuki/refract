@@ -325,6 +325,12 @@ class Flow:
                 from patches.lib.keys import bagkey
                 if bagkey.wanted(self.sel):
                     bagkey.adopt(self.ctx, self.rd, self.ctx.slot["data"])
+                if self.ctx.t["version"] == "macos12":
+                    from . import online
+                    try:
+                        online.remember(self.ctx, self.sel, self.rd)
+                    except (Exception, log.Die) as exc:      # 只影响以后的在线更新，不算安装失败
+                        log.warn(f"没记下这次装的文件，以后在线更新要 --adopt：{exc}")
         finally:
             if self.ctx.installation:
                 self.ctx.installation.close()
@@ -423,24 +429,47 @@ class Flow:
                 paths |= {str(x).lstrip("/") for x in later.replaces(self.ctx)} if record is None else record.keys()
         return paths
 
-    def _rootfs_behind(self):
-        """设备上有没有不是现在的代码装的 rootfs 补丁。以前留下的断点（kept、没带代码指纹）说不准，也算有。"""
+    def mark_updated(self, patches, stale=()):
+        """在线更新（core/online.py）换完文件：patches 记成现在的代码装的；stale 说不准了，下次 patch-rootfs 重跑。"""
         from .patch import code_digest
         ckpt = Path(self._checkpoint_dir())
-        return any(not (ckpt / p.id).is_file()
-                   or (ckpt / p.id).read_text() != f"{self._marker_version(p)}|code={code_digest(p)}"
-                   for p in self.sel.get("rootfs", []) if p.role in ("overlay", "finalize"))
+        patches, stale = ([p for p in ps if p.role in ("overlay", "finalize") and (ckpt / p.id).is_file()] for ps in (patches, stale))
+        for p in patches:
+            (ckpt / p.id).write_text(f"{self._marker_version(p)}|code={code_digest(p)}")
+        for p in stale:
+            (ckpt / p.id).write_text("online-rollback")
+        for p in (*patches, *stale):                 # 写入记录按整文件重算，不沿用以前的
+            (ckpt / f"{p.id}.files").unlink(missing_ok=True)
+        self._trustcache_outdated()
+
+    def current(self, p):
+        """设备上的 p 确实是现在的代码装的。"""
+        from .patch import code_digest
+        marker = Path(self._checkpoint_dir(), p.id)
+        return marker.is_file() and marker.read_text() == f"{self._marker_version(p)}|code={code_digest(p)}"
+
+    def _rootfs_behind(self):
+        """设备上有没有不是现在的代码装的 rootfs 补丁。以前留下的断点（kept、没带代码指纹）说不准，也算有。"""
+        return any(not self.current(p) for p in self.sel.get("rootfs", []) if p.role in ("overlay", "finalize"))
 
     def _keep_deployed(self, raw):
         """设备上还有旧代码装的文件（改了代码还没 patch-rootfs，或只跑完一部分）：把上一份启动包的 cdhash 也留着，
-        否则旧的系统库、驱动不被信任，整机进不了系统。都更新完后再 build，就只剩现在这份。"""
-        old = self.ctx.wk("boot_TC.img4")
-        if not os.path.isfile(old) or not self._rootfs_behind():
+        否则旧的系统库、驱动不被信任，整机进不了系统。都更新完后再 build，就只剩现在这份。
+        在线更新还能退回时，更新之前那份也一直留着：退回以后不 build 就重启，旧文件照样被信任。"""
+        from .online import ROLLBACK_TC
+        sources = [(self.ctx.wk(ROLLBACK_TC), "在线更新可以退回：更新之前")]
+        if self._rootfs_behind():
+            sources.append((self.ctx.wk("boot_TC.img4"), "设备上的 rootfs 补丁还没更新到现在的代码：上一份启动包"))
+        merged, added = Path(raw).read_bytes(), 0
+        for old, why in sources:
+            if not os.path.isfile(old):
+                continue
+            merged, kept = TrustCache.keep(merged, img4.extract(Path(old).read_bytes()))
+            if kept:
+                log.log(f"  {why}信任的 {kept} 个文件继续信任")
+            added += kept
+        if not added:
             return raw
-        merged, kept = TrustCache.keep(Path(raw).read_bytes(), img4.extract(Path(old).read_bytes()))
-        if not kept:
-            return raw
-        log.log(f"  设备上的 rootfs 补丁还没更新到现在的代码：上一份启动包信任的 {kept} 个文件继续信任")
         output = Path(self.ctx.wk("trustcache.merged.raw"))
         output.write_bytes(merged)
         return str(output)

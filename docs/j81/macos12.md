@@ -440,6 +440,25 @@ amfi_get_out_of_my_way=1 cs_enforcement_disable=1 max_task_pmem=1024 IOUSBDevice
 - 默认值改了以后，没存自定义值的系统下次 `build` 自动用新值；存了的要自己用 `slots set --bootargs` 改（必需项不用写）。
 - 上机核对：`sysctl kern.bootargs`。
 
+## 在线更新
+
+拉了新代码以后，macOS 开着就能换系统文件，经 Wi-Fi 或 USB，不用进 ramdisk，不动用户数据：
+
+```sh
+python3 refract.py update --system <编号> --allow-experimental --host <iPad 的名字>.local         # 只比较，列出要换的
+python3 refract.py update --system <编号> --allow-experimental --host <iPad 的名字>.local --yes   # 换上
+python3 refract.py update --system <编号> --allow-experimental --host <iPad 的名字>.local --rollback
+```
+
+- 走 USB：`iproxy 2222 2222`，不写 `--host`。只认装系统时放进去的密钥，主机密钥也核对，连错设备会停下。
+- 新文件先写到旁边、读回核对，再一次换上；旧文件留在设备的 `/.refract-update/<时间>/old`，`--rollback` 退回最近一次（只留最近一次的）。共享缓存只传变了的块。
+- 换到一半断了（Wi-Fi 掉线、Mac 睡眠）：`--rollback` 退回的就是这一次，退完再更新。退回以后，更新前的文件仍在 TrustCache 里，`build` 过也不影响。
+- 新打开的程序马上用新文件。共享缓存、一直开着的服务要重启后才用上：先 `build` 再 `boot`。只有内核、设备树、iBoot 变了的更新，也是 `build`、`boot`。
+- `/Library`、`/private` 这些在 Data 上的文件，用户改过或删掉的保留并列出来；新版本才有的文件照常装上。
+- 建钥匙包、设 firmlink、拷出厂数据这类只能在 ramdisk 里做的步骤，代码变了会停下，说明是哪个补丁：那次要用 `patch-rootfs`。
+- `patch-rootfs` 做完会记下装了什么。以前装的没有这份记录：先重跑一次 `patch-rootfs`；或者核对过那些步骤的代码没变，加 `--adopt`。
+- 实现在 `core/online.py`、`tools/refract-online.c`。换系统版本（12.6 → 别的）不行，要重装。
+
 ## 首次启动后检查
 
 装完第一次进到桌面后按顺序过一遍，每项几分钟。命令在 iPad 的“终端”里跑，结果不对时看对应小节。

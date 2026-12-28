@@ -9,6 +9,7 @@
   volumes       建 System / Data 卷
   rootfs        清空目标 System 卷并写入系统镜像
   patch-rootfs  写入 overlay 补丁、初始化 Data、设置卷 role
+  update        macOS 开着时经 SSH 换上变了的系统文件（--host；不加 --yes 只比较；--rollback 退回）
   rootfs-finalize  单独重试安装收尾
   install       volumes + rootfs + patch-rootfs
   build         构建 iBSS / iBEC / DeviceTree / TrustCache / KernelCache
@@ -75,7 +76,7 @@ def build_parser():
         description=__doc__)
     p.add_argument("stage", choices=[
         "init", "ramdisk", "extract-im4m", "volumes", "rootfs", "patch-rootfs",
-        "rootfs-finalize", "build", "boot", "install", "all", "list", "status"])
+        "rootfs-finalize", "update", "build", "boot", "install", "all", "list", "status"])
     from core.target import devices, names
     p.add_argument("--device", default=None, metavar="DEVICE",
                    help=f"设备（{' / '.join(devices())}），只有一台时可省略；放在任何位置都行，slots/llb 子命令同样适用")
@@ -109,6 +110,11 @@ def build_parser():
                    help="配合 --system new:<版本> 指定系统名称（System 卷名，Data 卷为「名称 - Data」），"
                         "缺省如 iOS 15、macOS 12；已有系统改名用 slots rename")
     p.add_argument("--workdir", default=None, help="产物工作目录")
+    p.add_argument("--host", default="localhost", help="update：开着的 macOS 的地址（Wi-Fi 上是 <名字>.local；默认 localhost，配合 iproxy 走 USB）")
+    p.add_argument("--port", type=int, default=2222, help="update：SSH 端口，默认 2222")
+    p.add_argument("--yes", action="store_true", help="update：比较完就换上；不加只比较")
+    p.add_argument("--adopt", action="store_true", help="update：没有上次的记录时，确认只能在 ramdisk 里做的步骤和安装时一样")
+    p.add_argument("--rollback", action="store_true", help="update：退回上一次在线更新")
     p.add_argument("--keep-data", action="store_true",
                    help="保留 Data：重装或升降级时只换 System，写不进旧 Data 就在动手前停下（还没上机）")
     p.add_argument("--llb", choices=("dfu", "restore"), default=None,
@@ -122,7 +128,7 @@ def build_parser():
 
 
 # 作用于某个系统的阶段（必须 --system）
-SYSTEM_STAGES = {"volumes", "rootfs", "patch-rootfs", "rootfs-finalize", "install", "all", "build", "boot"}
+SYSTEM_STAGES = {"volumes", "rootfs", "patch-rootfs", "rootfs-finalize", "update", "install", "all", "build", "boot"}
 # 会读取设备端来源（SystemA）或清空分区的阶段；只有这些阶段需要 donor 门禁。
 SLOT_DEVICE_STAGES = {"volumes", "rootfs", "patch-rootfs", "rootfs-finalize", "install", "all"}
 
@@ -384,6 +390,7 @@ def main(argv=None):
         "rootfs": flow.rootfs,
         "patch-rootfs": flow.patch_rootfs,
         "rootfs-finalize": flow.rootfs_finalize,
+        "update": lambda: _update(args, ctx, selection),
         "build": flow.build,
         "boot": flow.boot,
         "install": flow.install,
@@ -402,6 +409,20 @@ def main(argv=None):
     if ctx.slot:
         record_stage(ctx, args.stage)
     return _backup_after(0)
+
+
+def _update(args, ctx, selection):
+    from core import online
+    if ctx.t["version"] != "macos12":
+        log.die("在线更新只支持 macOS")
+    if args.rollback:
+        online.rollback(ctx, selection, args.host, args.port)
+    else:
+        online.update(ctx, selection, args.host, args.port, args.yes, args.adopt)
+        if args.yes:                         # 开关改过的，文件也换好了
+            from core import slots
+            from core.slots_cli import state_path
+            slots.mutate(state_path(), lambda st: slots.clear_settings_pending(st, ctx.slot["id"]))
 
 
 def _backup_after(code):
