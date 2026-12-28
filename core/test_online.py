@@ -67,6 +67,7 @@ class PlanTests(unittest.TestCase):
         before = {"files": {}, "commands": {"p": ["1 mkdir"], "q": ["2 x"]}}
         self.assertEqual(self.plan({}, {}, before, {"p": ["1 mkdir"], "q": ["3 y"], "r": ["4 z"]}).ramdisk, ["q", "r"])
         self.assertEqual(self.plan({}, {}, before, {"p": ["1 mkdir"], "q": ["2 x"]}).ramdisk, [])
+        self.assertEqual(self.plan({}, {}, before, {"p": ["1 mkdir"], "q": ["2 x"], "new": []}).ramdisk, [])   # 新补丁只写文件
 
 
 class RecorderTests(unittest.TestCase):

@@ -288,7 +288,7 @@ def plan(items, commands, before, present, links):
             change[path] = ("delete", None)
         elif present.get(path) is not None:
             kept.append(path)
-    ramdisk = [] if before is None else sorted(p for p in commands if commands[p] != before["commands"].get(p))
+    ramdisk = [] if before is None else sorted(p for p in commands if commands[p] != before["commands"].get(p, []))
     return Plan(change, kept, ramdisk, prints, commands)
 
 
