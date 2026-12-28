@@ -40,6 +40,7 @@ SPEAKER = "Built-in Speaker"
 
 SETTING = "speaker_protection"
 IPAD_PARAMS = "Library/Audio/Tunings/J81/AU/j81-aufx-spp3-appl.plist"      # iPadOS 15.8.8（19H422）
+PARAMS_FILE = "j81-aufx-spp3-appl.plist"                               # J82 目录里也用这个名字
 PARAMS_SHA256 = "8660eea8393268b1b95e873d9c923f0e418c4ef1e573f432e17ea7912126821b"
 PARAMS = f"{TUNINGS}/Generic/DSP/Strips/j81-aufx-spp3-appl.plist"
 PROPERTIES = f"{TUNINGS}/Generic/DSP/Strips/builtin_speaker_out.propstrip"
@@ -156,12 +157,18 @@ def strip(data, protect=False):
 FILES = {DATABASE: database, CONFIG: config, GRAPH: graph, STRIP: strip}
 
 
-def parameters(data):
-    """J81 的插件参数：必须和核对过的那份一字不差，原样使用。"""
+def parameters(data, where=IPAD_PARAMS):
+    """J81/J82 的插件参数：必须和核对过的那份一字不差，原样使用。"""
     actual = hashlib.sha256(data).hexdigest()
     if actual != PARAMS_SHA256:
-        raise ValueError(f"{IPAD_PARAMS}：sha256 是 {actual}，与 15.8.8（19H422）的不符")
+        raise ValueError(f"{where}：sha256 是 {actual}，与 15.8.8（19H422）的不符")
     return data
+
+
+def ipad_params(ctx):
+    """原机 iPadOS 调音所在机型目录：J81 → J81，J82 → J82（文件都叫 j81-aufx-spp3-appl.plist）。"""
+    model = (ctx.t.get("device") or {}).get("id", "j81").upper()
+    return f"Library/Audio/Tunings/{model}/AU/{PARAMS_FILE}"
 
 
 def properties():
@@ -183,7 +190,8 @@ def build(ctx):
     files = {rel: change((mac / rel).read_bytes(), protect) for rel, change in FILES.items()}
     if protect:
         ipad = Path(ctx.mount_rootfs(ctx.t["gpu_source"]))
-        files[PARAMS] = parameters((ipad / IPAD_PARAMS).read_bytes())
+        where = ipad_params(ctx)
+        files[PARAMS] = parameters((ipad / where).read_bytes(), where)
         files[PROPERTIES] = properties()
     for rel, data in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
