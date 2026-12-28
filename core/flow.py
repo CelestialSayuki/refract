@@ -75,11 +75,15 @@ class Flow:
             self.ctx.derived(key)
         if install:
             self.ctx.ensure_ipsws()
-            for p in self.sel.get("rootfs", []):
-                p.fetch(self.ctx)
+            self._fetch()
         self._ensure_sshramdisk()
         self._ensure_iboot()
         log.log("donor 与派生输入已就绪。")
+
+    def _fetch(self):
+        """下好各步骤要用的包（越狱等），已有的跳过。patch-rootfs、build 可以不经过 init 单独跑，开头也要补。"""
+        for p in self.sel.get("rootfs", []):
+            p.fetch(self.ctx)
 
     def _ensure_sshramdisk(self):
         """缺 SSH ramdisk 时用 SSHRD_Script 生成（脚本会读取机型并等待设备进入 DFU）。
@@ -298,6 +302,7 @@ class Flow:
     def patch_rootfs(self, finalize_only=False):
         self._jailbreak_guard("patch-rootfs")
         self.ctx.hook("before_stage", "patch-rootfs")
+        self._fetch()
         self._before_write()
         self._respect_data()
         try:
@@ -470,6 +475,7 @@ class Flow:
         self._jailbreak_guard("build")
         w = self.ctx.wk
         if not parts_ready:
+            self._fetch()
             self._bind_build_volumes()
             log.log(f"构建启动组件 → {self.ctx.work}")
             self._build_parts()
