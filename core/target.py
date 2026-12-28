@@ -35,9 +35,6 @@ TOOLS = {
     "iproxy": ["tools/SSHRD_Script/Darwin/iproxy", "tools/SSHRD_Script/Linux/iproxy",
                "tools/dualra1n/binaries/Linux/iproxy"],
     "sshpass": ["tools/SSHRD_Script/Darwin/sshpass", "tools/SSHRD_Script/Linux/sshpass"],
-    "Kernel64Patcher": ["tools/dualra1n/binaries/Darwin/Kernel64Patcher",
-                        "tools/dualra1n/binaries/Linux/Kernel64Patcher"],
-    "kairos": ["tools/dualra1n/binaries/Darwin/kairos", "tools/dualra1n/binaries/Linux/kairos"],
 }
 
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from . import img4, log
+from . import ibootpatch, img4, kpatch, log
 from .codesign import ensure_path as ensure_codesign_path
 
 ensure_codesign_path()
@@ -81,14 +81,16 @@ class Tools:
         run([self._t("iBoot64Patcher"), inp, out, "-b", bootargs, "-n"])
 
     def kairos(self, inp, out, root_part):
-        run([self._t("kairos"), inp, out, "-d", str(root_part)])
+        """iBEC root-matching：启动指定分区（原 kairos -d，现为内置实现）。"""
+        Path(out).write_bytes(ibootpatch.set_rootdev(Path(inp).read_bytes(), root_part))
 
     # ---- 内核补丁链 ----
     def kplooshfinder(self, inp, out):
         run([self._t("KPlooshFinder"), inp, out])
 
     def kernel64patcher(self, inp, out, flags):
-        run([self._t("Kernel64Patcher"), inp, out, *flags])
+        """iOS 13 内核启动补丁（原 Kernel64Patcher，现为内置实现）。"""
+        Path(out).write_bytes(kpatch.patch(Path(inp).read_bytes(), flags))
 
 
     # ---- 设备交互 ----
