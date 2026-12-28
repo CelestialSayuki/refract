@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+os.environ.setdefault("REFRACT_DEVICE", "j81")          # 单独跑这个文件时也知道是哪台
+
 from core import log, online
 from core.online import DATA, Item, Recorder
 
