@@ -23,6 +23,7 @@ volumes 到 boot 的阶段都作用于 --system 指定的系统；--system new:<
 LLB 位置（换成 logo 让设备默认进 DFU / 写回原版）用 refract.py llb status|dfu|restore；
 平时保持原版 LLB（睡眠唤醒要靠它），dfu 只在 agent 调试需要重启自动回 DFU 时用；
 原机 iOS 12 经 DFU 启动用 refract.py slots boot 12。
+看设备串口、往串口控制台发命令用 refract.py serial，见 serial --help。
 改了代码想知道启动组件变了哪里用 refract.py compare（两份代码各离线建一次再比，不碰设备），见 compare --help。
 ports 里标了 experimental 的目标（从未构建或上机验证过）只能 list，其余阶段要加 --allow-experimental。
 
@@ -352,6 +353,9 @@ def main(argv=None):
     if argv and argv[0] == "slots":
         from core.slots_cli import main as slots_main
         return _backup_after(slots_main(argv[1:]))
+    if argv and argv[0] == "serial":
+        from core.serial_console import main as serial_main
+        return serial_main(argv[1:])
     if argv and argv[0] == "compare":
         from core.compare import main as compare_main
         return compare_main(argv[1:])

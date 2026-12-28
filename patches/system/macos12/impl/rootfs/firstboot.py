@@ -27,7 +27,7 @@ def disabled_plist(t):
     return plistlib.dumps({"com.openssh.sshd": False, "com.apple.metadata.mds": True})
 
 # 串口 root shell：serial=3 时控制台收发都走串口；没有 usbmux、网络未通时唯一的交互入口。
-# 主机端读串口日志、用 tools/serial_send.py 发命令。没有控制终端（无作业控制），够查日志。
+# 主机端读串口日志、用 refract.py serial send 发命令。没有控制终端（无作业控制），够查日志。
 # /System/Library/LaunchDaemons 带 restricted 标志，ramdisk 写不进，放 /Library/LaunchDaemons
 DAEMONS = "/mnt6/Library/LaunchDaemons"
 CONSOLE_PLIST = f"{DAEMONS}/com.refract.console.plist"
