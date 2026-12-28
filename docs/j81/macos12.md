@@ -215,7 +215,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
   - 多重采样颜色附件的 StoreAndMultisampleResolve（要 Apple3 起才有）会让 GPU 随机卡死，拆成“保留样本”和“载入后解析”两趟。Safari 的 WebGL 一开抗锯齿加阴影就卡 5 秒，拆开后 three.js 场景（200 个物体、阴影）从约 3 帧/秒到约 50 帧/秒，22 秒内没有卡死；两个颜色附件时原来解析出来全黑，现在与 Mac 相符（误差在边缘像素的舍入）；
   - iPadOS 编译器给出的管线反射里，uniform block 和固定管线、ARB 程序的 uniform 缓冲没有名字，渲染器不绑，画面丢失（旧式 OpenGL 一用矩阵就什么都画不出来）；补上名字；
   - `glGenerateMipmap` 走到渲染器里没有实现的 CPU 路径而 abort；改走 GPU；
-  - `glDrawElementsBaseVertex` 等带 base 的画法驱动会抛异常；第三方程序里平移顶点缓冲偏移来画（`agx_base_draw.c`），系统程序和自己读 `gl_VertexID` 的着色器把 baseVertex 加进索引来画；
+  - `glDrawElementsBaseVertex` 等带 base 的画法驱动会抛异常；第三方程序里平移顶点缓冲偏移来画（`agx_base_draw.c`），系统程序和自己读 `gl_VertexID` 的着色器把 baseVertex 加进索引来画；从源码编译、自己读 `instance_id` / `vertex_id` 的 Metal 着色器在编译前加一个 base 参数（`agx_base_source.c`，wgpu、MoltenVK 等都这样编译）；预编译的 metallib 不支持；
   - S3TC/RGTC 压缩纹理：A8X 硬件没有，建纹理时换成不压缩的格式，上传时在 CPU 上解码（`agx_bc.c`），画面与 Mac 一致，显存占 2–8 倍；`gl_window_shim.m` 给渲染器补上块大小（iPadOS 的 Metal 答 0，渲染器会写出界）；
   - 立方体贴图（天空盒、反射）：没开 `GL_TEXTURE_CUBE_MAP_SEAMLESS` 时六个面全错，改为一律无缝采样（`GLD_FORCE_SEAMLESS_CUBEMAP`）。
   - 几何着色器、变换反馈：iPadOS 的编译器编不了，退回 CPU 处理顶点。原来几何着色器会崩（一次设 16 个 viewport，驱动写出界），不崩之后又画到屏幕外，变换反馈要先等 30 多秒；三处都修了，画面与 Mac 一致，但顶点多时慢。
