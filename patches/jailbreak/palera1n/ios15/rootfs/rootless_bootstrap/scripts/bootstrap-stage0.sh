@@ -1,5 +1,6 @@
 #!/.refract-bootstrap/rootless/bootstrap-sh
 # Evaluated by the binpack mksh on System15. Output goes to /dev/console (serial).
+# On first boot there is nothing on PATH yet and this mksh has no builtin printf: use echo.
 set -u
 BASE=/.refract-bootstrap/rootless
 STAGE=$BASE/stage
@@ -24,7 +25,7 @@ if [ -f "$STATE/configured" ]; then
         echo 'refract rootless: updating refract files'
         "$STAGE/tar" -xpf "$BASE/bootstrap.payload.tar" -C "$EXPECTED_ROOT" -T "$BASE/refract-files" \
             && "$STAGE/tar" -xpf "$BASE/bootstrap.support.tar" -C "$EXPECTED_ROOT/usr/libexec/refract-binpack" \
-            && printf '%s\n' "$PACKAGE_ID" > "$STATE/staged-package" \
+            && echo "$PACKAGE_ID" > "$STATE/staged-package" \
             || echo 'refract rootless: update failed (continuing)'
     fi
 elif [ ! -d "$EXPECTED_ROOT/Applications/Sileo.app" ] && [ "$STAGED_ID" != "$PACKAGE_ID" ]; then
@@ -33,7 +34,7 @@ elif [ ! -d "$EXPECTED_ROOT/Applications/Sileo.app" ] && [ "$STAGED_ID" != "$PAC
     "$STAGE/mkdir" -p "$PENDING/procursus/usr/libexec/refract-binpack" "$PENDING/procursus/.refract" || exit 1
     "$STAGE/tar" -xpf "$BASE/bootstrap.payload.tar" -C "$PENDING/procursus" || exit 1
     "$STAGE/tar" -xpf "$BASE/bootstrap.support.tar" -C "$PENDING/procursus/usr/libexec/refract-binpack" || exit 1
-    printf '%s\n' "$PACKAGE_ID" > "$PENDING/procursus/.refract/staged-package"
+    echo "$PACKAGE_ID" > "$PENDING/procursus/.refract/staged-package"
     "$STAGE/mv" "$PENDING" "$PARENT" || exit 1
 fi
 

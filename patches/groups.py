@@ -33,7 +33,7 @@ IOS = {
     "rootfs.camera": ("相机", "camera"),
     "rootfs.video": ("视频编解码", "venc"),
     "rootfs.icloud": ("iCloud 备份", "backupd_empty_snapshot"),
-    "rootfs.jailbreak": ("越狱环境", "checkra1n_bootstrap paleinfo rootless_bootstrap rootful_bootstrap tweaks tweaks_rootful"),
+    "rootfs.jailbreak": ("越狱环境", "checkra1n_bootstrap paleinfo rootless_bootstrap rootful_bootstrap show_apps tweaks tweaks_rootful"),
 }
 MACOS = {
     "dt.device": ("设备树", "base bluetooth_uart backlight_force_control soc_identity speaker_safety"),
