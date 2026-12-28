@@ -34,7 +34,7 @@ class KeepDeployedTests(unittest.TestCase):
         self.flow = flowmod.Flow.__new__(flowmod.Flow)
         self.flow.ctx = mock.Mock(wk=lambda name: str(self.tmp / name), t={})
         self.flow.sel = {"rootfs": [self.patch]}
-        for p in (mock.patch.object(flowmod, "run", side_effect=lambda argv: shutil.copy(argv[2], argv[4])),
+        for p in (mock.patch.object(flowmod.img4, "extract", side_effect=lambda data: data),
                   mock.patch("core.patch.code_digest", side_effect=lambda p, tools=True: "now" if tools else "notools")):
             p.start()
             self.addCleanup(p.stop)

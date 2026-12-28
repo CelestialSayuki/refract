@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch pinned upstream tools and build img4 for macOS / Linux."""
+"""Fetch pinned upstream tools for macOS / Linux."""
 from pathlib import Path
 import argparse
 import configparser
@@ -44,21 +44,6 @@ def exclude_built(submodule, rules):
     if rules not in current:
         exclude.parent.mkdir(parents=True, exist_ok=True)
         exclude.write_text(current + "\n" + rules)
-
-
-def img4_build_args(system=None):
-    """Use Apple's CommonCrypto on macOS and OpenSSL on Linux."""
-    return ["COMMONCRYPTO=1"] if (system or platform.system()) == "Darwin" else []
-
-
-def ensure_firmware_tools(*, rebuild=False):
-    """Prepare the host tools that unpack IPSWs."""
-    img4lib = REPO / "tools/img4lib"
-    if rebuild or not os.access(img4lib / "img4", os.X_OK):
-        run("git", "submodule", "update", "--init", "tools/img4lib")
-        run("git", "submodule", "update", "--init", "lzfse", cwd=img4lib)
-        run("make", "-C", str(img4lib / "lzfse"))
-        run("make", "-C", str(img4lib), *img4_build_args())
 
 
 def ensure_linux_gaster():
@@ -113,8 +98,6 @@ def setup(checkra1n=True):
     run("git", "checkout", "--detach", commit, cwd=dualra1n)
     run("git", "submodule", "absorbgitdirs", path)
 
-    ensure_firmware_tools(rebuild=True)
-
     # sshrd.sh downloads gaster only when this path is missing; that download is unreliable.
     gaster = REPO / "tools/gaster"
     target = REPO / "tools/SSHRD_Script/Darwin/gaster"
@@ -132,9 +115,9 @@ def setup(checkra1n=True):
 
     ensure_donors(checkra1n)
     if platform.system() == "Linux":
-        print("工具已就绪：tools/SSHRD_Script/、tools/dualra1n/binaries/、tools/img4lib/img4、donors/")
+        print("工具已就绪：tools/SSHRD_Script/、tools/dualra1n/binaries/、donors/")
     else:
-        print("工具已就绪：tools/SSHRD_Script/Darwin、tools/dualra1n/binaries/Darwin、tools/img4lib/img4、donors/")
+        print("工具已就绪：tools/SSHRD_Script/Darwin、tools/dualra1n/binaries/Darwin、donors/")
 
 
 def main(argv=None):

@@ -1,11 +1,12 @@
-"""外部工具封装（img4 / iBoot64Patcher / kairos / gaster / irecovery / 内核补丁器）。
+"""外部工具封装（iBoot64Patcher / kairos / gaster / irecovery / 内核补丁器）。
 
 工具位于仓库 tools/，路径由目标清单声明。
 """
+from pathlib import Path
 import subprocess
 import time
 
-from . import log
+from . import img4, log
 from .codesign import ensure_path as ensure_codesign_path
 
 ensure_codesign_path()
@@ -44,21 +45,31 @@ class Tools:
 
     # ---- img4：解压 / 签名 / 替换载荷 ----
     def img4_extract(self, inp, out):
-        run([self._t("img4"), "-i", inp, "-o", out])
+        Path(out).write_bytes(img4.extract(Path(inp).read_bytes()))
 
-    def img4_sign(self, inp, out, tag, extra=None):
-        cmd = [self._t("img4"), "-i", inp, "-A", "-T", tag, "-M", self.ctx.im4m(), "-o", out]
-        if extra:
-            cmd += extra
-        run(cmd)
+    def img4_sign(self, inp, out, tag):
+        """裸数据 → 签好的 IMG4。"""
+        Path(out).write_bytes(img4.sign(Path(inp).read_bytes(), tag, self._ticket()))
+
+    def img4_personalize(self, inp, out, tag=None):
+        """原版 IM4P → 签好的 IMG4。"""
+        Path(out).write_bytes(img4.personalize(Path(inp).read_bytes(), self._ticket(), tag))
 
     def img4_sign_replace(self, inp, out, tag, payload):
-        run([self._t("img4"), "-i", inp, "-R", payload, "-T", tag, "-M", self.ctx.im4m(),
-             "-o", out])
+        """原版 IM4P 换上 payload → 签好的 IMG4。"""
+        Path(out).write_bytes(img4.personalize(Path(inp).read_bytes(), self._ticket(), tag, payload))
 
-    def img4_wrap_tc(self, raw, out):
-        """trust cache raw -> img4 (rtsc)。"""
-        run([self._t("img4"), "-i", raw, "-A", "-T", "rtsc", "-M", self.ctx.im4m(), "-o", out])
+    def pack_kernel(self, raw, reference, compressed, out):
+        """内核 raw → compressed（complzss）→ 签好的 out；说明和尾部的 watchtower 取自原版 reference。"""
+        data, original = Path(raw).read_bytes(), Path(reference).read_bytes()
+        packed = img4.compress_kernel(data)
+        Path(compressed).write_bytes(packed)
+        self.img4_sign_replace(reference, out, "rkrn", packed + img4.watchtower(original))
+        if img4.extract(Path(out).read_bytes()) != data:
+            log.die("KC 打包后解出与输入不一致")
+
+    def _ticket(self):
+        return Path(self.ctx.im4m()).read_bytes()
 
     # ---- iBoot 补丁 ----
     def iboot_patch(self, inp, out, bootargs):

@@ -4,7 +4,6 @@ import os
 import plistlib
 import shutil
 from concurrent.futures import ThreadPoolExecutor
-import subprocess
 import sys
 import json
 import zipfile
@@ -15,7 +14,7 @@ from .context import REPO
 from .ramdisk import Ramdisk
 from .apfs import Apfs
 from .tools import Tools, run, wait_mode
-from . import bootlogo, firmware, kcversion
+from . import bootlogo, firmware, img4, kcversion
 from .trustcache import TrustCache
 from .installation import IndependentInstallation, bind_volumes, restore_layout
 from .volume_inventory import inventory, print_inventory
@@ -70,7 +69,6 @@ class Flow:
             sys.path.pop(0)
         # checkra1n 只给 13/14 用；15 只有 rootful 借用它的 dropbear/bash
         setup.ensure_donors(checkra1n=ios_major(self.ctx.t) < 15 or selected_mode(self.ctx.t) == "rootful")
-        setup.ensure_firmware_tools()
         for key in self.ctx.t["derived"]:
             self.ctx.derived(key)
         if install:
@@ -466,10 +464,7 @@ class Flow:
         for old, why in sources:
             if not os.path.isfile(old):
                 continue
-            previous = self.ctx.wk("trustcache.previous.raw")
-            run([self.ctx.tool("img4"), "-i", old, "-o", previous])
-            merged, kept = TrustCache.keep(merged, Path(previous).read_bytes())
-            os.remove(previous)
+            merged, kept = TrustCache.keep(merged, img4.extract(Path(old).read_bytes()))
             if kept:
                 log.log(f"  {why}信任的 {kept} 个文件继续信任")
             added += kept
@@ -683,17 +678,16 @@ class Flow:
         daemon_dir = self.ctx.t.get("launchd_daemon_dir")
         if self.ctx.t.get("full_trustcache"):
             raw = self._keep_deployed(TrustCache(self.ctx).build_full())
-            self.t.img4_wrap_tc(raw, out)
+            self.t.img4_sign(raw, out, "rtsc")
         elif daemon_dir:
             res = TrustCache(self.ctx).build_launchd_cache(self.ctx.req(daemon_dir))
-            self.t.img4_wrap_tc(res["raw"], out)
+            self.t.img4_sign(res["raw"], out, "rtsc")
         else:
             # 原版静态 TC：img4 原样签 rtsc
-            run([self.ctx.tool("img4"), "-i", self.ctx.donor("trustcache"),
-                 "-o", out, "-M", self.ctx.im4m(), "-T", "rtsc"])
+            self.t.img4_personalize(self.ctx.donor("trustcache"), out, "rtsc")
 
     def _build_kc(self, out):
-        log.log("KernelCache（选挂 kc patch + mkcomplzss + watchtower + 签名 rkrn）…")
+        log.log("KernelCache（选挂 kc patch + 压缩 + watchtower + 签名 rkrn）…")
         kc = self.sel.get("kc", [])
         base = next((p for p in kc if p.role == "base"), None)
         if base is None:
@@ -707,8 +701,7 @@ class Flow:
                 arts.append(raw)
         self._pack_kc(raw, out)
         self.ctx.hook("kernel_built", raw)
-        w = self.ctx.wk
-        self._prune(arts + [w("kc.full.lzss"), w("kc.roundtrip.raw"), w("kc.stamped.raw"), w("mkcomplzss")])
+        self._prune([*arts, self.ctx.wk("kc.stamped.raw")])
 
     # 构建成功后留下的：启动包、kc.lzss（patch-rootfs 复用）、16 移植的类表缓存、16 KC 步骤要核对的 DT
     PRUNE_KEEP = {"kc.lzss", "DeviceTree.jsonc"}
@@ -745,27 +738,10 @@ class Flow:
         return lzss
 
     def _pack_kc(self, raw, out):
-        """raw 内核 → mkcomplzss → append_watchtower → img4 -R rkrn；roundtrip 校验。"""
-        ref = self.ctx.donor("kernel")
-        mklzss = self.ctx.wk("mkcomplzss")
-        run(["cc", "-O2", "-I", self.ctx.local("tools/img4lib"),
-             self.ctx.local("patches/lib/kernel/mkcomplzss.c"),
-             self.ctx.local("tools/img4lib/lzss.c"), "-o", mklzss])
-        append_wt = self.ctx.local("patches/lib/kernel/append_watchtower.py")
-        lzss = self.ctx.wk("kc.lzss")
-        full = self.ctx.wk("kc.full.lzss")
+        """raw 内核 → 改版本串 → 压缩、接上 watchtower、签 rkrn。"""
         stamped = self.ctx.wk("kc.stamped.raw")
         log.log("  内核版本串：" + kcversion.stamp(raw, stamped, self.ctx.t["device"].get("kernel_chip")))
-        raw = stamped
-        run([mklzss, raw, lzss])
-        run([sys.executable, append_wt, ref, lzss, full])
-        self.t.img4_sign_replace(ref, out, "rkrn", full)
-        # roundtrip：解出的 raw 必须与输入一致
-        rt = self.ctx.wk("kc.roundtrip.raw")
-        self.t.img4_extract(out, rt)
-        r = subprocess.run(["cmp", raw, rt], capture_output=True)
-        if r.returncode != 0:
-            log.die("KC roundtrip 校验失败：打包后解出与输入不一致")
+        self.t.pack_kernel(stamped, self.ctx.donor("kernel"), self.ctx.wk("kc.lzss"), out)
 
     # ============================ boot ===============================
     def boot(self):
@@ -870,7 +846,7 @@ def build_logo(ctx, out, rotated=False):
         raw = ctx.wk("refract.ibootim")
         Path(raw).write_bytes(bootlogo.encode(*bootlogo.png_pixels(
             bootlogo.art_path(ctx.t["device"]["id"], rotated))))
-        run([ctx.tool("img4"), "-i", raw, "-A", "-T", "logo", "-o", out, "-M", ctx.im4m()])
+        Tools(ctx).img4_sign(raw, out, "logo")
         return
     src = ctx.wk("applelogo.im4p")
     with zipfile.ZipFile(ctx.ipsw_input(ctx.native)) as archive:
@@ -878,7 +854,7 @@ def build_logo(ctx, out, rotated=False):
         identity = next(i for i in manifest["BuildIdentities"]
                         if i["Info"].get("DeviceClass") == ctx.t["device"]["model"])
         Path(src).write_bytes(archive.read(identity["Manifest"]["AppleLogo"]["Info"]["Path"]))
-    run([ctx.tool("img4"), "-i", src, "-o", out, "-M", ctx.im4m()])
+    Tools(ctx).img4_personalize(src, out)
 
 
 def send_chain(ctx, imgs, os_version):

@@ -22,7 +22,7 @@ from patches.lib.userland.dsc_derive.macho import is_macho
 from . import boot12, log, target
 from .context import Context, REPO
 from .ramdisk import Ramdisk
-from .tools import Tools, run
+from .tools import Tools
 from .trustcache import TrustCache
 
 WORK = Path(REPO) / "build/ios12-ssh"
@@ -57,15 +57,7 @@ def _kernel(tools, im4p):
                             env=env, capture_output=True, text=True)
     if result.returncode or "Applied patchset" not in result.stdout + result.stderr:
         log.die("12.5.8 内核打补丁失败：\n" + (result.stdout + result.stderr)[-2000:])
-    lib = Path(REPO) / "patches/lib/kernel"
-    img4lib = Path(REPO) / "tools/img4lib"
-    run(["cc", "-O2", "-I", str(img4lib), str(lib / "mkcomplzss.c"), str(img4lib / "lzss.c"), "-o", w("mkcomplzss")])
-    run([w("mkcomplzss"), w("kc.kpf.raw"), w("kc.lzss")])
-    run([sys.executable, str(lib / "append_watchtower.py"), im4p, w("kc.lzss"), w("kc.full.lzss")])
-    tools.img4_sign_replace(im4p, w("boot_KC.img4"), "rkrn", w("kc.full.lzss"))
-    tools.img4_extract(w("boot_KC.img4"), w("kc.roundtrip.raw"))
-    if Path(w("kc.roundtrip.raw")).read_bytes() != Path(w("kc.kpf.raw")).read_bytes():
-        log.die("KC 打包后解出与输入不一致")
+    tools.pack_kernel(w("kc.kpf.raw"), im4p, w("kc.lzss"), w("boot_KC.img4"))
 
 
 def _launchd_cache(ctx, dest):
@@ -125,10 +117,7 @@ def build():
     im4p = next(WORK.glob("*.trustcache"))
     tools.img4_extract(str(im4p), str(WORK / "tc.stock.raw"))
     (WORK / "tc.raw").write_bytes(TrustCache.merge((WORK / "tc.stock.raw").read_bytes(), hashes))
-    tools.img4_sign_replace(str(im4p), str(WORK / "boot_TC.img4"), "rtsc", str(WORK / "tc.raw"))
-    tools.img4_extract(str(WORK / "boot_TC.img4"), str(WORK / "tc.roundtrip.raw"))
-    if (WORK / "tc.roundtrip.raw").read_bytes() != (WORK / "tc.raw").read_bytes():
-        log.die("信任缓存打包后解出与输入不一致")
+    tools.img4_sign_replace(str(im4p), str(WORK / "boot_TC.img4"), "rtsc", (WORK / "tc.raw").read_bytes())
     log.log(f"完成：{WORK}，信任缓存加了 {len(hashes)} 条")
 
 

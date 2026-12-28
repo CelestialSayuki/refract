@@ -15,9 +15,8 @@ from core import vendor  # noqa: E402
 # (命令, apt 包, 用途)。每次 init 都要用到。
 COMMANDS = [
     ("git", "git", "拉取子模块、克隆源码"),
-    ("make", "build-essential", "编 img4lib、lzfse"),
+    ("make", "build-essential", "编越狱的内核补丁器"),
     ("cc", "build-essential", "C 编译器"),
-    ("pkg-config", "pkg-config", "查找 openssl 等开发文件"),
     ("clang", "clang", "Linux 上编 ARM64 汇编与内核补丁"),
     ("ld64.lld", "lld", "clang 交叉链接 Mach-O"),
     ("7z", "p7zip-full", "解 checkra1n DMG"),
@@ -45,15 +44,15 @@ def missing():
     for cmd, pkg, why in COMMANDS:
         if shutil.which(cmd) is None:
             out.append((cmd, pkg, why))
-    if not _pkg_config("openssl"):
-        out.append(("openssl 开发文件", "libssl-dev", "img4lib 链接 libcrypto"))
     if not vendor.trusted(str(APFS_FUSE)) and shutil.which("cmake") is None:
         out.append(("cmake", "cmake", "现场编译 apfs-fuse"))
     if not vendor.trusted(str(LDID)):
-        if shutil.which("c++") is None:
-            out.append(("c++", "build-essential", "现场编译 ldid"))
-        if not _pkg_config("libplist-2.0"):
-            out.append(("libplist-2.0 开发文件", "libplist-dev", "现场编译 ldid"))
+        for cmd, pkg in (("c++", "build-essential"), ("pkg-config", "pkg-config")):
+            if shutil.which(cmd) is None:
+                out.append((cmd, pkg, "现场编译 ldid"))
+        for name, pkg in (("libplist-2.0", "libplist-dev"), ("openssl", "libssl-dev")):
+            if not _pkg_config(name):
+                out.append((f"{name} 开发文件", pkg, "现场编译 ldid"))
     return out
 
 

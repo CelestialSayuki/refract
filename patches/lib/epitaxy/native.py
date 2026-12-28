@@ -1,22 +1,15 @@
-"""native.c 的编译与调用：序列对齐（等价于 difflib）、函数特征、批量相似度、保序对齐、投票。
-
-动态库按源码内容哈希缓存在 ipsw/cache/derived/epitaxy/，源码一改就重编。
-"""
+"""native.c 的编译与调用：序列对齐（等价于 difflib）、函数特征、批量相似度、保序对齐、投票。"""
 import ctypes
-import hashlib
-import os
-import subprocess
 from collections import namedtuple
 from ctypes import POINTER, byref, c_double, c_int, c_int64, c_uint8, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
 import numpy as np
 
+from core import native
 from patches.lib import parallel
 
 SOURCE = Path(__file__).with_name("native.c")
-CACHE = Path(__file__).resolve().parents[3] / "ipsw/cache/derived/epitaxy"
-FLAGS = ["-O3", "-shared", "-fPIC", "-pthread"]
 
 Match = namedtuple("Match", "a b size")
 VOTE = np.dtype([("x", "<u8"), ("y", "<u8"), ("kind", "<i8")])
@@ -29,25 +22,14 @@ class _Row(ctypes.Structure):
 
 
 def _load():
-    digest = hashlib.sha1(SOURCE.read_bytes() + " ".join(FLAGS).encode()).hexdigest()[:16]
-    path = CACHE / f"native-{digest}.so"
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fresh = path.with_suffix(f".{os.getpid()}")                     # 几个进程同时编译时各写各的，改名是原子的
-        subprocess.run(["cc", *FLAGS, str(SOURCE), "-o", str(fresh), "-lm"], check=True)
-        fresh.replace(path)
-    lib = ctypes.CDLL(str(path))
     p, n = c_void_p, c_int64
-    for name, result, args in (
-            ("blocks", n, [p, n, p, n, n, p]), ("sweep", n, [p, n, p, p]), ("tokens", None, [p, n, p]),
-            ("store_new", p, [p, p, p, p, n]), ("store_free", None, [p]), ("store_add", n, [p, p, p, n, c_int]),
-            ("store_uses", n, [p, n, p, p, p, c_int]), ("store_info", None, [p, n, p, p]), ("store_shapes", None, [p, n, p]), ("store_row", POINTER(_Row), [p, n]),
-            ("constants_differ", c_int, [p, n, p, n, n]), ("score", c_double, [p, p, n, n]), ("scores", None, [p, p, p, p, n, c_double, p, c_int]),
-            ("align", None, [p, p, p, p, p, p, n, c_double, p, p, c_int]), ("votes", n, [p, p, p, p, n, p, POINTER(p), c_int]),
-            ("release", None, [p])):
-        f = getattr(lib, name)
-        f.restype, f.argtypes = result, args
-    return lib
+    return native.load(SOURCE, {
+        "blocks": (n, [p, n, p, n, n, p]), "sweep": (n, [p, n, p, p]), "tokens": (None, [p, n, p]),
+        "store_new": (p, [p, p, p, p, n]), "store_free": (None, [p]), "store_add": (n, [p, p, p, n, c_int]),
+        "store_uses": (n, [p, n, p, p, p, c_int]), "store_info": (None, [p, n, p, p]), "store_shapes": (None, [p, n, p]), "store_row": (POINTER(_Row), [p, n]),
+        "constants_differ": (c_int, [p, n, p, n, n]), "score": (c_double, [p, p, n, n]), "scores": (None, [p, p, p, p, n, c_double, p, c_int]),
+        "align": (None, [p, p, p, p, p, p, n, c_double, p, p, c_int]), "votes": (n, [p, p, p, p, n, p, POINTER(p), c_int]),
+        "release": (None, [p])}, "-lm")
 
 
 LIB = _load()

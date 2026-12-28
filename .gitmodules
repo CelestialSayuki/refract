@@ -1,9 +1,6 @@
 [submodule "tools/SSHRD_Script"]
 	path = tools/SSHRD_Script
 	url = https://github.com/verygenericname/SSHRD_Script.git
-[submodule "tools/img4lib"]
-	path = tools/img4lib
-	url = https://github.com/xerub/img4lib.git
 [submodule "tools/dualra1n"]
 	path = tools/dualra1n
 	url = https://github.com/dualra1n/dualra1n.git
