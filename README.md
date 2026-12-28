@@ -42,7 +42,8 @@ Refract 把为新机型发布的系统移植到老设备上：iPhone 上的新�
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md) |
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md) |
 | iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) |
-| iPad Air（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8 | [docs/j72](docs/j72/README.md) |
+| iPad Air 蜂窝版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8 | [docs/j72](docs/j72/README.md) |
+| iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8（实验性，未上机） | [docs/j71](docs/j71/README.md) |
 | iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 15.8.8；13.7、14.8（实验性） | [docs/j85](docs/j85/README.md) |
 
 目前标为已验证的只有 J72 的 iPadOS 13.7、14.8、15.8.8 和 J85 的 iPadOS 15.8.8。其他目标都是实验性的：除 `list` 外各阶段要加 `--allow-experimental`，可用与不可用的功能见各自文档。
@@ -62,7 +63,7 @@ tools/bootstrap.sh
 source .venv/bin/activate
 ```
 
-已有源码、仅修复 Intel / ARM 工具架构时，使用 `tools/bootstrap.sh --host-only`。可运行 `python tools/doctor.py --target n56-ios15` 检查宿主环境。使用 sudo 时请显式指定 `.venv/bin/python`，避免退回系统 Python。
+已有源码、仅修复 Intel / ARM 工具架构时，使用 `tools/bootstrap.sh --host-only`。可运行 `python tools/host/doctor.py --target n56-ios15` 检查宿主环境。使用 sudo 时请显式指定 `.venv/bin/python`，避免退回系统 Python。
 
 Linux（Ubuntu / Debian）上还需先装系统包：
 

@@ -42,7 +42,8 @@ Refract 把為新機型發布的系統移植到舊裝置上：iPhone 上的新�
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md)（簡體中文） |
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md)（簡體中文） |
 | iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md)（簡體中文） |
-| iPad Air（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8 | [docs/j72](docs/j72/README.md)（簡體中文） |
+| iPad Air 行動網路版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8 | [docs/j72](docs/j72/README.md)（簡體中文） |
+| iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8（實驗性，未上機） | [docs/j71](docs/j71/README.md)（簡體中文） |
 | iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 15.8.8；13.7、14.8（實驗性） | [docs/j85](docs/j85/README.md)（簡體中文） |
 
 目前標為已驗證的只有 J72 的 iPadOS 13.7、14.8、15.8.8 和 J85 的 iPadOS 15.8.8。其他目標都是實驗性的：除 `list` 外各階段要加 `--allow-experimental`，可用與不可用的功能見各自文件。
@@ -62,7 +63,7 @@ tools/bootstrap.sh
 source .venv/bin/activate
 ```
 
-已有原始碼、只需修正 Intel / ARM 工具架構時，使用 `tools/bootstrap.sh --host-only`。可執行 `python tools/doctor.py --target n56-ios15` 檢查主機環境。使用 sudo 時請明確指定 `.venv/bin/python`，避免退回系統 Python。
+已有原始碼、只需修正 Intel / ARM 工具架構時，使用 `tools/bootstrap.sh --host-only`。可執行 `python tools/host/doctor.py --target n56-ios15` 檢查主機環境。使用 sudo 時請明確指定 `.venv/bin/python`，避免退回系統 Python。
 
 `tools/setup.py` 會產生 `donors/`（checkra1n 使用者態、apfs 工具等）並從原始碼建置 gaster；之後缺少的 donor 和 IPSW 衍生輸入由 `refract.py init` 補齊（`all` 會自動先執行）。首次建置需裝置處於 DFU，用於解密 iBSS、iBEC。
 

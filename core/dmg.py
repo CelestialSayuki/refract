@@ -26,15 +26,15 @@ def _same(a, b):
 
 
 def apfs_fuse_binary():
-    """可用的 apfs-fuse 路径：REFRACT_APFS_FUSE、tools/vendor 自带的、PATH 里的。"""
+    """可用的 apfs-fuse 路径：REFRACT_APFS_FUSE、tools/host/vendor 自带的、PATH 里的。"""
     candidates = [os.environ.get("REFRACT_APFS_FUSE"),
-                  REPO / "tools" / "vendor" / "linux" / platform.machine() / "apfs-fuse",
+                  REPO / "tools" / "host" / "vendor" / "linux" / platform.machine() / "apfs-fuse",
                   shutil.which("apfs-fuse")]
     from . import vendor
     for candidate in filter(None, candidates):
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             try:
-                vendor.verify(candidate)     # tools/vendor 自带的要和清单一致（以 root 运行）
+                vendor.verify(candidate)     # tools/host/vendor 自带的要和清单一致（以 root 运行）
             except vendor.VendorError as exc:
                 raise RuntimeError(str(exc))
             return str(candidate)

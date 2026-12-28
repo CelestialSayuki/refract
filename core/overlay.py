@@ -78,6 +78,24 @@ class SourceOverlay(Patch):
         """随机型改写条目的补丁覆盖此方法；默认就是 items。"""
         return self.items
 
+    def local_source(self, ctx, item):
+        """条目来源在电脑上的路径。本机文件取 donor 快照，没有快照时取原机 IPSW 里的同一份。"""
+        kind, profile, path = parse_source(item.source)
+        if kind in ("patch", "derive"):         # 部署和 TrustCache 都要用，一次运行只做一遍
+            built = ctx.__dict__.setdefault("_overlay_built", {})
+            if (self.id, item.source, item.dest) not in built:
+                built[self.id, item.source, item.dest] = getattr(self, kind)(ctx, profile, item)
+            return built[self.id, item.source, item.dest]
+        if kind == "ipsw":
+            return os.path.join(ctx.mount_rootfs(ctx.native if profile == "native" else profile), path)
+        if kind == "device_s1":
+            return os.path.join(ctx.donor_dir or ctx.mount_rootfs(ctx.native), path)
+        log.die(f"{self.id} 的来源不能执行 {item.op}: {item.source}")
+
+    def signing_inputs(self, ctx):
+        return {"paths": [self.local_source(ctx, item) for item in self.items_for(ctx)
+                          if item.depends_on_signing and item.op not in ("delete", "bytes-patch")]}
+
     def apply(self, ctx, art=None):
         ssh = ctx.ssh
         ssh.mount(ctx.t["mounts"]["system_b"], self.mount)
@@ -102,14 +120,8 @@ class SourceOverlay(Patch):
                     kind = "donor"
                     ctx.verify_device_system(ssh)
                     source = os.path.join(ctx.donor_dir, path)
-                elif kind == "ipsw":
-                    source = os.path.join(ctx.mount_rootfs(ctx.native if profile == "native" else profile), path)
-                elif kind == "derive":
-                    source = self.derive(ctx, profile, item)
-                elif kind == "patch":
-                    source = self.patch(ctx, profile, item)
                 else:
-                    log.die(f"{self.id} 的来源不能执行 {item.op}: {item.source}")
+                    source = self.local_source(ctx, item)
                 if not os.path.exists(source):
                     log.die(f"overlay 来源不存在: {source}")
                 if item.op == "copy-if-missing":

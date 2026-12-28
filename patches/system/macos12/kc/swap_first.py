@@ -5,29 +5,27 @@
 import struct
 from pathlib import Path
 
-from core.patch import Patch
 from patches.lib.kernel import kcc
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 from patches.system.macos12.kc import _sites
 
 SOURCE = Path(__file__).with_name("swap_first.S")
 
 
-class SwapFirst(Patch):
+class SwapFirst(KernelStep):
     id = "kc.swap_first"
-    layer = "kc"
     feature = "macos"
     settings = {"kernel_more_swap": True}
     switch = "kernel_more_swap"
     note = "内存紧张时先用交换区，用尽才杀进程（照 macOS）"
 
-    def apply(self, ctx, art):
+    def edit(self, ctx, ed):
         cfg = _sites.load(ctx, "SWAP_FIRST")
         site, should_swap, flag_page = cfg["site"], cfg["should_swap"], cfg["flag_page"]
         room, room_end = cfg["room"], cfg["room_end"]
         skip, skip_to = cfg["skip"], cfg["skip_to"]
 
-        kernel = Kernel(art)
+        kernel, data = ed.kernel, ed.data
         for va, word in cfg["fingerprints"].items():
             if struct.unpack_from("<I", kernel.data, kernel.offset(va, 4))[0] != word:
                 raise ValueError(f"compressor_needs_to_swap @ {va:#x} 原指令不符")
@@ -36,12 +34,7 @@ class SwapFirst(Patch):
         code, data_size, labels = kcc.link(objs, room, 0, symbols)
         if data_size or labels["hk_swap_first"] != room or len(code) > room_end - room:
             raise ValueError("新代码放不进让出的位置")
-        data = bytearray(kernel.data)
         for s, target in ((site, room), (skip, skip_to)):
             struct.pack_into("<I", data, kernel.offset(s, 4), 0x14000000 | (target - s) >> 2 & 0x3ffffff)   # b
         off = kernel.offset(room, len(code))
         data[off:off + len(code)] = code
-        out = ctx.wk("kc.swap-first.raw")
-        with open(out, "wb") as f:
-            f.write(data)
-        return out

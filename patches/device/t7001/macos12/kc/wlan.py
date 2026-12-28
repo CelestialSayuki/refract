@@ -37,15 +37,14 @@ Wi-Fi 扫描按 macOS 的约定工作（iOS IO80211ScanManager 和 macOS airport
 """
 import struct
 
-from core.patch import Patch
 from patches.lib.kernel.cave import allocate_prelink
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 from patches.lib.epitaxy import isa
 
 CHECK = 0xfffffff00620b084
 CHECK_HEAD = (0xD100C3FF, 0xA9014FF4)               # sub sp, sp, #0x30; stp x20, x19, [sp, #0x10]
 ENT_TEXT = b"com.apple.wlan.authentication\0"
-# 字符串在 IO80211Family 的 __cstring（__PRELINK_TEXT 内）；kc.macos_kextport 扩容会把 __PRELINK_TEXT 整段下移，
+# 字符串在 IO80211Family 的 __cstring（__PRELINK_TEXT 内）；kc.kextport 扩容会把 __PRELINK_TEXT 整段下移，
 # 所以不能按固定地址读，改为从 CHECK 里的 adrp+add 解码出实际引用的地址再核对内容。
 ENT_SCAN_WORDS = 32                                 # 在 CHECK 开头这么多条指令里找 adrp+add
 FALLBACK = 0xfffffff00620b0dc                       # bl proc_pid 桩；后两条 cmp w0, #0; cset w8, eq
@@ -111,16 +110,13 @@ def _stub(pc, reg, wide):
     return words
 
 
-class Wlan(Patch):
+class Wlan(KernelStep):
     id = "kc.wlan"
-    layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
     note = "macOS 的 Wi-Fi 程序：读状态不要授权（写要 root 或授权），扫描不降级成只读缓存、结束码按 macOS 的约定"
 
-    def apply(self, ctx, art):
-        kernel = Kernel(art)
-        data = bytearray(kernel.data)
+    def edit(self, ctx, ed):
+        kernel, data = ed.kernel, ed.data
         word = lambda va: struct.unpack_from("<I", data, kernel.offset(va, 4))[0]
         if tuple(word(CHECK + 4 * i) for i in range(2)) != CHECK_HEAD:
             raise ValueError("IO80211 ioctl 权限检查函数变化")
@@ -160,7 +156,3 @@ class Wlan(Patch):
             if struct.unpack_from(f"<{len(old)}I", data, off) != old:
                 raise ValueError(f"IO80211 扫描补丁位置 {site:#x} 变化")
             struct.pack_into(f"<{len(new)}I", data, off, *new)
-        out = ctx.wk("kc.wlan.raw")
-        with open(out, "wb") as f:
-            f.write(data)
-        return out

@@ -4,9 +4,9 @@
 
 ## 结构约定
 
-- 目标 = 设备 × 系统。机型写在 `devices/`，系统写在 `systems/`，设备装各系统的移植配置写在 `ports/`，补丁写在 `patches/<设备>/`。
-- `core/` 与设备、系统无关，不写某台设备或某个版本的判断。某个组合需要额外步骤时，在 `ports/` 的 `hooks` 模块里实现，core 在固定时机调用。
-- 能复用别的设备的补丁组时，直接写进 `patch_groups`；确实跨设备通用的实现才提到 `patches/lib/`。不要预先拆出用不到的层。
+- 目标 = 设备 × 系统。机型写在 `devices/`，系统写在 `systems/`，设备装各系统的移植配置写在 `ports/`，补丁写在 `patches/`（分层见 `docs/patch-layout.md`）。
+- `core/` 与设备、系统无关，不写某台设备或某个版本的判断。某个系统需要额外步骤时，在 `systems/` 的 `hooks` 指向的模块里实现，core 在固定时机调用。
+- 补丁组按设备的芯片和系统自动组合；确实跨设备通用的工具才提到 `patches/lib/`。不要预先拆出用不到的层。
 - 实现里定位仓库根目录时，向上找 `core/target.py`，不写死 `parents[N]`。
 - 新增第三方 Python 依赖时，在 `requirements.txt` 固定版本，并保证 Python 3.10 可用。上游工具作为 submodule 放在 `tools/`，固定提交，并登记到 [tools/UPSTREAM.md](tools/UPSTREAM.md)。
 
@@ -25,11 +25,12 @@
 ```sh
 python -m unittest discover -s core
 python refract.py list --target n56-ios16             # 查看该目标选中的补丁，不碰设备
+python refract.py compare --target n56-ios16          # 和 origin/master 各离线建一次，列出内核、设备树哪里变了
 ```
 
-- 改了补丁或构建流程：对受影响的目标跑 `refract.py build`。重构类改动要保证没改补丁的目标，启动组件与改动前逐字节一致（16 的 TrustCache 头部含随机 UUID，比对时跳过这 16 字节）。
+- 改了补丁或构建流程：对受影响的目标跑 `refract.py build`。重构类改动要保证没改补丁的目标，启动组件与改动前逐字节一致（内核、设备树用 `refract.py compare` 查；16 的 TrustCache 头部含随机 UUID，比对时跳过这 16 字节）。
 - 改了设备上的行为：要有上机结果，或者说明为什么没上机。没有证据链时不要反复改补丁让人进 DFU 试。
-- 内核 panic 不一定留在 NVRAM 或 Data 卷里，复现前先开串口采集（`tools/boot_with_serial.py`）。
+- 内核 panic 不一定留在 NVRAM 或 Data 卷里，复现前先开串口采集（`refract.py serial`，网页界面开着时会自动采集）。
 
 仓库没有自动测试：真正的验证要靠完整 IPSW 构建和上机，CI 做不了，请在本地跑完再提 PR。单元测试只覆盖容易误删分区、损坏设备或丢数据的地方和关键算法，不必为凑覆盖率补测试。
 

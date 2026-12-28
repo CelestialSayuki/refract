@@ -11,10 +11,7 @@ Java、V8 等）会建多个 JIT 区域，于是起不来：osu!lazer 报 "Faile
    tbz w23, #4; ldr w10, [x19, #0x94]; tbnz w10, #0xa → 跳过 orr w9, w9, #0x800000（entry+0x48 used_for_jit）
 两条 tbnz 都换成 nop。依据：xnu-8020.140.41 osfmk/vm/vm_map.c（2077–2085、16176–16180）、vm_map.h（611、1592–1636）。
 """
-import struct
-
-from core.patch import Patch
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 
 NOP = 0xD503201F
 SITES = (
@@ -23,27 +20,11 @@ SITES = (
 )
 
 
-def apply_words(data, kernel):
-    """原地改 bytearray；原指令不符就拒绝。"""
-    for va, old in SITES:
-        off = kernel.offset(va, 4)
-        if struct.unpack_from("<I", data, off)[0] != old:
-            raise ValueError(f"{va:#x} 原指令不符（内核变了？）")
-        struct.pack_into("<I", data, off, NOP)
-
-
-class MultipleJit(Patch):
+class MultipleJit(KernelStep):
     id = "kc.multiple_jit"
-    layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
     note = "MAP_JIT 允许多个区域（.NET 等多 JIT 区域的 macOS 程序才能启动）"
 
-    def apply(self, ctx, art):
-        kernel = Kernel(art)
-        data = bytearray(kernel.data)
-        apply_words(data, kernel)
-        out = ctx.wk("kc.multiple-jit.raw")
-        with open(out, "wb") as f:
-            f.write(data)
-        return out
+    def edit(self, ctx, ed):
+        for va, old in SITES:
+            ed.write(va, old, NOP)

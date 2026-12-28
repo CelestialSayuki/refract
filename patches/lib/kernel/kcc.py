@@ -145,3 +145,12 @@ def link(objs, code_base, data_base, symbols):
                 pc = sec_addr + r_off
                 _patch(code, pc - code_base, pc, base + addend, rtype)
     return code, data_size, labels
+
+
+def fill(code, base, labels, words):
+    """把汇编里留作占位的 NOP 换成 words = {标签: 指令}；code 链接在 base，labels 是链接后的地址。"""
+    for label, word in words.items():
+        at = labels[label] - base
+        if struct.unpack_from("<I", code, at)[0] != isa.NOP:
+            raise ValueError(f"占位 {label} 不是 NOP")
+        struct.pack_into("<I", code, at, word)

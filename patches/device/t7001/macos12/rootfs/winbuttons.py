@@ -12,85 +12,45 @@ com.apple.private.tcc.allow，tccd 直接放行（同 ipados.TRACKPAD_ENTITLEMEN
 安装时删掉旧的代理；运行时另有偏好 com.refract.winbuttons Enabled（默认 YES），见 winbuttons.m。
 """
 import plistlib
-import shutil
-import subprocess
 from pathlib import Path
 
-from core.patch import Patch
-from patches.system.macos12.impl.rootfs import ios_binary
+from patches.system.macos12.rootfs import ios_binary, layer
 
 SRC = Path(__file__).with_name("winbuttons.m")
 AGENT_BINARY = "usr/libexec/refract-winbuttons"
 PLIST = "System/Library/LaunchAgents/com.refract.winbuttons.plist"
 LABEL = "com.refract.winbuttons"
 SETTING = "window_button_targets"
-# 同 ipados.CLANG_A8（那边 import 链较重，这里不引）
-CLANG_A8 = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2"]
 # 辅助功能授权：平台二进制带这个 entitlement，tccd 对 AXIsProcessTrusted 和目标应用的 AX 客户端检查都直接放行
 ENTITLEMENTS = {"com.apple.private.tcc.allow": ["kTCCServiceAccessibility"]}
+# 只在 Aqua 会话：登录窗口没有可用的标准窗口按钮。正常退出（Enabled = NO）不再拉起，崩溃时 10 秒后重来
+AGENT = dict(Label=LABEL, ProgramArguments=["/" + AGENT_BINARY], RunAtLoad=True, KeepAlive={"SuccessfulExit": False},
+             ThrottleInterval=10, ProcessType="Adaptive", LimitLoadToSessionType=["Aqua"])
 
 
 def enabled(ctx):
     return bool(ctx.t.get(SETTING, True))
 
 
-def agent():
-    # 只在 Aqua 会话：登录窗口没有可用的标准窗口按钮。正常退出（Enabled = NO）不再拉起，崩溃时 10 秒后重来
-    return dict(Label=LABEL, ProgramArguments=["/" + AGENT_BINARY],
-                RunAtLoad=True, KeepAlive={"SuccessfulExit": False}, ThrottleInterval=10,
-                ProcessType="Adaptive", LimitLoadToSessionType=["Aqua"])
+@layer.overlay("macos-winbuttons")
+def build(ctx, root):
+    if not enabled(ctx):
+        return []
+    binary = layer.compile(SRC, root / AGENT_BINARY, "-fobjc-arc", frameworks=("AppKit", "ApplicationServices", "CoreGraphics"))
+    (root / PLIST).parent.mkdir(parents=True)
+    (root / PLIST).write_bytes(plistlib.dumps(AGENT))
+    return [ios_binary.sign(binary, plistlib.dumps(ENTITLEMENTS), identifier=LABEL)]
 
 
-def build(ctx):
-    """返回 (覆盖层根目录, cdhash 列表)；同一次运行里只编一次。"""
-    cached = getattr(ctx, "_refract_winbuttons", None)
-    if cached:
-        return cached
-    work = Path(ctx.wk("macos-winbuttons"))
-    root = work / "root"
-    shutil.rmtree(work, ignore_errors=True)
-    root.mkdir(parents=True)
-    hashes = []
-    if enabled(ctx):
-        binary = root / AGENT_BINARY
-        binary.parent.mkdir(parents=True)
-        sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], check=True, capture_output=True,
-                             text=True).stdout.strip()
-        subprocess.run([*CLANG_A8, "-isysroot", sdk, "-fobjc-arc", "-framework", "AppKit",
-                        "-framework", "ApplicationServices", "-framework", "CoreGraphics",
-                        str(SRC), "-o", str(binary)], check=True)
-        binary.chmod(0o755)
-        hashes.append(ios_binary.sign(binary, plistlib.dumps(ENTITLEMENTS), identifier=LABEL))
-        (root / PLIST).parent.mkdir(parents=True)
-        (root / PLIST).write_bytes(plistlib.dumps(agent()))
-    ctx._refract_winbuttons = (root, hashes)
-    return root, hashes
-
-
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
-
-
-class WindowButtons(Patch):
+class WindowButtons(layer.Layer):
     id = "rootfs.winbuttons"
-    layer = "rootfs"
-    role = "overlay"
-    feature = "macos"
-    requires = ("rootfs.macos_userland",)
     settings = {"window_button_targets": True}
     note = "refract-winbuttons：发布前台窗口三个标准按钮的位置（com.refract.winbuttons），触摸插件把附近的点按吸上去"
 
-    def replaces(self, ctx):
-        from core.patch import files_under
-        return files_under(build(ctx)[0])
+    build = staticmethod(build)
 
-    def apply(self, ctx, art=None):
-        root, _ = build(ctx)
-        install = enabled(ctx)
-        ctx.patch_reports[self.id] = dict(installed=install)
-        ctx.installation.mount_system()
-        ctx.ssh.deploy_layer(root)
-        if not install:     # 之前装过、这次关掉：删掉旧的代理
-            ctx.ssh.sh(f"/bin/rm -f /mnt6/{AGENT_BINARY} /mnt6/{PLIST}")
-        ctx.ssh.sync()
+    def report(self, ctx):
+        return dict(installed=enabled(ctx))
+
+    def remove(self, ctx):
+        return () if enabled(ctx) else (AGENT_BINARY, PLIST)

@@ -14,14 +14,12 @@ import struct
 from pathlib import Path
 
 from core import log
-from core.patch import Patch
 from patches.lib.epitaxy import isa
 from patches.lib.kernel import kcc
 from patches.lib.kernel.cave import allocate_prelink
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 
 HERE = Path(__file__).parent
-NOP = 0xd503201f
 # (挂钩点, 原指令)：都在跳板里重放这一条再跳回下一条
 SITES = {
     # AppleEmbeddedAudioDevice publishControls：ldr x8, [x19]（随后 setProperty("controls", x20)）
@@ -44,7 +42,7 @@ SITES = {
 # 起始整数原是两支共用的 mov w0, #0；改成 and w0, w8, #0x60：数字麦克风支 w8 = 120 → 96，模拟支（耳机麦克风）w8 = 0 → 0。
 WORDS = {
     0xfffffff005dc400c: (0xd2dff401, 0xd2800001),   # mov x1, #-96<<32       -> mov x1, #0（起始 0 dB）
-    0xfffffff005dc4010: (0xf2ffffe1, NOP),          # movk x1, #0xffff, lsl 48 -> nop
+    0xfffffff005dc4010: (0xf2ffffe1, isa.NOP),          # movk x1, #0xffff, lsl 48 -> nop
     0xfffffff005dc4018: (0x52801002, 0x52800402),   # mov w2, #0x80           -> mov w2, #0x20（32 档）
     0xfffffff005dc4024: (0x52800000, 0x121b0500),   # mov w0, #0              -> and w0, w8, #0x60（起始整数）
 }
@@ -60,8 +58,8 @@ def source_digest():
     return digest.hexdigest()[:16]
 
 
-def build(ctx, art):
-    kernel = Kernel(art)
+def install(ctx, ed):
+    kernel, data = ed.kernel, ed.data
     for name, (site, word) in SITES.items():
         if struct.unpack_from("<I", kernel.data, kernel.offset(site, 4))[0] != word:
             raise ValueError(f"{name} @ {site:#x} 原指令不符")
@@ -77,16 +75,8 @@ def build(ctx, art):
     code = bytearray(code)
     labels = {k.lstrip("_"): v for k, v in labels.items()}
 
-    def put(label, word):
-        at = labels[label] - base
-        if struct.unpack_from("<I", code, at)[0] != NOP:
-            raise ValueError(f"占位 {label} 不是 NOP")
-        struct.pack_into("<I", code, at, word)
-
-    data = bytearray(kernel.data)
     for name, (site, word) in SITES.items():
-        put(f"hk_{name}_orig", word)
-        put(f"hk_{name}_back", isa.b(labels[f"hk_{name}_back"], site + 4))
+        kcc.fill(code, base, labels, {f"hk_{name}_orig": word, f"hk_{name}_back": isa.b(labels[f"hk_{name}_back"], site + 4)})
         struct.pack_into("<I", data, kernel.offset(site, 4), isa.b(site, labels[f"hk_{name}"]))
     for site, (old, new) in WORDS.items():
         at = kernel.offset(site, 4)
@@ -95,10 +85,6 @@ def build(ctx, art):
         struct.pack_into("<I", data, at, new)
     off = kernel.offset(base, len(code))
     data[off:off + len(code)] = code
-    out = ctx.wk("kc.audio-controls.raw")
-    with open(out, "wb") as f:
-        f.write(data)
-    return out
 
 
 SPEAKER_DSP = "rootfs.speaker_dsp"
@@ -112,11 +98,10 @@ def missing_tuning(ctx):
     return bool((ctx.slot or {}).get("installed")) and done(ROOTFS_DONE) and not done(SPEAKER_DSP)
 
 
-class AudioControls(Patch):
+class AudioControls(KernelStep):
     id = "kc.audio_controls"
-    layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean", "dt.speaker_safety")     # 功放增益只在设备树里限制
+    requires = ("kc.base", "dt.speaker_safety")     # 功放增益只在设备树里限制
     note = "音频控件：喇叭交给 MacAudio.driver 做数字音量、耳机音量去 NaN/挪主元素"
 
     @property
@@ -124,7 +109,7 @@ class AudioControls(Patch):
         """源码摘要，音量代码改了就不同。"""
         return source_digest()
 
-    def apply(self, ctx, art):
+    def edit(self, ctx, ed):
         if missing_tuning(ctx):
             log.warn(f"设备上的系统还没有 {SPEAKER_DSP} 的调音文件：先跑一次 patch-rootfs，否则这个内核启动后喇叭没有声音")
-        return build(ctx, art)
+        install(ctx, ed)

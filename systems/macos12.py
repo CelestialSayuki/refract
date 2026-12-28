@@ -43,5 +43,5 @@ SYSTEM = {
     "data_protection": "encrypted",
     "data_protection_modes": ["encrypted"],
     "full_trustcache": True,
-    "trustcache_builder": "patches.system.macos12.impl.rootfs.trustcache",
+    "trustcache_builder": "patches.system.macos12.rootfs.trustcache",
 }

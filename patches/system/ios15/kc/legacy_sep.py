@@ -7,15 +7,30 @@ import hashlib
 from pathlib import Path
 import struct
 
-from core.patch import Patch
-from patches.shared.impl.kc.sep import install_endpoints
-from patches.lib.kernel.image import Editor, Kernel, write_output
+from patches.shared.kc.sep import REQUEST_1, REQUEST_4, SIZE_1000, SIZE_4000, Layout, install_endpoints
+from patches.lib.kernel.step import KernelStep
 from core.assembly import assemble_labels
 from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.epitaxy import isa
 from patches.lib.kernel.macho_object import A8, compile_payload
 
 HERE = Path(__file__).parent
+ENDPOINTS = Layout(
+    dict(SKS_INPUT=0x140, SKS_OUTPUT=0x148, SKS_ENDPOINT=0x150, SKS_REPLY=0x158, MANAGER_STATE=0xcc,
+         MANAGER_WAKE=0x168, MANAGER_PAGE_SIZE=0x17c, TRANSPORT_MMIO=0x100),
+    sks_init=0xfffffff0065eecfc, sks_callback=0xfffffff0065ef0d8,
+    calls=dict(sks_enabled=0xfffffff0065eead4, sks_manager=0xfffffff0065eebf4, sks_protocol=0xfffffff0065ef214,
+               sks_input_alloc_failed=0xfffffff006612588, sks_input_bind_failed=0xfffffff006612604,
+               sks_output_alloc_failed=0xfffffff0066125b0, sks_output_bind_failed=0xfffffff0066125d8,
+               sep_assert_wait=0xfffffff00633bb2c, sep_thread_block=0xfffffff00633bde4,
+               sep_thread_wakeup=0xfffffff00633be2c, sep_service_factory=0xfffffff006308224),
+    log=0xfffffff00633b76c,
+    wake=0xfffffff006322630, irq=0xfffffff006320934, services=0xfffffff006320468,
+    words=((0xfffffff0068f2388, REQUEST_4, REQUEST_1),
+           (0xfffffff0068f445c, SIZE_4000, SIZE_1000),
+           (0xfffffff0068f44b4, SIZE_4000, SIZE_1000),
+           (0xfffffff006340d4c, SIZE_4000, SIZE_1000),
+           (0xfffffff006340da4, SIZE_4000, SIZE_1000)))
 
 # ------------------------------------------------------------------ SKS 请求 → 内核保留的 v0 编码器
 
@@ -156,21 +171,15 @@ def install_transfer(ed, work):
     return {name: hex(runtime[name]) for name in ("sep_transfer_transact_wire", "sep_transfer_receive_dispatch")}
 
 
-class LegacySep(Patch):
+class LegacySep(KernelStep):
     id = "kc.legacy_sep"
-    layer = "kc"
-    feature = "core"
-    requires = ("kc.j96_clean",)
-    after = ("kc.boot_volumes",)
-    note = "XNU21 SEP 端点/SKS v0、Data 控制与 GT 首段桥（不启用 encrypted）"
+    note = "旧 SEP 协议、密钥与凭据管理兼容，Touch ID 用的旧式收发引擎"
 
-    def apply(self, ctx, art):
-        work, kernel = ctx.wk("sep"), Kernel(art)
-        ed = Editor(kernel)
+    def edit(self, ctx, ed):
+        work = ctx.wk("legacy_sep")
         install_rpc(ed, work)
-        service_count = install_endpoints(ed, "ios15", work)
+        service_count = install_endpoints(ed, ENDPOINTS, work)
         install_controls(ed)
         exports = install_transfer(ed, work)
         install_optional_rpc(ed, work)
-        ctx.patch_reports[self.id] = dict(service_count=hex(service_count), exports=exports, caves=ed.caves)
-        return write_output(work, "kc.sep-first.raw", ed.data)
+        return dict(service_count=hex(service_count), exports=exports)

@@ -22,13 +22,12 @@ iPhone 6，A8 `t7000`，原机系统 iOS 12.5.8，build 16H88。
 | iOS 14.8 | 18H17 | 已接入补丁链，未构建、未上机 | 见下 |
 | iOS 13.7 | 17H35 | 已接入补丁链，未构建、未上机 | 见下 |
 
-13、14、15 没有 N61 / N71 的 IPSW，也没有 iPhone 6 可上机，KC、DT、rootfs 只做过静态与补丁清单检查。这三个目标在 `ports/n61.py` 里标了 `"experimental": True`：除了 `list`，各阶段都要加 `--allow-experimental` 才会执行（GUI 在选项里打开“允许实验性系统”），构建时还会在 stderr 打印实验性警告（`patches/device/n61/experimental.py`）。
+13、14、15 没有 N61 / N71 的 IPSW，也没有 iPhone 6 可上机，KC、DT、rootfs 只做过静态与补丁清单检查。这三个目标在 `ports/n61.py` 里标了 `"experimental": True`：除了 `list`，各阶段都要加 `--allow-experimental` 才会执行（GUI 在选项里打开“允许实验性系统”），构建时还会在 stderr 打印实验性警告（`core/target.py`）。
 
 ## 代码结构
 
-- `ports/n61.py` 的 `patch_groups` 依次为 `shared`、`system/<系统>`、`device/t7000`、`device/t7000/<系统>`、`device/n61`。16 另加 `device/n61/ios16`。
-- `device/t7000` 是 A8 通用组，N56 与 N61 共用。`device/n61` 只放 N61 自己的东西：机型文件、DT 基底、构建输入。
-- 机型数值集中在 `patches/device/n61/model.py`，包括 Wi-Fi 前缀与摘要、触摸合并值、CommCenter 产品表、热管理、运动偏移、原机内核摘要，以及 16 的 telephony 与 motion 就绪标志。补丁里没有机型分支，缺哪一项会直接报错。
+- `device/t7000` 是 A8 通用组，N56 与 N61 共用。没有 N61 专用的补丁目录。
+- 机型数值和 donor 白名单都在 `devices/n61.py`，包括 Wi-Fi 固件前缀、触摸合并值、product-id、CommCenter 产品表、热管理、CoreLocation 硬件枚举。补丁里没有机型分支，缺哪一项会直接报错。
 - 原机材料取自本机 12.5.8 的 IPSW，包括 DT、内核和固件。其余施主见各系统一节。同名补丁 id 以后加载的组为准。
 
 ## 所需 IPSW
@@ -63,14 +62,14 @@ ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw  # 15，J96
 - 已修、还没上机：运动传感器、相机和手电筒，见 [16.md](16.md)。
 - 未回归：iCloud 备份，它是 N56 的补丁，N61 没单独测。
 - 不可用：iOS 16 的 Touch ID（没有 SEP 收发桥，见 [16.md](16.md)）；13–15 未验证。
-- 沿用 N56 的值：`telephony` 的 DIAG HSIC 位置，只影响 USB 诊断。相机能力位按 N56 写，iPhone 6 无 OIS，需按 N61 原生表核。
+- 沿用 N56 的值：`rootfs.baseband_product` 的 DIAG HSIC 位置，只影响 USB 诊断。相机能力位按 N56 写，iPhone 6 无 OIS，需按 N61 原生表核。
 
 ### iOS 15.8.8
 
 复用 N56 的 15 补丁组。
 
 - 系统镜像和设备树文件系统节点取 4.7 英寸的 N71，内核取 J96。
-- 机型差异来自 `device/n61/model.py` 与设备清单：Wi-Fi 摘要与 hashstore 克隆、触控、蓝牙身份、相机条目名、基带板名、热管理、运动表项。
+- 机型差异来自 `devices/n61.py`：Wi-Fi 摘要与 hashstore 克隆、触控、蓝牙身份、相机条目名、基带板名、热管理、运动表项。
 - 未核实：运动表项相邻 +4。构建时 before 字节或摘要不符会直接报错。
 - N71 的 15.8.8 IPSW 与 `n71ap` 设备类是按文件名和 build 推的。
 
@@ -79,18 +78,18 @@ ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw  # 15，J96
 复用 N56 同版本补丁。
 
 - 系统镜像取 N71，与 iPhone 6 同为 4.7 英寸 @2x。
-- Wi-Fi：13 的内核按 `barbera` 名查固件，N61 板上是 `tempranillo`。所以 hashstore 键保持 `barbera`、字节取原机，部署时另存一份 `barbera` 名，由 `b1_alias_barbera` 控制。14 的 hashstore 直接用原机字节。
+- Wi-Fi：13 的内核按 `barbera` 名查固件，N61 板上是 `tempranillo`。所以 hashstore 键保持 `barbera`、字节取原机，部署时另存一份 `barbera` 名。14 的 hashstore 直接用原机字节。
 - 基带：13 的 CommCenter 产品表把 N61，product `0x1a`，指到 Mav10 分支。14 的产品指令与机型无关。
-- 仍是 N56 的值，没有按 N61 取证：13 与 14 的 thermal，13 的蓝牙身份。
+- 仍是 N56 的值，没有按 N61 取证：13 的蓝牙身份。13、14 的温控只认 N56 的产品号，在 N61 上不起作用。
+- 14 的蓝牙、相机、运动按机型取值，没有上机。
 - 13 与 14 的这些取值都没有用 N61 的 IPSW 核实过。
 
 ## 加一个新系统
 
-1. 在 `ports/n61.py` 的 `PORTS` 里加一条。`patch_groups` 带上 `shared`、`system/<系统>`、`device/t7000`、`device/t7000/<系统>`、`device/n61` 与 `device/n61/<系统>`，`source_profiles` 指定 donor 与 build。`device/n61` 放跨系统共用的机型文件。
-2. 在 `patches/device/n61/<系统>/` 下建 `dt/base.py` 作 DT 基底，再按需要加 `rootfs/` 和 `impl/kc/`。
-3. 机型值从本机 12.5.8 里取，写进 `patches/device/<机型>/model.py`。不同 SoC 另建 `device/<SoC>` 组。要取的有 `DeviceTree.n61ap`、`C-4345__s-B1/tempranillo.*` 和 bcm4350 配置表。
-4. 任何会改变模块集或 `device/<机型>/model.py ` 里 `*_READY` 标志的改动，都要让 `checkpoint_version` 跟着变，否则会复用旧 dyld cache。
-5. 实机验证通过后再更新本表与 `16.md` 的状态列。
+1. 在 `ports/n61.py` 的 `PORTS` 里加一条，`source_profiles` 指定 donor 与 build。
+2. A8 这个系统专用的补丁放 `patches/device/t7000/<系统>/`。
+3. 机型值从本机 12.5.8 里取，写进 `devices/<机型>.py`。不同 SoC 另建 `device/<SoC>` 组。要取的有 `DeviceTree.n61ap`、`C-4345__s-B1/tempranillo.*` 和 bcm4350 配置表。
+4. 实机验证通过后再更新本表与 `16.md` 的状态列。
 
 ## 注意
 

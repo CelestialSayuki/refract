@@ -23,9 +23,8 @@ KEEP_JIT 那一处也管 vm_remap：重映射 JIT 区域得到的映射同样保
 """
 import struct
 
-from core.patch import Patch
 from patches.lib.kernel.cave import allocate_prelink
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 
 NOP = 0xD503201F
 SHARE = 0xfffffff007218308
@@ -62,18 +61,12 @@ def apply_words(data, kernel, cave):
     struct.pack_into("<I", data, kernel.offset(ENTER, 4), _b(ENTER, enter))
 
 
-class JitSharing(Patch):
+class JitSharing(KernelStep):
     id = "kc.jit_sharing"
-    layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean", "kc.multiple_jit")
+    requires = ("kc.base", "kc.multiple_jit")
     note = "MAP_JIT 区域可以共享给别的进程并在那边执行（OpenGL 着色器编译服务 CVMServer 才能用）"
 
-    def apply(self, ctx, art):
-        kernel = Kernel(art)
-        data = bytearray(kernel.data)
+    def edit(self, ctx, ed):
+        kernel, data = ed.kernel, ed.data
         apply_words(data, kernel, allocate_prelink(kernel, CAVE_SIZE))
-        out = ctx.wk("kc.jit-sharing.raw")
-        with open(out, "wb") as f:
-            f.write(data)
-        return out

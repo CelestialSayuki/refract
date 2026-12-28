@@ -6,4 +6,4 @@ python=python3
 if [[ -x .venv/bin/python ]]; then
     python=.venv/bin/python
 fi
-exec "$python" tools/doctor.py "$@"
+exec "$python" tools/host/doctor.py "$@"

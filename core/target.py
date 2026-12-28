@@ -61,11 +61,13 @@ def devices():
                   if fn.endswith(".py") and not fn.startswith("_"))
 
 
-def use(name):
-    """选定当前设备（写进环境变量，子进程跟着用）。"""
+def use(name, remember=True):
+    """选定当前设备（写进环境变量，子进程跟着用）；remember 时记成“上次设备”。"""
     if name not in devices():
         raise KeyError(f"没有设备 {name}（可选 {', '.join(devices())}）")
     os.environ[DEVICE_ENV] = name
+    if not remember or "REFRACT_SLOTS_STATE" in os.environ:         # 离线对比之类的隔离运行，不改用户的“上次设备”
+        return
     try:
         os.makedirs(STATE_ROOT, exist_ok=True)
         with open(LAST_DEVICE, "w") as f:
@@ -140,18 +142,19 @@ def present():
 
 def take_device_arg(argv):
     """从命令行取走 --device（或由 --target 的设备部分推出），在载入其余 core 模块之前调用。"""
+    remember = argv[1:2] != ["compare"]             # compare 只离线比较，不改用户的“上次设备”
     for i, arg in enumerate(argv):
         if arg == "--device" and i + 1 < len(argv):
-            use(argv[i + 1])
+            use(argv[i + 1], remember)
             del argv[i:i + 2]
             return
         if arg.startswith("--device="):
-            use(arg.split("=", 1)[1])
+            use(arg.split("=", 1)[1], remember)
             del argv[i]
             return
     for i, arg in enumerate(argv[:-1]):
         if arg == "--target" and split(argv[i + 1])[0] in devices():
-            use(split(argv[i + 1])[0])
+            use(split(argv[i + 1])[0], remember)
             return
 
 
@@ -270,6 +273,7 @@ def _base(dev):
         "ramdisk_port": ramdisk["port"],
         "source_profiles": {native["profile"]: profile},
         "derived": {},
+        "bases": {"dt": "dt.base", "kc": "kc.base"},
     }
 
 

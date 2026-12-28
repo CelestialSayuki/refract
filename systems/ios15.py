@@ -21,4 +21,7 @@ SYSTEM = {
     "data_protection": "encrypted",
     "data_protection_modes": ["none", "encrypted"],
     "full_trustcache": True,
+    "trustcache_builder": "patches.shared.rootfs.trustcache",
+    # 插进通用流程的步骤：System 不封存（livefs），写入前要核对卷身份和启动组件
+    "hooks": "patches.system.ios15.rootfs.system_policy",
 }

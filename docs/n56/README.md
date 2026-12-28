@@ -65,7 +65,7 @@ ipsw/iPhone_5.5_15.8.8_19H422_Restore.ipsw           # N66
 ipsw/iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw   # J96
 ```
 
-先执行一次 `python3 -m patches.system.ios15.impl.rootfs.rootless_bootstrap` 下载越狱用的上游包。设备进 DFU，执行一次即可装完，网页界面里系统选“新建 iOS 15.8.8”、阶段“端到端”效果相同：
+设备进 DFU，执行一次即可装完（越狱用的上游包会自动下载），网页界面里系统选“新建 iOS 15.8.8”、阶段“端到端”效果相同：
 
 ```sh
 python3 refract.py slots identify
@@ -87,7 +87,7 @@ ipsw/AppleTV5,3_16.6_20M73_Restore.ipsw          # J42d
 ipsw/iPhone_5.5_P3_16.7.16_20H392_Restore.ipsw   # iPhone 8 Plus
 ```
 
-越狱上游包和 15 共用（`python3 -m patches.system.ios15.impl.rootfs.rootless_bootstrap`）。设备进 DFU，执行一次即可装完：
+设备进 DFU，执行一次即可装完：
 
 ```sh
 python3 refract.py slots identify
@@ -122,7 +122,7 @@ python3 refract.py all --system new:16
 | 18.0 → 26.0 | 99443 | 4795 / 403 / 5 | 178 / 330（从 16.6 直接搬） |
 
 ```sh
-python3 -m patches.lib.epitaxy.carry 旧内核.raw 新内核.raw patches/device/t7000/ios16/impl/kc/*.py
+python3 -m patches.lib.epitaxy.carry 旧内核.raw 新内核.raw patches/device/t7000/ios16/kc/*.py
 ```
 
 ## 功能

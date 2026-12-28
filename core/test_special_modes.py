@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from core import log
-from patches.system.macos12.impl.rootfs import userland
+from patches.system.macos12.rootfs import userland
 
 
 class Session:

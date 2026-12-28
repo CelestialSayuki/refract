@@ -8,17 +8,15 @@
 import struct
 from pathlib import Path
 
-from core.patch import Patch
 from patches.lib.epitaxy import isa
 from patches.lib.epitaxy.emit import add_slots
 from patches.lib.kernel import kcc
 from patches.lib.kernel.cave import allocate_prelink
-from patches.lib.kernel.image import Kernel
-from patches.system.macos12.impl.kc.xnu.build import data_slack
+from patches.lib.kernel.step import KernelStep
+from patches.system.macos12.kc.xnu.build import data_slack
 from patches.system.macos12.kc import _sites
 
 HERE = Path(__file__).parent
-NOP = 0xd503201f
 VARIABLE = 0xffffffff                                          # kIOUCVariableStructureSize
 # selector: (函数, structIn 尺寸, structOut 尺寸)，尺寸照 macOS apfs.kext
 APFS = {
@@ -37,12 +35,12 @@ KPI = ("copyin", "IOMallocData", "IOFreeData", "IOLockAlloc", "IOLockLock", "IOL
        "read_random", "SHA256_Init", "SHA256_Update", "SHA256_Final", "memcpy", "memset", "memcmp", "printf")
 
 
-def build(ctx, art):
+def install(ctx, ed):
     cfg = _sites.load(ctx, "SECURETOKEN")
     aks_site, aks_word = cfg["aks_site"], cfg["aks_word"]
     apfs_table, apfs_max = cfg["apfs_table"], cfg["apfs_max"]
 
-    kernel = Kernel(art)
+    kernel, data = ed.kernel, ed.data
     word = lambda va: struct.unpack_from("<I", kernel.data, kernel.offset(va, 4))[0]
     if word(aks_site) != aks_word:
         raise ValueError("AppleKeyStoreUserClient::externalMethod 入口变化")
@@ -63,7 +61,7 @@ def build(ctx, art):
     objs = kcc.compile_sources([HERE / "securetoken.c", HERE / "securetoken.S"], work, defines=defines)
     slack, room = data_slack(kernel)
     code, data_size, _ = kcc.link(objs, 0xfffffff000000000, slack, symbols)
-    fl, xnu = ctx.patch_reports.get("kc.firmlinks"), ctx.patch_reports.get("kc.macos_xnu")
+    fl, xnu = ctx.patch_reports.get("kc.firmlinks"), ctx.patch_reports.get("kc.xnu")
     high = int(fl["data"], 16) if fl else slack + room
     low = int(xnu["data"], 16) + xnu["data_size"] if xnu else slack
     data_base = (high - data_size) & ~0xf
@@ -74,15 +72,7 @@ def build(ctx, art):
     code = bytearray(code)
     labels = {k.lstrip("_"): v for k, v in labels.items()}
 
-    def put(label, value):
-        at = labels[label] - base
-        if struct.unpack_from("<I", code, at)[0] != NOP:
-            raise ValueError(f"占位 {label} 不是 NOP")
-        struct.pack_into("<I", code, at, value)
-
-    put("hk_aks_orig", aks_word)
-    put("hk_aks_back", isa.b(labels["hk_aks_back"], aks_site + 4))
-    data = bytearray(kernel.data)
+    kcc.fill(code, base, labels, {"hk_aks_orig": aks_word, "hk_aks_back": isa.b(labels["hk_aks_back"], aks_site + 4)})
     struct.pack_into("<I", data, kernel.offset(aks_site, 4), isa.b(aks_site, labels["hk_aks"]))
     slots = []
     for sel, (fn, st_in, st_out) in APFS.items():
@@ -92,20 +82,15 @@ def build(ctx, art):
     off = kernel.offset(base, len(code))
     data[off:off + len(code)] = code
     add_slots(kernel, data, slots, sort=True)
-    ctx.patch_reports["kc.securetoken"] = dict(cave=hex(base), code_size=len(code), data=hex(data_base),
-                                               data_size=data_size)
-    out = ctx.wk("kc.securetoken.raw")
-    with open(out, "wb") as f:
-        f.write(data)
-    return out
+    return dict(cave=hex(base), code_size=len(code), data=hex(data_base),
+                data_size=data_size)
 
 
-class SecureToken(Patch):
+class SecureToken(KernelStep):
     id = "kc.securetoken"
-    layer = "kc"
     feature = "macos"
-    after = ("kc.firmlinks", "kc.macos_xnu", "kc.apfs_container_scheme")   # 共用 __DATA 段尾；同改 prelink plist
+    after = ("kc.firmlinks", "kc.xnu", "kc.apfs_container_scheme")   # 共用 __DATA 段尾；同改 prelink plist
     note = "软件 SecureToken：APFS 解锁记录与 AKS verifier（记录存 Data 卷 root-only 文件）"
 
-    def apply(self, ctx, art):
-        return build(ctx, art)
+    def edit(self, ctx, ed):
+        return install(ctx, ed)

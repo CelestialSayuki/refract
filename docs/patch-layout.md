@@ -9,34 +9,72 @@ web/                     网页：server 收请求、runner 跑阶段、systems 
 core/                    与设备无关的框架
   target.py              设备 × 系统合成清单；当前设备；state/<设备>/；主机工具表
   flow.py                构建、安装、启动的阶段
-  patch.py               按目标的 patch_groups 发现补丁、按功能选择、排依赖
+  patch.py               按目标的设备、系统、越狱方式找到补丁目录，按功能选择、排依赖
   slots*.py              系统记录与分区（原机分区布局取自设备配置）
-devices/<设备>.py        机型：硬件、原机系统 native、原机分区 slices、ramdisk、donor 白名单
-systems/<系统>.py        系统本身：版本、卷命名、越狱方式、Data 保护
-ports/<设备>.py          设备装各系统：donor 来源、patch_groups、hooks、补丁基底、默认功能
+devices/<设备>.py        机型：硬件、原机系统 native、原机分区 slices、ramdisk、donor 白名单、补丁要用的机型数值
+systems/<系统>.py        系统本身：版本、卷命名、越狱方式、Data 保护、hooks
+ports/<设备>.py          设备装各系统：donor 来源、补丁基底、默认功能
 patches/
   lib/                   工具库（不注册补丁）
     epitaxy/             把别的内核里的驱动搬进来的引擎
     kernel/              内核：image 读写、kc_expand 扩容、kext_layout 找空位、merged_kc 读 12 的合并式内核、cave 代码洞、kcc 与 macho_object 编译载荷、lse_emul 补指令、KC 打包
     userland/            系统卷：macho_patch 改写重签、dyld_cache 改共享缓存、dsc_derive 派生库、arm64e 改写
     keys/                钥匙包：bagkey、systembag
-    jailbreak/           越狱环境：tweak 注入、Cydia、SSH、palera1n 上游包
-    devicetree.py        设备树读写；parallel.py 多核
-  shared/                跨设备、跨系统的补丁（如 set_roles、kernelcache、apticket）；impl/ 是多个芯片、多个系统共用的实现，
-                         impl/carry/ 是搬驱动时几个芯片共用的对照事实
-  system/<系统>/         某系统、不止一种芯片用（如旧 SEP 与闪存协议、写系统、收尾、越狱用户态）
-  device/<SoC>/          同 SoC 多机型共用（t7000 = A8：N56、N61；t7001 = A8X：J81）：只有这颗芯片用的移植与补丁
-  device/<设备>/         某设备、与系统无关：只放机型自己的东西（donor 白名单、机型文件、机型数值 model.py）
-  device/<SoC>/<系统>/   SoC × 系统：内核移植、该系统上的设备适配；ios15/hooks.py 是 15 插进通用流程的步骤
+    devicetree.py        设备树读写；model.py 取机型数值；parallel.py 多核
+  shared/                跨设备、跨系统（如 set_roles、kernelcache、apticket）；kc/carry/ 是搬驱动时几个芯片共用的对照事实
+  jailbreak/<越狱>/      只为越狱做的：checkra1n（13、14）、palera1n（15 起，另有 upstream/ 固定的上游包、runtime/ 首次开机的核对程序）；下面的 <系统>/ 是各系统的数据。common/ 是 SSH 登录方式和密钥
+  system/<系统>/         某系统、不止一种芯片用（如旧 SEP 与闪存协议、写系统）
+  device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J71、J72、J85；t7000 = A8：N56、N61；t7001 = A8X：J81）
+  device/<SoC>/<系统>/   SoC × 系统：只有这颗芯片的这个系统用的
 state/<设备>/            本机状态（不进 Git）：<ECID>/<标记>/ 下是随刷机作废的分区记录、IM4M、donor 快照、LLB 备份（core/generation.py）
 docs/<设备>/             设备文档（README.md）与各系统结论（<版本>.md）
 ```
 
 ## 补丁组
 
-补丁组目录按 `ibss/`、`ibec/`、`kc/`、`dt/`、`rootfs/` 分层，一个补丁一个文件：实现在前，`Patch` 子类在后，用到的 `.c`、`.S` 放在旁边。`impl/<层>/` 只放多处共用、自己不是补丁的代码。**`device/` 下的目录之间不能互相引用**：第二个芯片也要用的，挪到 `system/<系统>`（绑定系统版本）或 `shared`（不绑定），`lib/`、`shared/`、`system/` 也不能反过来引用 `device/`（`core/test_patch_layout.py` 会查）。只有部分芯片登记的补丁，实现放 `impl/`，在 `device/` 下写一行 `from … import X  # noqa: F401  登记`。目标只加载 `patch_groups` 列出的组，按 `shared` → `system/<系统>` → `device/<SoC>` → `device/<设备>` → `device/<SoC>/<系统>` 组合（没有的组不写），ID 相同的补丁以后面的组为准。补丁放在能放的最通用的一层：不依赖本机材料与 donor 的进 `shared` 或 `system`，只和机型有关的进 `device/<设备>`，两者都绑的才进组合层。补丁 ID 按功能命名（如 `kc.audio`），依赖与顺序由 `requires`、`after` 描述；共享组里的补丁只适用部分系统时用 `versions` 声明。目录都是命名空间包，不写 `__init__.py`。
+每个组下面只有 `ibss/`、`ibec/`、`kc/`、`dt/`、`rootfs/` 几个目录（用到哪个建哪个）。一个补丁一个文件：实现在前，`Patch` 子类在后。几个补丁共用的代码、要用的 `.c`、`.S` 和编到设备上跑的程序都放在旁边；只带一两个资源的步骤，资源放在旁边、名字和步骤对应（`activation.py`、`activation.h`）；文件多的步骤放进目录，主文件和目录同名（`rootfs/thermal/thermal.py`）。不用 `__init__.py`。只有 `core/` 自己用的设备程序在 `core/device/`。
+
+加载时只登记文件里自己写了 `id` 的补丁类；没写 `id` 的文件是辅助代码，不会加载。文件名就是步骤名。复用别处的补丁要继承它、再写一遍 `id`。只有部分芯片用的，实现放在 `lib/`（如 `lib/userland/bluetoothd.py`），由芯片目录继承登记。
+
+放在能放的最通用的一层：
+
+- 和芯片无关的进 `system/<系统>`，几个系统做法相同的进 `shared`；
+- 同一颗芯片几个系统相同的进 `device/<SoC>`，只有一个系统用的进 `device/<SoC>/<系统>`；
+- 只为越狱做的都进 `jailbreak/<越狱>`，各系统的进它下面的 `<系统>/`；
+- 同一颗芯片的机型之间只差数值的，补丁放 `device/<SoC>`，数值写进 `devices/<设备>.py`（补丁里用 `patches/lib/model.py` 的 `hw` 取），补丁里不按机型分支。
+
+**通用目录里不放某个系统的数据**，文件名也不带版本号。几个系统做法相同、只差地址或大小时：做法写成不带 `id` 的基类，放通用目录，要填的数据是类属性；每个系统在自己目录里放同名文件，继承它，填数据、写 `id`。只有一个系统特殊时，通用的那份照常写 `id`，由那个系统的同名文件覆盖。例如：
+
+```text
+shared/kc/rtbuddy_legacy.py               RtbuddyLegacy：做法，layout = None
+system/ios15/kc/rtbuddy_legacy.py         class RtbuddyLegacy(rtbuddy_legacy.RtbuddyLegacy): id = "kc.rtbuddy_legacy"; layout = …
+```
+
+例外是把几个内核版本放在一起对照的事实表（`shared/kc/carry/`、`device/<SoC>/kc/` 的 `common.py`、`native.py` 等）：一行是一个函数，几列是几个版本，拆开就对不上了。
+
+**`device/` 下的目录之间不能互相引用**，`lib/`、`shared/`、`jailbreak/`、`system/` 也不能反过来引用 `device/`（`core/test_patch_layout.py` 会查）。第二颗芯片也要用的，挪到通用层；只挪真的共用的那部分，别把一颗芯片自己的事实一起带过去。通用层的文件名、补丁 ID 按功能起，不带机型和 donor 的名字：内核底包都叫 `kc.base`，设备树底包都叫 `dt.base`，原机驱动都叫 `kc.native_drivers`。
+
+目标按 `shared` → `jailbreak/<越狱>` → `jailbreak/<越狱>/<系统>` → `system/<系统>` → `device/<SoC>` → `device/<SoC>/<系统>` 加载（`core/patch.py` 的 `groups`，不用登记），ID 相同的补丁以后面的组为准。依赖与顺序由 `requires`、`after` 描述；没有写明先后的按文件名排，各步骤在内核里依次占用空闲区，改名后要用 `refract.py compare` 确认内核没变。
 
 每个 `Patch` 子类是一个步骤；`patches/groups.py` 按用途把步骤收成补丁（如 `kc.drivers`、`rootfs.system`），`list`、`--patches`、`--exclude` 认补丁名也认步骤名，同名时指步骤。执行、断点和启动包指纹仍按步骤，先后不变。加新步骤时记得写进这张表。
+
+## 步骤的写法
+
+同一件事在每个系统、每台设备上用同一个步骤名、同一种写法：
+
+| 层 | 基类 | 只写 |
+| --- | --- | --- |
+| 内核 | `patches/lib/kernel/step.py` 的 `KernelStep` | `edit(ctx, ed)` 改字节，或 `build(ctx, source, work)` 产出新内核 |
+| 设备树 | `patches/lib/devicetree.py` 的 `DeviceTreeStep` | 改树 |
+| 系统卷 | `core/overlay.py` 的 `SourceOverlay` | `items`（从哪来、放哪、权限、要不要签名）和 `patch` / `derive`（产出文件） |
+
+几个步骤要改同一个文件、只能合成一次的，由各步骤声明，通用步骤收齐了一起做：
+
+| 步骤里写 | 收的是 |
+| --- | --- |
+| `cache_edits(ctx, cache)`：共享缓存的 `(地址, 原字节, 新字节)` | `rootfs.dyld_cache` |
+| `launchd_edit(ctx, cache)`：增删 launchd 任务 | `rootfs.launchd_cache` |
+| `signing_inputs(ctx)`：换进系统卷的程序（`SourceOverlay` 自动给出） | TrustCache |
 
 rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文件，用 `replaces(ctx)` 声明这些路径（整目录覆盖用 `core.patch.files_under`）；写系统（stream）时跳过它们，不先写原版再覆盖。底座写入用 `deploy_path(..., skip=stream_skip(ctx, 前缀))`。
 
@@ -65,8 +103,10 @@ rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文�
 
 | 要做的事 | 用 |
 | --- | --- |
-| 改几条指令再重签、取 cdhash、签 launchd 缓存 | `patches/lib/userland/macho_patch.py`：`edit`、`sign`、`cdhash`、`sign_detached` |
-| 改共享缓存 | `patches/lib/userland/dyld_cache.py`：`plan_edits` 按 VA 算出字节、页哈希和新 cdhash，`apply_edits` 写到设备；整库重签的用 `patch_words` |
+| 改几条指令、加依赖库、重签、取 cdhash | `patches/lib/userland/macho_patch.py`：`edit`、`add_library`、`sign`、`cdhash` |
+| 编译放到 iOS 上的小程序 | `core/iosbuild.py` 的 `build_macho`；越狱环境里的用 `patches/jailbreak/palera1n/runtime/helper.py` |
+| 往 macOS 系统卷加一层自己的程序和文件 | `patches/system/macos12/rootfs/layer.py`：`compile`、`overlay`、`Layer` |
+| 改共享缓存 | 写 `cache_edits`；底下是 `patches/lib/userland/dyld_cache.py`：`plan_edits` 按 VA 算出字节、页哈希和新 cdhash，`apply_edits` 写到设备；整库重签的用 `patch_words` |
 | 读共享缓存 | `core/dyld_cache.py`（只读，支持分文件） |
 | 从共享缓存抽库、重建成独立 dylib | `patches/lib/userland/dsc_derive/`：各版本只写走哪几步（`derive.py` 的 `extract`、`sign`、`build_one`） |
 | 往 TrustCache 加 cdhash | `core/trustcache.py` 的 `TrustCache.merge` |
@@ -76,13 +116,13 @@ rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文�
 
 ## 钩子
 
-某个组合在通用阶段里需要额外步骤时，在组合配置写 `hooks`（模块路径），core 在固定时机调用其中的同名函数，没有就跳过：`before_stage`、`build_before_rootfs`、`before_system_write`、`volumes_selected`、`save_layout`、`restore_layout`、`kernel_built`、`boot_manifest`；iOS 15 的 launchd 合成器还会调 `launchd_transforms`（设备的 launchd 变换）。core 里不写某个版本、某台设备的判断。
+某个系统在通用阶段里需要额外步骤时，在 `systems/<系统>.py` 写 `hooks`（模块路径），core 在固定时机调用其中的同名函数，没有就跳过：`before_stage`、`build_before_rootfs`、`before_system_write`、`volumes_selected`、`save_layout`、`restore_layout`、`kernel_built`、`boot_manifest`。core 里不写某个版本、某台设备的判断。
 
 ## 新增设备
 
-1. `devices/<设备>.py`：硬件、原机最后一个系统（IPSW、build、iBSS/iBEC 解密件路径）、原机分区、ramdisk、donor 白名单模块。
-2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、`patch_groups`、补丁基底和默认功能。新的 IPSW 在 `ports/ipsw_sources.py` 登记官方地址、sha256 和大小后会自动下载，没登记的要用户自己放进 `ipsw/`。只用到包里几个小文件的来源写上 `parts`，没有整包时从 Apple 只取那几个。
-3. `patches/device/<设备>/`（及 `<设备>/<系统>/`）：该设备的补丁组。`shared`、`system/<系统>` 直接写进 `patch_groups` 复用；跨设备通用的工具提到 `patches/lib/`。
+1. `devices/<设备>.py`：硬件、原机最后一个系统（IPSW、build、iBSS/iBEC 解密件路径）、原机分区、ramdisk、donor 白名单，以及补丁要用的机型数值。
+2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、补丁基底和默认功能。芯片已有的（A7：`ports/s5l8960x.py`，A8 iPhone：`ports/t7000.py`）直接用它的 `ports()`，只写差别。新的 IPSW 在 `ports/ipsw_sources.py` 登记官方地址、sha256 和大小后会自动下载，没登记的要用户自己放进 `ipsw/`。只用到包里几个小文件的来源写上 `parts`，没有整包时从 Apple 只取那几个。
+3. 补丁进 `patches/device/<SoC>/`（及 `<SoC>/<系统>/`）。`shared`、`system/<系统>` 自动复用；跨设备通用的工具提到 `patches/lib/`。
 4. 新系统版本另加 `systems/<系统>.py`。
 5. `docs/<设备>/README.md`：所需 IPSW、各系统可用功能；主 README 的设备表加一行。
 
@@ -91,7 +131,7 @@ python3 refract.py --device n56 list --target n56-ios16
 python3 -m unittest discover -s core
 ```
 
-`tools/` 放上游工具、环境初始化及调试入口。
+`tools/` 只放在电脑上跑的东西：根下是上游工具（submodule）和环境初始化，`tools/host/` 是装依赖、签名、编译要用的，`tools/debug/` 是手动跑的调试与核对程序。装到设备上的程序放在用它的补丁旁边，启动 ramdisk 等公共流程用的放 `core/device/`。
 
 ## patches/lib/epitaxy
 

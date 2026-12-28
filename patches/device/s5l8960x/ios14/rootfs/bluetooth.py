@@ -1,16 +1,9 @@
-"""14.8 的 bluetoothd 认 J72，固件下载用本机 16H88 的 BlueTool（自带 BCM4324B5 固件）。"""
-from core.overlay import SourceItem, SourceOverlay
-from patches.device.s5l8960x.ios14.impl.rootfs.bluetoothd import build_bluetoothd
+"""14.8 的 bluetoothd 认本机，原因见 device/s5l8960x/rootfs/bluetooth.py。"""
+from patches.device.s5l8960x.rootfs.bluetooth import J97, NO_MULTI_ADVERTISING
+from patches.system.ios14.rootfs import bluetooth
 
 
-class Bluetooth(SourceOverlay):
+class Bluetooth(bluetooth.Bluetooth):
     id = "rootfs.bluetooth"
-    feature = "bluetooth"
-    note = "bluetoothd 的 J72 机型与本机 BlueTool"
-    items = (
-        SourceItem(source="patch:bluetoothd", dest="usr/sbin/bluetoothd", op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),
-        SourceItem(source="device_s1:usr/sbin/BlueTool", dest="usr/sbin/BlueTool", op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),
-    )
-
-    def patch(self, ctx, name, item):
-        return build_bluetoothd(ctx)
+    model, model_site = J97, (0x533de4, 0x27bb44)
+    edits = ((0x41fef0, *NO_MULTI_ADVERTISING),)

@@ -22,4 +22,5 @@ SYSTEM = {
     "data_protection": "encrypted",
     "data_protection_modes": ["none", "encrypted"],
     "full_trustcache": True,
+    "trustcache_builder": "patches.system.ios16.rootfs.trustcache",
 }

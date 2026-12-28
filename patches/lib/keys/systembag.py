@@ -8,7 +8,6 @@ import subprocess
 import sys
 
 from core import log
-from core.context import REPO
 from core.iosbuild import build_macho
 from core.tools import run
 
@@ -20,7 +19,7 @@ REMOTE = "/mnt6/.refract-bootstrap"
 # cookie：KBMapVolume 默认复用 APFS 卷里已存的 cookie。跨 ramdisk 会话这个 cookie 会失效，导致
 #   aks_set_keybag_for_volume_with_cookie -> 0xe007c018。两处 NOP 让 APFSVolumePayloadGet 的成功分支也走
 #   "Not cookie in this volume, attempting to write it" → KBSetCookie，每次用当前 SEP 会话重写 cookie。
-# offsets：tools/systembag/create_systembag.c 的 OFF_*（相对 MKBKeyBagCreateSystem 所在镜像的基址）。
+# offsets：create_systembag.c 的 OFF_*（相对 MKBKeyBagCreateSystem 所在镜像的基址）。
 PROFILES = {
     "16H88": dict(
         preserve=(0x8d20, bytes.fromhex("04008052"), bytes.fromhex("24008052")),
@@ -69,7 +68,7 @@ def patch_framework(data):
 
 
 def build_helper(ctx, profile="16H88"):
-    source = Path(REPO) / "tools/systembag/create_systembag.c"
+    source = Path(__file__).with_name("create_systembag.c")
     output = ctx.wk(f"systembag/create_systembag.{profile}")
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     spec = PROFILES[profile]
@@ -90,14 +89,7 @@ def build_helper(ctx, profile="16H88"):
              *libs, "-o", output])
         run(["codesign", "-s", "-", "-f", "--entitlements", str(source.with_suffix(".entitlements")), output])
         return output
-    if sys.platform == "darwin":
-        sdk = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"],
-                             capture_output=True, text=True, check=True).stdout.strip()
-        run(["clang", "-arch", "arm64", "-isysroot", sdk, "-miphoneos-version-min=12.0", "-O2",
-             *defines, str(source), "-o", output])
-    else:
-        # Linux：不用 Apple SDK，走仓库内最小 iOS SDK + clang 交叉编译。
-        build_macho(source, output, min_version="12.0", optimize="-O2", cflags=defines)
+    build_macho(source, output, cflags=defines)
     run(["codesign", "-s", "-", "-f", "--entitlements",
          str(source.with_suffix(".entitlements")), output])
     return output
@@ -126,7 +118,7 @@ def _remote(ssh, cmd, check=True):
 def _prepare_remote(ssh):
     """在部署 helper 之前建好 REMOTE，权限要过 create_systembag 的 trusted_framework 检查。
 
-    ramdisk 的 umask 是 0（见 patches/system/macos12/rootfs/macos_data.py），直接 mkdir -p 得到 0777，
+    ramdisk 的 umask 是 0（见 patches/system/macos12/rootfs/data_volume.py），直接 mkdir -p 得到 0777，
     helper 会以“祖先目录可被组/其他用户写”为由拒绝加载 framework，全新的加密 Data 安装因此失败。
     这里显式 umask 022、属主 0:0、权限 700；REMOTE 的父目录是 /mnt6（卷根，不由 refract 创建），
     它若可被组/其他用户写，helper 会报出具体路径（见 create_systembag.c 的 trusted_framework）。

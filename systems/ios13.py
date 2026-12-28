@@ -9,4 +9,5 @@ SYSTEM = {
     "data_protection": "encrypted",
     "data_protection_modes": ["none", "encrypted"],
     "full_trustcache": True,
+    "trustcache_builder": "patches.shared.rootfs.trustcache",
 }

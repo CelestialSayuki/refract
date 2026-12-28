@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO))
+sys.path[:0] = [str(REPO), str(REPO / "tools/host")]
 
 import refract_deps
 from fetch_checkra1n import fetch as fetch_checkra1n
@@ -58,7 +58,7 @@ def build_devicetree_tools(dtparse, system=None):
     """Build only what the host needs; Linux has no Apple SDK/Foundation."""
     exclude_built(dtparse, DEVICETREE_EXCLUDE)
     if (system or platform.system()) == "Linux":
-        source_dir = Path(__file__).resolve().parent
+        source_dir = REPO / "tools/host"
         for name in ("devicetree-parse", "devicetree-repack"):
             source = source_dir / (name.replace("-", "_") + ".py")
             target = dtparse / name
@@ -99,14 +99,10 @@ def ensure_linux_gaster():
 
 
 def ensure_donors(checkra1n=True):
-    """补齐 donors/ 与 Python 依赖：已存在的跳过。dualra1n 还没拉下来时先跑完整 setup。
+    """补齐 donors/ 与 Python 依赖：已存在的跳过。外部工具还没拉下来时先跑完整 setup。
     checkra1n=False：目标用不到 checkra1n（iOS 15 rootless），不下载。"""
-    apfs14 = REPO / "donors/projects/dualra1n-bin/apfsios14"
-    if not apfs14.exists():
-        source = REPO / "tools/dualra1n/other/apfsios14"
-        if not source.exists():
-            return setup(checkra1n)
-        shutil.copytree(source, apfs14, symlinks=True)
+    if not (REPO / "tools/dualra1n/binaries").exists():
+        return setup(checkra1n)
     if checkra1n:
         fetch_checkra1n()
     # pydeps 是生成物、不入库：标记里的 OS/CPU/Python ABI 或依赖清单变了就重装。
@@ -131,8 +127,7 @@ def setup(checkra1n=True):
         url = modules['submodule "tools/dualra1n"']["url"]
         run("git", "clone", "--filter=blob:none", "--no-checkout", url, str(dualra1n))
     # 同一棵树要同时支持 macOS 和 Linux，两个平台的预编译工具都检出。
-    sparse_checkout(dualra1n, ["binaries/Darwin", "binaries/Linux",
-                               "binaries/.licenses", "other/apfsios14"])
+    sparse_checkout(dualra1n, ["binaries/Darwin", "binaries/Linux", "binaries/.licenses"])
     entry = subprocess.check_output(
         ["git", "ls-files", "--stage", path], cwd=REPO, text=True
     )

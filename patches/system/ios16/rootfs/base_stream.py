@@ -6,7 +6,7 @@ dyld 在 cryptex 嫁接失败时退回 /System/Library/Caches/com.apple.dyld/，
 """
 from core import log, rootread
 from core.patch import Patch, stream_skip
-from patches.system.ios16.impl.rootfs.common import source, system
+from patches.system.ios16.rootfs.common import source, system
 
 
 class BaseStream(Patch):

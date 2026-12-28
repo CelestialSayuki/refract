@@ -4,11 +4,10 @@
 """
 from pathlib import Path
 
-from core.patch import Patch
-from patches.shared.impl.kc.sep import publish_sbio
-from patches.lib.kernel.image import Editor, Kernel, write_output
+from patches.shared.kc.sep import publish_sbio
+from patches.lib.kernel.step import KernelStep
 from core.assembly import assemble_labels
-from patches.device.t7000.impl.kc.mesa_bridge import patch_cookies
+from patches.device.t7000.kc.mesa_bridge import patch_cookies
 from patches.lib.kernel.cave import allocate_nearest
 from patches.lib.epitaxy import isa
 from patches.lib.kernel.macho_object import A8, compile_payload
@@ -46,18 +45,13 @@ def install(ed, work, exports):
     patch_cookies(ed, COOKIE_CALLS, COOKIE_QUERY)
 
 
-class TouchId(Patch):
-    id = 'kc.touchid'
-    layer = 'kc'
-    feature = 'core'
-    scope = 'version'
-    requires = ('kc.legacy_sep',)
-    after = ('kc.rtbuddy_legacy',)
-    note = 'Touch ID：SBIO=8、Mesa native12 收发转换；非活动/默认域 v2 与 token 撤销已转换；具名/非默认域仍拒绝，非设备可用声明'
+class TouchId(KernelStep):
+    id = "kc.touchid"
+    requires = ("kc.legacy_sep",)
+    after = ("kc.rtbuddy_legacy", "kc.boot_volumes")
+    note = "Touch ID：sbio 服务与 Mesa 收发转换（具名、非默认域不支持）"
 
-    def apply(self, ctx, art):
-        legacy, work, ed = ctx.patch_reports['kc.legacy_sep'], ctx.wk('touchid'), Editor(Kernel(art))
-        publish_sbio(ed, int(legacy['service_count'], 16))
-        install(ed, work, legacy['exports'])
-        ctx.patch_reports[self.id] = dict(caves=ed.caves)
-        return write_output(work, 'kc.touchid.raw', ed.data)
+    def edit(self, ctx, ed):
+        legacy = ctx.patch_reports["kc.legacy_sep"]
+        publish_sbio(ed, int(legacy["service_count"], 16))
+        install(ed, ctx.wk("touchid"), legacy["exports"])

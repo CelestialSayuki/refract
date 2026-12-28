@@ -1,7 +1,7 @@
-"""Mav7 装完固件重启期间不提前拉高 HOST_READY（见 ios14/kc/hsic_ready.py），偏移换成 15 的。"""
-from patches.device.s5l8960x.ios14.kc.hsic_ready import KcHsicReady as Base
+"""15.8.8 的 AppleUSBHSICPort，改法和原因见 device/s5l8960x/kc/hsic_ready.py。"""
+from patches.device.s5l8960x.kc import hsic_ready
 
 
-class KcHsicReady(Base):
-    slot = 0x788
-    device_ready = 0x420
+class HsicReady(hsic_ready.KcHsicReady):
+    id = "kc.hsic_ready"
+    fields = (0x788, 0x420)

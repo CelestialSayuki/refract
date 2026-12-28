@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from patches.shared.impl.rootfs import checkra1n
+from patches.jailbreak.checkra1n.rootfs import checkra1n_bootstrap as checkra1n
 from patches.lib.userland import macho_patch
 from patches.lib.userland.dsc_derive.macho import is_macho
 

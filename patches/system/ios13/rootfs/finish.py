@@ -1,22 +1,18 @@
 # -*- coding: utf-8 -*-
-"""rootfs 收尾：var→DataB、xarts/preboot、iOS14 fsck、SEP 固件、keybags。
+"""rootfs 收尾：var→DataB、xarts/preboot、SEP 固件、keybags。
 
 移植自 install_ios13.sh cmd_finish。各步踩坑：
   - private/var → DataB(s5)：iOS13 的 /private/var 在独立 Data 卷。
-  - 换 iOS14 的 sbin/fsck + apfs.fs（dualra1n 提供）：iOS13 自带 fsck 不适应双系统布局，
-    否则 "Boot task failed: fsck"。原文件改名 *Backup。
   - SEP 固件：从 iOS12 s1 拷个性化 sep-firmware.img4（与 IM4M 自签逐字节一致），
     iOS13 用户态自行加载；缺了 data-protection 启动失败。
   - keybags 来自越狱 iOS12（ramdisk 挂不了加密 s2）。
   - 远端 tar 后不接 | head；设备端 tar --numeric-owner。
 """
 import os
-import subprocess
 
 from core import log
 from core import target
 from core.patch import Patch
-from core.tarutil import owner_args
 from patches.lib.keys import keep_data
 from patches.lib.keys.systembag import (
     DataBCleanupError, ensure_systembag, filter_residual,
@@ -45,8 +41,7 @@ class RootfsFinish(Patch):
     feature = "core"
     scope = "version"
     requires = ("rootfs.base_stream",)
-    donors = ("apfs14",)
-    note = "var→DataB / fsck / SEP固件 / keybags 等收尾"
+    note = "var→DataB / SEP固件 / keybags 等收尾"
 
     @staticmethod
     def _clean_data_b(ssh):
@@ -69,7 +64,6 @@ class RootfsFinish(Patch):
 
     def apply(self, ctx, art=None):
         ssh = ctx.ssh
-        apfs14 = ctx.donor("apfs14")
         encrypted = ctx.t.get("data_protection") == "encrypted"
         keybags = None if encrypted else os.path.join(target.generation_dir(), "keybags.tar")
 
@@ -121,25 +115,9 @@ class RootfsFinish(Patch):
         ssh.sh("mkdir -p /mnt6/private/xarts /mnt6/private/preboot && "
                "chmod 755 /mnt6/private/xarts /mnt6/private/preboot")
 
-        log.log("换 iOS14 fsck + apfs.fs（原文件改名 *Backup）…")
-        ssh.sh("cd /mnt6 && { [ -e sbin/fsckBackup ] || mv sbin/fsck sbin/fsckBackup; } && "
-               "{ [ -e System/Library/Filesystems/apfs.fsBackup ] || "
-               "mv System/Library/Filesystems/apfs.fs System/Library/Filesystems/apfs.fsBackup; }")
-        # 从 master 的 apfsios14 打包 fsck + apfs.fs，流式送设备（等长无关，用管道避免内存）
-        src = subprocess.Popen(
-            ["/usr/bin/tar", *owner_args(0, 0), "--no-xattrs", "-cf", "-",
-             "-C", apfs14, "./sbin/fsck", "./System/Library/Filesystems/apfs.fs"],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env=dict(os.environ, COPYFILE_DISABLE="1"))
-        dst = subprocess.Popen(
-            ssh.ssh_argv() + ["/usr/bin/tar --numeric-owner -xpf - -C /mnt6 && "
-                              "chmod 755 /mnt6/System/Library/Filesystems/apfs.fs"],
-            stdin=src.stdout, stderr=subprocess.PIPE)
-        src.stdout.close()
-        _, err = dst.communicate()
-        src.wait()
-        if dst.returncode != 0:
-            log.die("fsck/apfs.fs 替换失败\n" + (err or b"").decode(errors="replace"))
+        # 以前装的把 fsck、apfs.fs 换成了 14 的，原件留在 *Backup：换回来（sbin/fsck 由 rootfs.mount_volumes 写）
+        ssh.sh("cd /mnt6 && rm -f sbin/fsckBackup && cd System/Library/Filesystems && "
+               "if [ -d apfs.fsBackup ]; then rm -rf apfs.fs && mv apfs.fsBackup apfs.fs; fi")
 
         if ctx.donor_dir:
             log.log("SEP 固件（来自 donor 快照）…")

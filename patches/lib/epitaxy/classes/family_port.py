@@ -56,7 +56,7 @@ def port(args):
     if skipped:
         sys.exit('以下家族没能合成：\n  ' + '\n  '.join(f'{k}: {v[:300]}' for k, v in sorted(skipped.items())))
     out = builder.build()
-    expected = args.out / 'kernelcache.a7_kexts.raw'
+    expected = args.out / 'kernelcache.ported.raw'
     if out != expected:
         out = out.replace(expected)
         builder.out = args.out

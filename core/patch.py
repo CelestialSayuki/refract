@@ -8,7 +8,7 @@ role   : base | transform | overlay | stream | finalize
   - transform : 在起始二进制上原地叠加的变换（kc 的 pmu/mt/chestnut…、dt 的功能补充）。顺序由 requires/after 决定。
   - stream    : rootfs 基底流式写入（唯一）。
   - overlay   : rootfs 的文件集 overlay（health/ui/蓝牙…），各自独立部署。
-  - finalize  : rootfs 收尾（var→DataB、fsck 替换、SEP 固件、keybags、改 role）。
+  - finalize  : rootfs 收尾（var→DataB、SEP 固件、keybags、改 role）。
 feature: core/touch/audio/wifi/baseband/sep/ui/bluetooth/health… 选挂的单位。
 scope  : device（跨 iOS 版本复用）| version（随 iOS 版本变）。
 
@@ -53,7 +53,7 @@ class Patch:
 
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
-        if cls.id:
+        if "id" in vars(cls):
             _DEFINED.append(cls)
 
     def apply(self, ctx, art=None):
@@ -73,32 +73,49 @@ class Patch:
         改了 feature 导致声明它的 patch 不再选中时，要重跑 rootfs。"""
         return ()
 
+    # 下面三样由通用步骤（patches/shared/rootfs 的 trustcache、dyld_cache、launchd_cache）从选中的步骤里收齐，各做一次
+    def signing_inputs(self, ctx):
+        """要进 TrustCache 的：{"paths": [换进系统卷的程序], "detached": [(文件, 分离签名)], "entries": [(cdhash, 哈希类型)]}"""
+        return {}
+
+    def cache_edits(self, ctx, cache):
+        """共享缓存的改动 [(地址, 原字节, 新字节)]，地址按 cache（iPad mini 4 同版本的 CacheIndex）写。"""
+        return ()
+
+    def launchd_edit(self, ctx, cache):
+        """原地修改 launchd 的任务缓存（plist 字典）。"""
+
     def __repr__(self):
         return f"<{self.id} {self.layer}/{self.role} feat={self.feature}>"
 
 
-def _own(module):
-    """文件自己定义的补丁；没定义的，是用 import 复用别组的。"""
-    own = [cls for cls in _DEFINED if cls.__module__ == module.__name__]
-    return own or [x for x in vars(module).values() if isinstance(x, type) and issubclass(x, Patch) and x.id]
+PATCHES = Path(__file__).resolve().parent.parent / "patches"
+
+
+def groups(target):
+    """目标用到的补丁组（patches/ 下的目录），从通用到专门：通用 → 越狱 → 越狱在本系统 → 系统 → 芯片 → 芯片在本系统。"""
+    system, soc = target.get("version", "ios13"), target["device"]["soc"]
+    jailbreaks = [f"jailbreak/{path.name}" for path in sorted((PATCHES / "jailbreak").iterdir()) if path.is_dir() and path.name != "common"]
+    names = ["shared", *(name for each in jailbreaks for name in (each, f"{each}/{system}")), f"system/{system}", f"device/{soc}", f"device/{soc}/{system}"]
+    return [name for name in names if (PATCHES / name).is_dir()]
 
 
 def discover(target):
-    """加载目标用到的补丁组（清单的 patch_groups，即 patches/<组>/<层>/*.py）。补丁文件之间可以互相 import，不会因此选进来。"""
+    """加载目标用到的补丁组（见 groups），步骤是 patches/<组>/<层>/<步骤>.py；文件多的步骤是目录，主文件和目录同名（agx/agx.py）。
+    只登记文件里自己写了 id 的补丁类：同目录没写 id 的是辅助代码，不加载；从别处 import 来的不算，复用时继承它再写一遍 id。"""
     _REGISTRY.clear()
     version = target.get("version", "ios13")
-    patches_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "patches")
-    for group in target["patch_groups"]:
+    for group in groups(target):
         for layer in LAYER_ORDER:
-            ldir = os.path.join(patches_dir, group, layer)
-            if not os.path.isdir(ldir):
-                continue
-            for fn in sorted(os.listdir(ldir)):
-                if not fn.endswith(".py") or fn.startswith("_"):
+            directory = PATCHES / group / layer
+            for path in sorted([*directory.glob("*.py"), *(path for path in directory.glob("*/*.py") if path.stem == path.parent.name)]):
+                if not re.search(r"^\s+id ?= ?", path.read_text(encoding="utf-8"), re.M):
                     continue
-                _REGISTRY.extend(_own(importlib.import_module(f"patches.{group.replace('/', '.')}.{layer}.{fn[:-3]}")))
+                name = ".".join(path.relative_to(PATCHES.parent).with_suffix("").parts)
+                importlib.import_module(name)
+                _REGISTRY.extend(cls for cls in _DEFINED if cls.__module__ == name)
     _REGISTRY[:] = [cls for cls in _REGISTRY if not cls.versions or version in cls.versions]
-    # 同名补丁 id 以后加载的组为准：按加载顺序（patch_groups 次序）去重后再排序，
+    # 同名补丁 id 以后加载的组为准：按加载顺序（groups 的次序）去重后再排序，
     # 不能靠排序后 _instances 里“最后一个”（那取决于文件名，和组的先后无关）
     latest = {cls.id: cls for cls in _REGISTRY}
     _REGISTRY[:] = [cls for cls in _REGISTRY if latest[cls.id] is cls]
@@ -107,7 +124,7 @@ def discover(target):
 
 
 def _tool_sources(path):
-    """代码里写的 tools/ 路径对应的源码：文件本身，目录就是里面的全部文件（测试和隐藏文件除外）。"""
+    """代码里写的仓库内路径对应的源码：文件本身，目录就是里面的全部文件（测试和隐藏文件除外）。"""
     if path.is_file():
         return [path]
     return [f for f in path.rglob("*") if f.is_file()
@@ -115,15 +132,18 @@ def _tool_sources(path):
 
 
 def code_digest(patch, tools=True):
-    """补丁自己的代码、它引用的 patches/ 里的代码、同目录资源（.S、.c 等）和 tools/ 里的源码的指纹：改了就要重跑。
-    patches/lib 是通用库、tools/bin 是下载的工具，不算。tools=False：以前不算 tools/ 时的指纹，用来认旧断点。"""
+    """补丁自己的代码、它引用的 patches/ 里的代码、同目录和子目录的资源（.S、.c 等，连同它们 #include 的）和代码里写明路径的源码（patches/…、tools/…）的指纹：改了就要重跑。
+    patches/lib 的 Python 是通用库、tools/bin 是下载的工具，不算；patches/lib 里的源码写明了路径才算。tools=False：以前不算 tools/ 时的指纹，用来认旧断点。"""
     root, seen, todo = Path(__file__).resolve().parent.parent, {}, [Path(sys.modules[type(patch).__module__].__file__).resolve()]
     while todo:
-        path = todo.pop()
+        path = todo.pop().resolve()
         name = str(path.relative_to(root))
-        if name in seen or not name.startswith(("patches/", "tools/")) or name.startswith(("patches/lib/", "tools/bin/")):
+        if name in seen or not name.startswith(("patches/", "tools/")) or name.startswith("tools/bin/") \
+                or name.startswith("patches/lib/") and path.suffix == ".py":
             continue
         seen[name] = path.read_bytes()
+        if path.suffix in (".S", ".c", ".m", ".h"):
+            todo += [f for f in (path.parent / m.decode() for m in re.findall(rb'^\s*#\s*include\s+"([^"]+)"', seen[name], re.M)) if f.is_file()]
         for node in ast.walk(ast.parse(seen[name])) if path.suffix == ".py" and name.startswith("patches/") else ():
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
@@ -131,12 +151,12 @@ def code_digest(patch, tools=True):
                 names = [node.module, *(f"{node.module}.{a.name}" for a in node.names)]
             else:
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                    if re.fullmatch(r"[\w.-]+\.\w+", node.value):
+                    if re.fullmatch(r"(\w[\w-]*/)*[\w.-]+\.\w+", node.value):
                         todo += [f for f in [path.parent / node.value] if f.is_file()]
-                    elif tools and re.fullmatch(r"tools/(?!bin/)[\w./-]+", node.value):
+                    if tools and re.fullmatch(r"(tools/(?!bin/)|patches/)[\w./-]+", node.value):
                         todo += _tool_sources(root / node.value)
                 continue
-            todo += [f for f in (root / (n.replace(".", "/") + ".py") for n in names) if f.is_file()]
+            todo += [f for n in names for f in [root / (n.replace(".", "/") + ".py")] if f.is_file()]
     return hashlib.sha256(repr(sorted(seen.items())).encode()).hexdigest()[:16]
 
 

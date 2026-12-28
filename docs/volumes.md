@@ -55,7 +55,7 @@ python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
 2. 重建 System，卷名和记录改成新系统，密钥标签照常迁移。
 3. 新系统的 `/private/var` 里 Data 上没有的才补进去。越狱环境按旧系统装的，会清掉重装，插件要重新装。
 
-有锁屏密码也不用先关：根目录、`mobile/Library` 等目录里新建的文件默认要首次解锁后才能写，补文件时把这些目录临时改成开机就能写（`tools/systembag/dprotect.c`），补完改回去，不用输密码。J72 的 14.8 上只试过写临时文件，带密码的完整升级还没上机。
+有锁屏密码也不用先关：根目录、`mobile/Library` 等目录里新建的文件默认要首次解锁后才能写，补文件时把这些目录临时改成开机就能写（`patches/lib/keys/dprotect.c`），补完改回去，不用输密码。J72 的 14.8 上只试过写临时文件，带密码的完整升级还没上机。
 
 **升级后走不走完整设置**，只看 Data 里 `com.apple.purplebuddy.plist` 的 `SetupDone`：有，最多问几个新选项；没有，就从头设置。苹果升级时既不写也不清它。所以升级前要在旧系统里走完设置、进到桌面，再正常关机。J72 上 13 → 14 走了完整设置：14 认出了是升级（`didUpgrade=1`），文件也读得出来，但里面没有 `SetupDone`、`SetupVersion`；13 上为什么没留下还没查清。
 
@@ -92,7 +92,7 @@ python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
 
 `refract.py llb status|dfu|restore`（需要 ramdisk）：
 
-- `dfu`：把 LLB 位置换成 logo（同一张 ticket、类型不对），SecureROM 加载失败落进 DFU，开机默认进 DFU，不用按键。之后 `boot` 发现设备在 ramdisk 且 LLB 是 logo 时会自动重启等 DFU。A7（J72、J85）禁用：改完后 ramdisk 也起不来，没法写回原版 LLB，只能用 Finder 恢复。
+- `dfu`：把 LLB 位置换成 logo（同一张 ticket、类型不对），SecureROM 加载失败落进 DFU，开机默认进 DFU，不用按键。之后 `boot` 发现设备在 ramdisk 且 LLB 是 logo 时会自动重启等 DFU。A7（J71、J72、J85）禁用：改完后 ramdisk 也起不来，没法写回原版 LLB，只能用 Finder 恢复。
 - `restore`：写回原版 LLB，正常开机进原机 iOS 12。
 - 原版 LLB 备份在 `state/llb/<ECID>/llb.img4`，每次读到原版都会更新（刷机后 ticket 会变）。
 - 端到端可用 `all --llb dfu|restore` 在启动前设置，网页里是“装完后的开机方式”。
@@ -108,7 +108,7 @@ python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
 
 - 设备 ID 是 ECID，自动读取：DFU 阶段用 `irecovery -q`，ramdisk 内用 `ioreg -p IODeviceTree -k unique-chip-id`。第一次读到时写入记录，之后不一致就拒绝，用 `slots rebind-device` 改绑。
 - 写盘前核对身份。
-- 覆盖 s1 之前必须有 donor 快照（写盘时自动抓，也可手动 `slots snapshot`，存 `state/donors/<ECID>/`，白名单见 `patches/device/n56/donor_whitelist.py`）。12.5.8 rootfs 里没有 `Mav10` 基带固件、`factorydata`、`sep-firmware.img4`，只能从设备拿。
+- 覆盖 s1 之前必须有 donor 快照（写盘时自动抓，也可手动 `slots snapshot`，存 `state/donors/<ECID>/`，白名单见 `devices/n56.py`）。12.5.8 rootfs 里没有 `Mav10` 基带固件、`factorydata`、`sep-firmware.img4`，只能从设备拿。
 
 ## state 的自动备份
 

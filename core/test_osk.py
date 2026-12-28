@@ -4,7 +4,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-RUN = Path(__file__).resolve().parent.parent / "tools/oobe_keyboard/test/run.sh"
+RUN = Path(__file__).resolve().parent.parent / "patches/system/macos12/rootfs/osk/test/run.sh"
 
 
 @unittest.skipUnless(platform.system() == "Darwin" and shutil.which("xcrun"), "屏幕键盘的测试要在 Mac 上编译")

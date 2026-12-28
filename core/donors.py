@@ -13,7 +13,6 @@ import shlex
 import shutil
 import subprocess
 import tempfile
-import importlib
 import time
 
 from . import log, target
@@ -27,10 +26,9 @@ class DonorError(RuntimeError):
 
 
 def whitelist(device=None):
-    """设备（默认当前设备）的 donor 白名单：各版本并集，去重并保持首次出现的顺序。"""
-    module = target.device(device or target.current())["donor_whitelist"]
-    versions = importlib.import_module(module).WHITELIST.values()
-    return tuple(dict.fromkeys(path for paths in versions for path in paths))
+    """设备（默认当前设备）的 donor 白名单（System 卷内的相对路径，目录含其下所有文件）。
+    只放这台设备独有、没法从 IPSW 重新做出来的；来源缺任何一项都拒绝覆盖，所以只写核对过存在的。"""
+    return target.device(device or target.current())["donor_whitelist"]
 
 
 def _sha256(path):

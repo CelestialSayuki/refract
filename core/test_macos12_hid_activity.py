@@ -2,7 +2,7 @@
 import struct
 import unittest
 
-from patches.system.macos12.impl.rootfs import hid_activity as h
+from patches.system.macos12.rootfs import hid_activity as h
 
 
 def target(word, pc):

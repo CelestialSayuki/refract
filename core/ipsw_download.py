@@ -42,7 +42,7 @@ class _Redirect(urllib.request.HTTPRedirectHandler):
 
 
 def _opener():
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "host"))
     try:
         from fetch_checkra1n import ssl_context
     finally:

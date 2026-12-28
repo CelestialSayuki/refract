@@ -42,7 +42,8 @@ Each target is a device × system pair such as `n56-ios16` or `j81-macos12`. Dev
 | iPhone 6 Plus (`n56`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n56](docs/n56/README.md) (Chinese) |
 | iPhone 6 (`n61`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n61](docs/n61/README.md) (Chinese) |
 | iPad Air 2 (`j81`) | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) (Chinese) |
-| iPad Air (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8 | [docs/j72](docs/j72/README.md) (Chinese) |
+| iPad Air Cellular (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8 | [docs/j72](docs/j72/README.md) (Chinese) |
+| iPad Air Wi-Fi (`j71`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8 (experimental, never run on a device) | [docs/j71](docs/j71/README.md) (Chinese) |
 | iPad mini 2 Wi-Fi (`j85`) | A7 | iOS 12.5.8 | iPadOS 15.8.8; 13.7, 14.8 (experimental) | [docs/j85](docs/j85/README.md) (Chinese) |
 
 Only iPadOS 13.7, 14.8 and 15.8.8 on J72 and iPadOS 15.8.8 on J85 are marked verified. Every other target is experimental: all stages except `list` need `--allow-experimental`. See each device's documentation for what works and what doesn't.
@@ -62,7 +63,7 @@ tools/bootstrap.sh
 source .venv/bin/activate
 ```
 
-If you already have the sources and only need to fix Intel / ARM tool architectures, run `tools/bootstrap.sh --host-only`. `python tools/doctor.py --target n56-ios15` checks the host environment. When using sudo, call `.venv/bin/python` explicitly so you do not fall back to the system Python.
+If you already have the sources and only need to fix Intel / ARM tool architectures, run `tools/bootstrap.sh --host-only`. `python tools/host/doctor.py --target n56-ios15` checks the host environment. When using sudo, call `.venv/bin/python` explicitly so you do not fall back to the system Python.
 
 `tools/setup.py` generates `donors/` (checkra1n userland, apfs tools and so on) and builds gaster from source. Missing donors and IPSW-derived inputs are then filled in by `refract.py init` (`all` runs it first automatically). The first build needs the device in DFU to decrypt iBSS and iBEC.
 

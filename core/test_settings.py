@@ -26,7 +26,7 @@ slots_cli, CLI_ERROR = _try_import("core.slots_cli")
 flow, FLOW_ERROR = _try_import("core.flow")
 
 CONFIG = {"features": ["macos"], "jailbreak_mode": None, "data_protection": "encrypted", "bootargs": ""}
-TABLE = {"trim_find_my": (True, ["rootfs.trim"]), "ios_thermalmonitord": (True, ["rootfs.ios_thermal"]),
+TABLE = {"trim_find_my": (True, ["rootfs.trim"]), "ios_thermalmonitord": (True, ["rootfs.thermal"]),
          "some_level": (3, ["x"]), "some_name": ("a", ["x"])}
 
 
@@ -135,9 +135,9 @@ class LeafDefaultsTests(unittest.TestCase):
         self.assertEqual(self.leaf("thermal", "IosThermal"), {thermal.SETTING: thermal.enabled(SimpleNamespace(t={}))})
 
     def test_buttons_and_brightness(self):
-        homed, winbuttons, auto = self.impl("homed"), self.impl("winbuttons"), self.impl("autobrightness")
+        buttons, winbuttons, auto = self.impl("hardware_buttons"), self.impl("winbuttons"), self.impl("autobrightness")
         empty = SimpleNamespace(t={})
-        self.assertEqual(self.leaf("homed", "HardwareButtons"), {homed.SETTING: homed.enabled(empty)})
+        self.assertEqual(self.leaf("hardware_buttons", "HardwareButtons"), {buttons.SETTING: buttons.enabled(empty)})
         self.assertEqual(self.leaf("winbuttons", "WindowButtons"), {winbuttons.SETTING: winbuttons.enabled(empty)})
         app = self.impl("settings_app")
         self.assertEqual(self.leaf("settings_app", "SettingsApp"), {app.SETTING: app.enabled(empty)})

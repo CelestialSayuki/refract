@@ -1,8 +1,8 @@
-"""A7 GPU 用户态放进 14.8：做法与 13 相同（ios13/impl/rootfs/agx.py），这里只列 14 不一样的地方。
+"""A7 GPU 用户态放进 14.8：做法与 13 相同（device/s5l8960x/rootfs/agx/driver.py），这里只列 14 不一样的地方。
 
   - 14 的 MTLCompiler 只要求插件路径在 PrivateFrameworks 的某个 .framework 里，不用再改字符串；
   - 14 的 LLVM 换成 10，交给 12 的编译器前先写成 3902 格式的 bitcode（agx_compiler_shim.c 的 IOS14）；
-  - 新建资源的参数在 +0x38 插了 8 字节（agx_args14.S；GL 库走 opengl_accelerator_shim.c 的 IOS14）；
+  - 新建资源的参数在 +0x38 插了 8 字节（agx.S；GL 库走 opengl_accelerator_shim.c 的 IOS14）；
   - MTLTargetDeviceArch 的首字段从 4 字节变 8 字节，名字指针移到 +0x10；
   - CoreAnimation 默认开 IOSurface 压缩，只对名单里的机型关；A7 不支持却不在名单里，画布分配不出来，一直黑屏；
   - MPS 从来不支持 A7，建滤镜时直接 abort；14 新加的 Siri 小球（SUICOrbView）不检查就建，SpringBoard 反复崩；
@@ -15,11 +15,11 @@ import tempfile
 
 from core import log
 from core.assembly import assemble
-from patches.device.s5l8960x.ios13.rootfs import agx
-from patches.device.s5l8960x.ios13.rootfs.agx import Agx as Base
+from patches.device.s5l8960x.ios13.rootfs.agx import DRIVER_EDITS as DRIVER_EDITS_13
+from patches.device.s5l8960x.rootfs.agx import agx, driver
 from patches.lib.epitaxy import isa
 
-ARGS_SOURCE = Path(__file__).with_name("agx_args14.S")
+ARGS_SOURCE = Path(__file__).with_name("agx.S")
 ARGS, ARGS_END = 0xab010, 0xac000                                # __TEXT 末尾空白，前 16 字节是 13 起用的默认 swizzle
 SUPER, SEND, CREATE = 0x9054c, 0x90540, 0x8ffe8                  # objc_msgSendSuper2 / objc_msgSend / IOAccelResourceCreate 的桩
 CALLS = (                                                        # (bl 的位置, 原目标, 改跳到哪个入口)
@@ -35,7 +35,7 @@ MOVED = {                                                        # 13 的新指�
     0x589b4: 0xf9405725, 0x7ec8c: 0xf94056c5,
 }
 DRIVER_EDITS = (
-    *((offset, old, MOVED.get(offset, new)) for offset, old, new in agx.DRIVER_EDITS),
+    *((offset, old, MOVED.get(offset, new)) for offset, old, new in DRIVER_EDITS_13),
     # MTLRenderPipelineDescriptorPrivate：sampleCount 0xa0 → 0xa8，colorSampleCount 0xc0 → 0xc8
     (0x219d0, 0xf9405260, 0xf9405660),
     (0x219ec, 0xf9406260, 0xf9406660),
@@ -53,12 +53,12 @@ GONE, PARENT = b"MTLIOAccelFragmentRenderCommandEncoder\0", b"MTLIOAccelCommandE
 SET_TYPE_POINTER = b"\x51"                                       # 绑定操作码，重复执行没有效果，用来填空
 
 
-def _adapt(data):
+def adapt(data):
     with tempfile.TemporaryDirectory() as work:
         code, symbols = assemble(ARGS_SOURCE, Path(work) / "args.o",
                                  {name: hex(value - ARGS) for name, value in (("SUPER", SUPER), ("SEND", SEND), ("CREATE", CREATE))})
     if len(code) > ARGS_END - ARGS or any(data[ARGS:ARGS_END]):
-        log.die("AGXMetalA7 的 __TEXT 末尾放不下 agx_args14.S")
+        log.die("AGXMetalA7 的 __TEXT 末尾放不下 agx.S")
     data[ARGS:ARGS + len(code)] = code
     for offset, target, entry in CALLS:
         if struct.unpack_from("<I", data, offset)[0] != isa.bl(offset, target):
@@ -84,19 +84,7 @@ def mps_returns_nil(address, cbz=0x34000180):
     return address, struct.pack("<I", cbz), struct.pack("<I", 0x14000000 | cbz >> 5 & 0x7ffff)
 
 
-def _cache_edits(ctx, cache):
-    """关掉 IOSurface 压缩和空闲画面；MPS 认 A7；摄像头放开多路输出；CoreLocation、CoreMotion 认 J72；监管图不随卡片放大；baseband 开着时改基带。"""
-    from patches.device.s5l8960x.ios14.impl.rootfs import baseband, camera
-    from patches.device.s5l8960x.ios14.rootfs import motion
-    from patches.shared.impl.rootfs import regulatory_image
-    enabled = "baseband" in ctx.t.get("features", ())
-    return [NO_COMPRESSION, agx.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7, *camera.cache_edits(cache), *motion.cache_edits(ctx), *regulatory_image.cache_edits(14), *(baseband.cache_edits(cache, baseband.IOS14) if enabled else ())]
-
-
-IOS14 = agx.Release(DRIVER_EDITS, 0x11761c, _cache_edits, compiler_path=False, flags=("-DIOS14",), adapt=_adapt,
-                    sources=(ARGS_SOURCE, Path(__file__)))
-
-
-class Agx(Base):
-    note = "12.5.8 的 A7 Metal / OpenGL 驱动与着色器编译器放进 14.8"
-    release = IOS14
+class Agx(agx.Agx):
+    id = "rootfs.agx"
+    release = driver.Release(DRIVER_EDITS, 0x11761c, (NO_COMPRESSION, driver.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7),
+                             compiler_path=False, flags=("-DIOS14",), adapt=adapt, sources=(ARGS_SOURCE, Path(__file__)))

@@ -4,7 +4,7 @@ IPSW 的系统镜像里 95% 的文件是透明压缩的：数据分支为空，�
 资源分支里（J96 14.8：18.7 万个文件，逻辑 3.8 GiB，实际 1.9 GiB）。ramdisk 上的 GNU tar 不认识
 这种存法，原样 tar 过去会全部解压，System14 因此多占约 1.85 GiB。
 
-这里在主机上用 XATTR_SHOWCOMPRESSION 读出原始压缩数据，经 tools/refract-decmpfs.c 在设备上按同样
+这里在主机上用 XATTR_SHOWCOMPRESSION 读出原始压缩数据，经 core/device/refract-decmpfs.c 在设备上按同样
 的存法写回，写完用 fstat 核对逻辑大小（不解压读回：那会让 A8X 把每个文件解一遍，写入速度掉到几 MB/s）。
 设备端分几路并行写（core/ramdisk 的 DECMPFS_PARALLEL）。其余条目（目录、符号链接、未压缩文件、未验证的压缩类型）
 仍走 tar。设置环境变量 REFRACT_DECMPFS=0 可整体退回纯 tar。
@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from . import rootread
+from .iosbuild import build_macho
 
 UF_COMPRESSED = 0x20
 XATTR_NOFOLLOW = 0x0001
@@ -145,13 +146,9 @@ def helper(ctx):
     """编译设备端写入工具（arm64 iOS，ad-hoc 签名），每次运行编一次。"""
     if hasattr(ctx, "_decmpfs_helper"):
         return ctx._decmpfs_helper
-    source = Path(ctx.local("tools/refract-decmpfs.c"))
+    source = Path(ctx.local("core/device/refract-decmpfs.c"))
     output = Path(ctx.wk("refract-decmpfs"))
-    output.parent.mkdir(parents=True, exist_ok=True)
-    sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
-    subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-isysroot", sdk,
-                    "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror", str(source),
-                    "-o", str(output)], check=True, capture_output=True)
+    build_macho(source, output, optimize="-Os", cflags=("-Wall", "-Werror"))
     subprocess.run(["codesign", "-s", "-", "-f", str(output)], check=True, capture_output=True)
     ctx._decmpfs_helper = str(output)
     return ctx._decmpfs_helper

@@ -12,14 +12,14 @@ def ensure_path():
     """Prepend repo tools to PATH on Linux so bare `codesign` resolves locally.
 
     macOS keeps using /usr/bin/codesign, and the shim itself delegates Mach-O
-    work to the pinned Linux ldid binary built by tools/build_ldid.py.
+    work to the pinned Linux ldid binary built by tools/host/build_ldid.py.
     """
     if not sys.platform.startswith("linux"):
         return
 
     directories = [
-        REPO / "tools" / "vendor" / "linux" / platform.machine(),
-        REPO / "tools",
+        REPO / "tools" / "host" / "vendor" / "linux" / platform.machine(),
+        REPO / "tools" / "host",
     ]
     current = os.environ.get("PATH", "").split(os.pathsep)
     prepend = []
@@ -27,7 +27,7 @@ def ensure_path():
     for directory in directories:
         if not directory.is_dir():
             continue
-        # 放进 PATH 之前核对 tools/vendor 里的预编译二进制（ldid 等以 root 运行）
+        # 放进 PATH 之前核对 tools/host/vendor 里的预编译二进制（ldid 等以 root 运行）
         for item in sorted(directory.iterdir()) if directory.is_relative_to(vendor.VENDOR) else ():
             if item.is_file() and os.access(item, os.X_OK):
                 try:

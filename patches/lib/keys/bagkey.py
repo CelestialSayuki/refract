@@ -18,12 +18,11 @@ import subprocess
 from pathlib import Path
 
 from core import log
-from core.context import REPO
 from core.iosbuild import build_macho
 from patches.lib.userland import macho_patch
 
 STOCK = "BAG1"
-TOOL = Path(REPO) / "tools/systembag/locker.c"
+TOOL = Path(__file__).with_name("locker.c")
 SOURCE = "usr/libexec/keybagd"
 KEYBAG = "/mnt7/keybags/systembag.kb"
 
@@ -69,12 +68,7 @@ def build_keybagd(ctx):
     """这套系统的 keybagd。13～16 都是三处：保存系统钥匙包、登记备份钥匙包、xART 设备擦旧密钥；多用户的 BAG2 不动。"""
     output = Path(ctx.wk("keybag-own")) / "keybagd"
     output.parent.mkdir(parents=True, exist_ok=True)
-    if ctx.t.get("userland"):
-        root = ctx.mount_userland()
-    else:                                                        # 16 起取目标自己的系统镜像（ports 的 userland_profile）
-        from patches.system.ios16.impl.rootfs.common import source as userland
-        root = userland(ctx).os_root()
-    source = (Path(root) / SOURCE).read_bytes()
+    source = (Path(ctx.mount_userland()) / SOURCE).read_bytes()
     output.write_bytes(patch_keybagd(source, tag(ctx.t["mounts"]["data_b"]), 3))
     macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
     return str(output)

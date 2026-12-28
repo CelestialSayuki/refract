@@ -33,7 +33,22 @@ DEVICE = {
     },
     "slices": {"system": 1, "data": 2},
     # 覆盖 s1 前要快照下来的原机文件
-    "donor_whitelist": "patches.device.j85.donor_whitelist",
+    # 在 12.5.8 镜像里核对过；sep-firmware.img4 是刷机时写进去的，要上机核对
+    "donor_whitelist": (
+        "System/Library/CoreServices/SystemVersion.plist",
+        # Wi-Fi（BCM4324，4324b5）与触摸（J85.mtprops）等固件，整目录
+        "usr/share/firmware",
+        "usr/sbin/BlueTool",
+        "usr/sbin/bluetoothd",
+        "System/Library/LaunchDaemons/com.apple.jetsamproperties.J85.plist",
+        "System/Library/Frameworks/MediaToolbox.framework/J85",
+        "System/Library/PrivateFrameworks/ACTFramework.framework/J85",
+        "System/Library/ProductDocuments/RegulatoryImages",
+        "System/Library/Watchdog/ThermalMonitor.bundle/J85AP.bundle/Info.plist",
+        "Library/Audio/Tunings/J85",
+        # 本机个性化的 SEP 固件（ramdisk 加载 SEP，加密 Data 与 systembag 依赖）
+        "usr/standalone/firmware/sep-firmware.img4",
+    ),
 
     # 2026-12-27 实机：设成默认进 DFU 后，原来能用的 ramdisk 启动链也起不来，没法再写回原版 LLB。原因未确认，A7 机型都禁用
     "llb_dfu_blocked": "改完后 iBEC 起不来，ramdisk 也进不去，无法写回原版 LLB",

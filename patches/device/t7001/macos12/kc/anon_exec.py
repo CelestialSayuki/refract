@@ -29,9 +29,8 @@ object+0x74：internal 第 16 位；map+0x94：cs_enforcement 第 14 位；proc+
 """
 import struct
 
-from core.patch import Patch
 from patches.lib.kernel.cave import allocate_prelink
-from patches.lib.kernel.image import Kernel
+from patches.lib.kernel.step import KernelStep
 
 SITE = 0xfffffff007213964
 #           ldr w9, [x22, #0x48]; and w11, w10, #~0xe; orr w10, w10, #8; mov w12, #0x4800000; tst x9, x12; csel w9, w11, w10, eq
@@ -103,19 +102,12 @@ def apply_words(data, kernel, cave, exec_cave):
     struct.pack_into("<I", data, kernel.offset(EXEC_SITE, 4), _b(EXEC_SITE, exec_cave))
 
 
-class AnonExec(Patch):
+class AnonExec(KernelStep):
     id = "kc.anon_exec"
-    layer = "kc"
     feature = "macos"
-    requires = ("kc.j81_clean",)
     note = "匿名内存 rw → rx 后可以执行，不必 MAP_JIT（LuaJIT：mpv、IINA 等）；强化运行时的程序照 macOS 要有权限"
 
-    def apply(self, ctx, art):
-        kernel = Kernel(art)
-        data = bytearray(kernel.data)
+    def edit(self, ctx, ed):
+        kernel, data = ed.kernel, ed.data
         cave = allocate_prelink(kernel, CAVE_SIZE + EXEC_SIZE)
         apply_words(data, kernel, cave, cave + CAVE_SIZE)
-        out = ctx.wk("kc.anon-exec.raw")
-        with open(out, "wb") as f:
-            f.write(data)
-        return out

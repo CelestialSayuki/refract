@@ -1,6 +1,130 @@
-"""几套系统并存时开机挂对 System/Data（原因与做法见 patches/shared/impl/rootfs/mount_volumes.py）。"""
+"""容器里有几套系统时，System/Data 角色不止一个；sbin/mount、sbin/fsck 按角色找，查到两个就退出，launchd 随即 panic。
+改成用设备树卷表里写明的 vol.fs_spec（dt.base / dt.boot_volumes 写入）。
+
+14 起  libinfo 的 getfsent / getfsfile 读内核的 vfs.generic.apfs.edt_fstab，kc.boot_volumes 已让它按 vol.fs_spec 给卷，
+       fsck、umount 都走这条。只有 mount 自己又按角色查一遍 Data：查到两个以上时改问 getfsfile("/private/var")。
+13     mount、umount、fsck 各带一份同样的卷表解析。里面有一支给带 vol.fs_ephemeral 的条目填 "ramdisk"，
+       卷表里没有这个属性：把它换成 vol.fs_spec，条目带着就直接用，没带的照旧按角色找。
+"""
+import struct
+from pathlib import Path
+
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.impl.rootfs.mount_volumes import build, patched
+from patches.lib.epitaxy import isa
+from patches.lib.userland import macho_patch
+
+BASE = 0x100000000
+MOUNT, UMOUNT, FSCK = "sbin/mount", "sbin/umount", "sbin/fsck"
+NOP = 0xd503201f
+
+# 14 起：multiple = “found multiple data volumes” 那一段（10 条指令，后面紧跟 mov x19, #0），leave = 返回 x19 处，
+# buffer = 存结果的 32 字节全局缓冲区，path = "/private/var"
+DATA_LOOKUP = {
+    "18H17": dict(multiple=0x100003850, leave=0x1000038b0, buffer=0x10000c314, path=0x100007ac9,
+                  getfsfile=0x1000068c0, strncpy=0x100006a40),
+    "19H422": dict(multiple=0x100004b10, leave=0x100004b3c, buffer=0x10000c024, path=0x100007ac5,
+                   getfsfile=0x100006c54, strncpy=0x100006de0),
+    "20H392": dict(multiple=0x1000049b8, leave=0x1000049e4, buffer=0x10000c024, path=0x100007abd,
+                   getfsfile=0x100006b9c, strncpy=0x100006d28),
+    "21H472": dict(multiple=0x100004c3c, leave=0x100004c68, buffer=0x10000c024, path=0x100007ab9,
+                   getfsfile=0x100006e54, strncpy=0x100006fc8),
+}
+# 13：find = bl _APFSVolumeRoleFind，copy = 按键取属性的函数，key = CFSTR("vol.fs_ephemeral")
+FSTAB_PARSER = {
+    "17H35": {MOUNT: dict(find=0x10000348c, copy=0x10000384c, key=0x100008240),
+              UMOUNT: dict(find=0x100002170, copy=0x10000247c, key=0x1000040a0),
+              FSCK: dict(find=0x100001928, copy=0x100001c38, key=0x1000040a0)},
+}
+
+
+def _word(data, va):
+    return struct.unpack_from("<I", data, va - BASE)[0]
+
+
+def _put(data, va, words):
+    struct.pack_into(f"<{len(words)}I", data, va - BASE, *words)
+
+
+def _expect(ok, what):
+    if not ok:
+        raise ValueError(f"{what} 与预期不符")
+
+
+def data_lookup(data, at):
+    """mount（14 起）：查到不止一个 Data 时，返回卷表里 /private/var 那条的 fs_spec。"""
+    start, missing = at["multiple"], at["multiple"] + 40
+    _expect(data[at["path"] - BASE:][:13] == b"/private/var\0", "/private/var 字符串")
+    message = isa.adr_target(_word(data, start + 12), start + 12)
+    _expect(data[message - BASE:][:28] == b"found multiple data volumes\n", "多个 Data 的分支")
+    _expect(_word(data, missing) == 0xd2800013, "分支后的 mov x19, #0")
+    _put(data, start, [
+        isa.adr(start, at["path"], 0),
+        isa.bl(start + 4, at["getfsfile"]),
+        isa.cbz(start + 8, missing, 0),
+        0xf9400001,                                  # ldr x1, [x0]（fs_spec）
+        isa.adr(start + 16, at["buffer"], 0),
+        0xaa0003f3,                                  # mov x19, x0
+        0x528003e2,                                  # mov w2, #31（缓冲区初值全 0，末尾留着）
+        isa.bl(start + 28, at["strncpy"]),
+        isa.b(start + 32, at["leave"]),
+        NOP,
+    ])
+
+
+def fstab_parser(data, at):
+    """13 的 mount / umount / fsck：条目带 vol.fs_spec 就用它，否则按 vol.fs_role 查。"""
+    find, key = at["find"], at["key"] - BASE
+    skip, load, tail = find - 0x4c, find - 0x10, find + 0xac
+    _, _, text, length = struct.unpack_from("<QQQQ", data, key)
+    text = (text & 0xffffffff)
+    _expect(length == 16 and data[text:text + 17] == b"vol.fs_ephemeral\0", "vol.fs_ephemeral 键")
+    _expect(_word(data, skip) == isa.cbz(skip, find - 0x28, 26), "vol.fs_ephemeral 的判断")
+    _expect(_word(data, load) == 0x794053e1 and _word(data, load + 4) == 0x910083e2 and _word(data, load + 12) == NOP,
+            "按角色查卷的参数")
+    _expect(_word(data, tail) == 0xb9402be8, "查卷后的 Data 判断")
+    data[text:text + 12] = b"vol.fs_spec\0"
+    struct.pack_into("<Q", data, key + 24, 11)
+    device = isa.adr_target(_word(data, load + 8), load + 8)
+    spec = skip + 4                                  # 原来填 "ramdisk" 的 8 条
+    _put(data, skip, [isa.b(skip, find - 0x28)])     # 先照常取角色：后面靠它认 Data
+    _put(data, spec, [
+        0xf90013ff,                                  # str xzr, [sp, #0x20]（没有查卷结果要释放）
+        0xf9400ff4,                                  # ldr x20, [sp, #0x18]
+        0xf9400281,                                  # ldr x1, [x20]
+        0xf9401fe2,                                  # ldr x2, [sp, #0x38]（条目的属性表）
+        isa.adr(spec + 16, at["key"], 0),
+        isa.bl(spec + 20, at["copy"]),
+        isa.b(spec + 24, tail),
+        NOP,
+    ])
+    _put(data, load, [
+        isa.cbz(load, spec, 26, nonzero=True),
+        0x794053e1,                                  # ldrh w1, [sp, #0x28]
+        0x910083e2,                                  # add x2, sp, #0x20
+        isa.adr(load + 12, device, 0),
+    ])
+
+
+def patched(build):
+    """{系统卷上的路径: 改写函数}"""
+    if build in FSTAB_PARSER:
+        return {path: lambda data, at=at: fstab_parser(data, at) for path, at in FSTAB_PARSER[build].items()}
+    return {MOUNT: lambda data: data_lookup(data, DATA_LOOKUP[build])}
+
+
+def build(ctx, relative):
+    data = bytearray((Path(ctx.mount_userland()) / relative).read_bytes())
+    patched(ctx.t["build"])[relative](data)
+    output = Path(ctx.wk("mount-volumes")) / Path(relative).name
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(data)
+    macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
+    return str(output)
+
+
+def machos(ctx):
+    """写进系统卷的程序，进 TrustCache。"""
+    return [build(ctx, relative) for relative in patched(ctx.t["build"])]
 
 
 class MountVolumes(SourceOverlay):

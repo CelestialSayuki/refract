@@ -22,7 +22,7 @@ class LegacyUsbMuxd:
         if os.geteuid() != 0:
             log.die("LegacyKit usbmuxd 需要 root；请用 sudo 运行 ramdisk 阶段")
 
-        daemon = os.path.join(REPO, "tools/vendor/linux/x86_64/usbmuxd-legacykit")
+        daemon = os.path.join(REPO, "tools/host/vendor/linux/x86_64/usbmuxd-legacykit")
         if not os.path.isfile(daemon):
             log.die(f"缺少 LegacyKit usbmuxd: {daemon}")
         from . import vendor

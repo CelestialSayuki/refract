@@ -35,7 +35,6 @@ def patch_tree(data):
 class SpeakerSafety(Patch):
     id = "dt.speaker_safety"
     layer = "dt"
-    role = "transform"
     feature = "macos"
     requires = ("dt.soc_identity",)
     note = "喇叭功放增益 0x16 -> 0x10（macOS 没有扬声器保护）"

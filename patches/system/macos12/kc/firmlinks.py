@@ -5,23 +5,21 @@
 import struct
 from pathlib import Path
 
-from core.patch import Patch
 from patches.lib.epitaxy import isa
 from patches.lib.kernel import kcc
 from patches.lib.kernel.cave import allocate_prelink
-from patches.lib.kernel.image import Kernel
-from patches.system.macos12.impl.kc.xnu.build import data_slack
+from patches.lib.kernel.step import KernelStep
+from patches.system.macos12.kc.xnu.build import data_slack
 from patches.system.macos12.kc import _sites
 
 HERE = Path(__file__).parent
-NOP = 0xd503201f
 B, BL = isa.b, isa.bl
 KPI = ("vnode_setasfirmlink", "vnode_getfirmlink", "vnode_update_identity", "vnode_ref", "vnode_rele_ext",
        "vnode_get", "vnode_put", "vnode_recycle", "cache_purge", "lck_rw_lock_exclusive", "lck_rw_lock_shared",
        "lck_rw_done", "lck_mtx_lock_spin", "lck_mtx_unlock")
 
 
-def build(ctx, art):
+def install(ctx, ed):
     cfg = _sites.load(ctx, "FIRMLINKS")
     setas, getfl = cfg["setas"], cfg["getfl"]
     vclean = cfg["vclean"]
@@ -40,7 +38,7 @@ def build(ctx, art):
         clp_dotdot: (B, "hk_clp_dotdot"), clp_hit: (B, "hk_clp_hit"),
     }
 
-    kernel = Kernel(art)
+    kernel, data = ed.kernel, ed.data
     word = lambda va: struct.unpack_from("<I", kernel.data, kernel.offset(va, 4))[0]
     for va, w in fingerprints.items():
         if word(va) != w:
@@ -70,7 +68,7 @@ def build(ctx, art):
     slack, room = data_slack(kernel)
     code, data_size, _ = kcc.link(objs, 0xfffffff000000000, slack, symbols)
     data_base = (slack + room - data_size) & ~0xf
-    xnu = ctx.patch_reports.get("kc.macos_xnu")
+    xnu = ctx.patch_reports.get("kc.xnu")
     low = int(xnu["data"], 16) + xnu["data_size"] if xnu else slack
     if data_base < low:
         raise ValueError(f"firmlink 旁路表 {data_size:#x} 字节放不进 __DATA 段尾（{low:#x} 之后）")
@@ -79,31 +77,21 @@ def build(ctx, art):
     code = bytearray(code)
     labels = {k.lstrip("_"): v for k, v in labels.items()}
 
-    for label, target in backs.items():
-        at = labels[label] - base
-        if struct.unpack_from("<I", code, at)[0] != NOP:
-            raise ValueError(f"占位 {label} 不是 NOP")
-        struct.pack_into("<I", code, at, isa.b(labels[label], target))
+    kcc.fill(code, base, labels, {label: isa.b(labels[label], target) for label, target in backs.items()})
 
-    data = bytearray(kernel.data)
     for va, (op, label) in sites.items():
         struct.pack_into("<I", data, kernel.offset(va, 4), op(va, labels[label]))
     off = kernel.offset(base, len(code))
     data[off:off + len(code)] = code
-    ctx.patch_reports["kc.firmlinks"] = dict(cave=hex(base), code_size=len(code), data=hex(data_base),
-                                             data_size=data_size, sites={label: hex(va) for va, (_, label) in sites.items()})
-    out = ctx.wk("kc.firmlinks.raw")
-    with open(out, "wb") as f:
-        f.write(data)
-    return out
+    return dict(cave=hex(base), code_size=len(code), data=hex(data_base),
+                data_size=data_size, sites={label: hex(va) for va, (_, label) in sites.items()})
 
 
-class Firmlinks(Patch):
+class Firmlinks(KernelStep):
     id = "kc.firmlinks"
-    layer = "kc"
     feature = "macos"
-    after = ("kc.macos_xnu",)               # 旁路表与 xnu 补丁共用 __DATA 段尾，要知道它用到哪
+    after = ("kc.xnu",)               # 旁路表与 xnu 补丁共用 __DATA 段尾，要知道它用到哪
     note = "firmlink：vnode_setasfirmlink/getfirmlink、名字缓存查找跟随、build_path 反查、回收清理"
 
-    def apply(self, ctx, art):
-        return build(ctx, art)
+    def edit(self, ctx, ed):
+        return install(ctx, ed)

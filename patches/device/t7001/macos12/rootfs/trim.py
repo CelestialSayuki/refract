@@ -41,11 +41,10 @@
 层里只有 plist 和 sh 脚本，没有 Mach-O，不进信任缓存（cdhashes 为空）。
 """
 import plistlib
-import shutil
 from pathlib import Path
 
 from core import log
-from core.patch import Patch
+from patches.system.macos12.rootfs import layer
 
 LAUNCH_DIRS = ("System/Library/LaunchDaemons", "System/Library/LaunchAgents")
 
@@ -505,15 +504,9 @@ def _write(path, data, mode):
     path.chmod(mode)
 
 
-def build(ctx):
-    """返回 (覆盖层根目录, 报告)。报告：{开关: dict(on, jobs=[Label…], missing=[…])}，另有 wallpaper。"""
-    cached = getattr(ctx, "_refract_trim", None)
-    if cached:
-        return cached
-    work = Path(ctx.wk("macos-trim"))
-    root = work / "root"
-    shutil.rmtree(work, ignore_errors=True)
-    root.mkdir(parents=True)
+@layer.overlay("macos-trim")
+def build(ctx, root):
+    """返回报告：{开关: dict(on, jobs=[Label…], missing=[…])}，另有 wallpaper。"""
     mac = Path(ctx.mount_userland())
     flags = enabled(ctx)
     report = {}
@@ -537,39 +530,23 @@ def build(ctx):
     report["wallpaper"] = picture
     for name in ("trim_spotlight_content", "trim_analytics_submission", "visual_defaults"):
         report[name] = dict(on=flags[name])
-    ctx._refract_trim = (root, report)
-    return root, report
+    return report
 
 
-def cdhashes(ctx):
-    """信任缓存用：层里没有 Mach-O。"""
-    return []
-
-
-class Trim(Patch):
+class Trim(layer.Layer):
     id = "rootfs.trim"
-    layer = "rootfs"
-    role = "overlay"
-    feature = "macos"
-    requires = ("rootfs.macos_userland",)
-    after = ("rootfs.macos_userland",)
-    # 开关与默认值（ports 没写按关），见 impl/rootfs/trim.py SETTINGS；系统记录可覆盖（slots set --setting）
+    after = ("rootfs.userland",)
+    # 开关与默认值（ports 没写按关），见 rootfs/trim.py SETTINGS；系统记录可覆盖（slots set --setting）
     settings = {name: False for name in ("trim_software_update", "trim_find_my", "trim_classroom_screentime",
                                          "trim_tips_gamecenter", "trim_spotlight_content", "trim_siri_suggestions",
                                          "trim_analytics_submission", "visual_defaults", "reduce_transparency")}
     note = ("停自动更新、查找我的 Mac、课堂/屏幕使用时间、提示/Game Center、Siri 与建议的后台任务，"
             "Spotlight 不索引 /Users，不自动提交分析；新用户首次登录减少透明度、静态墙纸（开关见 ports/j81.py）")
 
-    def replaces(self, ctx):
-        from core.patch import files_under
-        return files_under(build(ctx)[0])
+    build = staticmethod(build)
 
-    def apply(self, ctx, art=None):
-        root, report = build(ctx)
-        ctx.patch_reports[self.id] = report
-        ctx.installation.mount_system()
-        session = ctx.ssh
-        session.deploy_layer(root)
-        if not (root / FIRSTLOGIN_PLIST).exists():     # 之前装过、这次两个用户级开关都关了：删掉旧的首次登录代理
-            session.sh(f"/bin/rm -f /mnt6/{FIRSTLOGIN_SCRIPT} /mnt6/{FIRSTLOGIN_PLIST}")
-        session.sync()
+    def report(self, ctx):
+        return build(ctx)[1]
+
+    def remove(self, ctx):     # 之前装过、这次两个用户级开关都关了：删掉旧的首次登录代理
+        return () if (build(ctx)[0] / FIRSTLOGIN_PLIST).exists() else (FIRSTLOGIN_SCRIPT, FIRSTLOGIN_PLIST)

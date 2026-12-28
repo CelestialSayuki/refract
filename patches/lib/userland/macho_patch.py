@@ -1,5 +1,6 @@
 """rootfs 二进制的共用改写：核对原字节再改、重签、取 cdhash。各版本只写“改哪里、改成什么、为什么”。"""
 import re
+import struct
 import subprocess
 from pathlib import Path
 
@@ -24,6 +25,21 @@ def edit(data, sites, what):
             raise ValueError(f"{what} 不是补丁对应的版本：{offset:#x} 处原内容不符")
         data[offset:offset + len(after)] = after
     return data
+
+
+def add_library(data, library):
+    """在加载命令末尾加一条 LC_LOAD_DYLIB（library 不带开头的 /）；已有导入的序号不变。"""
+    count, size = struct.unpack_from("<II", data, 16)
+    name = ("/" + library).encode() + b"\0"
+    length = (24 + len(name) + 7) & ~7
+    command = struct.pack("<6I", 0xc, length, 24, 0, 0x10000, 0x10000) + name
+    command += bytes(length - len(command))
+    text = data.find(b"__text\0\0\0\0\0\0\0\0\0\0__TEXT")
+    first, end = struct.unpack_from("<I", data, text + 48)[0], 32 + size
+    if end + length > first or any(data[end:end + length]):
+        raise ValueError(f"Mach-O 头部没有空间加入 /{library}")
+    data[end:end + length] = command
+    struct.pack_into("<II", data, 16, count + 1, size + length)
 
 
 def sign(path, *options, entitlements=None, identifier=None, verify=False):

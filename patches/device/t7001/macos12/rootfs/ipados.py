@@ -56,11 +56,9 @@ from pathlib import Path
 
 from core import log
 from core import target as targets
-from core.patch import Patch
+from patches.device.t7001.macos12.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
 from patches.lib.userland import arm64e
-from patches.system.macos12.impl.rootfs import ios_binary, userland
-
-from patches.device.t7001.macos12.impl.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
+from patches.system.macos12.rootfs import ios_binary, layer, userland
 
 IOS_CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 MAC_CACHE = "System/Library/dyld/dyld_shared_cache_arm64e"
@@ -353,9 +351,7 @@ assert set(AGX_SELECTORS.values()) == KERNEL_PASSTHROUGH, "AGX_SELECTORS 与 iog
 # 与 macOS AGXMetalA12 的 featureProfile 相同）；limits 比 A8X 实际能力偏高，先让设备建起来。
 FEATURE_PROFILE_AT, FEATURE_PROFILE_IOS, FEATURE_PROFILE_MAC = 0x4cea8, 1, 6
 
-# 本层自己编译的程序一律按 A8 生成代码：A8X 没有 LSE/v8.1+ 指令，默认的 apple-m1 目标里原子操作要陷入内核模拟（慢），
-# v8.5 指令（CFINV/RMIF/FRINT32 等）直接 SIGILL。camera.py 有同样的一份（循环导入，不能 import）。
-CLANG_A8 = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2"]
+CLANG_A8 = [*layer.CLANG, "-O2"]
 
 # 后台 GPU 分析：A8X 遇到 MMU 缺页（驱动按伪装的 A12 上限走到它不支持的路径时）会整块 GPU 卡死，没有恢复手段，
 # WindowServer 跟着冻住。mediaanalysisd（照片/视频的 Vision、Espresso、MPS 计算）与 photoanalysisd 在空闲时
@@ -457,8 +453,8 @@ def _display_preview(mac, root, icons):
     (root / DISPLAY_ICONS).write_bytes(plistlib.dumps(plist))
 
 
-TRACKPAD_SRC = Path(__file__).with_name("trackpadd.c")
-HELPER_SOURCES = ("touch_plugin.c", "vcp_compat.c", "gasgauge_compat.c")   # 本层编译的其余小程序（见 _helpers）
+TRACKPAD_SRC = Path(__file__).parent / "touch/trackpadd.c"
+HELPER_SOURCES = ("touch/touch_plugin.c", "compat/vcp_compat.c", "compat/gasgauge_compat.c")   # 本层编译的其余小程序（见 _helpers）
 
 
 def _trackpadd(daemon):
@@ -557,7 +553,7 @@ def _h264_bundle_files(root, library):
         stub.unlink(missing_ok=True)
         subprocess.run([*CLANG_A8, "-dynamiclib",
                         f"-D{macro}", "-install_name", path, "-framework", "CoreFoundation",
-                        str(Path(__file__).with_name("vcp_compat.c")), "-o", str(stub)], check=True)
+                        str(Path(__file__).parent / "compat/vcp_compat.c"), "-o", str(stub)], check=True)
         hashes.append(ios_binary.sign(stub))
     (root / bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     return hashes
@@ -578,7 +574,7 @@ def _touch_plugin(root, mac):
     binary = plugin / "MacOS/MultitouchHID"
     binary.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-bundle", "-framework", "CoreFoundation", "-framework", "IOKit",
-                    str(_HERE / "touch_plugin.c"), "-o", str(binary)], check=True)
+                    str(_HERE / "touch/touch_plugin.c"), "-o", str(binary)], check=True)
     return [ios_binary.sign(root / MT_PLUGIN)]
 
 
@@ -592,7 +588,7 @@ def _hevc_stubs(root):
         subprocess.run([*CLANG_A8, "-dynamiclib",
                         f"-D{macro}", "-install_name", path, "-framework", "CoreFoundation",
                         *(["-Wl,-reexport_framework,IOSurface"] if macro == "IOSURFACE" else []),
-                        str(_HERE / "vcp_compat.c"), "-o", str(stub)], check=True)
+                        str(_HERE / "compat/vcp_compat.c"), "-o", str(stub)], check=True)
         hashes.append(ios_binary.sign(stub))
     (root / HEVC_BUNDLE / "Contents/Info.plist").write_bytes(plistlib.dumps(HEVC_INFO))
     return hashes
@@ -604,7 +600,7 @@ def _gg_shim(root):
     shim.parent.mkdir(parents=True, exist_ok=True)
     shim.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-dynamiclib", "-install_name", GG_SHIM, "-Wl,-reexport-lSystem",
-                    str(_HERE / "gasgauge_compat.c"), "-o", str(shim)], check=True)
+                    str(_HERE / "compat/gasgauge_compat.c"), "-o", str(shim)], check=True)
     return [ios_binary.sign(shim)]
 
 
@@ -814,7 +810,8 @@ def _source(*functions):
 
 
 def _gl_digest():
-    return _digest(_HERE / "agx_shim.c", _HERE / "agx_base_draw.c", _HERE / "agx_bc.c", _HERE / "glvm_relay.c", MTLCOMPILER_WORDS, CLANG_A8,
+    return _digest(_HERE / "agx/agx_shim.c", _HERE / "agx/agx_base_draw.c", _HERE / "agx/agx_base_source.c", _HERE / "agx/agx_bc.c",
+                   _HERE / "gl/glvm_relay.c", MTLCOMPILER_WORDS, CLANG_A8,
                    *_source(_agx_shim, _glvm_relay, _add_gl))
 
 
@@ -841,7 +838,7 @@ def _patch_gl_renderer(data):
 
 
 def _gl_window_digest(ctx):
-    return _digest(_HERE / "gl_window_shim.m", Path(lse_macho.__file__), Path(lse_macho.L.__file__), GL_WINDOW_SHIM, "整包取系统盘",
+    return _digest(_HERE / "gl/gl_window_shim.m", Path(lse_macho.__file__), Path(lse_macho.L.__file__), GL_WINDOW_SHIM, "整包取系统盘",
                    CLANG_A8, _gl_renderer_binary(ctx), repr(GL_RENDERER_EDITS), *_source(_gl_window, _patch_gl_renderer))
 
 
@@ -857,7 +854,7 @@ def _helpers_digest():
 def _camera_digest():
     """摄像头守护进程与 DAL 插件（camera.build）：源码、编译参数、launchd 项与插件 Info.plist。
     H6ISP.mediacapture 走 LIBRARIES 派生，不归这里。"""
-    return _digest(*(Path(camera.__file__).with_name(n) for n in camera.SOURCES), camera.CLANG, camera.LAUNCHD, camera.LAUNCHD_PLIST,
+    return _digest(*(Path(camera.__file__).parent / n for n in camera.SOURCES), camera.CLANG, camera.LAUNCHD, camera.LAUNCHD_PLIST,
                    camera.DAEMON, camera.DAEMON_ID, camera.H13_DAEMON, camera.H6_USER_CLIENT, camera.CALIBRATION, camera.PLUGIN, camera.PLUGIN_INFO, *_source(camera.build))
 
 
@@ -889,7 +886,7 @@ def _agx_shim(root):
     shim.parent.mkdir(parents=True, exist_ok=True)
     shim.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-fexceptions", "-dynamiclib", "-Wl,-no_warn_inits", "-install_name", AGX_SHIM, "-lobjc",
-                    str(_HERE / "agx_shim.c"), "-o", str(shim)], check=True)
+                    str(_HERE / "agx/agx_shim.c"), "-o", str(shim)], check=True)
     return ios_binary.sign(shim)
 
 
@@ -899,7 +896,7 @@ def _glvm_relay(root):
     relay.parent.mkdir(parents=True, exist_ok=True)
     relay.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-dynamiclib", "-install_name", GLVM_RELAY,
-                    str(_HERE / "glvm_relay.c"), "-o", str(relay)], check=True)
+                    str(_HERE / "gl/glvm_relay.c"), "-o", str(relay)], check=True)
     return ios_binary.sign(relay)
 
 
@@ -991,7 +988,7 @@ def _gl_window(ctx, root, mac):
     shim.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-fno-objc-arc", "-dynamiclib",
                     "-Wl,-no_warn_inits", "-install_name", GL_WINDOW_SHIM, "-framework", "Foundation", "-framework", "IOSurface",
-                    "-framework", "QuartzCore", "-framework", "OpenGL", "-framework", "IOKit", "-framework", "Metal", str(_HERE / "gl_window_shim.m"), "-o", str(shim)], check=True)
+                    "-framework", "QuartzCore", "-framework", "OpenGL", "-framework", "IOKit", "-framework", "Metal", str(_HERE / "gl/gl_window_shim.m"), "-o", str(shim)], check=True)
     return [ios_binary.sign(shim), ios_binary.sign(dst)]          # 包签名封住垫片，主程序 cdhash 随包
 
 
@@ -1175,28 +1172,12 @@ def build(ctx):
     return root, hashes
 
 
-def cdhashes(ctx):
-    """信任缓存用：[(cdhash, 类型)]。"""
-    return [(h, 2) for h in build(ctx)[1]]
-
-
-class Ipados(Patch):
+class Ipados(layer.Layer):
     id = "rootfs.ipados"
-    layer = "rootfs"
-    role = "overlay"
-    feature = "macos"
-    requires = ("rootfs.macos_userland",)
     settings = {"disable_background_gpu_analysis": True}
     note = "iPadOS 15.8.8 的 A8X Metal 驱动/编译器、BlueTool、触摸屏插件，改成 macOS 平台、4K 重签"
 
-    def replaces(self, ctx):
-        from core.patch import files_under
-        return files_under(build(ctx)[0])
+    build = staticmethod(build)
 
-    def apply(self, ctx, art=None):
-        root, _ = build(ctx)
-        ctx.installation.mount_system()
-        ctx.ssh.deploy_layer(root)
-        # 早先版本装上去、现在不再产出的文件（如旧的 com.refract.bluetooth-uart.plist）：覆盖层删不掉，这里显式删
-        ctx.ssh.sh("/bin/rm -f " + " ".join(f'"/mnt6/{rel}"' for rel in OBSOLETE))
-        ctx.ssh.sync()
+    def remove(self, ctx):     # 早先版本装上去、现在不再产出的文件（如旧的 com.refract.bluetooth-uart.plist）：覆盖层删不掉
+        return OBSOLETE

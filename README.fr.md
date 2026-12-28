@@ -42,7 +42,8 @@ Chaque cible associe un appareil et un système, par exemple `n56-ios16` ou `j81
 | iPhone 6 Plus (`n56`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n56](docs/n56/README.md) (en chinois) |
 | iPhone 6 (`n61`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n61](docs/n61/README.md) (en chinois) |
 | iPad Air 2 (`j81`) | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) (en chinois) |
-| iPad Air (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8 | [docs/j72](docs/j72/README.md) (en chinois) |
+| iPad Air Cellular (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8 | [docs/j72](docs/j72/README.md) (en chinois) |
+| iPad Air Wi-Fi (`j71`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8 (expérimental, jamais testé sur appareil) | [docs/j71](docs/j71/README.md) (en chinois) |
 | iPad mini 2 Wi-Fi (`j85`) | A7 | iOS 12.5.8 | iPadOS 15.8.8 ; 13.7, 14.8 (expérimental) | [docs/j85](docs/j85/README.md) (en chinois) |
 
 Seules les versions 13.7, 14.8 et 15.8.8 d’iPadOS sur J72 et la version 15.8.8 sur J85 sont marquées comme vérifiées. Toutes les autres cibles sont expérimentales : chaque étape, sauf `list`, demande `--allow-experimental`. La documentation de chaque appareil indique ce qui marche et ce qui ne marche pas.
@@ -62,7 +63,7 @@ tools/bootstrap.sh
 source .venv/bin/activate
 ```
 
-Si vous avez déjà les sources et voulez seulement corriger l’architecture des outils (Intel ou ARM), lancez `tools/bootstrap.sh --host-only`. `python tools/doctor.py --target n56-ios15` vérifie l’environnement de l’ordinateur. Avec sudo, appelez explicitement `.venv/bin/python` pour ne pas retomber sur le Python du système.
+Si vous avez déjà les sources et voulez seulement corriger l’architecture des outils (Intel ou ARM), lancez `tools/bootstrap.sh --host-only`. `python tools/host/doctor.py --target n56-ios15` vérifie l’environnement de l’ordinateur. Avec sudo, appelez explicitement `.venv/bin/python` pour ne pas retomber sur le Python du système.
 
 `tools/setup.py` crée `donors/` (outils de checkra1n, outils apfs, etc.) et compile gaster depuis ses sources. Les fichiers qui manquent encore, y compris ceux tirés des IPSW, sont ensuite complétés par `refract.py init` (`all` le lance d’abord tout seul). La première construction a besoin de l’appareil en DFU pour déchiffrer iBSS et iBEC.
 
