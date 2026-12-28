@@ -7,7 +7,7 @@ NVRAM common 分区给睡眠 ART 预留空间（nvram_reserve.c）、
 ADBE0 当前数字输出模式：getBlock 块 0x3f 读、setDigitalOutMode 设（hooks.S hk_adbe_getblock/setmode）。
 
 代码放 __PLK_TEXT_EXEC 空闲区，可变状态放 __DATA 段尾（__bss 之后到段末的空闲页内空间）。
-宿主相关的挂钩点、寄存器、内部函数由设备层的 sites 模块给出（见 patches/device/<设备>/macos12）；
+宿主相关的挂钩点、寄存器、内部函数由设备层的 sites 模块给出（见 patches/device/<SoC>/macos12）；
 sysent 与 posix_spawn 端口动作跳转表按特征定位（syscalls.py）。
 """
 import json

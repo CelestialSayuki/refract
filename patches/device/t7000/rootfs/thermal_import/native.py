@@ -9,7 +9,7 @@ import hashlib
 import struct
 import sys
 
-from patches.shared.model import hw
+from patches.lib.model import hw
 from patches.lib.epitaxy import isa
 
 # 机型常量。N56 与 N61 共用同一份 16H88 ThermalMonitor（二进制逐字节相同，
@@ -85,10 +85,10 @@ def msgsend_target(image):
     return s['vm'] + 8
 
 
-def discover(native, target, model='N56'):
+def discover(native, target, model):
     """Derive all addresses from this pair of images; no iOS14 address profile."""
     nc, tc = native.classes(), target.classes()
-    thermal = hw(model).THERMAL
+    thermal = hw(model)["thermal"]
     spec = dict(product=thermal['product'], compare=bytes.fromhex(thermal['compare']), branch=thermal['branch'])
     native_class = thermal_class(model)
     cls = nc[native_class]
@@ -172,7 +172,7 @@ class NativeImporter:
             address = ins.operands[1].imm + use.operands[1].mem.disp
             self.globals[address] = None
         # N56 的 updateAllThermalLoad: 引用 3 个滤波状态字；N61 只有 2 个。
-        count = hw(profile['model']).THERMAL['filter_words']
+        count = hw(profile['model'])["thermal"]['filter_words']
         size = count * 4
         if len(self.globals) != count or max(self.globals) - min(self.globals) != size - 4:
             raise ValueError(f'unexpected {profile["model"]} filter state layout')

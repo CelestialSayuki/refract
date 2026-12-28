@@ -1,6 +1,6 @@
 """N56 native model inside iOS15 thermalmonitord, retaining chained fixups."""
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.model import device_model
+from patches.lib.model import device_model
 from patches.device.t7000.rootfs.thermal_import.build import DAEMON, prepare as build_prepare
 
 
@@ -12,7 +12,7 @@ class ThermalPlatform(SourceOverlay):
     id = 'rootfs.thermal_platform'
     feature = 'core'
     requires = ('rootfs.base_stream', 'rootfs.model_files')
-    note = 'N56 16H88 原生温控模型；保留 15 chained fixups 与正常休眠接口'
+    note = '原机 16H88 温控模型；保留 15 chained fixups 与正常休眠接口'
     items = (
         SourceItem(source='patch:daemon', dest=DAEMON, op='copy',
                    depends_on_signing=True, mode=0o755, uid=0, gid=0),

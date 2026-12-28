@@ -44,7 +44,7 @@ def compose(native, base):
     return out
 
 
-def deploy(rd, mnt, base, model="N56"):
+def deploy(rd, mnt, base, model):
     """读设备上的本机机型表，与 base 合成后写回。"""
     dest = f"{mnt}/{PLIST.format(model)}"
     table = compose(plistlib.loads(rd.sh(f'cat "{dest}"')), base)

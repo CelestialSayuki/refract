@@ -59,14 +59,6 @@ def add_prop(node_list: list, name: str, val, length: int = 4, disp: int = 1):
     )
 
 
-def remove_prop(node_list: list, name: str) -> bool:
-    for item in list(node_list):
-        if isinstance(item, dict) and item.get("name") == name:
-            node_list.remove(item)
-            return True
-    return False
-
-
 def collect_phandles(items: list, out: list):
     for item in items:
         if isinstance(item, list):

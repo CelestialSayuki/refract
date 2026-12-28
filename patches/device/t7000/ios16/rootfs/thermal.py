@@ -14,19 +14,10 @@
 """
 
 from core.patch import Patch
-from patches.shared.model import hw
-from patches.system.ios16.rootfs.common import native as native_root, put, sign, source as userland, system
+from patches.system.ios16.rootfs.common import device_model, native as native_root, put, sign, source as userland, system
 
 DAEMON = "usr/libexec/thermalmonitord"
 NATIVE = "System/Library/Watchdog/ThermalMonitor.bundle/ThermalMonitor"
-
-
-def native_model(ctx):
-    """ctx 的目标机型 → 温控机型短名（n61ap → N61）。"""
-    from patches.system.ios16.rootfs.common import device_model
-    model = device_model(ctx)
-    hw(model)
-    return model
 
 
 def build(model, src, root):
@@ -57,10 +48,10 @@ class Thermal(Patch):
     role = "overlay"
     feature = "core"
     requires = ("rootfs.base_stream",)
-    note = "thermalmonitord 加回原机型温控模型（N56/N61 按 list system/device 走）"
+    note = "thermalmonitord 加回原机型温控模型"
 
     def apply(self, ctx, art=None):
-        model = native_model(ctx)
+        model = device_model(ctx)
         src = userland(ctx)
         ctx.patch_reports[self.id] = build(model, src, native_root(ctx))
         deploy(ctx.ssh, system(ctx), src)

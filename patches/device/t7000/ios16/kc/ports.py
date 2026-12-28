@@ -7,7 +7,7 @@ import importlib
 
 from core import firmware
 from core.patch import Patch
-from patches.shared.model import device_model
+from patches.lib.model import device_model
 
 # (步骤, feature, 硬依赖, 说明)
 STEPS = (
@@ -33,7 +33,7 @@ STEPS = (
     ("palera1n", "palera1n", (), "palera1n KPF"),
 )
 
-# 这几步按机型取参数（device/<名>/model.py）或原机 12 内核
+# 这几步按机型取参数（devices/<设备>.py）或原机 12 内核
 MODEL_STEPS = OWN_STEPS = {"touch_personality", "wlan_4345", "native_drivers"}
 
 # 实现各版本共用（patches/shared/kc/<名字>.py），build 多收一个版本名

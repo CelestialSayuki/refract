@@ -37,7 +37,7 @@ def build_bluetoothd(ctx):
 class Bluetooth(SourceOverlay):
     id = "rootfs.bluetooth"
     feature = "bluetooth"
-    note = "bluetoothd 的 J72 机型与本机 BlueTool"
+    note = "bluetoothd 的本机机型与本机 BlueTool"
     items = (
         SourceItem(source="patch:bluetoothd", dest="usr/sbin/bluetoothd", op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),
         SourceItem(source="device_s1:usr/sbin/BlueTool", dest="usr/sbin/BlueTool", op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),

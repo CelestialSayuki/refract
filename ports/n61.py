@@ -4,7 +4,7 @@ donor 来源（source_profiles）按设备名命名：j96 = iPad mini 4，
 j42d = Apple TV HD（A8，tvOS 16.6 内核），d21 = iPhone 8 Plus（用户态、沙盒 profile）。
 n71 = iPhone 6s（4.7"，与 iPhone 6 同为 @2x）：13～15 的系统镜像取它。
 
-device/t7000 是 A8 通用组（N56 与 N61 共用），机型差异在 device/n61/model.py；同名补丁 id 以后加载的组为准。
+device/t7000 是 A8 通用组（N56 与 N61 共用），机型差异在 devices/n61.py；同名补丁 id 以后加载的组为准。
 """
 
 PORTS = {

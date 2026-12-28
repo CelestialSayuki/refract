@@ -4,14 +4,14 @@ locationd 通过 refract-closcar.dylib 创建 CLOscar，原有 SPU 分支保留�
 CoreLocation、CoreMotion 的能力表由 dsc_resign / dsc_deploy 更新。
 
 三处都按 product-id 得到硬件枚举（N56 是 0x34，N61 是 0x35），再查 provider、caps 两张 int32 表。
-两台都是 A8 + M8，指向同样的分支和能力桩；N61 改的是表里后一格（device/n61/model.py 的 MOTION_SHIFT）。
+两台都是 A8 + M8，指向同样的分支和能力桩；N61 改的是表里后一格（按 devices/ 里的 cl_platform 算）。
 """
 import struct
 import subprocess
 from pathlib import Path
 
 from core.patch import Patch
-from patches.shared.model import all_models, hw
+from patches.lib.model import hw
 from patches.system.ios16.rootfs.common import device_model, put, sign, source, system
 from patches.system.ios16.rootfs.activation import _add_library
 from patches.lib.userland import macho_patch
@@ -80,7 +80,7 @@ TABLES = {0x3b64fc, 0x3b6f10,                                        # locationd
 
 
 def for_model(edits, model):
-    shift = hw(model).MOTION_SHIFT
+    shift = (hw(model)["cl_platform"] - 0x34) * 4
     return tuple((at + shift if at in TABLES else at, old, new) for at, old, new in edits)
 
 
@@ -95,18 +95,7 @@ def _file_edits(data, edits):
     return out
 
 
-# 机型值已确定的机型；其他机型打补丁时会被跳过（见 dsc_resign / dsc_deploy），不会套用 N56 的值。
-READY_MODELS = tuple(m for m in all_models() if hw(m).MOTION_16_READY)
-
-
-def _model_values_ready(model):
-    if model not in READY_MODELS:
-        raise NotImplementedError(
-            f"motion: {model} 的机型值尚未确定（现支持 {READY_MODELS}），拒绝打半套补丁")
-
-
-def file_edits(data, model="N56"):
-    _model_values_ready(model)
+def file_edits(data, model):
     return _file_edits(data, for_model(EDITS, model))
 
 
@@ -115,9 +104,8 @@ def legacy_bytes(data):
     return {pos: old_stub for pos, _, old_stub in _file_edits(data, edits)}
 
 
-def apply(data, model="N56"):
+def apply(data, model):
     """在 bytearray 上打补丁（已打过的跳过），返回打了的条数。"""
-    _model_values_ready(model)
     done = 0
     legacy = legacy_bytes(data)
     for pos, old, new in file_edits(data, model):

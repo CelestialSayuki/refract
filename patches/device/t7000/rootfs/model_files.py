@@ -1,6 +1,6 @@
 """从本机 SystemA 补 A8 的机型文件。iPhone 的法规图按型号分 A/B，要读出物理型号换成对应的一张。"""
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.model import device_model, hw
+from patches.lib.model import device_model, hw
 
 PATHS = (
     "System/Library/LaunchDaemons/com.apple.jetsamproperties.{}.plist",
@@ -35,7 +35,7 @@ class ModelFiles(SourceOverlay):
         super().apply(ctx, art)
         from patches.shared.rootfs.regulatory_model import reader
 
-        session, name, images = ctx.ssh, device_model(ctx), hw(ctx).REGULATORY
+        session, name, images = ctx.ssh, device_model(ctx), hw(ctx)["regulatory"]
         helper = self.mount + "/.refract-regulatory-model"
         session.deploy_path(reader(ctx), helper, uid=0, gid=0)
         session.sh(f'chmod 755 "{helper}"')

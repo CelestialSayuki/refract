@@ -5,7 +5,7 @@ import shlex
 
 from core.context import REPO
 from core.patch import Patch
-from patches.shared.model import device_model
+from patches.lib.model import device_model
 from patches.device.t7000.rootfs.baseband_firmware import (
     DEVICE_FIRMWARE, FIRMWARE_PATHS, PERSONALIZED,
     build_firmware_root, firmware_report, personalized_files, write_json,
@@ -21,7 +21,7 @@ class BasebandFirmware(Patch):
     feature = "baseband"
     requires = ("rootfs.base_stream",)
     after = ("rootfs.finish",)
-    note = "N56 16H88 Mav10/本机基带票据"
+    note = "原机 16H88 Mav10/本机基带票据"
 
     @staticmethod
     def _ipsw(ctx):

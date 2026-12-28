@@ -3,7 +3,7 @@ import os
 import plistlib
 
 from core.patch import Patch
-from patches.shared.model import device_model
+from patches.lib.model import device_model
 from patches.shared.rootfs.jetsam import PLIST, deploy
 
 
@@ -16,7 +16,7 @@ class Jetsam(Patch):
     scope = "version"
     requires = ("rootfs.model_files",)
     after = ("rootfs.model_files",)
-    note = "J72 jetsam 表以同版本 J81 为底"
+    note = "本机 jetsam 表以同版本 J81 为底"
 
     def apply(self, ctx, art=None):
         with open(os.path.join(ctx.mount_rootfs("j96"), PLIST.format("J81")), "rb") as stream:

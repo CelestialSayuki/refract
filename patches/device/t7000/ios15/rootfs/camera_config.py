@@ -8,7 +8,7 @@ from copy import copy
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.model import device_model
+from patches.lib.model import device_model
 from patches.shared.rootfs.camera_config import DEST, FILENAMES, SOURCE, build, plan_avgestalt
 from patches.lib.userland.dyld_cache import apply_edits
 
@@ -18,7 +18,7 @@ class CameraConfig(SourceOverlay):
     feature = "core"
     checkpoint_version = "avgestalt-n56-v1"
     after = ("rootfs.model_files",)
-    note = "19H422 CMCapture/N56 原生 MultiStream 能力表（保留 A8/H6，不搬 A9/H8）"
+    note = "19H422 CMCapture 本机原生 MultiStream 能力表（保留 A8/H6，不搬 A9/H8）"
     items = (
         SourceItem(source="derive:session", dest=DEST + "/AVCaptureSession.plist",
                    op="copy", depends_on_signing=False, mode=0o644, uid=0, gid=0,

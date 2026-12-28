@@ -26,7 +26,7 @@ class NfcLegacy(Patch):
     feature = "core"
     requires = ("rootfs.base_stream",)
     checkpoint_version = "step9-tolerance-v1"
-    note = "N56 NFC 旧固件：19H422 Step 9 field-coalescing 拒绝后继续加载"
+    note = "原机 NFC 旧固件：19H422 Step 9 field-coalescing 拒绝后继续加载"
 
     def prepare(self, ctx):
         cached = getattr(ctx, "_ios15_nfc_legacy_report", None)

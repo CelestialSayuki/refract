@@ -20,7 +20,7 @@ import plistlib
 import struct
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.model import device_model
+from patches.lib.model import device_model
 
 H6ISP, MULTI_OUTPUT_GATE = "/System/Library/MediaCapture/H6ISP.mediacapture", 0x2266c      # mov w0, #8（属性条件：芯片代 != 3）
 CELESTIAL = "/System/Library/PrivateFrameworks/Celestial.framework/Celestial"
@@ -107,7 +107,7 @@ class CameraConfig(SourceOverlay):
     id = "rootfs.camera_config"
     feature = "core"
     requires = ("rootfs.model_files",)          # 它整目录补 MediaToolbox.framework/J72，这里再替换其中一份
-    note = "J72 摄像头配置换成 13 的 MultiStream 格式"
+    note = "本机摄像头配置换成 13 的 MultiStream 格式"
 
     def items_for(self, ctx):
         return (SourceItem(source="derive:session", dest=RELATIVE.format(device_model(ctx)), op="copy", depends_on_signing=False,

@@ -10,7 +10,6 @@ Bravo/Cinematic/ProRes 等都是 0），广角等效焦距改成 29mm。
 """
 import struct
 
-from patches.shared.model import hw
 
 _J71S = 0x1d76b23f8          # _J71s_J72s_J71t_J72t
 _NAME = 0x19f1384ef          # "J71s-J72s-J71t-J72t"
@@ -42,19 +41,18 @@ EDITS = (
 )
 
 
-def edits(model="N56"):
+def edits(model):
     """把 EDITS 里的名字换成该机型（其余条目两机型相同）。"""
-    hw(model)
     return (EDITS[0][:2] + (_name(model),) + EDITS[0][3:],) + EDITS[1:]
 
 
-def _edits(model="N56"):
+def _edits(model):
     for va, old, new, _ in edits(model):
         yield va, (old if isinstance(old, bytes) else bytes.fromhex(old)), \
             (new if isinstance(new, bytes) else bytes.fromhex(new))
 
 
-def file_edits(data, model="N56"):
+def file_edits(data, model):
     """给一个子缓存文件的字节，返回落在它映射里的 [(文件偏移, 旧, 新)]。"""
     off, count = struct.unpack_from("<II", data, 0x10)
     maps = [struct.unpack_from("<QQQ", data, off + 32 * i) for i in range(count)]
@@ -66,7 +64,7 @@ def file_edits(data, model="N56"):
     return out
 
 
-def apply(data, model="N56"):
+def apply(data, model):
     """在 bytearray 上打补丁（已打过的跳过），返回打了的条数。"""
     done = 0
     for pos, old, new in file_edits(data, model):

@@ -48,7 +48,7 @@ def build_bluetool(ctx):
 class Bluetooth(SourceOverlay):
     id = "rootfs.bluetooth"
     feature = "bluetooth"
-    note = "bluetoothd 的 J72 机型与本机 BlueTool"
+    note = "bluetoothd 的本机机型与本机 BlueTool"
     items = tuple(SourceItem(source=f"patch:{name}", dest=f"usr/sbin/{dest}", op="copy", depends_on_signing=True,
                              mode=0o755, uid=0, gid=0)
                   for name, dest in (("bluetoothd", "bluetoothd"), ("bluetool", "BlueTool")))

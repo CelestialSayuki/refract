@@ -40,7 +40,7 @@ class CameraConfig(SourceOverlay):
     """
     id = "rootfs.camera_config"
     feature = "core"
-    note = "N56 相机配置（AVCaptureSession / CameraSetup）放进 CMCapture.framework/N56"
+    note = "本机相机配置（AVCaptureSession / CameraSetup）放进 CMCapture.framework"
     items = (
         SourceItem(source="device_s1:" + SOURCE + "/CameraSetup.plist",
                    dest=DEST + "/CameraSetup.plist", op="copy",

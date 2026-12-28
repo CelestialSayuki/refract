@@ -29,25 +29,13 @@ import subprocess
 from pathlib import Path
 
 from core.patch import Patch
-from patches.shared.model import all_models
 from patches.system.ios16.rootfs.common import device_model, put, source as userland, system, system_a
 
 LIBRARY = "/System/Library/MediaCapture/H6ISP.mediacapture"
 ADC = "System/Library/PrivateFrameworks/H6ISPServices.framework/adc-athena.bin.gz"
-CONFIG = "System/Library/PrivateFrameworks/CMCapture.framework/N56"
-NATIVE = "System/Library/Frameworks/MediaToolbox.framework/N56"     # N56 12 SystemA（s1）
-
-# 机型相关的能力表目录：iPhone 6 的原生表在 MediaToolbox/CMCapture 的 N61 子目录下
-# （N61 无 OIS，能力位与 N56 不同，必须用自己机型的原生表，不能套 N56 的）。
-CONFIG_BY_MODEL = {m: CONFIG.replace("/N56", "/" + m) for m in all_models()}
-NATIVE_BY_MODEL = {m: NATIVE.replace("/N56", "/" + m) for m in all_models()}
-
-
-def _paths(model):
-    """该机型的（目标能力表目录, 原生能力表目录）。"""
-    if model not in CONFIG_BY_MODEL:
-        raise ValueError(f"camera: 机型 {model} 的能力表目录未适配")
-    return CONFIG_BY_MODEL[model], NATIVE_BY_MODEL[model]
+# 机型的能力表目录（目标 / 原机 12），各用自己的：N61 没有 OIS，能力位和 N56 不同
+CONFIG = "System/Library/PrivateFrameworks/CMCapture.framework/{}"
+NATIVE = "System/Library/Frameworks/MediaToolbox.framework/{}"
 
 
 def _sign(path):
@@ -196,7 +184,7 @@ def build_plugin(src, pad):
 def build_config(ctx, model, src, pad):
     """本机原生能力表（SystemA）→ CMCapture.framework/<机型>；adc-athena 与 15 J96 / 12 N56 逐字节相同，取自 iPad 15 rootfs。"""
     from patches.shared.rootfs.camera_config import FILENAMES, convert
-    _, native_dir = _paths(model)
+    native_dir = NATIVE.format(model)
     local = src.out / "camera/config"
     local.mkdir(parents=True, exist_ok=True)
     native = {name: system_a(ctx, f"{native_dir}/{name}") for name in FILENAMES}
@@ -207,7 +195,7 @@ def build_config(ctx, model, src, pad):
 
 
 def deploy(ctx, rd, mnt, model, src, pad):
-    config_dir, _ = _paths(model)
+    config_dir = CONFIG.format(model)
     local = build_config(ctx, model, src, pad)
     for path, _ in LIBRARIES:
         put(rd, _local(src, path), f"{mnt}{path}")
@@ -222,11 +210,8 @@ class Camera(Patch):
     feature = "core"
     requires = ("rootfs.base_stream",)
     after = ("rootfs.dyld_cache",)
-    note = "15 H6ISP/HDR/SIS 插件 + N56 能力表"
-    # 能力表目录按机型不同（N56/N61），改了路径配置断点就失效，补丁自动重做。
-    checkpoint_version = hashlib.sha256(
-        repr(["nearest-export", LIBRARIES] + sorted(CONFIG_BY_MODEL.items()) +
-             sorted(NATIVE_BY_MODEL.items())).encode()).hexdigest()[:16]
+    note = "15 H6ISP/HDR/SIS 插件 + 本机能力表"
+    checkpoint_version = hashlib.sha256(repr(["nearest-export", LIBRARIES, CONFIG, NATIVE]).encode()).hexdigest()[:16]
 
     def apply(self, ctx, art=None):
         model, src, pad = device_model(ctx), userland(ctx), Path(ctx.mount_rootfs("j96"))

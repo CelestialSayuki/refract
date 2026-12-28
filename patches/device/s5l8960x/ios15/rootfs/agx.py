@@ -33,7 +33,7 @@ def _cache_edits(ctx, cache):
     from patches.device.s5l8960x.ios14.rootfs.baseband import cache_edits
     from patches.device.s5l8960x.ios15.rootfs import baseband, camera_config as camera
     from patches.device.s5l8960x.ios15.rootfs import motion
-    from patches.shared.model import device_model
+    from patches.lib.model import device_model
     from patches.shared.rootfs import regulatory_image
     enabled = "baseband" in ctx.t.get("features", ())
     return [NO_COMPRESSION, MPS_ACCEPTS_A7, SWITCHER_WITH_TRANSITIONS, *camera.cache_edits(cache, device_model(ctx)), *motion.cache_edits(ctx), *regulatory_image.cache_edits(15), *(cache_edits(cache, baseband.IOS15) if enabled else ())]

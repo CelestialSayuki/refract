@@ -1,7 +1,7 @@
 """Inline native N56 model; extend __DATA and keep dyld's chained format."""
 import struct
 
-from patches.shared.model import hw
+from patches.lib.model import hw
 from patches.lib.epitaxy import isa
 from patches.device.t7000.rootfs.thermal_import.chained import PAGE, Image, Fixup, align, new_segment_chains
 from patches.device.t7000.rootfs.thermal_import.native import METHODS, NativeImporter, discover, thermal_class
@@ -194,7 +194,7 @@ def write_image(image, metadata, code, classlist, additions):
     return result
 
 
-def embed(source, native_data, model='N56'):
+def embed(source, native_data, model):
     image, native = Image(source), Image(native_data)
     if image.chained_command is None:
         raise ValueError('iOS15 daemon must use LC_DYLD_CHAINED_FIXUPS')
@@ -241,7 +241,7 @@ def embed(source, native_data, model='N56'):
                   original_fixups=len(image.fixups), added_fixups=len(metadata.slots),
                   imported_symbols=len(image.imports), pointer_format=6,
                   inherited_sleep=hex(profile['sleep']),
-                  native_filter_state=','.join(['-1.0f'] + ['-1'] * (hw(model).THERMAL['filter_words'] - 1)),
+                  native_filter_state=','.join(['-1.0f'] + ['-1'] * (hw(model)["thermal"]["filter_words"] - 1)),
                   sleep_policy='inherit iOS15 CommonProduct.canSystemSleep; retain ThermalManager and PM callback',
                   omitted='iOS12 AGGD/context telemetry tail only; no old ivar in iOS15',
                   unwind='existing unwind tables unchanged; no new compact-unwind entries')

@@ -30,7 +30,7 @@ def deploy(rd, mnt, model, source, chosen=None):
         from patches.system.ios16.rootfs import motion
         legacy_motion = {} if chosen else motion.legacy_bytes(data)
         pending = []
-        for module in chosen or dsc_resign.modules(model):
+        for module in chosen or dsc_resign.modules():
             pending += module.file_edits(data, model)
         for pos, before, after in pending:
             if rd.read_range(remote, pos, len(after)) not in (before, after, legacy_motion.get(pos)):

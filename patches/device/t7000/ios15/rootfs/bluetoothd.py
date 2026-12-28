@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.device.t7000.rootfs.bluetoothd import N56_DEVICE_TYPE, RETURN_HANDLED, device_type, identity_edits
+from patches.device.t7000.rootfs.bluetoothd import RETURN_HANDLED, identity_edits
 from patches.lib.userland import macho_patch
 
 # MWS：开机时 WirelessRadioManagerd 把 LTE 共存参数推给 bluetoothd，借用的 4350C2 分支会发
@@ -19,7 +19,7 @@ MWS = (
 )
 
 
-def patch_data(source, product=N56_DEVICE_TYPE):
+def patch_data(source, product):
     # 芯片组 0x100269ed0（19H422 枚举 1）、机型 0x1002ba3dc
     return macho_patch.edit(source, identity_edits((0x5D4450, 0x26A000), (0x5D52EC, 0x2BA408), product)
                             + tuple((offset, before, RETURN_HANDLED) for offset, before in MWS), "bluetoothd")
@@ -30,7 +30,7 @@ def build_bluetoothd(ctx):
     directory.mkdir(parents=True, exist_ok=True)
     output = directory / "bluetoothd.native"
     source = Path(ctx.mount_userland()) / "usr/sbin/bluetoothd"
-    output.write_bytes(patch_data(source.read_bytes(), device_type(ctx)))
+    output.write_bytes(patch_data(source.read_bytes(), ctx.t["device"]["product_id"]))
     macho_patch.sign(output, macho_patch.PRESERVE)
     return str(output)
 

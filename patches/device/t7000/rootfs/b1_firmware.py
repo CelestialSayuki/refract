@@ -1,12 +1,12 @@
 import os
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.model import hw
+from patches.lib.model import hw
 
 
 def b1_files(ctx):
     """该机型板上的 B1 固件文件名（N56 是 barbera.*，N61 是 tempranillo.*；目录布局两边相同）。"""
-    prefix = hw(ctx).WIFI_PREFIX
+    prefix = hw(ctx)["wifi_firmware"]
     return (*(f"{prefix}.{ext}" for ext in ("trx", "clmb", "txcb")),
             *(f"P-{prefix}_M-CORO_V-{variant}.txt" for variant in ("m__m-3.7", "m__m-5.1", "t__m-3.7", "u__m-3.7")))
 
@@ -26,7 +26,7 @@ class B1Firmware(SourceOverlay):
     )
 
     def items_for(self, ctx):
-        prefix = hw(ctx).WIFI_PREFIX
+        prefix = hw(ctx)["wifi_firmware"]
         if not ctx.t.get("b1_alias_barbera") or prefix == "barbera":
             return self.items
         # iOS 13 内核按 barbera 名查固件；板上是别的名字（如 N61 的 tempranillo）时，字节不变另存一份 barbera 名

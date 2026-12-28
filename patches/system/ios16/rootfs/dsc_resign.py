@@ -10,28 +10,16 @@ DYLD = "System/Library/Caches/com.apple.dyld"
 PAGE = 1 << 12
 
 
-SKIPPED = []
+def modules():
+    """A8 iPhone 要打的 cache 补丁模块。"""
+    from patches.system.ios16.rootfs import avgestalt, gpu_compat, motion, telephony
+    return avgestalt, gpu_compat, telephony, motion
 
 
-def modules(model):
-    """该机型要打的 cache 补丁模块；机型值未就绪的跳过并记名。"""
-    from patches.system.ios16.rootfs import avgestalt, gpu_compat, telephony
-    from patches.system.ios16.rootfs import motion
-    chosen = [avgestalt, gpu_compat]                       # 与机型无关或已按机型参数化
-    for module in (telephony, motion):
-        if model in getattr(module, "READY_MODELS", (model,)):
-            chosen.append(module)
-        else:
-            short = module.__name__.rsplit(".", 1)[-1]   # SKIPPED 里存短名，比较也用短名（否则每次都重复追加）
-            if short not in SKIPPED:
-                SKIPPED.append(short)
-    return chosen
-
-
-def resign(src, dst, model="N56", counts=None, chosen=None):
+def resign(src, dst, model, counts=None, chosen=None):
     """counts：可选 dict，按模块短名累加 apply() 打上的条数（build 用它核对每个补丁至少落了地）。"""
     data = bytearray(src.read_bytes())
-    for module in chosen or modules(model):             # 补丁先打，哈希覆盖补丁后的内容
+    for module in chosen or modules():             # 补丁先打，哈希覆盖补丁后的内容
         done = module.apply(data, model)
         if counts is not None:
             short = module.__name__.rsplit(".", 1)[-1]
@@ -95,8 +83,4 @@ def build(model, src, chosen=None):
     if not rows or missing:
         raise ValueError(f"dyld cache 补丁在所有子缓存里都没打上: {missing or '没有子缓存'}（{model}）")
     (src.out / "dyld_cache.cdhashes").write_text("\n".join(rows) + "\n")
-    if SKIPPED:
-        from core import log
-        log.warn(f"dyld cache 跳过机型值未就绪的补丁：{', '.join(SKIPPED)}（{model}）；"
-                 f"对应功能（基带/传感器）本轮不会有")
     return len(rows)

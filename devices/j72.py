@@ -34,7 +34,27 @@ DEVICE = {
     },
     "slices": {"system": 1, "data": 2},
     # 覆盖 s1 前要快照下来的原机文件
-    "donor_whitelist": "patches.device.j72.donor_whitelist",
+    # 实机 s1 上都在；这台没有 System/Library/Caches/com.apple.factorydata（A8 起才有）
+    "donor_whitelist": (
+        # 版本确认：覆盖前必须能读到本机版本，用于校验快照来源
+        "System/Library/CoreServices/SystemVersion.plist",
+        # Wi-Fi（BCM4324，4324b5）与触摸（J72.mtprops）等固件，整目录
+        "usr/share/firmware",
+        # 蓝牙工具
+        "usr/sbin/BlueTool",
+        "usr/sbin/bluetoothd",
+        # 机型文件（J72）
+        "System/Library/LaunchDaemons/com.apple.jetsamproperties.J72.plist",
+        "System/Library/Frameworks/MediaToolbox.framework/J72",
+        "System/Library/PrivateFrameworks/ACTFramework.framework/J72",
+        "System/Library/ProductDocuments/RegulatoryImages",
+        "System/Library/Watchdog/ThermalMonitor.bundle/J72AP.bundle/Info.plist",
+        "Library/Audio/Tunings/J72",
+        # 基带 Mav7Mav8 固件与本机票据（bbticket.der、个性化的 sbl1.mbn），整目录约 50 MB
+        "usr/local/standalone/firmware/Baseband/Mav7Mav8",
+        # 本机个性化的 SEP 固件（ramdisk 加载 SEP，加密 Data 与 systembag 依赖）
+        "usr/standalone/firmware/sep-firmware.img4",
+    ),
 
     # A7 都不能默认进 DFU，见 devices/j85.py
     "llb_dfu_blocked": "改完后 iBEC 起不来，ramdisk 也进不去，无法写回原版 LLB",

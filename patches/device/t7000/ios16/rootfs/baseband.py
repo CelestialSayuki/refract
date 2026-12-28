@@ -46,7 +46,7 @@ class BasebandFirmware(Patch):
     feature = "baseband"
     requires = ("rootfs.base_stream",)
     after = ("rootfs.finish",)
-    note = "N56 16H88 Mav10 + 本机基带票据"
+    note = "原机 16H88 Mav10 + 本机基带票据"
 
     def apply(self, ctx, art=None):
         apply(ctx, ctx.ssh, system(ctx))

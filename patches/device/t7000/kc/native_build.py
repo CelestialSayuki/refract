@@ -11,7 +11,7 @@ import numpy as np
 from core import firmware
 from core.context import REPO
 from patches.device.t7000.kc.multitouch import touch
-from patches.shared.model import device_model
+from patches.lib.model import device_model
 from patches.lib.kernel.image import Kernel
 
 PRODUCT = "kernelcache.ported.raw"

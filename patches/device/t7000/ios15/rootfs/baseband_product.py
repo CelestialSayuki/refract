@@ -27,7 +27,7 @@ class BasebandProduct(Patch):
     feature = "baseband"
     requires = ("rootfs.base_stream",)
     donors = ("j96",)
-    note = "19H422 CommCenter: N56 局部归入 N69；单指令 VA 改写及子 cache 页签名"
+    note = "19H422 CommCenter: 本机局部归入 N69；单指令 VA 改写及子 cache 页签名"
 
     def apply(self, ctx, art=None):
         edits, report = plan(ctx)

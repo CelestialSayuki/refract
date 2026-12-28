@@ -30,7 +30,7 @@ EDITS = (   # (地址, 原指令, 新指令, 说明)
 )
 
 
-def file_edits(data, model="N56"):
+def file_edits(data, model):
     """给一个子缓存文件的字节，返回落在它映射里的 [(文件偏移, 旧, 新)]。
 
     这些是 GPU 驱动/壁纸渲染的改法，跟机型无关；model 只是与其它 cache 模块对齐参数。
@@ -45,7 +45,7 @@ def file_edits(data, model="N56"):
     return out
 
 
-def apply(data, model="N56"):
+def apply(data, model):
     """在 bytearray 上打补丁（已打过的跳过），返回打了的条数。"""
     done = 0
     for pos, old, new in file_edits(data, model):

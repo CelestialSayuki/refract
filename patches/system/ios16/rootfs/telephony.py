@@ -17,7 +17,6 @@ rootfs 的机型），设备类型因此是 iPhone（Carrier Bundles/iPhone、�
 """
 import struct
 
-from patches.shared.model import all_models, hw
 
 EDITS = (
     # DetermineRadio 查表失败（0x1937c7170 adrp x9 保留）：原地写 N56 的 product/radio/vendor
@@ -57,18 +56,9 @@ EDITS = (
 # 仍换成 D21 的 0x3f（rootfs 就是 D20/D21 的，设备类型必须认成 iPhone 才给电话能力）。
 # 唯一机型差异是 DIAG HSIC 的 USB 位置（N56=0x4100000），只影响 USB 诊断，不影响激活；
 # 真机 12.5.8 的对应值待后续从 N61 原生 cache 取出再细化。
-READY_MODELS = tuple(m for m in all_models() if hw(m).TELEPHONY_16_READY)
 
 
-def _model_values_ready(model):
-    """N56/N61 共用 Mav10 基带与整套 product 值，均可打；其他机型拒绝套错值。"""
-    if model not in READY_MODELS:
-        raise NotImplementedError(
-            f"telephony: {model} 的机型值尚未确定（现支持 {READY_MODELS}），拒绝打半套补丁")
-
-
-def file_edits(data, model="N56"):
-    _model_values_ready(model)
+def file_edits(data, model):
     """给一个子缓存文件的字节，返回落在它映射里的 [(文件偏移, 旧, 新)]。"""
     off, count = struct.unpack_from("<II", data, 0x10)
     maps = [struct.unpack_from("<QQQ", data, off + 32 * i) for i in range(count)]
@@ -81,9 +71,8 @@ def file_edits(data, model="N56"):
     return out
 
 
-def apply(data, model="N56"):
+def apply(data, model):
     """在 bytearray 上打补丁（已打过的跳过），返回打了的条数。"""
-    _model_values_ready(model)
     done = 0
     for pos, old, new in file_edits(data, model):
         cur = bytes(data[pos:pos + len(old)])

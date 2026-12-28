@@ -25,7 +25,16 @@ DEVICE = {
         "rootfs_entry": "098-68727-067.dmg",
     },
     "slices": {"system": 1, "data": 2, "hardware": 3, "preboot": 4, "update": 5},
-    "donor_whitelist": "patches.device.j81.donor_whitelist",
+    # 覆盖 s1 前要快照下来的原机文件
+    "donor_whitelist": (
+        "System/Library/CoreServices/SystemVersion.plist",
+        # 本机个性化的 SEP 固件：覆盖 s1 后 ramdisk 加载 SEP（加密 Data、systembag）只能从快照取
+        "usr/standalone/firmware/sep-firmware.img4",
+        # Wi-Fi（BCM4350）、蓝牙、触控等用户态加载的固件（rootfs/finish.py 整目录拷）
+        "usr/share/firmware",
+        # 出厂数据：15 实际在 Hardware 卷，这里只是指过去的路径（快照为空）；收尾直接从 Hardware 卷拷
+        "System/Library/Caches/com.apple.factorydata",
+    ),
 
     # iPad Air 2 没有 12.5.x，ramdisk 用原机版本
     "ramdisk": {"version": "15.8.8", "password": "alpine", "port": 2223,

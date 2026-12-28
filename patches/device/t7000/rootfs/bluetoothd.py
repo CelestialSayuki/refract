@@ -6,19 +6,14 @@
 """
 import struct
 
-# DeviceTree /product product-id，MobileGestalt 用它识别机型（N56 = product type 0x6795fa5e）。
-N56_DEVICE_TYPE = bytes.fromhex("21a4d740953b746cec1360a18c6ad1bcff246dd0")
 CHIPSET = bytes.fromhex("94005630427bf66340961950594dfdca"), bytes.fromhex("68549e52a885a272")
 MODEL = bytes.fromhex("f2281db3d48d320762314a16f0b2d337"), bytes.fromhex("a81a8e52888bb572")
 RETURN_HANDLED = bytes.fromhex("20008052c0035fd6")  # mov w0,#1; ret
 
 
-def device_type(ctx):
-    return bytes.fromhex(ctx.t["device"].get("bluetooth_product_type") or N56_DEVICE_TYPE.hex())
-
-
-def identity_edits(chipset, model, product=N56_DEVICE_TYPE):
-    """chipset / model = (表项偏移, 尾巴偏移)。"""
+def identity_edits(chipset, model, product):
+    """chipset / model = (表项偏移, 尾巴偏移)；product = 本机 product-id（devices/<设备>.py）。"""
+    product = bytes.fromhex(product)
     low, high = struct.unpack("<HH", product[16:20])
     tail = struct.pack("<II", 0x52800008 | low << 5, 0x72A00008 | high << 5)      # mov w8,#低16 ; movk w8,#高16,lsl#16
     return tuple(edit for (slot, end), (key, rest) in ((chipset, CHIPSET), (model, MODEL))

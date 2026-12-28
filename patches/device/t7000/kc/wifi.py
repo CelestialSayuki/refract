@@ -9,7 +9,7 @@ import struct
 from pathlib import Path
 
 from core.patch import Patch
-from patches.shared.model import hw
+from patches.lib.model import hw
 from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy.emit import add_slots
 
@@ -77,7 +77,7 @@ class Wifi(Patch):
     note = "Wi-Fi B1 固件适配"
 
     def apply(self, ctx, art):
-        data, ctx.patch_reports[self.id] = adapt(Kernel(art), ctx.native_firmware("wifi"), hw(ctx).WIFI_PREFIX)
+        data, ctx.patch_reports[self.id] = adapt(Kernel(art), ctx.native_firmware("wifi"), hw(ctx)["wifi_firmware"])
         out = Path(ctx.wk("kc.wifi.raw"))
         out.write_bytes(data)
         return str(out)

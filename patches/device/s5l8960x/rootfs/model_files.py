@@ -5,7 +5,7 @@ iPad 的法规图只有一张 RegulatoryInfo-<机型>AP，不像 iPhone 按型�
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.model import device_model
+from patches.lib.model import device_model
 from patches.shared.rootfs import regulatory_image
 
 PATHS = (

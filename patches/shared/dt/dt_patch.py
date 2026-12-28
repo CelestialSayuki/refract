@@ -9,8 +9,8 @@ from pathlib import Path
 
 from core import firmware
 from patches.shared.dt.boot_volumes import bind_tree
-from patches.shared.model import device_model, hw
-from patches.lib.devicetree import add_prop, collect_phandles, find_node_by_path, find_top_node, load_jsonc, remove_prop
+from patches.lib.model import device_model, hw
+from patches.lib.devicetree import add_prop, collect_phandles, find_node_by_path, find_top_node, load_jsonc
 
 # ---- role configuration (must match on-disk APFS volume roles) -------------
 # Stock iOS 13 values; s4/s5 superblocks are patched to match (see docstring).
@@ -111,7 +111,7 @@ def build_native(ctx, donor=None, renumber=False, volumes=None):
 
 
 def patch_native(base_path, donor_path, out_json, out_binary, repack,
-                 model="N56", baseband_volume=True, renumber=False, volumes=None):
+                 model, baseband_volume=True, renumber=False, volumes=None):
     tree = load_jsonc(base_path)
     root = tree["device-tree"]
 
@@ -163,8 +163,8 @@ def patch_native(base_path, donor_path, out_json, out_binary, repack,
     #      匹配不上 → 触控驱动不启动（触摸完全没反应）。
     touch_node = find_node_by_path(root, ["arm-io", "spi2", "multi-touch"])
     if touch_node:
-        compatible, length, _ = hw((model or "N56").upper()).DT_TOUCH
-        add_prop(touch_node, "compatible", compatible, length, 4)
+        compatible = "".join(name + "\x00" for name in (hw(model)["touch"], hw(model).get("touch_fallback")) if name)
+        add_prop(touch_node, "compatible", compatible, len(compatible), 4)
 
     # 5. Adapt the N56 Stockholm GPIO schema to the iOS 13 NFC driver.
     stockholm = find_node_by_path(root, ["arm-io", "uart3", "stockholm"])

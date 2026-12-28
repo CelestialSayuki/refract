@@ -15,17 +15,17 @@ import struct
 import subprocess
 
 from patches.device.t7000.rootfs.thermal_import.chained import Image
-from patches.shared.model import hw
+from patches.lib.model import hw
 from patches.device.t7000.rootfs.thermal_import.embed import embed
 
 DAEMON = 'usr/libexec/thermalmonitord'
 NATIVE = 'System/Library/Watchdog/ThermalMonitor.bundle/ThermalMonitor'
-# 每机型的热控配置 bundle（device/<名>/model.py 的 THERMAL）。原生二进制本身 A8 各机型共用同一份（sha256 相同），
+# 每机型的热控配置 bundle（devices/<设备>.py 的 thermal）。原生二进制本身 A8 各机型共用同一份（sha256 相同），
 # 只有这份 Info.plist 与产品类名不同。
 
 
 def config(model):
-    spec = hw(model).THERMAL
+    spec = hw(model)["thermal"]
     return dict(native=spec['config'], dest=spec['config_dest'], sha256=spec['config_sha256'])
 
 
@@ -153,7 +153,7 @@ def unsigned_content(data):
     return raw
 
 
-def build(source, output, native_source, model='N56'):
+def build(source, output, native_source, model):
     source, output, native_source = Path(source), Path(output).resolve(), Path(native_source)
     raw, native_raw = source.read_bytes(), native_source.read_bytes()
     if sha(raw) != SOURCE_SHA256 or sha(native_raw) != NATIVE_SHA256:
@@ -212,7 +212,7 @@ def build(source, output, native_source, model='N56'):
     return {'daemon': str(daemon)}
 
 
-def prepare(ctx, model='N56'):
+def prepare(ctx, model):
     """Reuse a host artifact; obtaining native inputs must never use ctx.ssh."""
     if not hasattr(ctx, '_thermal15_platform'):
         source = Path(ctx.mount_userland()) / DAEMON

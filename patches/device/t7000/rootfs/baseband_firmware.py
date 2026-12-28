@@ -6,7 +6,6 @@
 import hashlib
 from io import BytesIO
 import json
-import os
 from pathlib import Path
 import plistlib
 import zipfile
@@ -30,7 +29,7 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
-def build_firmware_root(ipsw, output, board="n56ap"):
+def build_firmware_root(ipsw, output, board):
     """从本机 16H88 IPSW 取该机型身份选中的 bbfw，解出 13 个成员放到两个 Mav10 路径。"""
     with zipfile.ZipFile(ipsw) as archive:
         manifest = plistlib.loads(archive.read("BuildManifest.plist"))

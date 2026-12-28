@@ -1,6 +1,6 @@
 """给 tvOS 16.6 J42d KC 的 com.apple.driver.AppleMultitouchSPI 补原机触摸 personality。
 
-  build(input_path, output_dir, model="N56") -> report  (report["output_kernel"])
+  build(input_path, output_dir, model) -> report  (report["output_kernel"])
 
 tvOS 的 AppleMultitouchSPI 已含 AppleMultitouchN1SPI 类，但 IOKitPersonalities 是空 dict，没有任何 N56 匹配。
 personality 取自 N56 原生内核 com.apple.driver.AppleMultitouchSPIN56 的 "AppleMultitouchSPI - C1,N56"
@@ -15,7 +15,7 @@ tvOS 内核里没有 AppleChestnutDisplayPMU，需另行移植（N66 15 内核�
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from patches.shared.model import hw
+from patches.lib.model import hw
 from patches.lib.kernel.image import Kernel
 
 KEXT = "com.apple.driver.AppleMultitouchSPI"
@@ -31,7 +31,7 @@ PERSONALITY = {
     "fll-mval-addr": 0x10003060,
     "IONameMatch": ["multi-touch,n56"],      # 按机型换成 multi-touch,<机型>
     "cal-dl-addr": 0x10009000,
-    "mt-merge-personality": "C1F5A,1",       # 按机型取 device/<名>/model.py 的 TOUCH_MERGE
+    "mt-merge-personality": "C1F5A,1",       # 按机型取 devices/<设备>.py 的 touch_merge
     "reset-deassert-delay": 15,
     "touch-size-id": 2,
     "parser-type": 1,
@@ -60,10 +60,10 @@ def _xml(value):
 def personality(model):
     """机型的 personality：只有匹配名与合并参数随机型变，其余字段 A8 各机型相同（已逐项对过原生内核）。"""
     return {**PERSONALITY, "IONameMatch": [f"multi-touch,{model.lower()}"],
-            "mt-merge-personality": hw(model).TOUCH_MERGE}
+            "mt-merge-personality": hw(model)["touch_merge"]}
 
 
-def build(input_path, output_dir, model="N56"):
+def build(input_path, output_dir, model):
     input_path, output_dir = Path(input_path), Path(output_dir)
     key = f"AppleMultitouchSPI - C1,{model}"
     output_dir.mkdir(parents=True, exist_ok=True)

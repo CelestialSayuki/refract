@@ -37,7 +37,7 @@ def build_locationd(ctx):
 class Motion(SourceOverlay):
     id = "rootfs.motion"
     feature = "core"
-    note = "locationd 的 J72 机型与 M7 旧格式包"
+    note = "locationd 的本机机型与 M7 旧格式包"
     items = (SourceItem(source="patch:motion", dest=SOURCE, op="patch", depends_on_signing=True, mode=0o755, uid=0, gid=0),)
 
     def patch(self, ctx, name, item):

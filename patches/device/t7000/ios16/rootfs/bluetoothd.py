@@ -8,7 +8,7 @@
 BlueTool 取设备 s1（12.5.8 系统）上的原件，宿主 codesign 保留元数据重签（补 DER entitlements）。
 """
 from core.patch import Patch
-from patches.device.t7000.rootfs.bluetoothd import N56_DEVICE_TYPE, RETURN_HANDLED, device_type, identity_edits
+from patches.device.t7000.rootfs.bluetoothd import RETURN_HANDLED, identity_edits
 from patches.system.ios16.rootfs.common import put, sign, source, system, system_a
 from patches.lib.userland import macho_patch
 
@@ -20,14 +20,14 @@ MWS_SLOTS = (
 )
 
 
-def patch_data(source, product=N56_DEVICE_TYPE):
+def patch_data(source, product):
     return macho_patch.edit(source, identity_edits((0x679EB0, 0x29AD18), (0x67B294, 0x2FBDA8), product)
                             + tuple((offset, before, RETURN_HANDLED) for offset, before in MWS_SLOTS), "bluetoothd")
 
 
 def build(ctx, src):
     daemon = src.out / "bluetoothd"
-    daemon.write_bytes(patch_data((src.os_root() / "usr/sbin/bluetoothd").read_bytes(), device_type(ctx)))
+    daemon.write_bytes(patch_data((src.os_root() / "usr/sbin/bluetoothd").read_bytes(), ctx.t["device"]["product_id"]))
     tool = src.out / "BlueTool"
     tool.write_bytes(system_a(ctx, "usr/sbin/BlueTool"))
     hashes = {name: sign(path) for name, path in (("bluetoothd", daemon), ("BlueTool", tool))}
@@ -46,7 +46,7 @@ class Bluetoothd(Patch):
     role = "overlay"
     feature = "bluetooth"
     requires = ("rootfs.base_stream",)
-    note = "bluetoothd 认 N56 + 12 原生 BlueTool"
+    note = "bluetoothd 认本机 + 12 原生 BlueTool"
 
     def apply(self, ctx, art=None):
         src = source(ctx)

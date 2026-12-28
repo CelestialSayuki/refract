@@ -10,7 +10,7 @@ class AnsRTBuddy(Patch):
     scope = "version"
     requires = ("kc.base",)
     after = ("kc.legacy_sep",)
-    note = "N56 原生 ANS 固件：RTBuddy 0xA 握手、旧端点与休眠恢复"
+    note = "原机 ANS 固件：RTBuddy 0xA 握手、旧端点与休眠恢复"
 
     def apply(self, ctx, art):
         ctx.patch_reports[self.id] = report = build(art, ctx.wk("rtbuddy"), "ios15")

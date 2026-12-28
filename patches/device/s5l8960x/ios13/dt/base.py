@@ -32,7 +32,7 @@ class DtBase(Patch):
     role = "base"
     feature = "core"
     scope = "version"
-    note = "J72 原机设备树 + iOS 13 的 /chosen 与 J97 的 /filesystems"
+    note = "原机设备树 + iOS 13 的 /chosen 与 J97 的 /filesystems"
 
     def apply(self, ctx, art=None):
         import json

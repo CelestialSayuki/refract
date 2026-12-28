@@ -5,7 +5,7 @@ import shutil
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from patches.shared.model import device_model  # noqa: F401  统一的机型短名
+from patches.lib.model import device_model  # noqa: F401  统一的机型短名
 from pathlib import Path
 
 from core import dmg as dmgs

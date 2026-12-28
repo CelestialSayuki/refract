@@ -20,7 +20,7 @@ from pathlib import Path
 from core import firmware
 from core.assembly import assemble_labels
 from patches.device.t7000.kc import wifi
-from patches.shared.model import hw
+from patches.lib.model import hw
 from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.kernel.image import Editor, Kernel, write_output
 from patches.lib.epitaxy import isa
@@ -108,7 +108,7 @@ def check_43452(kernel, j96):
         raise ValueError("16 与 15 的 43452 配置表不同")
 
 
-def build(input_path, output_dir, model="N56"):
+def build(input_path, output_dir, model):
     work = Path(output_dir)
     work.mkdir(parents=True, exist_ok=True)
     kernel, j96 = Kernel(input_path), Kernel(firmware.get(J96))
@@ -124,5 +124,5 @@ def build(input_path, output_dir, model="N56"):
     ed.place(base, code)
     ed.write(UNSUPPORTED, OLD_WORD, isa.b(UNSUPPORTED, base + labels["w"]))
     out = write_output(work, "kc.wlan-4345.raw", ed.data)
-    data, files = wifi.adapt(Kernel(out), firmware.get(f"{model.lower()}-16H88/wifi"), hw(model).WIFI_PREFIX)
+    data, files = wifi.adapt(Kernel(out), firmware.get(f"{model.lower()}-16H88/wifi"), hw(model)["wifi_firmware"])
     return dict(caves=ed.caves, firmware=files, output_kernel=write_output(work, "kc.wlan-4345.raw", data))

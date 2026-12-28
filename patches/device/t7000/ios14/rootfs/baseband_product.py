@@ -25,7 +25,7 @@ class BasebandProduct(Patch):
     role = "overlay"
     feature = "baseband"
     requires = ("rootfs.base_stream",)
-    note = "CommCenter 把 N56 归入 N69 的硬件配置（dyld cache 一条指令和对应页哈希）"
+    note = "CommCenter 把本机归入 N69 的硬件配置（dyld cache 一条指令和对应页哈希）"
 
     def apply(self, ctx, art=None):
         session = ctx.ssh

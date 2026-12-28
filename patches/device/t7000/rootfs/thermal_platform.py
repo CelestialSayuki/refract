@@ -7,7 +7,7 @@ class ThermalPlatform(SourceOverlay):
     id = "rootfs.thermal_platform"
     feature = "core"
     versions = ("ios13", "ios14")
-    note = "内置原生 N56 温控模型与正常休眠判断"
+    note = "内置原机温控模型与正常休眠判断"
     items = (
         SourceItem(source="patch:daemon", dest=DAEMON, op="copy",
                    depends_on_signing=True, mode=0o755, uid=0, gid=0),

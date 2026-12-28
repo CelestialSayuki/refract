@@ -13,7 +13,6 @@ from pathlib import Path
 import plistlib
 from xml.parsers.expat import ExpatError
 
-from patches.shared.model import hw
 
 
 SOURCE = "System/Library/Frameworks/MediaToolbox.framework/N56"
@@ -41,14 +40,13 @@ AVGESTALT_EDITS = (
 )
 
 
-def avgestalt_edits(model="N56"):
+def avgestalt_edits(model):
     """机型名只换 _devices 表里的名字；能力位与 N56 相同（iPhone 6 与 6 Plus 同为 A8/8MP）。"""
-    hw(model)
     return ((AVGESTALT_EDITS[0][0], AVGESTALT_EDITS[0][1], (model + "-N66m").encode(),
              AVGESTALT_EDITS[0][3]), *AVGESTALT_EDITS[1:])
 
 
-def plan_avgestalt(ctx, model="N56"):
+def plan_avgestalt(ctx, model):
     """Give the native model its own AVGestalt device-features entry in the shared cache."""
     from patches.lib.userland.dyld_cache import plan_userland
     return plan_userland(ctx, tuple((a, b, c) for a, b, c, _ in avgestalt_edits(model)),
@@ -180,7 +178,7 @@ def compare_schema(before, after):
     }
 
 
-def build(session_raw, setup_raw, output, *, provenance=None, model="N56"):
+def build(session_raw, setup_raw, output, *, provenance=None, model):
     """验证两份原生配置，生成确定性的能力表、原样 CameraSetup 与可审计报告。"""
     native = _plist(session_raw, FILENAMES[0])
     _plist(setup_raw, FILENAMES[1])

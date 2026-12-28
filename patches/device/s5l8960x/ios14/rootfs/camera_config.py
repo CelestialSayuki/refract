@@ -7,7 +7,7 @@
 14 上只要开第二路，前置拍照和前后置录像也在第 1 帧报 SIF Irq 0x400（13 只有后置全尺寸会），所以每种格式都只开一路，和 12 一样。
 """
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.model import device_model
+from patches.lib.model import device_model
 from patches.device.s5l8960x.ios13.rootfs import camera_config
 
 DIRECTORY = "System/Library/PrivateFrameworks/CMCapture.framework/{}"
@@ -27,7 +27,7 @@ def build(ctx):
 class CameraConfig(SourceOverlay):
     id = "rootfs.camera_config"
     feature = "core"
-    note = "J72 摄像头配置换成 MultiStream 格式，放进 CMCapture"
+    note = "本机摄像头配置换成 MultiStream 格式，放进 CMCapture"
 
     def items_for(self, ctx):
         model = device_model(ctx)

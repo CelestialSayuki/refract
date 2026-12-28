@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from core.overlay import SourceItem, SourceOverlay
-from patches.shared.model import device_model, hw
+from patches.lib.model import device_model, hw
 from patches.lib.userland import macho_patch
 from patches.lib.userland.dyld_cache import plan_userland, apply_edits
 
@@ -44,19 +44,19 @@ CACHE_EDITS = (
 
 # 分派表按硬件枚举排成 int32 数组，N61 的项紧跟在 N56（0x34）后一格，所以前两张表（provider / capability）
 # 的项各 +4；诊断块前驱和桩是共用的，位置不变。before 字节在写入前逐项核对，枚举推断有误会在这里直接报错。
-def locationd_edits(model='N56'):
-    shift = hw(model).MOTION_SHIFT
+def locationd_edits(model):
+    shift = (hw(model)["cl_platform"] - 0x34) * 4
     return tuple((offset + (shift if i < 2 else 0), before, after)
                  for i, (offset, before, after) in enumerate(LOCATIOND_EDITS))
 
 
-def cache_edits(model='N56'):
-    shift = hw(model).MOTION_SHIFT
+def cache_edits(model):
+    shift = (hw(model)["cl_platform"] - 0x34) * 4
     return tuple((address + (shift if i in (0, 1, 4, 5) else 0), before, after)
                  for i, (address, before, after) in enumerate(CACHE_EDITS))
 
 
-def patch_locationd(source, model='N56'):
+def patch_locationd(source, model):
     return bytes(macho_patch.edit(source, locationd_edits(model), 'locationd'))
 
 
@@ -99,7 +99,7 @@ class MotionPlatform(SourceOverlay):
     id = PATCH_ID
     feature = 'core'
     donors = ('j96',)
-    note = '19H422 N56 native 0x34 / Oscar-M8：locationd、CoreLocation、CoreMotion 一致分组'
+    note = '19H422 本机枚举 / Oscar-M8：locationd、CoreLocation、CoreMotion 一致分组'
     items = (
         SourceItem(source='patch:locationd', dest=LOCATIOND, op='copy',
                    depends_on_signing=True, mode=0o755, uid=0, gid=0),
