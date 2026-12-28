@@ -5,6 +5,7 @@ On macOS this keeps the original Xcode invocation (`xcrun` + iPhoneOS SDK).
 On Linux it cross-compiles with clang/ld64.lld against the checked-in minimal
 Darwin headers, so no Apple SDK is required.
 """
+import functools
 from pathlib import Path
 import shutil
 import sys
@@ -33,7 +34,8 @@ def freestanding_clang():
     return ["xcrun", "clang"] if sys.platform == "darwin" else [_clang()]
 
 
-def _macos_sdk():
+@functools.cache
+def macos_sdk():
     result = run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"])
     sdk = (result.stdout or b"").decode(errors="replace").strip()
     if not sdk:
@@ -41,22 +43,32 @@ def _macos_sdk():
     return sdk
 
 
-def build_macho(source, output, min_version="12.0", optimize="-O2", libraries=(), cflags=()):
+@functools.cache
+def classic_fixups():
+    """不用 chained fixups 的链接参数。Xcode 12 及更早的 ld64（macOS 10.15 只能装到 12.4）不认识这个参数，它们给 arm64 本来就用老格式。"""
+    if sys.platform != "darwin":
+        return ()
+    probe = run(["xcrun", "--sdk", "iphoneos", "ld", "-no_fixup_chains"], check=False)
+    return () if b"unknown option" in probe.stderr else ("-Wl,-no_fixup_chains",)
+
+
+def build_macho(source, output, min_version="12.0", optimize="-O2", cflags=(), frameworks=(), dylib=None):
     """Build ``source`` as an arm64 iOS Mach-O at ``output``.
 
-    ``libraries`` is appended to the link command; Linux callers use it for
-    extra checked-in libSystem-compatible TBD stubs (for example
-    ``-lCoreFoundation``).
+    ``dylib`` is the install name when building a library. On Linux every
+    framework needs a checked-in TBD stub (only CoreFoundation has one).
     """
+    cflags = [*(("-dynamiclib", "-install_name", dylib) if dylib else ()), *cflags]
     source = Path(source)
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     clang = _clang()
 
     if sys.platform == "darwin":
-        cmd = [clang, "-arch", "arm64", "-isysroot", _macos_sdk(),
-               f"-miphoneos-version-min={min_version}", optimize, *cflags,
-               str(source), *libraries, "-o", str(output)]
+        cmd = [clang, "-arch", "arm64", "-isysroot", macos_sdk(),
+               f"-miphoneos-version-min={min_version}", optimize,
+               *(a for f in frameworks for a in ("-framework", f)), *cflags,
+               str(source), "-o", str(output)]
     else:
         if not MINIMAL_SDK.is_dir():
             log.die(f"缺少 Linux iOS 头文件: {MINIMAL_SDK}")
@@ -74,7 +86,7 @@ def build_macho(source, output, min_version="12.0", optimize="-O2", libraries=()
                "-fuse-ld=lld", "-nostdlib", "-nostdinc", "-fno-stack-protector",
                "-isystem", str(MINIMAL_SDK),
                "-L", str(MINIMAL_LIB), "-lSystem", optimize, *cflags,
-               str(source), *libraries, "-o", str(output)]
+               str(source), *(f"-l{f}" for f in frameworks), "-o", str(output)]
 
     run(cmd)
     return str(output)

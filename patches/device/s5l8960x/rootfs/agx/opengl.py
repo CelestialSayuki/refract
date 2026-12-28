@@ -15,11 +15,11 @@ from pathlib import Path
 import plistlib
 import shutil
 import struct
-import subprocess
 
-from patches.lib.userland import macho_patch
 from core import log
+from core.iosbuild import build_macho, classic_fixups
 from patches.lib.epitaxy import isa
+from patches.lib.userland import macho_patch
 
 GLES = "System/Library/Frameworks/OpenGLES.framework"
 GL_DRIVER = "System/Library/Extensions/AGXGLDriver.bundle"
@@ -79,13 +79,12 @@ def cache_edits(cache):
     return edits
 
 
-def _shim(path, source, reexport, *extra):
+def shim(path, source, reexport, *extra):
     path.parent.mkdir(parents=True, exist_ok=True)
     install = path.as_posix().split("/root/", 1)[1]
-    subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-miphoneos-version-min=13.0", "-Os", "-Wall",
-                    "-fvisibility=hidden", "-dynamiclib", "-compatibility_version", "1.0", "-current_version", "1.0", "-Wl,-no_fixup_chains", "-Wl,-no_warn_inits", "-Wl,-w",
-                    "-install_name", f"/{install}", f"-Wl,-reexport_library,{reexport}", *extra, str(source), "-o", str(path)],
-                   check=True)
+    build_macho(source, path, "13.0", "-Os", dylib=f"/{install}",
+                cflags=("-Wall", "-fvisibility=hidden", "-compatibility_version", "1.0", "-current_version", "1.0", *classic_fixups(),
+                        "-Wl,-no_warn_inits", "-Wl,-w", f"-Wl,-reexport_library,{reexport}", *extra))
     macho_patch.sign(path, *macho_patch.SHA256)
 
 
@@ -99,9 +98,9 @@ def build(native, out, system, compiler, flags=()):
         distance = slot - image.exports[HOOKS[0]]
     stub = out.parent / "IOAccelerator.tbd"
     stub.write_text(f"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios ]\ninstall-name: '/{ACCELERATOR}'\n...\n")
-    _shim(out / ACCELERATOR_SHIM, ACCELERATOR_SOURCE, stub, *flags)
+    shim(out / ACCELERATOR_SHIM, ACCELERATOR_SOURCE, stub, *flags)
     resident = [out / new for new in LIBRARIES.values() if not new.startswith((GL_DRIVER, ENGINE))]
-    _shim(out / ENGINE_SHIM, SHIM_SOURCE, out / ENGINE, f"-DSLOT_DISTANCE={distance:#x}", *map(str, resident))
+    shim(out / ENGINE_SHIM, SHIM_SOURCE, out / ENGINE, f"-DSLOT_DISTANCE={distance:#x}", *map(str, resident))
 
     service = out / SERVICE / "AGXCompilerService"
     service.parent.mkdir(parents=True, exist_ok=True)

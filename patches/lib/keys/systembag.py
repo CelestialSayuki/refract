@@ -89,14 +89,7 @@ def build_helper(ctx, profile="16H88"):
              *libs, "-o", output])
         run(["codesign", "-s", "-", "-f", "--entitlements", str(source.with_suffix(".entitlements")), output])
         return output
-    if sys.platform == "darwin":
-        sdk = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"],
-                             capture_output=True, text=True, check=True).stdout.strip()
-        run(["clang", "-arch", "arm64", "-isysroot", sdk, "-miphoneos-version-min=12.0", "-O2",
-             *defines, str(source), "-o", output])
-    else:
-        # Linux：不用 Apple SDK，走仓库内最小 iOS SDK + clang 交叉编译。
-        build_macho(source, output, min_version="12.0", optimize="-O2", cflags=defines)
+    build_macho(source, output, cflags=defines)
     run(["codesign", "-s", "-", "-f", "--entitlements",
          str(source.with_suffix(".entitlements")), output])
     return output

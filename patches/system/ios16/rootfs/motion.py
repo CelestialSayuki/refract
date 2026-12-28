@@ -7,9 +7,9 @@ CoreLocation、CoreMotion 的能力表在共享缓存里（cache_edits）。
 两台都是 A8 + M8，指向同样的分支和能力桩；N61 改的是表里后一格（按 devices/ 里的 cl_platform 算）。
 """
 import struct
-import subprocess
 from pathlib import Path
 
+from core.iosbuild import build_macho, classic_fixups
 from core.overlay import SourceItem, SourceOverlay
 from patches.lib.model import device_model, hw
 from patches.lib.userland import macho_patch
@@ -101,11 +101,9 @@ class Motion(SourceOverlay):
         output = Path(ctx.wk("motion")) / Path(item.dest).name
         output.parent.mkdir(parents=True, exist_ok=True)
         if name == "library":
-            subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-miphoneos-version-min=16.0", "-Os", "-fblocks",
-                            "-dynamiclib", "-framework", "CoreFoundation", "-framework", "IOKit", "-lc++",
-                            "-Wl,-no_fixup_chains", "-Wl,-no_warn_inits", "-install_name", f"/{LIBRARY}",
-                            "-compatibility_version", "1.0", "-current_version", "1.0",
-                            str(Path(__file__).with_name("oscar_cl.c")), "-o", str(output)], check=True)
+            build_macho(Path(__file__).with_name("oscar_cl.c"), output, "16.0", "-Os", frameworks=("CoreFoundation", "IOKit"), dylib=f"/{LIBRARY}",
+                        cflags=("-fblocks", "-lc++", *classic_fixups(), "-Wl,-no_warn_inits",
+                                "-compatibility_version", "1.0", "-current_version", "1.0"))
         else:
             output.write_bytes(patch_locationd((Path(ctx.mount_userland()) / LOCATIOND).read_bytes(),
                                                for_model(LOCATIOND_EDITS, device_model(ctx))))

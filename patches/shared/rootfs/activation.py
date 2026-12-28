@@ -10,9 +10,9 @@
 import hashlib
 from pathlib import Path
 import struct
-import subprocess
 from typing import NamedTuple
 
+from core.iosbuild import build_macho, classic_fixups
 from core.overlay import SourceItem, SourceOverlay
 from patches.lib.epitaxy import isa
 from patches.lib.userland import macho_patch
@@ -61,11 +61,9 @@ class Activation(SourceOverlay):
         output = Path(ctx.wk("activation")) / Path(item.dest).name
         output.parent.mkdir(parents=True, exist_ok=True)
         if name == "library":
-            subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", f"-miphoneos-version-min={ctx.t['version'][3:]}.0",
-                            "-Os", "-fobjc-arc", "-dynamiclib", "-framework", "Foundation", "-framework", "Security",
-                            "-Wl,-not_for_dyld_shared_cache", "-Wl,-undefined,dynamic_lookup", "-Wl,-no_fixup_chains",
-                            "-install_name", "/" + LIBRARY, "-include", str(Path(__file__).with_name("activation.h")), str(self.adapter), "-o", str(output)],
-                           check=True, capture_output=True)
+            build_macho(self.adapter, output, f"{ctx.t['version'][3:]}.0", "-Os", frameworks=("Foundation", "Security"), dylib="/" + LIBRARY,
+                        cflags=("-fobjc-arc", "-Wl,-not_for_dyld_shared_cache", "-Wl,-undefined,dynamic_lookup", *classic_fixups(),
+                                "-include", str(Path(__file__).with_name("activation.h"))))
         else:
             output.write_bytes(patch_data((Path(ctx.mount_userland()) / DAEMON).read_bytes(), self.site))
         macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)

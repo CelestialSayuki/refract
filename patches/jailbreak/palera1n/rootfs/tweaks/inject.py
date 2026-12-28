@@ -17,6 +17,8 @@ import struct
 import subprocess
 from pathlib import Path
 
+from core.iosbuild import build_macho
+
 SRC = Path(__file__).with_name("systemhook.c")
 SYSTEMHOOK_SYS = "usr/lib/refract-systemhook.dylib"       # System 卷路径（= 注入路径）
 LC_LOAD_WEAK_DYLIB = 0x80000018
@@ -30,23 +32,13 @@ ELLEKIT = [
 ]
 
 
-def _iphoneos_sdk():
-    sdk = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], capture_output=True, text=True)
-    if sdk.returncode:
-        raise RuntimeError("refract-systemhook 需要 iPhoneOS SDK（依赖 CoreFoundation）；此补丁只在 macOS 构建主机构建")
-    return sdk.stdout.strip()
-
-
 def build_systemhook(work, jb_prefix, sign):
     """编译 + 4K 签名 systemhook。jb_prefix 决定 tweak 目录前缀（rootless /var/jb，rootful 空）。"""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     out = work / "refract-systemhook.dylib"
-    subprocess.run(["clang", "-arch", "arm64", "-isysroot", _iphoneos_sdk(),
-                    "-miphoneos-version-min=14.0", "-dynamiclib", "-O2", "-Wall",
-                    "-framework", "CoreFoundation", "-install_name", "/" + SYSTEMHOOK_SYS,
-                    f'-DJB_PREFIX="{jb_prefix}"', "-Wl,-not_for_dyld_shared_cache",
-                    str(SRC), "-o", str(out)], check=True, capture_output=True)
+    build_macho(SRC, out, "14.0", frameworks=("CoreFoundation",), dylib="/" + SYSTEMHOOK_SYS,
+                cflags=("-Wall", f'-DJB_PREFIX="{jb_prefix}"', "-Wl,-not_for_dyld_shared_cache"))
     return out, sign(out)
 
 

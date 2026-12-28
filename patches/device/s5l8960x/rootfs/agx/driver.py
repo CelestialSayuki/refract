@@ -19,13 +19,11 @@ import os
 from pathlib import Path
 import shutil
 import struct
-import subprocess
 from typing import NamedTuple
 
 from core import log
 from patches.device.s5l8960x.rootfs.agx import opengl
 from patches.lib.epitaxy import isa
-from patches.lib.userland import macho_patch
 from patches.lib.userland.dyld_cache import CACHE
 
 DRIVER = "System/Library/Extensions/AGXMetalA7.bundle"
@@ -99,15 +97,6 @@ def _stamp(source, target, release):
     return digest.hexdigest()
 
 
-def _build_shim(root, flags):
-    path = root / SHIM
-    subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-miphoneos-version-min=13.0", "-Os", "-Wall",
-                    "-fvisibility=hidden", "-dynamiclib", "-compatibility_version", "1.0", "-current_version", "1.0", "-Wl,-no_fixup_chains", "-Wl,-no_warn_inits", "-Wl,-w",
-                    "-install_name", f"/{SHIM}", f"-Wl,-reexport_library,{root / REAL}", *flags, str(SHIM_SOURCE), "-o", str(path)],
-                   check=True)
-    macho_patch.sign(path, *macho_patch.SHA256)
-
-
 def build(ctx, release):
     """返回产物根目录，里面按系统卷的相对路径摆好。输入没变就直接用上次的。"""
     from patches.lib.userland.dsc_derive.toolchain import setup
@@ -164,7 +153,7 @@ def build(ctx, release):
             path.write_bytes(data)
             derive.sign(path)
             path.chmod(0o755)
-    _build_shim(out, release.flags)
+    opengl.shim(out / SHIM, SHIM_SOURCE, out / REAL, *release.flags)
     opengl.build(native, out, system / CACHE, RENAMES[0], release.flags)
     shutil.rmtree(work / "stage")
     receipt.write_text(json.dumps({"inputs": stamp}))

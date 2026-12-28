@@ -12,6 +12,7 @@ import tempfile
 
 from . import log, target
 from .context import REPO
+from .iosbuild import build_macho, macos_sdk
 from .tools import run
 
 LLB_CLASS = "IOLLBFirmwareDevice"
@@ -54,16 +55,12 @@ def check_dfu_allowed(device):
         log.die(f"{device['name']} 不能设成开机默认进 DFU：{reason}")
 
 
-def _sdk_path(name):
-    return run(["xcrun", "--sdk", name, "--show-sdk-path"]).stdout.decode().strip()
-
-
 def iokit_headers(sdk, tmp):
     """iPhoneOS SDK 里没有 IOKit 头文件时（旧 Xcode），借 macOS SDK 的，返回要加的编译参数。
     tmp 里只放头文件，链接仍用 iPhoneOS SDK 的 IOKit。"""
     if os.path.isfile(os.path.join(sdk, "System/Library/Frameworks/IOKit.framework/Headers/IOKitLib.h")):
         return []
-    mac = _sdk_path("macosx")
+    mac = run(["xcrun", "--sdk", "macosx", "--show-sdk-path"]).stdout.decode().strip()
     framework = os.path.join(tmp, "IOKit.framework")
     os.mkdir(framework)
     os.symlink(os.path.join(mac, "System/Library/Frameworks/IOKit.framework/Headers"), os.path.join(framework, "Headers"))
@@ -78,13 +75,9 @@ class Llb:
     # ---- 设备端工具 ----
     def _helper(self):
         output = self.ctx.wk("refract-llb")
-        os.makedirs(os.path.dirname(output), exist_ok=True)
-        sdk = _sdk_path("iphoneos")
         with tempfile.TemporaryDirectory() as tmp:
-            run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-isysroot", sdk,
-                 "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror", *iokit_headers(sdk, tmp),
-                 "-framework", "IOKit", "-framework", "CoreFoundation",
-                 self.ctx.local("core/device/refract-llb.c"), "-o", output])
+            build_macho(self.ctx.local("core/device/refract-llb.c"), output, optimize="-Os", frameworks=("IOKit", "CoreFoundation"),
+                        cflags=("-Wall", "-Werror", *iokit_headers(macos_sdk(), tmp)))
         run(["codesign", "-s", "-", "-f", "--entitlements", self.ctx.local("core/device/refract-llb.entitlements"), output])
         return output
 

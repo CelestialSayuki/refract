@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from . import rootread
+from .iosbuild import build_macho
 
 UF_COMPRESSED = 0x20
 XATTR_NOFOLLOW = 0x0001
@@ -147,11 +148,7 @@ def helper(ctx):
         return ctx._decmpfs_helper
     source = Path(ctx.local("core/device/refract-decmpfs.c"))
     output = Path(ctx.wk("refract-decmpfs"))
-    output.parent.mkdir(parents=True, exist_ok=True)
-    sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], text=True).strip()
-    subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-isysroot", sdk,
-                    "-miphoneos-version-min=12.0", "-Os", "-Wall", "-Werror", str(source),
-                    "-o", str(output)], check=True, capture_output=True)
+    build_macho(source, output, optimize="-Os", cflags=("-Wall", "-Werror"))
     subprocess.run(["codesign", "-s", "-", "-f", str(output)], check=True, capture_output=True)
     ctx._decmpfs_helper = str(output)
     return ctx._decmpfs_helper
