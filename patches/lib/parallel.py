@@ -5,6 +5,7 @@ import fcntl
 import gc
 import os
 import pickle
+import resource
 import signal
 import threading
 import time
@@ -13,6 +14,17 @@ from multiprocessing import connection, get_context, util  # noqa: F401 —— u
 
 FORK = get_context("fork")
 CORES = os.cpu_count()
+
+
+def _more_files():
+    """macOS 终端默认每个进程只能开 256 个文件；relay 一次把全部元素的管道都开着，要一千来个。"""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    want = 8192 if hard == resource.RLIM_INFINITY else min(hard, 8192)
+    if soft != resource.RLIM_INFINITY and soft < want:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+
+
+_more_files()
 
 
 def _follow():
@@ -122,6 +134,13 @@ def _stop():
             process.terminate()
 
 
+def _finish(process):
+    """等子进程退出，放掉它占的两个描述符。"""
+    process.join()
+    _STARTED.remove((os.getpid(), process))
+    process.close()
+
+
 class Task:
     """子进程里算一件事。start 可以在别的子进程里调（谁调谁 fork，继承它那一刻的状态），result 在建 Task 的进程里取；
     work 抛的异常在 result 处重新抛出。"""
@@ -172,7 +191,7 @@ def fork_map(work, items, cost=None):
         for pipe in done:
             i, task, process = running.pop(pipe)
             out[i] = task.result()
-            process.join()
+            _finish(process)
     return out
 
 
@@ -221,6 +240,6 @@ def relay(items, ready, step, after, baton, cost=None):
             if not ok:
                 raise value
             out[i] = value
-            process.join()
+            _finish(process)
     reader.join()
     return out, pickle.loads(last[0])
