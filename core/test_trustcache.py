@@ -56,6 +56,16 @@ class KeepDeployedTests(unittest.TestCase):
         self.patch.apply.assert_called_once()
         self.assertEqual(self.trusted(), table(1, [(5, 2)]))
 
+    def test_files_an_online_update_can_restore_stay_trusted(self):
+        """更新 → build → 启动 → 退回 → 再启动：旧文件（7）一直在 TrustCache 里，退回以后再 build 也在。"""
+        from core.online import ROLLBACK_TC
+        self.marker.write_text("v1|code=now")
+        self.assertEqual(self.trusted(), table(1, [(5, 2)]))
+        (self.tmp / ROLLBACK_TC).write_bytes(table(1, [(7, 2)]))
+        self.assertEqual(self.trusted(), table(1, [(5, 2), (7, 2)]))
+        self.marker.write_text("online-rollback")
+        self.assertEqual(self.trusted(), table(1, [(3, 2), (5, 2), (7, 2)]))
+
     def test_skipped_old_checkpoint_still_counts_as_old(self):
         for old in ("v1", "v1|code=notools"):
             self.marker.write_text(old)

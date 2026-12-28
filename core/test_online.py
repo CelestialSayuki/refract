@@ -1,14 +1,17 @@
 """在线更新：比较规则（Data 上改过的不动、命令变了就停），和设备小工具的换上 / 退回（中途断了也要能接着做）。"""
 import hashlib
+import json
 import os
 import platform
+import shutil
 import struct
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from core import online
+from core import log, online
 from core.online import DATA, Item, Recorder
 
 LINKS = ["/Library", "/private/var"]
@@ -38,11 +41,21 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.plan(items, dict.fromkeys(paths, old.print())).kept, sorted(paths))          # 没有上次的记录
         before = {"files": dict.fromkeys(paths, old.print()), "commands": {}}
         self.assertEqual(self.plan(items, dict.fromkeys(paths, user.print()), before).kept, sorted(paths))
-        self.assertEqual(self.plan(items, {}, before).kept, sorted(paths))                                 # 用户删掉的
+        p = self.plan(items, {}, before)                                                                   # 用户删掉的
+        self.assertEqual((p.change, p.kept), ({}, sorted(paths)))
         self.assertEqual(set(self.plan(items, dict.fromkeys(paths, old.print()), before).change), set(paths))
         before["files"] = dict.fromkeys(paths, new.print())                                                # 没有新东西：不提
         p = self.plan(items, dict.fromkeys(paths, user.print()), before)
         self.assertEqual((p.change, p.kept), ({}, []))
+
+    def test_new_data_files_are_installed(self):
+        """上次没装过、设备上也没有的是新增的，不是用户删的；设备上已经有的不知道是谁的，不动。"""
+        path = "/Library/LaunchDaemons/new.plist"
+        for before in (None, {"files": {}, "commands": {}}):
+            p = self.plan({path: item("new")}, {path: None}, before)
+            self.assertEqual((p.change[path][0], p.kept), ("create", []))
+            p = self.plan({path: item("new")}, {path: item("user").print()}, before)
+            self.assertEqual((p.change, p.kept), ({}, [path]))
 
     def test_files_no_longer_installed_are_removed_only_if_untouched(self):
         old = item("old")
@@ -94,6 +107,101 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual((s.items["/usr/bin/login"].mode, len(s.commands)), (0o4711, 1))
         s.items["/usr/bin/login"].mode, s.commands[:] = 0o4755, []
         self.assertEqual((s.items["/usr/bin/login"].gid, s.items["/usr/bin/login"].mode, s.commands), (4, 0o4755, []))
+
+
+class Interrupted(Exception):
+    pass
+
+
+class JournalTests(unittest.TestCase):
+    """记账：断在哪一步，--rollback 都退这一次；退回以后旧文件仍被信任。设备换成记命令的假对象。"""
+
+    def setUp(self):
+        from core import flow as flowmod
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.ctx = mock.Mock(wk=lambda name: str(self.tmp / name), t={})
+        self.old, self.new = item("old"), item("new")
+        self.device, self.ran, self.cut = {"/usr/a": self.old.print()}, [], None
+        self.flow = mock.Mock()
+        (self.tmp / "boot_TC.img4").write_bytes(b"before")
+        (self.tmp / online.STATE).write_text(json.dumps(
+            {"files": {"/usr/a": self.old.print()}, "commands": {}, "last": "20260101-000000"}))
+        self.live = mock.Mock(tool="tool", run=self.run_device, prints=lambda paths: {p: self.device.get(p) for p in paths})
+        for p in (mock.patch.object(flowmod, "Flow", return_value=self.flow),
+                  mock.patch.object(online, "Live", return_value=self.live),
+                  mock.patch.object(online, "record", return_value=({"/usr/a": self.new}, {})),
+                  mock.patch.object(online, "firmlinked", return_value=LINKS),
+                  mock.patch.object(online, "writable"),
+                  mock.patch.object(online, "stage", side_effect=lambda l, c, k, number: f"{DATA}/{online.ROOM}/{number}/list")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_device(self, command, *_, **__):
+        self.ran.append(command)
+        if command.startswith("tool commit"):
+            if self.cut == "commit":
+                raise Interrupted
+            self.device["/usr/a"] = self.new.print()
+        return b"1\n"
+
+    def update(self):
+        return online.update(self.ctx, {"rootfs": []}, "h", 1, True)
+
+    def rollback(self):
+        self.ran.clear()
+        online.rollback(self.ctx, {"rootfs": []}, "h", 1)
+        return [c.split("/")[-2] for c in self.ran if c.startswith("tool rollback")]
+
+    def test_interrupted_commit_rolls_back_that_update(self):
+        self.cut = "commit"
+        with self.assertRaises(Interrupted):
+            self.update()
+        number = online.pending(self.ctx)
+        self.assertFalse([c for c in self.ran if "rm -rf" in c])               # 更早那次的旧文件还在
+        with self.assertRaises(log.Die):                                       # 没退完不能再更新
+            self.update()
+        self.assertEqual(self.rollback(), [number])
+        self.assertEqual((online.load(self.ctx)["last"], online.pending(self.ctx)), ("20260101-000000", None))
+        self.flow.mark_updated.assert_not_called()
+
+    def test_interrupted_while_recording(self):
+        """文件换完了、断在记账中间：退的还是这一次，记录和断点一起作废。"""
+        self.flow.mark_updated.side_effect = Interrupted
+        with self.assertRaises(Interrupted):
+            self.update()
+        number = online.pending(self.ctx)
+        self.flow.mark_updated.side_effect = None
+        self.assertEqual(self.rollback(), [number])
+        self.assertEqual((online.load(self.ctx), online.pending(self.ctx)), (None, None))
+        self.flow.mark_updated.assert_called_with([], stale=[])
+
+    def test_finished_update(self):
+        self.update()
+        number = online.load(self.ctx)["last"]
+        self.assertIsNone(online.pending(self.ctx))
+        self.assertEqual((self.tmp / online.ROLLBACK_TC).read_bytes(), b"before")
+        self.flow._refresh_components.assert_called_once_with(["TC"])
+        self.assertEqual(self.rollback(), [number])
+
+    def test_patch_rootfs_forgets_even_when_recording_fails(self):
+        for name in (online.PENDING, online.ROLLBACK_TC):
+            (self.tmp / name).write_text("x")
+        with mock.patch.object(online, "record", side_effect=log.Die(1)), self.assertRaises(log.Die):
+            online.remember(self.ctx, {"rootfs": []}, mock.Mock())
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["boot_TC.img4"])
+
+
+class NamesTests(unittest.TestCase):
+    def test_ramdisk_only_patches_exist(self):
+        """步骤改名后这里也要跟着改：认不出来就会在线去跑只能在 ramdisk 里做的步骤。"""
+        from core import patch, target
+        ids = {cls.id for cls in patch.discover(target.load("j81-macos12"))}
+        self.assertLessEqual(set(online.RAMDISK_ONLY), ids)
+
+    def test_ssh_keys_import(self):
+        from patches.system.macos12.rootfs.firstboot import ssh_host_key, ssh_key
+        self.assertTrue(callable(ssh_key) and callable(ssh_host_key))
 
 
 @unittest.skipUnless(platform.system() == "Darwin" and platform.machine() == "arm64", "要 Apple Silicon 的 Mac")

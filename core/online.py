@@ -3,14 +3,16 @@
 要写什么不另列清单：照常跑各 rootfs 补丁的 apply，只是把设备会话换成 Recorder，记下它们要写的文件和要跑的命令。
   - deploy_layer / deploy_path 写的文件，以及 `cat > 文件` 写的内容：可以在线比较、替换；
   - 其他命令（挂卷、改权限、搬 Data…）在线不重放。和上次安装时一样就不用管；多了、变了就停下，说明要用 patch-rootfs。
-  - macos_data（钥匙包、firmlink、搬 Data）和 set_roles 只能在 ramdisk 里做，不跑；代码变了同样要用 patch-rootfs。
+  - data_volume（钥匙包、firmlink、搬 Data）和 set_roles 只能在 ramdisk 里做，不跑；代码变了同样要用 patch-rootfs。
 
 "上次"记在工作目录的 online.json：每个文件的指纹、每个补丁的命令指纹，patch-rootfs 做完时写。以前装的没有这份记录，
 有命令的补丁又不是现在的代码装的，就说不准命令变没变：要人核对过再加 --adopt。系统卷上的文件以设备上的实际内容为准；Data 上的
-（/Library、/private…）用户可能改过，只在设备上还是上次那份时才换，否则保留并列出来。
+（/Library、/private…）用户可能改过或删掉，只在设备上还是上次那份时才换，否则保留并列出来；上次没装过、设备上也没有的照常新建。
 
 写法：先把全部新文件写到同一个卷的 /.refract-update/<编号>/new，读回核对，再一次换上，旧的留在 old，清单在 list。
-换的动作由 tools/refract-online.c 做，中途断了可以接着跑，也可以整个退回（update --rollback）。
+换的动作由 tools/refract-online.c 做，可以整个退回（update --rollback）。换之前先在工作目录记下编号（online.pending），
+全部做完才删：中途断了，--rollback 退的就是这一次，退完才能再更新。
+还能退回的时候，旧文件也要被信任：换之前的启动包 TrustCache 留一份（ROLLBACK_TC），之后每次 build 都并进去（flow._keep_deployed）。
 大文件（共享缓存）按 16 KB 块比较，只传变了的块。
 """
 import hashlib
@@ -18,6 +20,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import stat
 import struct
 import subprocess
@@ -28,12 +31,14 @@ from pathlib import Path
 from . import log, rootread, target
 
 STATE = "online.json"
+PENDING = "online.pending"                       # 正在换的那次的编号；换完、记完就删
+ROLLBACK_TC = "online.rollback_TC.img4"          # 上一次在线更新之前的启动包 TrustCache
 ROOM = ".refract-update"
 DATA = "/System/Volumes/Data"
 BLOCK = 16384
 LARGE = 64 << 20
 RAMDISK_FILE = "<SEP 固件>"                       # 要本机票据现做，只在 ramdisk 里写
-RAMDISK_ONLY = ("rootfs.macos_data", "rootfs.set_roles")
+RAMDISK_ONLY = ("rootfs.data_volume", "rootfs.set_roles")
 WRITE = re.compile(r"cat > \"?([^\s\";&|]+)\"?")
 MODE = re.compile(r"chmod ([0-7]{3,4}) ")
 OWNER = re.compile(r'^/usr/sbin/chown (\d+):(\d+) "([^"]+)" && /bin/chmod ([0-7]+) "\3"$')
@@ -162,7 +167,7 @@ class Live:
     """开着的 macOS：root、只认本机密钥，主机密钥按 state/ 里的核对。"""
 
     def __init__(self, ctx, host, port):
-        from patches.system.macos12.impl.rootfs.firstboot import ssh_host_key, ssh_key
+        from patches.system.macos12.rootfs.firstboot import ssh_host_key, ssh_key
         known = Path(ctx.wk("online.known_hosts"))
         public = Path(ssh_host_key() + ".pub").read_text().split()[:2]
         known.write_text(f"[{host}]:{port} {' '.join(public)}\n")
@@ -270,7 +275,8 @@ def plan(items, commands, before, present, links):
         now = present.get(path)
         if now == want:
             continue
-        if on_data(path, links) and (path not in old or now != old[path]):
+        new = now is None and path not in old                # 上次没装过，设备上也没有：不是用户删的
+        if on_data(path, links) and not new and (path not in old or now != old[path]):
             if old.get(path) != want:                        # 和上次装的一样就没有新东西可换，不用提
                 kept.append(path)
             continue
@@ -400,10 +406,41 @@ def save(ctx, p, number=None):
     os.replace(temporary, path)
 
 
+def pending(ctx):
+    """上次在线更新断在中间时，它的编号。"""
+    path = Path(ctx.wk(PENDING))
+    return path.read_text().strip() if path.is_file() else None
+
+
+def begin(ctx, number):
+    """换第一个文件之前：记下编号，留一份现在的 TrustCache（里面有所有旧文件）。"""
+    current = Path(ctx.wk("boot_TC.img4"))
+    if current.is_file():
+        temporary = Path(ctx.wk(ROLLBACK_TC + ".tmp"))
+        shutil.copyfile(current, temporary)
+        os.replace(temporary, ctx.wk(ROLLBACK_TC))
+    Path(ctx.wk(PENDING)).write_text(number + "\n")
+
+
+def finish(ctx, flow, selection, p, number):
+    """全部换好并核对过：记账，最后才去掉"正在换"。"""
+    save(ctx, p, number)
+    flow.mark_updated(selection["rootfs"])
+    Path(ctx.wk(PENDING)).unlink(missing_ok=True)
+
+
+def forget(ctx):
+    """patch-rootfs 改过设备：以前的记录都不算数了，在线更新也不能再退回。"""
+    for name in (STATE, PENDING, ROLLBACK_TC):
+        Path(ctx.wk(name)).unlink(missing_ok=True)
+
+
 def update(ctx, selection, host, port, go, adopt=False):
     """refract.py update：比较；go 时换上。"""
     from .flow import Flow
     flow = Flow(ctx, selection)
+    if go and pending(ctx):
+        log.die(f"上次在线更新（{pending(ctx)}）断在中间：先 update --rollback 退回，再更新")
     live_ = Live(ctx, host, port)
     live_.check(ctx)
     live_.install_tool(ctx)
@@ -432,15 +469,18 @@ def update(ctx, selection, host, port, go, adopt=False):
     number = time.strftime("%Y%m%d-%H%M%S")
     with writable(live_):
         listing = stage(live_, p.change, links, number)
+        begin(ctx, number)
         live_.run(f"{live_.tool} commit {listing}")
         now = live_.prints(p.change)
         wrong = [path for path, (_, item) in p.change.items() if now[path] != (item.print() if item else None)]
         if wrong:
             live_.run(f"{live_.tool} rollback {listing}")
+            Path(ctx.wk(PENDING)).unlink()
             log.die("换上之后核对不上，已全部退回：\n  " + "\n  ".join(wrong[:20]))
-        prune(live_, number)
-    save(ctx, p, number)
-    flow.mark_updated(selection["rootfs"])
+        finish(ctx, flow, selection, p, number)
+        prune(live_, number)                                 # 记完账才删更早的：断在前面还退得回去
+    if os.path.isfile(ctx.wk("boot_TC.img4")):               # 启动包随时认得设备上的文件和退回用的旧文件，不等下次 build
+        flow._refresh_components(["TC"])
     log.log(f"换好 {len(p.change)} 个文件，旧的留在设备的 /{ROOM}/{number}。新打开的程序马上用新文件；"
             "共享缓存和一直开着的服务要重启后才用上，重启前先 build")
     return p
@@ -459,23 +499,30 @@ def show(p, before):
 
 
 def rollback(ctx, selection, host, port):
-    """退回上一次在线更新。"""
+    """退回上一次在线更新；有断在中间的，退的是那一次。"""
     before = load(ctx)
-    if not before or not before.get("last"):
+    last, broken = (before or {}).get("last"), pending(ctx)
+    number = broken or last
+    if not number:
         log.die("没有可以退回的在线更新")
     live_ = Live(ctx, host, port)
     live_.check(ctx)
     live_.install_tool(ctx)
     with writable(live_):
-        done = live_.run(f"{live_.tool} rollback {DATA}/{ROOM}/{before['last']}/list").decode().strip()
-    Path(ctx.wk(STATE)).unlink()
-    from .flow import Flow
-    Flow(ctx, selection).mark_updated([], stale=selection["rootfs"])
-    log.log(f"已退回 {done} 个文件")
+        done = live_.run(f"{live_.tool} rollback {DATA}/{ROOM}/{number}/list").decode().strip()
+    if number == last:                                       # 记过账的：记录和断点都不对了。没记账的，记录本来就是退回后的样子
+        Path(ctx.wk(STATE)).unlink()
+        from .flow import Flow
+        Flow(ctx, selection).mark_updated([], stale=selection["rootfs"])
+    Path(ctx.wk(PENDING)).unlink(missing_ok=True)
+    log.log(f"已退回 {done} 个文件。重启前先 build")
+    if not Path(ctx.wk(ROLLBACK_TC)).is_file():
+        log.warn("没有那次更新之前的 TrustCache：更新后 build 过的话，旧文件可能不被信任，重启前先 patch-rootfs")
 
 
 def remember(ctx, selection, session):
     """patch-rootfs 做完时（System、Data 还挂在 /mnt6、/mnt7）记下装了什么，以后在线更新拿它比。"""
+    forget(ctx)
     def ask(command):
         return session.sh(command.replace(DATA + "/", "/mnt7/") if DATA + "/" in command else
                           re.sub(r'((?:test -[a-z]|cat) "?)/', r"\1/mnt6/", command))
