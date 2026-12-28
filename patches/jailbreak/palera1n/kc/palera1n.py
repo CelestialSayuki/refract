@@ -2,6 +2,7 @@
 
 原版决定指令语义；当前内核（已有各移植 kext）只决定 KPF 的代码洞放哪，两边都改过的字节必须一致。
 """
+import fcntl
 import json
 import platform
 import struct
@@ -60,9 +61,11 @@ def free_caves(stock, current):
 
 def _run(stock_path, caves, work, mode):
     binary = TOOL / 'palera1n-kpf.macos'
-    force = ['-B'] if binary.exists() and architecture_issue(binary) else []
-    subprocess.run(['make', '-s', *force, '-C', str(TOOL), binary.name, 'HOST_ARCH=' + platform.machine(),
-                    'PYTHON=' + sys.executable], check=True)
+    with (TOOL / 'Makefile').open() as turn:
+        fcntl.flock(turn, fcntl.LOCK_EX)                                # 几个构建同时编译会互相踩：一次一个
+        force = ['-B'] if binary.exists() and architecture_issue(binary) else []
+        subprocess.run(['make', '-s', *force, '-C', str(TOOL), binary.name, 'HOST_ARCH=' + platform.machine(),
+                        'PYTHON=' + sys.executable], check=True)
     cave_file, events_file, output = work / 'caves.bin', work / 'kpf-events.jsonl', work / 'kc.palera1n.stock.raw'
     cave_file.write_bytes(b''.join(struct.pack('<QQ', *cave) for cave in caves))
     with (work / 'kpf.log').open('w') as log:
