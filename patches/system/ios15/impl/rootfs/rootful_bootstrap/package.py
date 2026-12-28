@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 from core.patch import select
 from patches.system.ios15.impl.rootfs import rootful_runtime
-from patches.lib.jailbreak.palera1n_upstream import artifacts as a, macho, sileo
+from patches.lib.jailbreak.palera1n_upstream import artifacts as a, dependencies, macho, sileo
 from patches.lib.jailbreak.palera1n_upstream.dependencies import audit, paragraphs
 
 HERE = Path(__file__).resolve().parent
@@ -44,7 +44,7 @@ def _ctx(ctx):
 
 def fingerprint():
     paths = [p for p in HERE.rglob('*') if p.is_file() and p.suffix in ('.py', '.sh', '.json')]
-    paths += [Path(rootful_runtime.__file__), Path(a.__file__), Path(macho.__file__), Path(sileo.__file__), HERE.parent/'rootless_bootstrap/dependencies.py', a.REPO/'tools/rootless-runtime/random-secret.c', a.REPO/'tools/rootless-runtime/rootful-runtime.c',
+    paths += [Path(rootful_runtime.__file__), Path(a.__file__), Path(macho.__file__), Path(sileo.__file__), Path(dependencies.__file__), a.REPO/'tools/rootless-runtime/random-secret.c', a.REPO/'tools/rootless-runtime/rootful-runtime.c',
               a.REPO/'tools/rootless-runtime/legacy-libSystem-ios12.tbd']
     return hashlib.sha256(b''.join(str(p.relative_to(a.REPO)).encode()+p.read_bytes()
                                   for p in sorted(paths) if '__pycache__' not in p.parts)).hexdigest()
