@@ -4,6 +4,8 @@
 内核补丁和 iBoot 补丁各用一个 xref64 变体，与各自工具的实现逐字对应。
 两个变体都在文件偏移空间上工作：adrp 的页基址在 xref 计算里相互抵消，所以无需镜像基址。
 """
+import ctypes
+from pathlib import Path
 import struct
 
 _M = 0xFFFFFFFFFFFFFFFF
@@ -77,43 +79,10 @@ def xref64(buf, start, end, what):
 
 def xref64_kernel(buf, start, end, what):
     """内核版（Kernel64Patcher）：与上同形，但不特判 SP、不识别 BL（与该工具逐字对应）。"""
-    value = [0] * 32
-    end &= ~3
-    i = start & ~3
-    while i < end:
-        op = u32(buf, i)
-        reg = op & 0x1F
-        if (op & 0x9F000000) == 0x90000000:            # ADRP
-            adr = _s32(((op & 0x60000000) >> 18) | ((op & 0xFFFFE0) << 8))
-            value[reg] = ((adr << 1) + (i & ~0xFFF)) & _M
-            i += 4
-            continue
-        elif (op & 0xFF000000) == 0x91000000:          # ADD (立即数)
-            rn = (op >> 5) & 0x1F
-            shift = (op >> 22) & 3
-            imm = (op >> 10) & 0xFFF
-            if shift == 1:
-                imm <<= 12
-            elif shift > 1:
-                i += 4
-                continue
-            value[reg] = (value[rn] + imm) & _M
-        elif (op & 0xF9C00000) == 0xF9400000:          # LDR (立即数)
-            rn = (op >> 5) & 0x1F
-            imm = ((op >> 10) & 0xFFF) << 3
-            if not imm:
-                i += 4
-                continue
-            value[reg] = (value[rn] + imm) & _M
-        elif (op & 0x9F000000) == 0x10000000:          # ADR
-            adr = _s32(((op & 0x60000000) >> 18) | ((op & 0xFFFFE0) << 8))
-            value[reg] = ((adr >> 11) + i) & _M
-        elif (op & 0xFF000000) == 0x58000000:          # LDR literal
-            value[reg] = (((op & 0xFFFFE0) >> 3) + i) & _M
-        if value[reg] == what:
-            return i
-        i += 4
-    return 0
+    from . import native
+    size, pointer = ctypes.c_long, ctypes.POINTER(ctypes.c_ubyte)
+    library = native.load(Path(__file__).with_suffix(".c"), {"xref64_kernel": (size, [pointer, size, size, ctypes.c_uint64])})
+    return library.xref64_kernel((ctypes.c_ubyte * len(buf)).from_buffer(buf), start, end, what)
 
 
 def bof64(buf, start, where):
