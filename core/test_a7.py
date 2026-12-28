@@ -3,11 +3,12 @@ import struct
 import unittest
 from unittest import mock
 
-from core import llb, target
+from core import llb, patch, target
 from core.context import load_target
 from patches.device.s5l8960x.ios14.rootfs import motion as motion14
 from patches.device.s5l8960x.ios15.rootfs import motion as motion15
 from patches.device.s5l8960x.ios15.rootfs.camera import Camera
+from patches.device.s5l8960x.ios15.rootfs.photos import Photos
 from patches.lib.userland import bluetoothd
 
 MODELS = {"j71": 0x25, "j72": 0x26, "j85": 0x2b}        # CoreLocation 的硬件枚举
@@ -41,6 +42,17 @@ class SharedA7Patches(unittest.TestCase):
 
     def test_only_cellular_has_baseband(self):
         self.assertEqual([model for model in MODELS if "baseband" in Ctx(f"{model}-ios15").t["features"]], ["j72"])
+
+    def test_photos_skips_astc_thumbnails(self):
+        ((address, before, after),) = Photos().cache_edits(None, None)
+        self.assertEqual(address % 4, 0)
+        self.assertEqual(struct.unpack("<2I", before + after), (0x38686800, 0x52800020))        # ldrb w0, [x0, x8] / mov w0, #1
+        for model in target.devices():                                                         # 只给没有 ASTC 的 A7
+            try:
+                chosen = patch.select(load_target(f"{model}-ios15"))["rootfs"]
+            except (SystemExit, KeyError):
+                continue
+            self.assertEqual("rootfs.photos" in [step.id for step in chosen], target.device(model)["soc"] == "s5l8960x", model)
 
     def test_default_dfu_blocked_before_touching_device(self):
         for model in MODELS:
