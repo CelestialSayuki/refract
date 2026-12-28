@@ -25,9 +25,10 @@
 ```sh
 python -m unittest discover -s core
 python refract.py list --target n56-ios16             # 查看该目标选中的补丁，不碰设备
+python refract.py compare --target n56-ios16          # 和 origin/master 各离线建一次，列出内核、设备树哪里变了
 ```
 
-- 改了补丁或构建流程：对受影响的目标跑 `refract.py build`。重构类改动要保证没改补丁的目标，启动组件与改动前逐字节一致（16 的 TrustCache 头部含随机 UUID，比对时跳过这 16 字节）。
+- 改了补丁或构建流程：对受影响的目标跑 `refract.py build`。重构类改动要保证没改补丁的目标，启动组件与改动前逐字节一致（内核、设备树用 `refract.py compare` 查；16 的 TrustCache 头部含随机 UUID，比对时跳过这 16 字节）。
 - 改了设备上的行为：要有上机结果，或者说明为什么没上机。没有证据链时不要反复改补丁让人进 DFU 试。
 - 内核 panic 不一定留在 NVRAM 或 Data 卷里，复现前先开串口采集（`tools/boot_with_serial.py`）。
 
