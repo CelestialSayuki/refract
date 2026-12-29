@@ -11,8 +11,8 @@ python3 tools/setup.py
 | --- | --- | --- |
 | [SSHRD_Script](https://github.com/verygenericname/SSHRD_Script) | gaster、irecovery、iBoot64Patcher、KPlooshFinder、sshpass、iproxy | `tools/SSHRD_Script/Darwin/` |
 | [Legacy iOS Kit usbmuxd](https://github.com/g1lbertJB/g1lbertJB) | Linux x86_64 USB multiplexing daemon for ramdisk SSH; GPL-3.0 | `tools/host/vendor/linux/x86_64/usbmuxd-legacykit` |
-| [dualra1n](https://github.com/dualra1n/dualra1n) | Linux gaster / irecovery / iproxy（回退来源） | `tools/dualra1n/binaries/Linux/` |
-| [gaster](https://github.com/verygenericname/gaster) | DFU 利用与 iBoot 解密，从源码构建 | `tools/SSHRD_Script/Darwin/gaster` |
+| [dualra1n](https://github.com/dualra1n/dualra1n) | Linux irecovery / iproxy（回退来源） | `tools/dualra1n/binaries/Linux/` |
+| [gaster](https://github.com/verygenericname/gaster) | DFU 利用与 iBoot 解密，从源码构建 | `tools/SSHRD_Script/Darwin/gaster`、`tools/SSHRD_Script/Linux/gaster` |
 
 版本固定在 submodule gitlink，可用 `git submodule status` 查看。setup 只拉取所需工具。dualra1n 使用稀疏检出，仅展开 Darwin、Linux 工具和许可证。
 

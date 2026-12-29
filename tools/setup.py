@@ -47,17 +47,16 @@ def exclude_built(submodule, rules):
 
 
 def ensure_linux_gaster():
-    """SSHRD's Linux scripts expect gaster in their own tools directory."""
-    target = REPO / "tools/SSHRD_Script/Linux/gaster"
+    """Linux 也从 tools/gaster 源码构建：dualra1n 的预编译版早于 A7 修复。SSHRD 的脚本从自己目录里找它。"""
+    gaster = REPO / "tools/gaster"
+    built, target = gaster / "gaster", REPO / "tools/SSHRD_Script/Linux/gaster"
+    if not built.exists():
+        # 上游配方固定 -static，多数发行版没有 libusb 静态库，去掉后照配方执行
+        recipe = subprocess.check_output(["make", "-s", "-n", "libusb"], cwd=gaster, text=True)
+        run("sh", "-ec", recipe.replace(" -static", ""), cwd=gaster)
+        exclude_built(gaster, "/gaster\n")
     target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.exists():
-        source = REPO / "tools/dualra1n/binaries/Linux/gaster"
-        if not source.is_file():
-            raise FileNotFoundError(
-                "Linux Gaster missing; run setup again to fetch tools/dualra1n."
-            )
-        shutil.copy2(source, target)
-    target.chmod(0o755)
+    shutil.copy2(built, target)
 
 
 def ensure_donors(checkra1n=True):
