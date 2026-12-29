@@ -70,6 +70,14 @@ def build(src, edits):
     return len(rows)
 
 
+def _written(rd, remote, header, data, offset, edits):
+    """设备上是不是已经是这一份：改动、签名长度、文件长度、整段签名（里面是每一页的哈希）都相同。"""
+    return (header[0x28:0x38] == data[0x28:0x38]
+            and int(rd.sh(f'ls -l "{remote}"').split()[4]) == len(data)
+            and all(rd.read_range(remote, at, len(new)) == new for at, _, new in edits)
+            and rd.sh(f'dd if="{remote}" bs={BLOCK} skip={offset // BLOCK} 2>/dev/null') == data[offset:])
+
+
 def deploy(rd, mnt, src, edits):
     rd.sh(f'rm -f "{mnt}/{DIR}/dyld_shared_cache_arm64.symbols"')
     # 按 cryptex 原版的子缓存清单写回；dyld4k/ 里可能混着分析工具留下的文件（如 ipsw 的 .a2s）
@@ -80,6 +88,9 @@ def deploy(rd, mnt, src, edits):
         old = rd.read_range(remote, 0, 0x38)
         if old[:0x28] != data[:0x28] or struct.unpack_from("<Q", old, 0x28)[0] != offset:
             raise ValueError(f"{name}: 设备上的文件和本地原件对不上")
+        if _written(rd, remote, old, data, offset, located(data, edits)):
+            print(f"{name} 没变", flush=True)
+            continue
         for at, _, new in located(data, edits):
             rd.write_range(remote, at, new)
             if rd.read_range(remote, at, len(new)) != new:
