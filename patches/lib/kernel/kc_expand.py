@@ -16,7 +16,7 @@ allow_base_move：允许越过（J81 iBEC 0x11948–0x1196c 同样取最小 vmad
 差放物理内存，越过只是基址再低一档、整体物理平移；镜像上限 0x1e000000）。
 
 指向 __PRELINK_TEXT 的引用（第 39 轮后实测全量扫描）：
-- kext 代码里的 adrp（页偏移 −N/4K，配对 add/ldr 的页内偏移不变）；kext 代码段外没有；内核本体没有；
+- kext 代码和补丁放在空隙里的代码的 adrp（页偏移 −N/4K，配对 add/ldr 的页内偏移不变）；kext 代码段外没有；内核本体没有；
   adr / 字面量 ldr 没有；b/bl 只有混淆死分支和代码区里的数据块（不动）。
 - KASLR 表登记的指针（值 −N）；_PrelinkLinkKASLROffsets 以 __PRELINK_TEXT 起点为基准，基准下移 N，偏移全部 +N。
 - 各 kext Mach-O 头里落在 __PRELINK_TEXT 的段/节地址（−N）；plist 里落在 __PRELINK_TEXT 的整数（头地址，−N）。
@@ -68,6 +68,16 @@ def _owned_code(k):
         if '_PrelinkExecutableLoadAddr' in info and '_PrelinkInterfaceUUID' not in info:
             out += [(s['vm'], s['vm'] + s['vs']) for s in k.ksegments(bundle) if s['name'] == '__TEXT_EXEC' and s['vs']]
     return sorted(out)
+
+
+def _gaps(owned, segment):
+    """kext 代码之间的空隙：前面的步骤把新代码放在这里。"""
+    at, out = segment['vm'], []
+    for start, end in [*owned, (segment['vm'] + segment['vs'],) * 2]:
+        if start > at:
+            out.append((at, start))
+        at = max(at, end)
+    return out
 
 
 def _adrp_targets(words, pc0):
@@ -210,12 +220,15 @@ def build(input_path, output_dir, skip_stub=False, sizes=None, allow_base_move=F
 
     # ---- 4. kext 代码里指向 __PRELINK_TEXT 的 adrp
     owned = _owned_code(k)
+    gaps = _gaps(owned, next(s for s in k.segs if s['name'] == '__PLK_TEXT_EXEC'))
     adrp_edits = 0
-    for start, end in owned:
+    for start, end in owned + gaps:
         fo = new.offset(start, end - start)
         words = np.frombuffer(bytes(out[fo:fo + end - start]), dtype='<u4').copy()
         is_adrp, page = _adrp_targets(words, start)
         hit = is_adrp & (page >= lo - start) & (page < hi - start)
+        if (start, end) in gaps:                    # 空隙里还有数据：下一条用到同一个寄存器才算代码
+            hit[:-1] &= (words[1:] >> 5 & 31) == (words[:-1] & 31)
         at = np.nonzero(hit)[0]
         if len(at):
             word = words[at].astype(np.int64)
@@ -322,7 +335,7 @@ def build(input_path, output_dir, skip_stub=False, sizes=None, allow_base_move=F
     result = work / 'kc.expand.raw'
     result.write_bytes(out)
     tmp.unlink()
-    report['verify'] = verify(k, Kernel(result), owned, skip_stub=skip_stub, sizes=(E, P, D, I))
+    report['verify'] = verify(k, Kernel(result), owned + gaps, skip_stub=skip_stub, sizes=(E, P, D, I))
     report['output_kernel'] = str(result)
     (work / 'kc-expand.json').write_text(json.dumps(report, indent=2, default=str) + '\n')
     return report
