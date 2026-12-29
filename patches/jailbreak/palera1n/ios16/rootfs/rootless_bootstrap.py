@@ -14,6 +14,7 @@ from pathlib import Path
 from core import target
 from core.patch import Patch
 from patches.jailbreak.common import ssh_access
+from patches.lib.keys import keep_data
 from patches.jailbreak.palera1n.rootfs import openssh
 from patches.jailbreak.palera1n.upstream import artifacts, sileo
 from patches.system.ios16.rootfs.common import add_boot_job, data, put, source
@@ -230,4 +231,8 @@ class RootlessBootstrap(Patch):
         boot_job(cache)
 
     def apply(self, ctx, art=None):
-        ctx.patch_reports[self.id] = deploy(ctx, ctx.ssh, data(ctx))
+        mnt = data(ctx)
+        # 没装完留下的 jb/ 按当时的保护级别建，不删掉重建还是写不进去
+        ctx.ssh.sh(f"test -f {mnt}/.refract-ios16/bootstrap-ssh-installed || rm -rf {mnt}/jb")
+        with keep_data.open_root(ctx):
+            ctx.patch_reports[self.id] = deploy(ctx, ctx.ssh, mnt)
