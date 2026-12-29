@@ -43,6 +43,7 @@ Each target is a device × system pair such as `n56-ios16` or `j81-macos12`. Dev
 | iPhone 6 (`n61`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n61](docs/n61/README.md) (Chinese) |
 | iPad Air 2 (`j81`) | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) (Chinese) |
 | iPad Air 2 Wi-Fi + Cellular (`j82`) | A8X | iPadOS 15.8.8 | macOS 12.6 (experimental) | [docs/j82](docs/j82/README.md) (Chinese) |
+| iPad mini 4 Wi-Fi (`j96`), Cellular (`j97`) | A8 | iPadOS 15.8.8 | macOS 12.6 (experimental; `j96` runs on a device, `j97` never tried) | [docs/j96](docs/j96/README.md) (Chinese) |
 | iPad Air Cellular (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8 | [docs/j72](docs/j72/README.md) (Chinese) |
 | iPad Air Wi-Fi (`j71`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8 (experimental, never run on a device) | [docs/j71](docs/j71/README.md) (Chinese) |
 | iPad mini 2 Wi-Fi (`j85`) | A7 | iOS 12.5.8 | iPadOS 15.8.8; 13.7, 14.8 (experimental) | [docs/j85](docs/j85/README.md) (Chinese) |

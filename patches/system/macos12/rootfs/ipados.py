@@ -26,6 +26,7 @@ H4（H4BC/H4DS 是 CSR 的），驱动 POSIX 即开 /dev/cu.BLTH 的串口驱动
 BlueTool 的 J81 开机脚本最后让芯片进 UART 睡眠（bcm -s 0x01,…：BT_WAKE 拉低即睡）并留在 115200。iOS 的
 bluetoothd 经 /dev/btwake 拉 BT_WAKE，macOS 的不认这个节点，芯片一直不应答 HCI Reset：脚本里睡眠模式改 0，
 bluetoothd 的波特率按 com.apple.BTStack 偏好（键为 uname 机型名）给 115200。
+iPad mini 4 的芯片是 BCM4350C5（模块 Zinfandel，Air 2 是 C2、Riesling），BlueTool 给它的开关脚本用的是同一条睡眠命令，同样改得到。
 它的沙盒只放行字面路径 /dev/cu.BLTH，沙盒按解析后的路径判，软链接指到的 /dev/uart.bluetooth 要另加放行。
 触摸屏：内核的 AppleMultitouchN1SPI 是"HID Bootloadable"，要用户态 HID 服务插件灌固件并出触摸事件；它的
 IOCFPlugInTypes 写的是 iOS 路径 AppleMultitouchSPI.kext/PlugIns/MultitouchHID.plugin，macOS 的同一插件
