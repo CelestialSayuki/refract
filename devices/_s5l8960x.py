@@ -6,9 +6,9 @@ slices  原机分区：系统、数据。12.5.8 没有单独的基带数据卷�
 """
 
 
-def ipad(board, *, name, product, product_id, cl_platform, touch, amp, baseband=None):
+def ipad(board, *, name, product, product_id, cl_platform, touch, amp, baseband=None, accept_builds=()):
     """board：机型代号（j72）；product_id：设备树 /product 的 product-id；cl_platform：CoreLocation 的硬件枚举；
-    baseband：基带固件目录名，没有基带不写。"""
+    baseband：基带固件目录名，没有基带不写；accept_builds：原机停在别的 12.5.x、实机核对过能用的 build。"""
     files = board.upper()
     return {
         "id": board,
@@ -31,6 +31,7 @@ def ipad(board, *, name, product, product_id, cl_platform, touch, amp, baseband=
             "version": "12",
             "profile": board,
             "build": "16H88",
+            "accept_builds": tuple(accept_builds),
             "ipsw": "iPad_64bit_12.5.8_16H88_Restore.ipsw",
             "rootfs_entry": "038-87004-062.dmg",
         },
