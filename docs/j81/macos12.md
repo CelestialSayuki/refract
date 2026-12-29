@@ -188,6 +188,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
 |---|---|
 | `kernel_mac_identity` | `agx_core_count`、`hw_model_identifier`、`kext_collection_type`、`nand_internal_icon` |
 | `kernel_more_swap` | `swap_files`、`swap_first` |
+| `kernel_low_jetsam` | `dt.memory_thresholds`：可用内存的 jetsam 水位线 5% → 2%（iPad mini 4 默认开，Air 2 默认关，未在 Air 2 上试过） |
 
 ```sh
 .venv/bin/python refract.py --device j81 slots settings macos12-1            # 列出能改的开关：端口默认值 → 实际值，* 为覆盖

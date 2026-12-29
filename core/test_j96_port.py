@@ -5,7 +5,8 @@ from types import SimpleNamespace
 
 from core import bootlogo, firmware, target
 from patches.lib.kernel.same_build import locator
-from patches.system.macos12.dt import bluetooth_uart, soc_identity
+from patches.lib.devicetree import props
+from patches.system.macos12.dt import bluetooth_uart, memory_thresholds, soc_identity
 from patches.system.macos12.kc import kc_sites, xnu_sites
 from patches.system.macos12.rootfs import ipados
 from ports.ipsw_sources import ipsw_for
@@ -54,6 +55,17 @@ class J96PortTests(unittest.TestCase):
             soc_identity.SocIdentity().edit(ctx, cpus(3))
         with self.assertRaises(ValueError):
             bluetooth_uart.BluetoothUART().edit(ctx, cpus(2))
+
+    def test_memory_thresholds_only_on_the_mini(self):
+        for board, wanted in (("j81", False), ("j82", False), ("j96", True), ("j97", True)):
+            self.assertEqual(target.load(f"{board}-macos12").get("kernel_low_jetsam", False), wanted)
+        named = lambda name, *items: [{"name": "name", "length": len(name) + 1, "flags": 0, "value": name}, *items]
+        defaults = named("defaults")
+        tree = named("device-tree", defaults)
+        memory_thresholds.MemoryThresholds().edit(None, tree)
+        self.assertEqual({k: v for k, v in props(defaults).items() if k != "name"}, memory_thresholds.THRESHOLDS)
+        with self.assertRaises(ValueError):
+            memory_thresholds.MemoryThresholds().edit(None, tree)
 
 
 @unittest.skipUnless(all(path.exists() for path in KERNELS), "本地没有 J81、J96 的 15.8.8 内核")
