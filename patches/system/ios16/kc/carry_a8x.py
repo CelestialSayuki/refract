@@ -11,7 +11,7 @@ K13_PATH = "j42d-20M73/kernel.raw"
 CTOR12 = (0xfffffff007687bb8, 0xfffffff0076882d4)      # OSMetaClass(名, 父, 大小) 与带 zone 的重载
 CTOR13 = (0xfffffff0076a2d88, 0xfffffff0076a3748)
 IOSERVICE_N12 = 168
-NATIVE = "d21-20H392/kernel.raw"      # iPhone 8 的 16.7.16，里面有同版本的原生音频、传感器等驱动
+NATIVE = "j71s-20H392/kernel.raw"     # 所装系统（iPad 5 的 16.7.16）自己的内核，里面有同版本的原生音频、传感器等驱动
 
 # 没列的：ASIOKit 的代码区里混着数据；基带那三个 J81 用不到。原因见 docs/j81/16.md
 ORDER = [

@@ -30,11 +30,12 @@ IPHONE = (          # 特性表内偏移，J71s 的值，A8 iPhone 的值
 FEATURES = {"N56": IPHONE, "N61": IPHONE}
 
 
-def cache_edits(index, model):
-    name, = [at for at in strings(index, NAME) if index.section_at(at) and index.section_at(at)[0].path == IMAGE]
+def cache_edits(index, model, donor=NAME, features=FEATURES):
+    """donor：借哪一项（整个名字，第一段换成本机）。"""
+    name, = [at for at in strings(index, donor) if index.section_at(at) and index.section_at(at)[0].path == IMAGE]
     section = index.images[IMAGE].sections[("__DATA_CONST", "__const")]
     table = np.frombuffer(index.read(section["vm"], section["size"] & ~7), dtype="<u8") & np.uint64(POINTER)
     row, = np.flatnonzero(table == name)
-    features = int(table[row + 1])
-    return [(name, NAME, NAME.replace(b"J71s", model.encode()).ljust(len(NAME), b"\0"))] + [
-        (features + at, bytes.fromhex(old), bytes.fromhex(new)) for at, old, new in FEATURES[model]]
+    address = int(table[row + 1])
+    renamed = donor.replace(donor.split(b"-")[0], model.encode()).ljust(len(donor), b"\0")
+    return [(name, donor, renamed)] + [(address + at, bytes.fromhex(old), bytes.fromhex(new)) for at, old, new in features[model]]

@@ -30,13 +30,14 @@ uint64_t IOHIDEventGetTimeStamp(IOHIDEventRef);
 void *_Znwm(size_t);
 void _ZdlPv(void *);
 
-// 默认是 16.7.16；-DLOCATIOND17 是 17.7.12 (21H472) 的 locationd（J81 用）：同一份传输层，
+// 默认是 16.7.16；-DLOCATIOND17 是 17.7.12 (21H472) 的 locationd：同一份传输层，
 // 只换地址、基类字段偏移、虚表槽号、配置和气压包里 17 插入的字节。
 #ifdef LOCATIOND17
-#define FACTORY_SLOT 0x102388670          // ios17/rootfs/motion.py 在 __bss 末尾预留
+#define FACTORY_SLOT 0x102388670          // system/ios17/rootfs/motion.py 在 __bss 末尾预留
 #else
 #define FACTORY_SLOT 0x101cefde8          // motion.py 在 __bss 末尾预留
 #endif
+// -DM7：A7 的 M7（12.5.8 固件），几种包比 15 的 M8 短，长度不符会整包丢掉。换算同 device/s5l8960x/rootfs/motion_replies.S 的 IOS15。
 static uintptr_t S;                      // slide
 #define A(va) ((void *)(S + (va)))
 #define FN(t, va) ((t)A(va))
@@ -305,7 +306,15 @@ static bool configure(Oscar *o, bool reset) {
 #endif
     c[0] = 6;
     os_log(L, "Sending new config to Oscar: enableActivity,%u,enableStepCounting,%u,logLevel,%d", c[1], c[2], (int8_t)c[10]);
-    if (oscar_call(o, 0, c, sizeof c) == KERN_SUCCESS) {
+    size_t n = sizeof c;
+#ifdef M7
+    // 0x36 -> 0x2f：没有 0x1a、0x1b，0x1d 是 captureMode（12 的初值 4），尾部少 6 字节
+    memmove(c + 0x1a, c + 0x1c, 3);
+    c[0x1d] = 4;
+    memmove(c + 0x1e, c + 0x1f, 0x11);
+    n = 0x2f;
+#endif
+    if (oscar_call(o, 0, c, n) == KERN_SUCCESS) {
         if (U8(o, PENDING)) {
             U8(o, PENDING) = 0;
             finish_config(o);
@@ -386,6 +395,9 @@ static kern_return_t drv_send(Driver *driver, const uint8_t *data, size_t len,
         silo_async(silo(), ^{ if (instance == o) configure(o, reset); });
         return 0;
     }
+#ifdef M7
+    if (op == 4 && len > 2) len = 2;                      // 供电状态：没有“充满”和充电器类别
+#endif
     kern_return_t result = oscar_call(o, 0, data, len);
     if (result == KERN_SUCCESS || result == (kern_return_t)0xe00002d5) return result; // kIOReturnBusy
     silo_async(silo(), ^{
@@ -515,6 +527,14 @@ static void on_event(void *refcon, __unused void *a, __unused void *b, IOHIDEven
     if (!d || n <= 0) { os_log_error(L, "Empty payload"); return; }
     double t = mach_to_cf(IOHIDEventGetTimeStamp(ev));
     uint8_t x[0x80] = {0};
+#ifdef M7
+    uint8_t m[0x69] = {0};
+    if (d[0] == 0x03 && n == 0x5d) {                      // 0x58 处少一个时间，尾部少标志
+        memcpy(m, d, 0x58); memcpy(m + 0x60, d + 0x58, 5); d = m; n = 0x69;
+    } else if (d[0] == 0x04 && n == 0x3d) {
+        memcpy(m, d, 0x3d); d = m; n = 0x41;
+    }
+#endif
     switch (d[0]) {
     case 0x03: if (n != 105) break;                       // MotionStateUpdate 105 -> 119
         memcpy(x, d, 0x44); memcpy(x + 0x5e, d + 0x50, 0x19); on_coproc(o, x, 119, &t); return;

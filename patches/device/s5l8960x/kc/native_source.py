@@ -78,6 +78,7 @@ KNOWN_META = {0xfffffff0088e5158: "IOService"}                      # 内核里�
 
 # 单条取槽指令的接收者（类型流在这里合流成不明，按上下文核实）
 SITE_SEEDS = {0xfffffff000000000 | a: c for a, c in {
+    0x80ac5e0: "AppleUSBHSICDevice", 0x80ac62c: "AppleUSBHSICDevice",      # message() 的发送方：取重枚举失败时的端口状态
     0x87463f8: "AGXInvalidChannel",                        # new 之后的 init 虚调用
     # 命令队列 +0x630/+0x650/+0x670 是 TA/3D/CL channel 数组
     0x8753cac: "AGXTAChannelG3_B0", 0x87560ec: "AGXTAChannelG3_B0", 0x8756100: "AGXTAChannelG3_B0",

@@ -3,7 +3,7 @@
 13～15  iPad mini 4（J96，A8）的内核 + 屏幕相同的 A9 iPhone 的系统镜像。
 16      Apple TV HD（J42d，A8）的 tvOS 16.6 内核 + iPhone 8 Plus（D21）的系统镜像；卷表取自 J97：蜂窝版，有基带卷。
 """
-from ports.donors import donor, parts
+from ports.donors import donor
 
 BUILDS = {"ios13": "17H35", "ios14": "18H17", "ios15": "19H422"}
 JAILBREAK = {"ios13": ("checkra1n",), "ios14": ("checkra1n",), "ios15": ("palera1n", "rootless"), "ios16": ("palera1n", "rootless")}
@@ -28,6 +28,5 @@ def ports(phone):
         "derived": {"kernel": "j42d-20M73/KernelCache", "fstab_dt": "j97-19H422/DeviceTree.jsonc"},
     }
     for system in ("ios14", "ios15", "ios16"):
-        table[system]["source_profiles"]["j96_13"] = parts("j96", "17H35", "内核")
         table[system]["default_placement"] = "new"      # 覆盖 s1s2 安装还没上机验证过，默认装到空闲分区
     return table

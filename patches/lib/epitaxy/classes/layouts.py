@@ -86,17 +86,18 @@ def _join(runs):
     return out
 
 
-def own_shift(size12, size13):
+def own_shift(name, size12, size13):
     """基类大小变了，搬过来的子类自己的字段挪多少。整段搬运时基类缩小就留在原位（空着不用），免得对齐的批量读写编不出来。"""
-    return max(0, size13 - size12) if PORT.SPLIT_OLD else size13 - size12
+    keep = PORT.SPLIT_OLD or PORT.OWN_SHIFT
+    return PORT.OWN_SHIFT.get(name, max(0, size13 - size12) if keep else size13 - size12)
 
 
-def table(points, size12, size13):
+def table(name, points, size12, size13):
     """[(12 起, 12 止, 位移或 None, 把握)]。同位移的相邻偏移连成一段；只有一个函数撑着的段不算；两段之间没有票的留 None。"""
     runs = [[0, 0, 0, 2]]                                               # 起、止、位移、票数
     for a, b, n, w in points:
         runs.append([a, a + w, b - a, n])
-    runs.append([size12, INF, own_shift(size12, size13), 2])
+    runs.append([size12, INF, own_shift(name, size12, size13), 2])
     joined = _join(r for r in _join(runs) if r[3] > 1.2)
     out = []
     for (lo, hi, shift, _), after in zip(joined, joined[1:] + [[INF]]):
@@ -130,7 +131,7 @@ def derive(reg, old, new, pairs):
     for name in reg.info12:
         a, b = reg.size12(name), reg.size13(name)
         if a and b and not reg.ported(name):
-            rows = pin(table(points(reg, fields, name), a, b), PORT.MOVED_FIELDS.get(name, ()))
+            rows = pin(table(name, points(reg, fields, name), a, b), PORT.MOVED_FIELDS.get(name, ()))
             if len(rows) > 1:
                 out[name] = rows
     return out

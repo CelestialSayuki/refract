@@ -79,11 +79,6 @@ NO_COMPRESSION = (0x18367ba44, struct.pack("<I", 0x52800028), struct.pack("<I", 
 MPS_ACCEPTS_A7 = (0x1950d6880, struct.pack("<I", 0x52807d42), struct.pack("<I", 0x52807d22))
 
 
-def mps_returns_nil(address, cbz=0x34000180):
-    """-[MPSKernel sharedInitWithDevice:] 发现 GPU 不支持时原来报错并 abort，改成总是走返回 nil 的分支（cbz w0 → b）。"""
-    return address, struct.pack("<I", cbz), struct.pack("<I", 0x14000000 | cbz >> 5 & 0x7ffff)
-
-
 class Agx(agx.Agx):
     id = "rootfs.agx"
     release = driver.Release(DRIVER_EDITS, 0x11761c, (NO_COMPRESSION, driver.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7),
