@@ -89,6 +89,14 @@ TABLE = {
     ("Daemon", "com.apple.trustd"): SYSTEM,
     ("Daemon", "com.apple.tccd.system"): SYSTEM,
     ("Daemon", "com.apple.sandboxd"): SYSTEM,
+    # 下面几个在 Mac 上从不被杀（plist 里没有 EnablePressuredExit），状态只在内存里，重启后拿不回来：launchservicesd 记着
+    # 哪个 App 在最前面，被杀后菜单栏整条消失，要注销才恢复（上机）；pboard 是剪贴板；都只有几 MB
+    ("Daemon", "com.apple.coreservices.launchservicesd"): SYSTEM,
+    ("Daemon", "com.apple.notifyd"): SYSTEM,
+    ("Daemon", "com.apple.distnoted.xpc.agent"): SYSTEM,
+    ("Daemon", "com.apple.lsd"): SYSTEM,
+    ("Daemon", "com.apple.pboard"): SYSTEM,
+    ("Daemon", "com.apple.UserEventAgent-Aqua"): SYSTEM,
     ("Daemon", "com.refract.sshd"): SYSTEM,              # 救援入口（firstboot.SSHD_PLIST）
     ("Daemon", "com.refract.console"): SYSTEM,           # 串口 root shell（firstboot.CONSOLE）
     ("Daemon", "com.apple.audio.coreaudiod"): ACCESSORY,

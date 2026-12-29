@@ -299,7 +299,7 @@ log show --last 10m --info --predicate 'senderImagePath CONTAINS "AudioDSP" AND 
   | 档位 | 进程 |
   | --- | --- |
   | 19 | WindowServer、hidd、watchdogd、`com.refract.trackpadd`（触摸）、`com.refract.osk` 与 `com.refract.osk-login`（桌面和登录窗口的屏幕键盘） |
-  | 18 | loginwindow、configd、logd、runningboardd、coreservicesd、opendirectoryd、securityd、UserEventAgent、diskarbitrationd、fseventsd、powerd、kernelmanagerd、driverkitd、keybagd、cfprefsd、distnoted、trustd、tccd、sandboxd、`com.refract.osk-grant`、`com.refract.sshd`、`com.refract.console` |
+  | 18 | loginwindow、configd、logd、runningboardd、coreservicesd、opendirectoryd、securityd、UserEventAgent、diskarbitrationd、fseventsd、powerd、kernelmanagerd、driverkitd、keybagd、cfprefsd、distnoted、trustd、tccd、sandboxd、launchservicesd（记着最前面的 App，被杀后菜单栏消失）、notifyd、lsd、pboard、UserEventAgent-Aqua、用户会话的 distnoted、`com.refract.osk-grant`、`com.refract.sshd`、`com.refract.console` |
   | 12 | coreaudiod、bluetoothd（蓝牙键盘）、airportd、mDNSResponder、oscard、`com.refract.rotate`、`com.refract.autobrightness` |
   | 11 | Dock、SystemUIServer、控制中心、通知中心、Finder（表里同时写 `com.apple.finder` 和 `com.apple.Finder`，launchd 按哪个查都一样） |
   | 1 | App（原表的默认值），以及系统设置的面板（`*.remoteservice`）和各种 ViewService |
