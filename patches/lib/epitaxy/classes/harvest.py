@@ -127,8 +127,8 @@ def _referenced(image, bundles):
     return {va for va in used if va in image.end and image.owner(va) not in bundles}
 
 
-def match_all(k12, k13):
-    matched = Matcher(view(k12, SAME_AS), view(k13)).run()
+def match_all(k12, k13, tell=None):
+    matched = Matcher(view(k12, SAME_AS), view(k13)).run(tell)
     ALL.write_text(json.dumps(matched.pairs))
     DATA.write_text(json.dumps({p: found[0] for p, found in matched.data().items()}))
     return matched

@@ -9,6 +9,7 @@
 import ast
 import json
 import os
+import time
 from pathlib import Path
 
 from core import firmware
@@ -18,13 +19,43 @@ FACTS = dict(K12_PATH=None, K13_PATH=None, VIRTUAL={}, REPLACED=frozenset(), SPL
 FILES = ("pairs.json", "match.json", "all.json", "data.json")
 
 
-def ahead(**facts):
-    """后台算着，返回一个函数：要用时调它，等算完，给出放结果的目录。"""
+def _place(facts):
+    """(放结果的目录, 给那个进程的配置)。"""
     facts = {**FACTS, **facts}
     facts.update((k, firmware.get(v)) for k, v in facts.items() if isinstance(v, str))
     plain = {k: str(v) if isinstance(v, Path) else set(v) or () if isinstance(v, frozenset) else v for k, v in facts.items()}
-    return pool.begin(__name__, pool.DERIVED / "match" / sources.stamp(sources.engine("harvest", "vharvest"), facts)[:20],
-                      {"REFRACT_PORT": __name__, "REFRACT_MATCH": repr(plain)})
+    return pool.DERIVED / "match" / sources.stamp(sources.engine("harvest", "vharvest"), facts)[:20], plain
+
+
+def ahead(**facts):
+    """后台算着，返回一个函数：要用时调它，等算完，给出放结果的目录。"""
+    out, plain = _place(facts)
+    return pool.begin(__name__, out, {"REFRACT_PORT": __name__, "REFRACT_MATCH": repr(plain)})
+
+
+def progress(**facts):
+    """边算边给出配上了几个函数，算完为止；早就算完的，把当时记下的再给一遍。"""
+    out, _ = _place(facts)
+    while not (out / "steps").exists():
+        time.sleep(.05)
+    with open(out / "steps") as steps:
+        while True:
+            done = (out / "done").exists()
+            yield from map(int, steps.read().split())
+            if done:
+                return
+            time.sleep(.05)
+
+
+def _recorder(path):
+    last = [0, 0]
+    steps = open(path, "w", buffering=1)
+
+    def tell(n):
+        if n > last[0] and time.monotonic() - last[1] > .1:               # 画面一步也就演这么久
+            last[:] = n, time.monotonic()
+            steps.write(f"{n}\n")
+    return tell
 
 
 def _main():
@@ -37,7 +68,10 @@ def _main():
         vharvest.main([])
     task = Task()                                                       # 两部分互不依赖：子进程收函数对应，本进程做全内核匹配
     process = task.start(pairs)
-    matched = harvest.match_all(K12(), K13())
+    steps = pool.folder() / "steps"
+    matched = harvest.match_all(K12(), K13(), _recorder(steps))
+    with open(steps, "a") as out:
+        out.write(f"{len(matched.pairs)}\n")
     task.result()
     process.join()
     harvest.match(K12(), K13(), {int(a, 16) for a in json.loads(harvest.OUT.read_text())}, matched)

@@ -24,7 +24,7 @@ class _Row(ctypes.Structure):
     _fields_ = [("va", c_uint64), ("n", c_uint32), ("uses", c_uint32), ("shape", c_void_p), ("sorted", c_void_p), ("use", c_void_p), ("cold", c_uint8)]
 
 
-ASK = ctypes.CFUNCTYPE(c_int, c_int64)
+ASK = ctypes.CFUNCTYPE(c_int, c_int64, c_int64)
 
 
 class _Given(ctypes.Structure):
@@ -271,8 +271,8 @@ def text_key(text):
     return out[0]
 
 
-def match(old, new, modules):
-    """两边各一个 Side → (PAIRED 数组，按配上的先后；AGREED 数组，按头一次得票的先后)。"""
+def match(old, new, modules, tell=None):
+    """两边各一个 Side → (PAIRED 数组，按配上的先后；AGREED 数组，按头一次得票的先后)。tell(配上几个)：边配边报。"""
     given, keep = (_Given * 2)(), []
     for slot, side in zip(given, (old, new)):
         base, raw, size = _segments(side.data)
@@ -283,8 +283,10 @@ def match(old, new, modules):
         slot.open, slot.textva, slot.text, slot.ntext, slot.known = public, textva, text, len(side.textva), len(side.store.starts)
     held = []
 
-    def ask(n):
+    def ask(n, paired):
         """每次分头算之前现要名额，算完就还：中间单线程的几段不白占着。"""
+        if tell:
+            tell(paired)
         while held:
             held.pop().__exit__(None, None, None)
         if n:

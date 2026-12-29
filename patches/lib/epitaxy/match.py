@@ -182,8 +182,8 @@ class Matcher:
         self.old, self.new = old, new
         self.modules = [m for m in (modules or old.functions) if m in old.functions and m in new.functions]
 
-    def run(self):
-        found, self._data = native.match(*(self._side(image) for image in (self.old, self.new)), len(self.modules))
+    def run(self, tell=None):
+        found, self._data = native.match(*(self._side(image) for image in (self.old, self.new)), len(self.modules), tell)
         self.pairs = dict(zip(found["a"].tolist(), found["b"].tolist()))
         self._why = dict(zip(self.pairs, found))
         return self

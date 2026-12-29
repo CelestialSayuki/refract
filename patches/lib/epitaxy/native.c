@@ -761,7 +761,7 @@ typedef struct { i64 why, votes, second, order; double sim; } Reason;
 enum { SHAPE = 1, STRINGS, CALLED, ORDER, NEXT, BOTH, SQUEEZED, MUTUAL };
 
 typedef struct {
-    Side a, b; i64 modules; int (*ask)(i64), round;                          /* ask(n)：n 份活能用几个线程；ask(0)：用完还回去 */
+    Side a, b; i64 modules; int (*ask)(i64, i64), round;                     /* ask(n, 已配上几个)：n 份活能用几个线程；n=0：用完还回去 */
     i64 *pair, *back; Reason *why; i64 order;
     Votes2 *votes; Datum *data; i64 ndata, data_cap; Map datum, banned, sims, cells, shapes; double *sim, *cell; i64 sim_cap, cell_cap;
     i64 *queue, nqueue, queue_cap, *touched, ntouched; u8 *mark;
@@ -771,8 +771,8 @@ typedef struct {
 
 static void spread(Match *m, Work work, void *ctx, i64 n, i64 grain, void (*drop)(void *)) {
     if (!n) return;
-    parallel(work, ctx, n, grain, m->ask((n + grain - 1) / grain), drop);
-    m->ask(0);
+    parallel(work, ctx, n, grain, m->ask((n + grain - 1) / grain, m->order), drop);
+    m->ask(0, m->order);
 }
 
 static i64 data_row(Side *s, u64 va, i64 *left) {                       /* va 起的函数指针表：返回第一格下标所在的段，*left 是项数 */
@@ -1403,7 +1403,7 @@ static void side_make(Side *s, Map *shapes, const Row ***first) {
 typedef struct { Store *store; const u64 *base; const u64 *const *raw; const i64 *cells; i64 segs; const i64 *first, *size; const u8 *open;
                  const u64 *textva; const Text *text; i64 ntext, known; } Given;
 
-Match *match_run(const Given *given, i64 modules, i64 names, int (*ask)(i64)) {
+Match *match_run(const Given *given, i64 modules, i64 names, int (*ask)(i64, i64)) {
     Match *m = calloc(1, sizeof *m);
     const Row **shapes = NULL;
     for (int k = 0; k < 2; k++) {

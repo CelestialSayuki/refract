@@ -34,9 +34,10 @@ class Later:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=lambda text: Later() if text == '-' else Path(text), required=True)
+    parser.add_argument('--stripped', type=Path)                        # 底座剥完、还没扩容的样子，只给画面用
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
-    with show.stage():
+    with show.stage(args.stripped or (args.input if isinstance(args.input, Path) else None)):
         port(args)
 
 
@@ -55,7 +56,7 @@ def port(args):
     version, _ = show.label(PORT.K13_PATH)
     for bundle, names in sorted(strip.items()):
         print(f'剥离 {version} 原版 {bundle}（{len(names)} 个同名类）')
-    show.plan(bundle for bundle, _ in specs)
+    show.plan((bundle for bundle, _ in specs), strip)
     if isinstance(args.input, Later):
         args.input.strip = tuple(strip)
     else:
