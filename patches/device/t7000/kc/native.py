@@ -41,7 +41,7 @@ LATER = ("STEPS",), lambda: dict(STEPS=steps.load([table() for table in _tables]
 if CODEC in ORDER:
     # 接收者推不出的虚调用；类和槽号对照 13 自带 AppleCS42L81Audio 的同一函数、或实机验证过的旧产物
     SITE_SEEDS = {0xfffffff000000000 | a: c for a, c in {
-        0x86f0b9c: "AppleARMIISAudioDevice", 0x86f9598: "AppleARMIISAudioDevice",
+        0x86f0b9c: "AppleARMIISDevice", 0x86f9598: "AppleARMIISDevice",
         0x86f010c: "AppleCS42L67MikeyBus", 0x86f0260: "AppleCS42L67MikeyBus",
         0x86f20fc: "AppleCS42L67MikeyBus", 0x86f2128: "AppleCS42L67MikeyBus",
         0x86f27d8: "AppleCS42L67Mikey", 0x86f2abc: "AppleCS42L67Mikey", 0x86f2d2c: "AppleCS42L67Mikey",
@@ -59,7 +59,7 @@ if CODEC in ORDER:
 # 充电驱动里推不出的虚调用都是 +1，和 iPhone 6s Plus 自带的那份一致；接收者是 I2C 设备，不会是这些。音频那几处是登记属性，不会是 HID 元素
 ABSENT = {"*": set(),
           CHARGER: {"AppleARMPMUAccessoryPS", "AppleARMCHRPNVRAM", "AppleARMIO", "AppleARMNORFlashController", "AppleARMNORFlashDevice", "AppleARMSPMIDevice"},
-          CODEC: {"IOHIDElementPrivate"}}
+          CODEC: {"IOHIDElementPrivate", "AppleARMCFIFlashController", "AppleARMCHRPNVRAM", "AppleARMIO", "AppleARMMIPIDSIController", "AppleARMSPIFlashController", "AppleARMSPMIDevice"}}
 if VERSION == 16:
     ABSENT[CHARGER] |= {"ApplePMGRTempSensor", "AppleUSBRequest", "IOAccessoryManager", "IOAccessoryPowerSource", "IODTNVRAM", "IOHIDElementPrivate",
                         "IOHIDEvent", "IOSkywalkInterface", "IOSkywalkPacketBufferPool", "IOSkywalkPacketQueue", "IOSlowAdaptiveClockingDomain",

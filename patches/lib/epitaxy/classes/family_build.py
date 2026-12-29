@@ -769,9 +769,16 @@ class FamilyBuilder:
                     if i not in mapping and below < j < above:
                         mapping[i] = j
                 kernel_maps[key] = (b12, b13, mapping)
+                ups = [(reg.vt12(x)[1], reg.vt13(x)[1], reg.slot_map(x)[0]) for x in reg.chain(name)[1:] if reg.vt12(x) and reg.vt13(x)] if name else []
                 for i, j in mapping.items():                            # 基类槽函数的 12→13 对应，顺带登记给 remap（别的地方引用同一函数时用）
-                    if i < len(b12) and j < len(b13) and b12[i] != b13[j]:
-                        self.resolve.manual.setdefault(b12[i], b13[j])
+                    if i < len(b12) and j < len(b13):
+                        to = b13[j]
+                        for old, new, slots in ups:                     # 继承来的按最早有它的那个类对：这个基类在新内核里可能自己重写了
+                            if i >= len(old) or old[i] != b12[i] or i not in slots:
+                                break
+                            to = new[slots[i][0]]
+                        if b12[i] != to:
+                            self.resolve.manual.setdefault(b12[i], to)
             return kernel_maps[key]
         registry = getattr(self, "_registry", {})
         self._registry = registry

@@ -52,6 +52,8 @@ def second(version, found):
     out = dict(K12_PATH=firmware.get(KERNEL13), K13_PATH=C.new(version), CTOR12=_CTOR, CTOR13=C.CTOR13[version],
                SPLIT_OLD=True, IOSERVICE_N12=168, RENAMED={FB: C.LEGACY},
                REPLACED=frozenset(C.OLD_WIFI if version > 15 else ()))                 # 16、17 的无线框架整个换成旧的，没有对应
+    if version == 15:
+        out["KEPT_IN"] = {"AppleARMIISDevice": "com.apple.driver.AppleIISController"}     # 15 这个类换了 kext
     if not found:
         return out
     gone = C.FB_GONE[version]
