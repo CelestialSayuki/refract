@@ -157,11 +157,11 @@ if ! dpkg-query -W -f='${Status}' org.coolstar.sileo 2>/dev/null | grep -q 'inst
     dpkg -i """ + DEBS + """/*.deb || echo 'refract ios16 rootful: dpkg -i failed (continuing)'
     dpkg --configure -a || echo 'refract ios16 rootful: dpkg --configure failed (continuing)'
 fi
-# 图标注册成功一次为止，没成功下次开机再试
-if [ ! -f /var/lib/refract/sileo-icon-registered ] && [ -d /Applications/Sileo.app ]; then
+# 系统里没登记 Sileo 才登记（升级迁移、重建登记库都会丢）；已登记时重跑会让正在启动的 Sileo 崩
+if [ -d /Applications/Sileo.app ] && ! uicache -l 2>/dev/null | grep -q org.coolstar.SileoStore; then
     count=0
     while [ "$count" -lt 5 ]; do
-        uicache -p /Applications/Sileo.app && { mkdir -p /var/lib/refract && : > /var/lib/refract/sileo-icon-registered; break; }
+        uicache -p /Applications/Sileo.app && break
         count=$((count + 1))
         sleep 3
     done

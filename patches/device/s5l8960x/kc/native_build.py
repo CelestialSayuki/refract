@@ -98,13 +98,39 @@ def interface_name(source, output_dir):
 
 
 # 15 的“这个地址在哪个内存区”：(地址, 区指针放哪, 要不要清越界记录, 越界偏移放哪)，不在任何区里就不写。
-# 16、17 同一类型可能分在几个区里，不能只比一个，没做
+# 16 同一类型可能分在几个区里，不能只比一个，见 HEAPS
 ZONE_OF = {15: 0xfffffff0071c9fb8}
+# 16 的每个区带堆编号，不带类型的 new 用 3 号堆：(delete 里按类型释放的 bl, 按类型释放, 按堆释放, 不带类型的堆, 页大小位数, 页表指针, 区的编号表)。17 没做
+HEAPS = {16: (0xfffffff0076a5f4c, 0xfffffff0072029f4, 0xfffffff0071a7528, 0xfffffff0070fce98, 0xfffffff00713b5a0, 0xfffffff0070c2780, 0xfffffff0070c60c8)}
+
+
+def heap_delete(source, output_dir):
+    kc = KC(source)
+    site, typed, free, heap, shift, pages, zones = HEAPS[int(VERSION)]
+    page = lambda a, r: isa.ldr_literal(a, shift, r) & ~(1 << 30)                       # ldr wN
+    if kc.k.read(site, 4) != struct.pack("<I", isa.bl(site, typed)) or kc.k.read(typed + 0x38, 4) != struct.pack("<I", page(typed + 0x38, 10)) or \
+            kc.k.read(site - 0x2c, 4) != struct.pack("<I", 0xaa0203f3) or kc.k.read(site + 0x10, 4) != struct.pack("<I", isa.bl(site + 0x10, free)):       # mov x19,x2（大小）
+        raise ValueError("带类型的 delete 和预期不同")
+    at = _alloc(kc, 84, 16, HOSTS_BY_KIND["code"], _claims(kc))[0]
+    code = [*struct.unpack("<2I", isa.address(at, shift, 8)), 0xb9400108, 0x9ac82829,    # ldr w8,[x8]; asr x9,x1,x8
+            *struct.unpack("<2I", isa.address(at + 16, pages, 10)), 0xf940014a, 0x8b29514a,          # ldr x10,[x10]; add x10,x10,w9,uxtw #4
+            0x79400149, 0x92402529,                                                      # ldrh w9,[x10]; and x9,x9,#0x3ff
+            *struct.unpack("<2I", isa.address(at + 40, zones, 10)), 0xb8697949, 0x53082529,          # ldr w9,[x10,x9,lsl #2]; ubfx w9,w9,#8,#2
+            0x71000d3f, isa.b_cond(at + 60, at + 68, 0), isa.b(at + 64, typed),             # cmp w9,#3; b.eq 往下; 照原样
+            *struct.unpack("<2I", isa.address(at + 68, heap, 0)), 0xaa1303e2, isa.b(at + 80, free)]  # mov x2,x19
+    data = bytearray(kc.k.data)
+    for a, words in ((at, code), (site, [isa.bl(site, at)])):
+        struct.pack_into(f"<{len(words)}I", data, kc.k.offset(a, 4 * len(words)), *words)
+    out = output_dir / "kernel.delete.raw"
+    out.write_bytes(data)
+    return out
 
 
 def typed_delete(source, output_dir):
     """15 起 C++ 对象按类型分配、按类型释放。12 的驱动没有类型信息：它们用不带类型的 new 建框架的类（IOReporter、IOAccel* 等一百多处），
     释放时走的是框架的析构函数，内存区对不上就崩。释放前先看对象实际在哪个区：和类型的区一样就照原样，不一样就按不带类型的释放。"""
+    if int(VERSION) in HEAPS:
+        return heap_delete(source, output_dir)
     if int(VERSION) not in ZONE_OF:
         return source
     kc = KC(source)
@@ -179,7 +205,7 @@ def base(source, output_dir, expand=True):
     source = amfi(source, output_dir)
     kexts = Kernel(source).kexts
     drop = {b for b in kexts if UNUSED.search(b)} | ({*strip.REMOVE, *strip.OPTIONAL} - {"com.apple.iokit.IODisplayPortFamily"}) & set(kexts)
-    drop |= {USB} if int(VERSION) >= 16 else set()          # 换成 15.8.8 的，见 common.py
+    drop |= {USB} if int(VERSION) >= 16 else set()          # 换成 12.5.8 的，见 common.py
     while keep := {d for d in drop if any(d in i.get("OSBundleLibraries", {}) for b, i in kexts.items() if b not in drop)} - FORCED:
         drop -= keep                                        # 还有别人依赖的不剥
     while True:
@@ -201,21 +227,13 @@ def grow(stripped, output_dir):
     return interface_name(legacy_interface(typed_delete(out, output_dir), output_dir), output_dir)
 
 
-def shared(kernel, output_dir):
-    """16、17：先把 A8X 也有的那些驱动从 iPadOS 15.8.8 搬进来（另一份移植配置，要另开进程）。"""
-    if int(VERSION) < 16:
-        return kernel
-    return show.run([sys.executable, "-m", "patches.lib.epitaxy.classes.carry_build", "--keep-going", str(kernel), str(output_dir / "shared")],
-                    cwd=ROOT, env={**os.environ, "REFRACT_PORT": PORT + "shared"})
-
-
-def direct(prepare, output_dir):
+def direct(prepare, output_dir, stripped=None):
     """从 12.5.8 直接搬（另一份移植配置，要另开进程）。触摸的参数也一起搬了。
-    派生数据和布局计划只看原版内核，所以先开工；底座（prepare 做）和共用驱动好了，再把路径从标准输入递过去。"""
-    command = [sys.executable, "-m", "patches.lib.epitaxy.classes.family_port", "--input", "-", "--out", str(output_dir / "native")]
-    with subprocess.Popen(command, cwd=ROOT, env={**os.environ, "REFRACT_PORT": PORT + "native"}, stdin=subprocess.PIPE, text=True) as process:
+    派生数据和布局计划只看原版内核，所以先开工；底座（prepare 做）好了，再把路径从标准输入递过去。"""
+    command = [sys.executable, "-m", "patches.lib.epitaxy.classes.family_port", "--input", "-", "--out", str(output_dir / "native"), *(["--stripped", str(stripped)] if stripped else [])]
+    with show.card(), subprocess.Popen(command, cwd=ROOT, env={**os.environ, "REFRACT_PORT": PORT + "native"}, stdin=subprocess.PIPE, text=True) as process:
         try:
-            kernel = shared(prepare(), output_dir)
+            kernel = prepare()
         except BaseException:
             process.kill()
             raise
@@ -229,7 +247,7 @@ def direct(prepare, output_dir):
 def build(output_dir, source=None, stripped=False):
     """stripped：source 是 base(expand=False) 剥过的（可能又打了别的补丁）。"""
     output_dir = Path(output_dir)
-    return direct(lambda: grow(source, output_dir) if stripped else base(source or new(int(VERSION)), output_dir), output_dir)
+    return direct(lambda: grow(source, output_dir) if stripped else base(source or new(int(VERSION)), output_dir), output_dir, source if stripped else None)
 
 
 if __name__ == "__main__":

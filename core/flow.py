@@ -4,6 +4,7 @@ import os
 import plistlib
 import shutil
 from concurrent.futures import ThreadPoolExecutor
+from functools import cached_property
 import sys
 import json
 import zipfile
@@ -504,14 +505,15 @@ class Flow:
 
     # ============================ build ==============================
     def build(self, parts_ready=False):
-        """构建五个启动组件 → workdir/boot_*.img4。parts_ready：除 TrustCache 外已由并行构建完成。"""
+        """构建启动组件 → workdir/boot_*.img4；输入和代码都没变的复用（比如刚跑完 patch-rootfs，内核已经建好），TrustCache 总是重建。
+        parts_ready：除 TrustCache 外已由并行构建完成。"""
         self._jailbreak_guard("build")
         w = self.ctx.wk
         if not parts_ready:
             self._fetch()
             self._bind_build_volumes()
             log.log(f"构建启动组件 → {self.ctx.work}")
-            self._build_parts()
+            self._build_parts([n for n in self._outdated_components() if n != "TC"])
         self._build_tc(w("boot_TC.img4"))
         log.log("五个组件构建完成：")
         for n in ("boot_iBSS", "boot_iBEC", "boot_DT", "boot_TC", "boot_KC"):
@@ -578,6 +580,24 @@ class Flow:
         return [n for n in self.COMPONENTS
                 if not os.path.exists(self._component_file(n)) or recorded.get(n) != current[n]]
 
+    @cached_property
+    def _code(self):
+        """patches/、core/、ports/ 里全部代码的指纹。开始构建前取一次：中途改的代码不算进这次。"""
+        digest = hashlib.sha256()
+        for top in ("patches", "core", "ports"):
+            for path in sorted(Path(REPO, top).rglob("*")):
+                if path.suffix in (".py", ".S", ".c", ".h", ".m", ".json", ".txt", ".plist") and not path.name.startswith("test_"):
+                    digest.update(f"{path.relative_to(REPO)}\0".encode() + path.read_bytes())
+        return digest.hexdigest()[:16]
+
+    def _outdated_components(self):
+        """比 _stale_components 严：用别的代码建的也算。boot 不用这个：设备上的文件还是旧代码装的，不能因为更新了代码就换内核。"""
+        path = Path(self.ctx.wk("boot.json"))
+        code = json.loads(path.read_text()).get("code", {}) if path.is_file() else {}
+        stale = self._stale_components()
+        return [n for n in self.COMPONENTS if n in stale or code.get(n) != self._code
+                or n == "KC" and not os.path.exists(self.ctx.wk("kc.lzss"))]
+
     def _write_manifest(self, built=COMPONENTS):
         """built：这次重建了的组件；其余的指纹保持原样，过期的仍算过期。"""
         current = self._component_inputs()
@@ -589,7 +609,7 @@ class Flow:
                         data_protection=self.ctx.t.get("data_protection", "encrypted"),
                         patches={**old.get("patches", {}), **self.ctx.patch_reports},
                         selection={layer: [p.id for p in patches] for layer, patches in self.sel.items()},
-                        inputs=inputs)
+                        inputs=inputs, code={**old.get("code", {}), **{n: self._code for n in built}})
         if ios_major(self.ctx.t) >= 15:
             manifest["jailbreak_mode"] = selected_mode(self.ctx.t)
         path.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -597,6 +617,7 @@ class Flow:
     def _refresh_components(self, stale):
         """只重建 stale 里的组件，其余原样复用。"""
         log.log(f"重建启动组件：{', '.join(stale)}（其余复用）")
+        self._code
         self._bind_build_volumes()
         builders = {"iBSS": self._build_ibss, "iBEC": self._build_ibec, "DT": self._build_dt,
                     "KC": self._build_kc, "TC": self._build_tc, "logo": self._build_logo}
@@ -610,14 +631,16 @@ class Flow:
         if self.ctx.installation:
             bind_volumes(self.ctx, self.ctx.t["mounts"]["system_b"], self.ctx.t["mounts"]["data_b"])
 
-    def _build_parts(self):
+    def _build_parts(self, names=("iBSS", "iBEC", "DT", "KC", "logo")):
         """不依赖 rootfs 的启动组件。TrustCache 要 patch-rootfs 产出的 cdhash，不在这里。"""
-        w = self.ctx.wk
-        self._build_ibss(w("boot_iBSS.img4"))
-        self._build_ibec(w("boot_iBEC.img4"))
-        self._build_dt(w("boot_DT.img4"))
-        self._build_kc(w("boot_KC.img4"))
-        self._build_logo(w("boot_logo.img4"))
+        self._code
+        reused = [n for n in self.COMPONENTS if n not in names and n != "TC"]
+        if reused:
+            log.log(f"没变，复用：{'、'.join(reused)}")
+        builders = {"iBSS": self._build_ibss, "iBEC": self._build_ibec, "DT": self._build_dt,
+                    "KC": self._build_kc, "logo": self._build_logo}
+        for name in names:
+            builders[name](self._component_file(name))
 
     def _install_with_parts(self):
         """rootfs、patch-rootfs 与 _build_parts 并行（两边都要好几分钟）；rootfs.kernelcache 排在最后，等 KC。"""
@@ -749,8 +772,8 @@ class Flow:
             log.log("等待后台 KC 构建…")
             self._parts.result()
             return lzss
-        stale = self._stale_components()
-        if not os.path.exists(lzss) or "KC" in stale:
+        stale = self._outdated_components()
+        if "KC" in stale:
             # 16 的 KC 移植步骤要核对本次 DT（工作目录 DeviceTree.jsonc）：单独跑 patch-rootfs 时
             # build 还没跑过，DT 缺失或过期就一起建（_refresh_components 按 DT→KC 顺序）
             self._refresh_components(["DT", "KC"] if "DT" in stale else ["KC"])

@@ -2,14 +2,14 @@
 from core import firmware
 
 FB, LEGACY = "IOMobileFramebuffer", "IOMobileFramebufferLegacy"
-NEW = {14: "j96-18H17", 15: "j96-19H422", 16: "j42d-20M73", 17: "j42d-21M80"}
+NEW = {13: "j96-17H35", 14: "j96-18H17", 15: "j96-19H422", 16: "j42d-20M73", 17: "j42d-21M80"}
 
 
 def new(version):
     """目标内核。"""
     return firmware.get(f"{NEW[version]}/kernel.raw")
 
-CTOR13 = {14: (0xfffffff007636bb0, 0xfffffff0076373ec), 15: (0xfffffff007687bb8, 0xfffffff0076882d4), 16: (0xfffffff0076a2d88, 0xfffffff0076a3748), 17: (0xfffffff0076de040, 0xfffffff0076de9d4)}
+CTOR13 = {13: 0xfffffff0075b846c, 14: (0xfffffff007636bb0, 0xfffffff0076373ec), 15: (0xfffffff007687bb8, 0xfffffff0076882d4), 16: (0xfffffff0076a2d88, 0xfffffff0076a3748), 17: (0xfffffff0076de040, 0xfffffff0076de9d4)}
 
 # 16、17 的无线框架是另一套：IO80211Interface 只剩空壳（17 删了）、IO80211P2PInterface 删了，控制器只认 Skywalk 网卡，旧驱动接不上。
 # 所以连 12.5.8 的 IO80211Family 和 corecapture 一起搬，换掉新的（新的只有 A8 的 Wi-Fi 驱动在用）；用户态那边见 docs/j72/15-17.md
@@ -63,7 +63,7 @@ LOG_SLOTS = {15: ({**{i: i for i in range(168, 178)}, 179: 178, 180: 179, 181: 1
 DP = "IODPController"
 DP_GONE = {184, 187, 198, 219, 235, 236, 274, 275, 283, 285}
 FB_GONE = {14: (280,), **dict.fromkeys((15, 16, 17), (*range(218, 226), 280))}      # 显示基类删掉的虚函数（13 的槽号）
-DP_FIELDS = [(0xf0, 0x100, 8), (0x140, 0xb8, 4)]                                   # 事件日志；调试开关
+DP_FIELDS = [(0xf0, 0x100, 8), (0x120, 0x98, 0x24)]                                # 事件日志；最后一段（0x140 是调试开关）
 
 
 # 以下是 12.5.8 → 13.7

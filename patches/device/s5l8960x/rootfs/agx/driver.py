@@ -53,13 +53,16 @@ SHADER_CACHE = "/System/Library/Frameworks/OpenGLES.framework/libCoreFSCache.dyl
 class Release(NamedTuple):
     """这套东西装进哪代系统，各代不同的地方。"""
     driver_edits: tuple
-    runtime_compilation: int                    # QuartzCore 里 setDisableRunTimeCompilation: 的参数（mov w2, #1）的偏移
+    runtime_compilation: int | None             # QuartzCore 里 setDisableRunTimeCompilation: 的参数（mov w2, #1）的偏移；17 不再调用它
     cache_edits: tuple                          # 共享缓存里的其余改动
     compiler_path: bool = True                  # MTLCompiler 是否写死了插件路径
     flags: tuple = ()                           # 两个转接库的编译参数
     adapt: object = None                        # 驱动的其余改动：adapt(data)
     sources: tuple = ()                         # adapt 用到的文件，内容变了要重做
     system: object = None                       # system(ctx) → 目标系统缓存所在的根目录；默认 J96 的系统卷
+    located: object = None                      # located(cache) → 位置要在缓存里现找的改动
+    finish: object = None                       # finish(产物根目录)：全部做好之后再加的东西
+    extra: tuple = ()                           # finish 加的程序
 
 
 def no_idle_surface(address):
@@ -154,14 +157,20 @@ def build(ctx, release):
             path.chmod(0o755)
     opengl.shim(out / SHIM, SHIM_SOURCE, out / REAL, *release.flags)
     opengl.build(native, out, system / CACHE, RENAMES[0], release.flags)
+    if release.finish:
+        release.finish(out)
     shutil.rmtree(work / "stage")
     receipt.write_text(json.dumps({"inputs": stamp}))
     return out
 
 
+def products(root, release):
+    """产物里的全部程序，按这个次序签：release.extra 放在驱动包里，签驱动时会把它的哈希封进去，要先签。"""
+    return [*{os.fspath(root / dest): None for dest in (*release.extra, *(d for d, _, _ in LIBRARIES.values()), SHIM)} | dict.fromkeys(opengl.machos(root))]
+
+
 def machos(ctx, release):
-    root = build(ctx, release)
-    return [*{os.fspath(root / dest): None for dest in (*(d for d, _, _ in LIBRARIES.values()), SHIM)} | dict.fromkeys(opengl.machos(root))]
+    return products(build(ctx, release), release)
 
 
 def keep_shaders(cache):
@@ -194,12 +203,14 @@ def keep_shaders(cache):
 def cache_edits(cache, release):
     """MTLCompiler 认的插件路径改成 AGXCompilerCo12；CoreAnimation 允许现场编译管线；着色器缓存跨重启保留；OpenGL 前端接 12 的后端。"""
     old, new = RENAMES[0]
-    edits = [*keep_shaders(cache), *opengl.cache_edits(cache), *release.cache_edits]
+    edits = [*keep_shaders(cache), *opengl.cache_edits(cache), *release.cache_edits, *(release.located(cache) if release.located else ())]
     if release.compiler_path:
         section = cache.images[COMPILER].sections[("__TEXT", "__cstring")]
         strings = cache.read(section["vm"], section["size"])
         if strings.count(old + b"\0") != 1:
             log.die("MTLCompiler 里的插件路径不是恰好一处")
         edits.append((section["vm"] + strings.index(old + b"\0"), old, new))
-    switch = cache.images[QUARTZCORE].address + release.runtime_compilation
-    return [*edits, (switch, struct.pack("<I", 0x52800022), struct.pack("<I", 0x52800002))]
+    if release.runtime_compilation:
+        switch = cache.images[QUARTZCORE].address + release.runtime_compilation
+        edits.append((switch, struct.pack("<I", 0x52800022), struct.pack("<I", 0x52800002)))
+    return edits

@@ -114,17 +114,17 @@ else
     fi
 fi
 
-# Sileo 与依赖：未装时离线安装一次。uicache 只跑到成功为止（iOS 15 经验：每次开机重跑会让 Sileo 崩）
+# Sileo 与依赖：未装时离线安装一次
 if ! dpkg-query -W -f='${Status}' org.coolstar.sileo 2>/dev/null | grep -q 'install ok installed'; then
     echo 'refract ios16: installing offline debs'
     dpkg -i /var/jb/.refract/offline-debs/*.deb || echo 'refract ios16: dpkg -i failed (continuing)'
     dpkg --configure -a || echo 'refract ios16: dpkg --configure failed (continuing)'
 fi
-# 图标注册成功一次为止，没成功下次开机再试
-if [ ! -f /var/jb/.refract/sileo-icon-registered ] && [ -d /var/jb/Applications/Sileo.app ]; then
+# 系统里没登记 Sileo 才登记（升级迁移、重建登记库都会丢）；已登记时重跑会让正在启动的 Sileo 崩
+if [ -d /var/jb/Applications/Sileo.app ] && ! uicache -l 2>/dev/null | grep -q org.coolstar.SileoStore; then
     count=0
     while [ "$count" -lt 5 ]; do
-        uicache -p /var/jb/Applications/Sileo.app && { : > /var/jb/.refract/sileo-icon-registered; break; }
+        uicache -p /var/jb/Applications/Sileo.app && break
         count=$((count + 1))
         sleep 3
     done

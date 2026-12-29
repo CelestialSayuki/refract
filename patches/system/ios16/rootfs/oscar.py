@@ -56,18 +56,19 @@ class Oscar(SourceOverlay):
     id = "rootfs.oscar"
     feature = "core"
     note = "oscard 与 M8 固件"
+    firmware = FIRMWARE
     items = (SourceItem(source="patch:oscard", dest=DAEMON, op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),)
 
     def items_for(self, ctx):
         # 开机后用个性化 Preboot 里的目录覆盖 /usr/standalone/firmware，两处都放
         return (*self.items, *(SourceItem(source="derive:firmware", dest=dest, op="copy", depends_on_signing=False, mode=0o644, uid=0, gid=0)
-                               for dest in (FIRMWARE, f"{personalized_preboot(ctx)}/{FIRMWARE}")))
+                               for dest in (self.firmware, f"{personalized_preboot(ctx)}/{self.firmware}")))
 
     def signing_inputs(self, ctx):
         return {"paths": [self.local_source(ctx, item) for item in self.items]}
 
     def derive(self, ctx, name, item):
-        return str(pad(ctx) / FIRMWARE)
+        return str(pad(ctx) / self.firmware)
 
     def patch(self, ctx, name, item):
         output = Path(ctx.wk("oscar")) / name

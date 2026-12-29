@@ -5,6 +5,7 @@ SKS61 的 v0 编码器：把 19H422 的搬到包装后面，函数外引用按�
 在 tvOS 地址上运行，要排在 kc_expand 之前。
 """
 import difflib
+import struct
 from pathlib import Path
 
 import capstone
@@ -32,6 +33,7 @@ MODERN = dict(
     backup_rewrap_v1=(0xfffffff006698388, "ffc304d1fc6f0da9fa670ea9f85f0fa9"))
 # 20M73 还保留的 v0 编码器
 V0 = dict(media_create=0xfffffff006699b04, media_unwrap=0xfffffff006699fc4, backup_rewrap=0xfffffff0066981f0)
+TAIL = ("sks61_v1", "device_state_v1")      # 参数都在寄存器里，直接跳到 v0
 # 要从 19H422 J96 搬来的 v0 编码器 [起, 止)
 V0_DONOR = dict(file_op=(0xfffffff0065f966c, 0xfffffff0065f9898), file_wrap=(0xfffffff0065fa2ec, 0xfffffff0065fa4bc),
                 sks61=(0xfffffff0065ffa6c, 0xfffffff0065ffbd0), file_unwrap=(0xfffffff0065fa8d8, 0xfffffff0065fab9c))
@@ -75,22 +77,36 @@ def donor_map(donor, kernel, align=ALIGN):
     return {k: v.pop() for k, v in votes.items() if len(v) == 1}
 
 
-def build(input_path, output_dir, modern=MODERN, stock_v0=V0, align=ALIGN, defines=None):
-    """默认值是 20M73；别的内核传自己的地址表（17 见 s5l8960x/ios17/kc/sks_rpc.py）。"""
+def _pass_size(kernel, code, at, op_table):
+    """17 的打包函数断言请求大小（x3），15 的编码器不传：唯一一处 blr xN 改成 bl 末尾的 mov w3, #大小; br xN。"""
+    words = list(struct.unpack(f"<{len(code) // 4}I", code))
+    call, = [i for i, w in enumerate(words) if w & 0xfffffc1f == 0xd63f0000]
+    op = next(w >> 5 & 0xffff for w in reversed(words[:call]) if w & 0xffe0001f == 0x52800001)      # mov w1, #操作号
+    number, size = struct.unpack("<II", kernel.read(op_table + 0x50 * op, 8))
+    if number != op:
+        raise ValueError(f"SKS 操作表第 {op:#x} 项不对")
+    words += [0x52800003 | size << 5, words[call] & ~0x00200000]
+    words[call] = isa.bl(at + 4 * call, at + len(code))
+    return struct.pack(f"<{len(words)}I", *words)
+
+
+def build(input_path, output_dir, modern=MODERN, stock_v0=V0, align=ALIGN, defines=None, source=None,
+          moved=V0_DONOR, op_table=None):
+    """默认值是 20M73；别的内核传自己的地址表（17 见 system/ios17/kc/sks_rpc.py，J81 见 device/t7001/kc/sks_rpc.py）。"""
     ed = Editor(Kernel(input_path))
     for name, (address, stock) in modern.items():
         if ed.kernel.read(address, 16).hex() != stock:
             raise ValueError(f"SKS 新式编码器入口不是原版：{name}")
-    code, labels = assemble_labels(Path(__file__).with_suffix(".S"), output_dir, defines)
+    code, labels = assemble_labels(source or Path(__file__).with_suffix(".S"), output_dir, defines)
     donor = Kernel(firmware.get(DONOR))
-    base = allocate_prelink(ed.kernel, len(code) + sum(hi - lo for lo, hi in V0_DONOR.values()))
+    base = allocate_prelink(ed.kernel, len(code) + sum(hi - lo + (8 if op_table else 0) for lo, hi in moved.values()))
     mapping, v0 = donor_map(donor, ed.kernel, align), dict(stock_v0)
-    for op, (lo, hi) in V0_DONOR.items():
+    for op, (lo, hi) in moved.items():
         v0[op] = at = base + len(code)
-        moved, _ = relocate_code(donor.read(lo, hi - lo), lo, lambda va: at + va - lo if lo <= va < hi else mapping[va])
-        code += moved
+        body, _ = relocate_code(donor.read(lo, hi - lo), lo, lambda va: at + va - lo if lo <= va < hi else mapping[va])
+        code += _pass_size(ed.kernel, body, at, op_table) if op_table else body
     for name in modern:
-        isa.fix(code, labels, "call_" + name, base, v0[name.rsplit("_", 1)[0]], isa.b if name == "sks61_v1" else isa.bl)
+        isa.fix(code, labels, "call_" + name, base, v0[name.rsplit("_", 1)[0]], isa.b if name in TAIL else isa.bl)
     ed.place(base, code)
     for name, (address, stock) in modern.items():
         ed.write(address, bytes.fromhex(stock)[:4], isa.b(address, base + labels[name]))
