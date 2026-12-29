@@ -56,9 +56,11 @@ from pathlib import Path
 
 from core import log
 from core import target as targets
-from patches.device.t7001.macos12.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
+from patches.device.t7001.macos12.rootfs import camera, kernelmanagerd, lse_macho, sysinfo
 from patches.lib.userland import arm64e
-from patches.system.macos12.rootfs import ios_binary, layer, userland
+from patches.system.macos12.rootfs import ios_binary, layer, powerchime, userland
+from patches.system.macos12.rootfs.metal_compiler import MTLCOMPILER_31001, TOOLCHAIN_DIR
+from patches.system.macos12.rootfs.native_rotation import DISPLAY_ROTATION
 
 IOS_CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 MAC_CACHE = "System/Library/dyld/dyld_shared_cache_arm64e"
@@ -70,7 +72,6 @@ MAC_CACHE = "System/Library/dyld/dyld_shared_cache_arm64e"
 # Versions/31001 的符号链接，dyld 会解析到缓存里的 macOS 库），安装名/依赖一并改；按 31001 dlopen MTLCompiler
 # 的两处（Metal 进程内：metal_compiler DSC 补丁；MTLCompilerService 自己的串：这里改盘上的 .xpc）都指过来，
 # MTLCompiler 里按目录 dlopen 的串也改成这里。
-TOOLCHAIN_DIR = "/System/Library/PrivateFrameworks/GPUCompiler.framework/iOS"
 _GPUC = "/System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries/"
 IOS_TOOLCHAIN = (  # 跨版本缓存：非导出地址（libc++abi 的 typeinfo vtable+16 等）按最近导出 + 偏移绑定
     "/usr/lib/libLLVM.dylib",
@@ -97,8 +98,6 @@ PLACE["/System/Library/VideoDecoders/H264H6.videodecoder"] = (
     "/System/Library/Video/Plug-Ins/VXD393H264Decoder.bundle/Contents/MacOS/VXD393H264Decoder")
 PLACE["/System/Library/VideoEncoders/H264H7.videoencoder"] = (
     "/System/Library/Video/Plug-Ins/AVEH264Encoder.bundle/Contents/MacOS/AVEH264Encoder")
-MTLCOMPILER_31001 = (b"/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler\0",
-                     TOOLCHAIN_DIR.encode() + b"/MTLCompiler\0")
 # MTLCompiler 只收 iOS 三元组的 AIR（Triple.getOS()==IOS 否则 "Target OS is incompatible."）；macOS 的
 # SkyLight/CoreImage 着色器是 air64-apple-macosx，A8X 后端照样能编，放行
 MTLCOMPILER_WORDS = {0x46e8: (struct.pack("<I", 0x54000721), struct.pack("<I", 0xD503201F)),   # b.ne → nop
@@ -134,6 +133,7 @@ GG_SHIM = f"/{GG_PLUGIN}/Contents/Frameworks/refract-libsystem.dylib"
 # 同一套静态库，依赖相同（libSystem 同样换桩库）；UserEventAgent 要能开电量计用户客户端。
 GG_UEA = "System/Library/UserEventPlugins/AppleHDQGasGauge.plugin"
 PLACE[f"/{GG_UEA}/AppleHDQGasGauge"] = f"/{GG_UEA}/Contents/MacOS/AppleHDQGasGauge"
+GG_SOURCE = Path(powerchime.__file__).with_name("gasgauge_compat.c")
 GG_LIBRARIES = (GG_LIBRARY, f"/{GG_UEA}/AppleHDQGasGauge")
 # 软件 HEVC 解码器：macOS arm64 只有 AVD 硬件解码（GVA 只有 x86_64），A8X 没有 HEVC 硬件，HEIC（默认壁纸等）
 # 解出来全空。iPadOS 给 A8 用的是 VCPHEVC.videocodec 里的软件解码器（含 HEIC 的 tile 解码），iOS 由 VideoToolbox
@@ -268,7 +268,6 @@ MT_MAC_PLUGIN = "System/Library/Extensions/AppleMultitouchDriver.kext/Contents/P
 MT_PROXY_FACTORY = "5F1C2E7A-3B4D-4E8F-9A10-2B3C4D5E6F70"
 MT_FIRMWARE = "usr/share/firmware/multitouch"
 MT_MERGE_DAEMON = "System/Library/LaunchDaemons/com.apple.mtmergeprops.plist"
-DISPLAY_ROTATION = 90            # 横屏：90 = 界面顶边在面板左边（Home 键在左）；Home 键在右用 270
 # WindowServer 沙盒只放行 Mac 触控板的用户客户端（AppleMultitouchDeviceUserClient 等），iOS 驱动的另加
 WS_SANDBOX = "System/Library/Sandbox/Profiles/com.apple.WindowServer.sb"
 WS_SANDBOX_RULE = ('\n;; refract: iOS 内核的触摸屏驱动\n'
@@ -453,8 +452,9 @@ def _display_preview(mac, root, icons):
     (root / DISPLAY_ICONS).write_bytes(plistlib.dumps(plist))
 
 
-TRACKPAD_SRC = Path(__file__).parent / "touch/trackpadd.c"
-HELPER_SOURCES = ("touch/touch_plugin.c", "compat/vcp_compat.c", "compat/gasgauge_compat.c")   # 本层编译的其余小程序（见 _helpers）
+TOUCH = Path(ios_binary.__file__).parent / "touch"           # 几种芯片共用
+TRACKPAD_SRC = TOUCH / "trackpadd.c"
+HELPER_SOURCES = ("compat/vcp_compat.c",)   # 本层编译的其余小程序（见 _helpers）
 
 
 def _trackpadd(daemon):
@@ -574,7 +574,7 @@ def _touch_plugin(root, mac):
     binary = plugin / "MacOS/MultitouchHID"
     binary.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-bundle", "-framework", "CoreFoundation", "-framework", "IOKit",
-                    str(_HERE / "touch/touch_plugin.c"), "-o", str(binary)], check=True)
+                    str(TOUCH / "touch_plugin.c"), "-o", str(binary)], check=True)
     return [ios_binary.sign(root / MT_PLUGIN)]
 
 
@@ -600,7 +600,7 @@ def _gg_shim(root):
     shim.parent.mkdir(parents=True, exist_ok=True)
     shim.unlink(missing_ok=True)
     subprocess.run([*CLANG_A8, "-dynamiclib", "-install_name", GG_SHIM, "-Wl,-reexport-lSystem",
-                    str(_HERE / "compat/gasgauge_compat.c"), "-o", str(shim)], check=True)
+                    str(GG_SOURCE), "-o", str(shim)], check=True)
     return [ios_binary.sign(shim)]
 
 
@@ -846,7 +846,7 @@ def _trackpadd_digest():
 
 
 def _helpers_digest():
-    return _digest(*(_HERE / n for n in HELPER_SOURCES), CLANG_A8, HEVC_INFO, H264_INFO, H264_ENC_INFO, MT_PROXY_FACTORY,
+    return _digest(*(_HERE / n for n in HELPER_SOURCES), TOUCH / "touch_plugin.c", GG_SOURCE, CLANG_A8, HEVC_INFO, H264_INFO, H264_ENC_INFO, MT_PROXY_FACTORY,
                    *_source(_touch_plugin, _hevc_stubs, _h264_bundle_files, _gg_shim))
 
 

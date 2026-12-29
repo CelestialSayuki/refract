@@ -10,7 +10,7 @@ __DETOURS 插在 __LINKEDIT 前面：地址、文件偏移、加载命令都是�
 """
 import struct
 
-from patches.device.t7001.macos12.rootfs import lse_tramp as L
+from patches.system.macos12.rootfs import lse_tramp as L
 from patches.lib.epitaxy import isa
 
 SEGMENT = b"__DETOURS"

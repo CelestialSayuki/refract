@@ -29,19 +29,19 @@ def ports(board):
                              # Home 键与电源键代理（开关 hardware_buttons 默认开）
                              "patches.device.t7001.macos12.rootfs.hardware_buttons",
                              # 窗口按钮触摸放大：前台窗口关闭/最小化/缩放按钮位置发给触摸插件（开关 window_button_targets，默认开）
-                             "patches.device.t7001.macos12.rootfs.winbuttons",
+                             "patches.system.macos12.rootfs.winbuttons",
                              # Refract.app：在 iPad 上改上面这些代理的偏好（开关 settings_app，默认开）
                              "patches.device.t7001.macos12.rootfs.settings_app"],
-            "dsc_patches": ["patches.device.t7001.macos12.rootfs.metal_compiler",
-                            "patches.device.t7001.macos12.rootfs.native_rotation",
-                            "patches.device.t7001.macos12.rootfs.nanozone",
-                            "patches.device.t7001.macos12.rootfs.jsc_jit",
+            "dsc_patches": ["patches.system.macos12.rootfs.metal_compiler",
+                            "patches.system.macos12.rootfs.native_rotation",
+                            "patches.system.macos12.rootfs.nanozone",
+                            "patches.system.macos12.rootfs.jsc_jit",
                             # OpenGL 走 GPU：Photo Booth 拍照、录像和 QuickTime 录像以前会卡死 GPU 固件，现在不会（见 docs/j81/macos12.md
                             # 的 OpenGL 一节）。要退回软件渲染（慢，占 CPU），把下面这行注释掉，删掉构建目录里的
                             # macos-userland.json 再构建
                             "patches.device.t7001.macos12.rootfs.gl_renderer",
                             # 放最后：在其他补丁打完的缓存上找 LSE/CAS/FP16 指令并换成原生跳板
-                            "patches.device.t7001.macos12.rootfs.lse_tramp"],
+                            "patches.system.macos12.rootfs.lse_tramp"],
             "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],
             # 可选的精简后台服务与外观默认值（rootfs.trim）：默认全关，保留完整系统。按系统打开：网页「系统设置」或
             # slots set <编号> --setting trim_find_my=true；关回去时原版配置与偏好会恢复（见 docs/j81/macos12.md"精简后台服务"）

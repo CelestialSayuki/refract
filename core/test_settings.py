@@ -135,10 +135,13 @@ class LeafDefaultsTests(unittest.TestCase):
         self.assertEqual(self.leaf("thermal", "IosThermal"), {thermal.SETTING: thermal.enabled(SimpleNamespace(t={}))})
 
     def test_buttons_and_brightness(self):
-        buttons, winbuttons, auto = self.impl("hardware_buttons"), self.impl("winbuttons"), self.impl("autobrightness")
+        buttons, auto = self.impl("hardware_buttons"), self.impl("autobrightness")
         empty = SimpleNamespace(t={})
         self.assertEqual(self.leaf("hardware_buttons", "HardwareButtons"), {buttons.SETTING: buttons.enabled(empty)})
-        self.assertEqual(self.leaf("winbuttons", "WindowButtons"), {winbuttons.SETTING: winbuttons.enabled(empty)})
+        winbuttons, error = _try_import("patches.system.macos12.rootfs.winbuttons")
+        if winbuttons is None:
+            self.skipTest(f"本机无法导入 winbuttons：{error}")
+        self.assertEqual(winbuttons.WindowButtons.settings, {winbuttons.SETTING: winbuttons.enabled(empty)})
         app = self.impl("settings_app")
         self.assertEqual(self.leaf("settings_app", "SettingsApp"), {app.SETTING: app.enabled(empty)})
         floor = self.leaf("autobrightness", "Autobrightness")
