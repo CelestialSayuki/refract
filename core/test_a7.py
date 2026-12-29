@@ -6,6 +6,7 @@ from unittest import mock
 from core import llb, patch, target
 from core.context import load_target
 from patches.device.s5l8960x.ios14.rootfs import motion as motion14
+from patches.device.s5l8960x.ios15.rootfs import agx as agx15
 from patches.device.s5l8960x.ios15.rootfs import motion as motion15
 from patches.device.s5l8960x.ios15.rootfs.camera import Camera
 from patches.device.s5l8960x.ios15.rootfs.photos import Photos
@@ -27,6 +28,12 @@ class SharedA7Patches(unittest.TestCase):
                 edits = step.cache_edits(Ctx(f"{model}-{version}"), None)
                 self.assertEqual({y[0] - x[0] for x, y in zip(base, edits)}, {0, (index - MODELS["j72"]) * size})
                 self.assertEqual([x[1:] for x in base], [y[1:] for y in edits])
+
+    def test_display_asked_before_any_rotation(self):
+        address, before, after = agx15.ASK_BEFORE_ROTATING
+        self.assertIn(agx15.ASK_BEFORE_ROTATING, agx15.Agx.release.cache_edits)
+        self.assertEqual(address % 4, 0)
+        self.assertEqual(struct.unpack("<2I", before + after), (0x721e02bf, 0x72000abf))        # tst w21, #4 / tst w21, #7
 
     def test_bluetooth_product_id(self):
         for model in MODELS:
