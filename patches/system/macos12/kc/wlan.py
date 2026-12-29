@@ -9,7 +9,7 @@ CoreWLAN/Apple80211 由各应用进程直接发 GET（Setup Assistant、系统�
 SET 在 macOS 上只有 root 的 airportd 发，普通进程发了内核回 EPERM。早先把权限检查整个改成恒真，任何进程（含沙盒里的、
 非 root 的）都能发 SET，直接打进 iOS 驱动的参数解析，这里收回来。
 
-权限检查函数 CHECK 没有参数（各 ioctl 入口共用；iPadOS 15.8.8 19H422 J81 内核）：
+权限检查函数 CHECK 没有参数（各 ioctl 入口共用；iPadOS 15.8.8 19H422，地址按 J81 的内核写，别的机型换算）：
     p = proc_self(); if (!p) return 1;
     ok = 1; if (AMFI 查 p 的 entitlement "com.apple.wlan.authentication" 出错 || !ok) ok = (proc_pid(p) == 0);
     proc_rele(p); return ok;
@@ -40,6 +40,7 @@ import struct
 from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.kernel.step import KernelStep
 from patches.lib.epitaxy import isa
+from patches.system.macos12.kc import _sites
 
 CHECK = 0xfffffff00620b084
 CHECK_HEAD = (0xD100C3FF, 0xA9014FF4)               # sub sp, sp, #0x30; stp x20, x19, [sp, #0x10]
@@ -86,7 +87,7 @@ def _adrp_add_targets(word, pc0, count):
     return found
 
 
-def _stub(pc, reg, wide):
+def _stub(pc, reg, wide, check):
     """返回 cave 指令：GET 一族返回 1，其余 b CHECK。"""
     body = []
     if wide:
@@ -106,7 +107,7 @@ def _stub(pc, reg, wide):
             w = {"cbnz x16": isa.cbz(4 * i, tail, 16, nonzero=True), "b.ne": isa.b_cond(4 * i, tail, 1),
                  "tbz": isa.encode_pc(0x36F00000 | (arg or 0), 4 * i, tail, 14, 5)}[kind]
         words.append(w)
-    words.append(isa.b(pc + tail, CHECK))
+    words.append(isa.b(pc + tail, check))
     return words
 
 
@@ -117,11 +118,12 @@ class Wlan(KernelStep):
 
     def edit(self, ctx, ed):
         kernel, data = ed.kernel, ed.data
+        check, fallback, proc_pid_got, sites, scan_sites = _sites.at(ctx, (CHECK, FALLBACK, PROC_PID_GOT, SITES, SCAN_SITES))
         word = lambda va: struct.unpack_from("<I", data, kernel.offset(va, 4))[0]
-        if tuple(word(CHECK + 4 * i) for i in range(2)) != CHECK_HEAD:
+        if tuple(word(check + 4 * i) for i in range(2)) != CHECK_HEAD:
             raise ValueError("IO80211 ioctl 权限检查函数变化")
         ents = []
-        for va in _adrp_add_targets(word, CHECK, ENT_SCAN_WORDS):
+        for va in _adrp_add_targets(word, check, ENT_SCAN_WORDS):
             try:
                 if kernel.read(va, len(ENT_TEXT)) == ENT_TEXT:
                     ents.append(va)
@@ -129,29 +131,29 @@ class Wlan(KernelStep):
                 pass
         if len(ents) != 1:
             raise ValueError(f"IO80211 ioctl 权限检查查的 entitlement 变化（CHECK 里指向 {ENT_TEXT[:-1].decode()} 的引用有 {len(ents)} 处）")
-        if tuple(word(FALLBACK + 4 * i) for i in range(3)) != FALLBACK_WORDS:
+        if tuple(word(fallback + 4 * i) for i in range(3)) != FALLBACK_WORDS:
             raise ValueError("IO80211 ioctl 权限检查的兜底判断变化")
         symbols = kernel.symbols()
         if "_proc_pid" not in symbols or "_proc_suser" not in symbols:
             raise ValueError("内核缺符号 _proc_pid / _proc_suser")
-        if struct.unpack_from("<Q", data, kernel.offset(PROC_PID_GOT, 8))[0] != symbols["_proc_pid"]:
+        if struct.unpack_from("<Q", data, kernel.offset(proc_pid_got, 8))[0] != symbols["_proc_pid"]:
             raise ValueError("IO80211 权限检查兜底调的不是 proc_pid")
-        for site, reg, wide, context in SITES:
-            if word(site) != isa.bl(site, CHECK):
+        for site, reg, wide, context in sites:
+            if word(site) != isa.bl(site, check):
                 raise ValueError(f"IO80211 ioctl 调用点 {site:#x} 不是 bl 权限检查")
             for delta, old in context:
                 if word(site + delta) != old:
                     raise ValueError(f"IO80211 ioctl 调用点 {site:#x}{delta:+#x} 指令变化（命令字寄存器对不上）")
 
-        struct.pack_into("<I", data, kernel.offset(FALLBACK, 4), isa.bl(FALLBACK, symbols["_proc_suser"]))
-        cave = allocate_prelink(kernel, 4 * STUB_WORDS * len(SITES), near=CHECK, reach=1 << 27)
-        for n, (site, reg, wide, _) in enumerate(SITES):
+        struct.pack_into("<I", data, kernel.offset(fallback, 4), isa.bl(fallback, symbols["_proc_suser"]))
+        cave = allocate_prelink(kernel, 4 * STUB_WORDS * len(sites), near=check, reach=1 << 27)
+        for n, (site, reg, wide, _) in enumerate(sites):
             pc = cave + 4 * STUB_WORDS * n
-            stub = _stub(pc, reg, wide)
+            stub = _stub(pc, reg, wide, check)
             off = kernel.offset(pc, 4 * len(stub))
             data[off:off + 4 * len(stub)] = struct.pack(f"<{len(stub)}I", *stub)
             struct.pack_into("<I", data, kernel.offset(site, 4), isa.bl(site, pc))
-        for site, old, new in SCAN_SITES:
+        for site, old, new in scan_sites:
             off = kernel.offset(site, 4 * len(old))
             if struct.unpack_from(f"<{len(old)}I", data, off) != old:
                 raise ValueError(f"IO80211 扫描补丁位置 {site:#x} 变化")

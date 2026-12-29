@@ -1,6 +1,6 @@
 """亮度下限与可选的自动亮度：refract-autobrightnessd（autobrightness.m）+ LaunchAgent com.refract.autobrightness。
 
-端口配置开关（ctx.t，写在 ports/j81.py 的 macos12 项里）：
+端口配置开关（ctx.t，写在 ports/ipad5.py 的 macos12 项里）：
 - "brightness_floor"（默认 True）：装这个代理做亮度下限（滑块到 0 时 CoreBrightness 会关背光，iPad 没有亮度键，
   黑屏后找不回滑块）。
 - "auto_brightness"（默认 False）：代理带 --auto，按环境光自动调亮度。默认不开：上机日志里 WindowServer 的

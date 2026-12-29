@@ -12,7 +12,7 @@ Apple Silicon Mac 的内置扬声器不由 HAL 直接用：内核设备标 "is p
 - 初始音量：Generic 是 0 dB（满音量），改 -20 dB。
 
 开关 speaker_protection（默认开）再在图的最后、音量和均衡之后接上 macOS 自带的扬声器保护插件（aufx spp3，Apple Silicon Mac 也用它）：
-按振膜位移和音圈温度的模型限幅，参数用 iPadOS 15.8.8 里 J81 自己的那份（PARAMS，读出来核对 sha256，原样写进系统卷）。
+按振膜位移和音圈温度的模型限幅，参数用 iPadOS 15.8.8 里本机型自己的那份（见 params，读出来核对 sha256，原样写进系统卷）。
 
 - 只做开环：功放的电压、电流回采没有接进来（接的是静音），插件只按模型估算；
 - 插件固定按 512 帧一块处理，前后各接一个重分块盒子，接法和 Apple Silicon Mac 的图相同；
@@ -30,6 +30,7 @@ import struct
 from pathlib import Path
 
 from core.patch import Patch
+from patches.lib.model import device_model, hw
 
 TUNINGS = "System/Library/Audio/Tunings"
 DATABASE = f"{TUNINGS}/GenericDSPDatabase.plist"
@@ -39,12 +40,9 @@ STRIP = f"{TUNINGS}/Generic/DSP/Strips/builtin_speaker_out_2ch.austrip"
 SPEAKER = "Built-in Speaker"
 
 SETTING = "speaker_protection"
-IPAD_PARAMS = "Library/Audio/Tunings/J81/AU/j81-aufx-spp3-appl.plist"      # iPadOS 15.8.8（19H422）
-PARAMS_FILE = "j81-aufx-spp3-appl.plist"                               # J82 目录里也用这个名字
-PARAMS_SHA256 = "8660eea8393268b1b95e873d9c923f0e418c4ef1e573f432e17ea7912126821b"
-PARAMS = f"{TUNINGS}/Generic/DSP/Strips/j81-aufx-spp3-appl.plist"
+# iPadOS 15.8.8（19H422）里各机型的插件参数：文件名、sha256 写在 devices/ 的 speaker_params（同芯片两个机型目录不同，文件相同）
+STRIPS = f"{TUNINGS}/Generic/DSP/Strips"
 PROPERTIES = f"{TUNINGS}/Generic/DSP/Strips/builtin_speaker_out.propstrip"
-PROTECTION_FILES = (PARAMS, PROPERTIES)
 # 插件的属性号：参数文件、是否闭环
 SPP3_PLIST, SPP3_CLOSED_LOOP = 64003, 64004
 
@@ -157,25 +155,29 @@ def strip(data, protect=False):
 FILES = {DATABASE: database, CONFIG: config, GRAPH: graph, STRIP: strip}
 
 
-def parameters(data, where=IPAD_PARAMS):
-    """J81/J82 的插件参数：必须和核对过的那份一字不差，原样使用。"""
+def params(device):
+    """插件参数放到系统卷上的路径。device：devices/ 的 DEVICE。"""
+    return f"{STRIPS}/{device['speaker_params'][0]}"
+
+
+def parameters(data, device, where=""):
+    """本机型的插件参数：必须和核对过的那份一字不差，原样使用。"""
     actual = hashlib.sha256(data).hexdigest()
-    if actual != PARAMS_SHA256:
+    if actual != device["speaker_params"][1]:
         raise ValueError(f"{where}：sha256 是 {actual}，与 15.8.8（19H422）的不符")
     return data
 
 
 def ipad_params(ctx):
-    """原机 iPadOS 调音所在机型目录：J81 → J81，J82 → J82（文件都叫 j81-aufx-spp3-appl.plist）。"""
-    model = (ctx.t.get("device") or {}).get("id", "j81").upper()
-    return f"Library/Audio/Tunings/{model}/AU/{PARAMS_FILE}"
+    """原机 iPadOS 里的位置：目录按机型（J81、J82…），同芯片两个机型的文件同名（j81-…、j96-…）。"""
+    return f"Library/Audio/Tunings/{device_model(ctx)}/AU/{hw(ctx)['speaker_params'][0]}"
 
 
-def properties():
+def properties(path):
     """图里 SpeakerProtect 盒子初始化前要设的属性：开环，参数文件的路径。"""
     return plistlib.dumps({"Boxes": [{"Name": "SpeakerProtect", "Properties": [
         {"Number": SPP3_CLOSED_LOOP, "UInt32": 0},
-        {"Number": SPP3_PLIST, "Path": f"/{PARAMS}"}]}]})
+        {"Number": SPP3_PLIST, "Path": f"/{path}"}]}]})
 
 
 def enabled(ctx):
@@ -191,8 +193,9 @@ def build(ctx):
     if protect:
         ipad = Path(ctx.mount_rootfs(ctx.t["gpu_source"]))
         where = ipad_params(ctx)
-        files[PARAMS] = parameters((ipad / where).read_bytes(), where)
-        files[PROPERTIES] = properties()
+        path = params(hw(ctx))
+        files[path] = parameters((ipad / where).read_bytes(), hw(ctx), where)
+        files[PROPERTIES] = properties(path)
     for rel, data in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_bytes(data)
@@ -218,5 +221,5 @@ class SpeakerDsp(Patch):
         ctx.installation.mount_system()
         ctx.ssh.deploy_layer(root)
         if not enabled(ctx):                    # 以前开过、这次关掉：原版里没有这两个文件
-            ctx.ssh.sh("/bin/rm -f " + " ".join(f"/mnt6/{path}" for path in PROTECTION_FILES))
+            ctx.ssh.sh("/bin/rm -f " + " ".join(f"/mnt6/{path}" for path in (params(hw(ctx)), PROPERTIES)))
         ctx.ssh.sync()

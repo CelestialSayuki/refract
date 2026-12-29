@@ -6,7 +6,7 @@ hold（电源键）= 0x0C/0x30，menu（Home 键）= 0x0C/0x40，音量 = 0x0C/0
 照常收到，但 Menu 在 macOS 上没有动作，Power 上机也不睡眠。代理以监听方式（不拦截）收这两个键，自己做动作：
 Home 单击显示桌面、双击调度中心、长按启动台（只在桌面）；电源键短按锁屏并睡眠、长按弹关机对话框（登录窗口、锁屏也管）。
 
-端口配置开关（ctx.t，写在 ports/j81.py 的 macos12 项里）："hardware_buttons"（默认 True）。关掉时这一层为空，
+端口配置开关（ctx.t，写在 ports/ipad5.py 的 macos12 项里）："hardware_buttons"（默认 True）。关掉时这一层为空，
 补丁会删掉之前装过的代理。运行时开关在偏好域 com.refract.homebutton / com.refract.powerbutton（见 homed.m 文件头）。
 
 授权（平台二进制，进信任缓存）：

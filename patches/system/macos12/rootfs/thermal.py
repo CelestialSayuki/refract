@@ -1,6 +1,6 @@
 """温控：把原机 iPadOS 15.8.8 的 thermalmonitord 整个搬来，顶替 macOS 自带的。
 
-状态：补丁本身默认关（ctx.t 没写 ios_thermalmonitord 时不装）；**j81 在 ports/j81.py 里已开启**，但**目前实际不装任何东西**：
+状态：补丁本身默认关（ctx.t 没写 ios_thermalmonitord 时不装）；**j81 在 ports/ipad5.py 里已开启**，但**目前实际不装任何东西**：
 21G115 上没有它依赖的 Celestial、MobileWiFi、AppleBasebandManager，构建时的依赖检查会跳过它（日志"macOS 缺 …"），
 设备上仍是 macOS 版。要生效得先补上这些依赖（移植或桩库）或去掉 thermalmonitord 对它们的依赖；那之后的第一次开机
 请按下面"要观察的症状"核对一遍。也从没在设备上跑过。
@@ -30,7 +30,7 @@ LC_BUILD_VERSION 改 macOS、依赖路径按原样（macOS 有同名框架）、
 - 副作用：平时（不热）也明显变慢、CPU_Speed_Limit 长期低于 100、屏幕亮度被压低拉不上去，或者反过来
   长时间高负载后机身烫手、没有任何降频，都说明模型在 macOS 上不对，应关掉。
 
-关：ports/j81.py 改成 "ios_thermalmonitord": False（或 `refract.py slots set <编号> --setting ios_thermalmonitord=false`），
+关：ports/ipad5.py 改成 "ios_thermalmonitord": False（或 `refract.py slots set <编号> --setting ios_thermalmonitord=false`），
 重建后重跑 patch-rootfs（`refract.py patch-rootfs --system <编号>`，再 `build`）：设备上换回 macOS 原版两文件
 （见 rootfs/thermal.py），不用重装、不清数据。开：同样改回 True 再走一遍。
 """
@@ -94,7 +94,7 @@ MARKER = "/mnt6/usr/libexec/.refract-ios-thermalmonitord"
 
 
 class IosThermal(layer.Layer):
-    """温控（端口配置 ios_thermalmonitord；补丁默认关，ports/j81.py 已开启、未上机验证）：iPadOS 15.8.8 自带 J81 模型的
+    """温控（端口配置 ios_thermalmonitord；补丁默认关，ports/ipad5.py 已开启、未上机验证）：iPadOS 15.8.8 自带 J81 模型的
     thermalmonitord 顶替 macOS 版。见 rootfs/thermal.py。
     """
     id = "rootfs.thermal"

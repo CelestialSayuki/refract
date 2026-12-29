@@ -6,7 +6,7 @@
  *     macOS 5 device / 6 shared / 8 command queue -> iOS 1 / 2 / 4；其余一律 kIOReturnUnsupported
  *     （iOS 0 是 GL context，macOS 0 是 surface、1 是 GL context，编号撞车，不放行）。
  *   选择子：>= 0x1000 表示调用方已是 iOS 编号（AGXMetalA8X 的私有调用由另一路 +0x1000），减掉放行——只放行
- *     AGXMetalA8X 实际直发的那几个（ios_selector_ok，与 ipados.py 的 AGX_SELECTORS 对应），其余 +0x1000 一律
+ *     AGXMetalA8X 实际直发的那几个（ios_selector_ok，与 芯片层 agx_sites.py 的 SELECTORS 对应），其余 +0x1000 一律
  *     kIOReturnUnsupported：内核分不出是哪个库发的，不能让任意进程借这条路绕过下面的映射表；
  *     否则按 macOS -> iOS 表映射，iOS 没有的返回 kIOReturnUnsupported。
  *     device：AGXDevice 没覆盖 externalMethod（走 IOUserClient 旧式 IOExternalMethod 表），挂
@@ -332,7 +332,7 @@ void refract_iogpu_client_gone(void *client)
 
 /* ---- 挂钩入口 ---- */
 
-/* +0x1000 直通只放行 AGXMetalA8X 自己直发的 iOS 选择子（ipados.py AGX_SELECTORS 的取值：0x8、0xa、0xf、0x10、0x100）。
+/* +0x1000 直通只放行 AGXMetalA8X 自己直发的 iOS 选择子（agx_sites.py SELECTORS 的取值：0x8、0xa、0xf、0x10、0x100）。
  * 那边增删调用点时两处一起改。 */
 static int ios_selector_ok(uint32_t sel)
 {

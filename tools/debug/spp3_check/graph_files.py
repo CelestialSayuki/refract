@@ -13,6 +13,7 @@ ROOT = next(p for p in Path(__file__).resolve().parents if (p / "core/target.py"
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("REFRACT_DEVICE", "j81")
 
+from core import target as target_  # noqa: E402
 from patches.system.macos12.rootfs import speaker_dsp as dsp  # noqa: E402
 
 
@@ -20,7 +21,7 @@ def main(system, parameters, out, target=None):
     system, out = Path(system), Path(out)
     target = target or str(out.resolve())
     out.mkdir(parents=True, exist_ok=True)
-    params = dsp.parameters(Path(parameters).read_bytes())
+    params = dsp.parameters(Path(parameters).read_bytes(), target_.device(target_.current()))
     old = plistlib.loads(params)
     old["Version"] = 6
     graph = (system / dsp.GRAPH).read_bytes()
@@ -28,7 +29,7 @@ def main(system, parameters, out, target=None):
     files = {"plain.dspg": dsp.graph(graph), "protected.dspg": protected, "no_plugin.dspg": protected.replace(b"(aufx spp3)", b"(aufx zzz9)"),
              Path(dsp.STRIP).name: dsp.strip((system / dsp.STRIP).read_bytes()), "good.plist": params, "version.plist": plistlib.dumps(old)}
     for name in ("good", "version", "missing"):
-        strip = plistlib.loads(dsp.properties())
+        strip = plistlib.loads(dsp.properties("good.plist"))
         strip["Boxes"][0]["Properties"][1]["Path"] = f"{target}/{name}.plist"
         files[f"{name}.propstrip"] = plistlib.dumps(strip)
     for name, data in files.items():

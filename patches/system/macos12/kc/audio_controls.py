@@ -5,7 +5,7 @@
 - Speaker 的输入流（功放 I/V 回采）不发给 HAL；设备名换成 Mac 叫法。
 - Codec（CS42L81 耳机口）：删掉 range 全 0 的空音量（HAL 算出 NaN），耳机音量/静音挪到主元素并收窄范围；
   机身麦克风输入音量范围收窄到 0..+32 dB；没插耳机时不发输出流（耳机设备从输出列表消失，插上再出现），即 Mac 的耳机自动切换。
-逻辑见 audio_controls.c，跳板见 audio_controls.S。地址是 iPadOS 15.8.8 19H422 J81 内核未滑动的 VA，
+逻辑见 audio_controls.c，跳板见 audio_controls.S。地址按 J81 的内核写，别的机型换算（见 _sites），
 构建时逐字核对原指令。
 """
 import os
@@ -18,6 +18,7 @@ from patches.lib.epitaxy import isa
 from patches.lib.kernel import kcc
 from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.kernel.step import KernelStep
+from patches.system.macos12.kc import _sites
 
 HERE = Path(__file__).parent
 # (挂钩点, 原指令)：都在跳板里重放这一条再跳回下一条
@@ -60,11 +61,12 @@ def source_digest():
 
 def install(ctx, ed):
     kernel, data = ed.kernel, ed.data
-    for name, (site, word) in SITES.items():
+    sites, words = _sites.at(ctx, SITES), _sites.at(ctx, WORDS)
+    for name, (site, word) in sites.items():
         if struct.unpack_from("<I", kernel.data, kernel.offset(site, 4))[0] != word:
             raise ValueError(f"{name} @ {site:#x} 原指令不符")
     symbols = {k.lstrip("_"): v for k, v in kernel.symbols().items()}
-    symbols.update(SYMBOLS)
+    symbols.update(_sites.at(ctx, SYMBOLS))
     work = Path(ctx.wk("audio_controls"))
     objs = kcc.compile_sources([HERE / "audio_controls.c", HERE / "audio_controls.S"], work)
     code, data_size, _ = kcc.link(objs, 0xfffffff000000000, 0, symbols)
@@ -75,10 +77,10 @@ def install(ctx, ed):
     code = bytearray(code)
     labels = {k.lstrip("_"): v for k, v in labels.items()}
 
-    for name, (site, word) in SITES.items():
+    for name, (site, word) in sites.items():
         kcc.fill(code, base, labels, {f"hk_{name}_orig": word, f"hk_{name}_back": isa.b(labels[f"hk_{name}_back"], site + 4)})
         struct.pack_into("<I", data, kernel.offset(site, 4), isa.b(site, labels[f"hk_{name}"]))
-    for site, (old, new) in WORDS.items():
+    for site, (old, new) in words.items():
         at = kernel.offset(site, 4)
         if struct.unpack_from("<I", data, at)[0] != old:
             raise ValueError(f"{site:#x} 原指令不符")

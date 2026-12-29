@@ -1,6 +1,6 @@
 """精简后台服务与外观默认值：2 GB 的 J81 上少跑几个用不上的后台服务，并防止自动装系统更新。
 
-每组一个端口配置开关（ctx.t，写在 ports/j81.py 的 macos12 项里；没写按关处理）：
+每组一个端口配置开关（ctx.t，写在 ports/ipad5.py 的 macos12 项里；没写按关处理）：
 
 | 开关 | 做什么 |
 | --- | --- |
@@ -541,7 +541,7 @@ class Trim(layer.Layer):
                                          "trim_tips_gamecenter", "trim_spotlight_content", "trim_siri_suggestions",
                                          "trim_analytics_submission", "visual_defaults", "reduce_transparency")}
     note = ("停自动更新、查找我的 Mac、课堂/屏幕使用时间、提示/Game Center、Siri 与建议的后台任务，"
-            "Spotlight 不索引 /Users，不自动提交分析；新用户首次登录减少透明度、静态墙纸（开关见 ports/j81.py）")
+            "Spotlight 不索引 /Users，不自动提交分析；新用户首次登录减少透明度、静态墙纸（开关见 ports/ipad5.py）")
 
     build = staticmethod(build)
 

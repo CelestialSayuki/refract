@@ -1,4 +1,4 @@
-"""AppleH7GADBE0 personality 补 TimingElements / ColorElements（macOS 的数字输出模式表）。
+"""AppleMobileADBE0（A8X 在 AppleH7GADBE0 里，A8 在 AppleH7ADBE0 里）的 personality 补 TimingElements / ColorElements（macOS 的数字输出模式表）。
 
 macOS IOMobileFramebufferGetSupportedDigitalOutModes 从 IOMFB 服务的注册表属性取这两个数组；
 iOS 驱动不发布它们，CoreAnimation 就没有模式表，当前模式是哨兵 16383x16383。
@@ -14,8 +14,9 @@ color 取 Apple 内屏的 RGB 8bit：PixelEncoding 0、Depth 8、Colorimetry 16�
 """
 from patches.system.macos12.kc.xnu_sites import DIGITAL_COLOR_ID, DIGITAL_TIMING_ID
 from patches.lib.kernel.step import KernelStep
+from patches.lib.model import hw
 
-BUNDLE = b"<string>com.apple.driver.AppleH7GADBE0</string><key>IOKitPersonalities</key><dict><key>AppleADBE0-8970X</key><dict>"
+PERSONALITY = "<string>{}</string><key>IOKitPersonalities</key><dict><key>AppleADBE0-8970X</key><dict>"
 WIDTH, HEIGHT, HZ = 1536, 2048, 60
 
 
@@ -48,12 +49,13 @@ def elements():
 class AdbeDigitalModes(KernelStep):
     id = "kc.adbe_digital_modes"
     feature = "macos"
-    note = "AppleH7GADBE0 personality 加 TimingElements/ColorElements（CA 当前显示模式）"
+    note = "ADBE0 personality 加 TimingElements/ColorElements（CA 当前显示模式）"
 
     def edit(self, ctx, ed):
-        xml = ed.kernel.xml
-        if xml.count(BUNDLE) != 1:
-            raise ValueError("AppleH7GADBE0 personality 结构变化")
-        at = xml.index(BUNDLE) + len(BUNDLE)
+        xml, bundle = ed.kernel.xml, hw(ctx)["display"]
+        head = PERSONALITY.format(bundle).encode()
+        if xml.count(head) != 1:
+            raise ValueError(f"{bundle} personality 结构变化")
+        at = xml.index(head) + len(head)
         xml = xml[:at] + elements() + xml[at:]
         ed.set_prelink_info(xml)

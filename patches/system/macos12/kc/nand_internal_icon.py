@@ -7,6 +7,7 @@ iPad 的 IONANDBlockDevice 不带 Protocol Characteristics（iOS 不显示磁盘
 这台机器上不带该字典的块设备只有板载 NAND 的几个分区；USB 等外接盘都会声明位置，判断不受影响。
 """
 from patches.lib.kernel.step import KernelStep
+from patches.system.macos12.kc import _sites
 
 SITE = 0xfffffff005b11658                  # add x23, x23, #0xd10（"External.icns"，同页的 adrp 在前一条）
 OLD, NEW = 0x913442F7, 0x9135BAF7          # → add x23, x23, #0xd6e（"Internal.icns"）
@@ -20,4 +21,4 @@ class NandInternalIcon(KernelStep):
     note = "板载 NAND 的磁盘图标用内置盘（没有 Protocol Characteristics 时按 Internal）"
 
     def edit(self, ctx, ed):
-        ed.write(SITE, OLD, NEW)
+        ed.write(_sites.at(ctx, SITE), OLD, NEW)

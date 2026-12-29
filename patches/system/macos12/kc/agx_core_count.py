@@ -1,11 +1,11 @@
-"""AGX（A8X GPU）personality 补 gpu-core-count：系统信息"图形卡/显示器"的"核总数"读加速器节点的这个属性
-（Apple Silicon 的 AGXAccelerator 有），iOS 驱动不发布，这一行就不显示。A8X 的 GPU（PowerVR GXA6850）是 8 核。
+"""AGX（GPU）personality 补 gpu-core-count：系统信息"图形卡/显示器"的"核总数"读加速器节点的这个属性
+（Apple Silicon 的 AGXAccelerator 有），iOS 驱动不发布，这一行就不显示。核数和 personality 名写在 devices/ 的 gpu 里。
 personality 里的键在驱动匹配后进它的注册表属性。
 """
 from patches.lib.kernel.step import KernelStep
+from patches.lib.model import hw
 
-PERSONALITY = b"<key>IOKitPersonalities</key><dict><key>AGXG4G_A0</key><dict>"
-CORES = 8
+PERSONALITY = "<key>IOKitPersonalities</key><dict><key>{}</key><dict>"
 
 
 class AgxCoreCount(KernelStep):
@@ -16,9 +16,10 @@ class AgxCoreCount(KernelStep):
     note = "AGX personality 补 gpu-core-count（系统信息显示 GPU 核数）"
 
     def edit(self, ctx, ed):
-        xml = ed.kernel.xml
-        if xml.count(PERSONALITY) != 1:
-            raise ValueError("AGXG4G_A0 personality 结构变化")
-        at = xml.index(PERSONALITY) + len(PERSONALITY)
-        xml = xml[:at] + f'<key>gpu-core-count</key><integer size="32">{CORES:#x}</integer>'.encode() + xml[at:]
+        xml, gpu = ed.kernel.xml, hw(ctx)["gpu"]
+        head = PERSONALITY.format(gpu["personality"]).encode()
+        if xml.count(head) != 1:
+            raise ValueError(f"{gpu['personality']} personality 结构变化")
+        at = xml.index(head) + len(head)
+        xml = xml[:at] + f'<key>gpu-core-count</key><integer size="32">{gpu['cores']:#x}</integer>'.encode() + xml[at:]
         ed.set_prelink_info(xml)

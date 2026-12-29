@@ -5,9 +5,9 @@ macOS bluetoothd 的 FindTransportType 按 IOKit 名字匹配选传输方式（m
 都没有再比 Mac board-id，缺省 PCIe）。iPad 一个都没有，协议栈按 PCIe 等 AppleConvergedIPCControl 90 秒后
 失败重启。名字匹配也比 compatible，追加一项不影响按原名匹配的 iOS 驱动（AppleSimpleUARTSync 等）。
 """
-from patches.lib.devicetree import DeviceTreeStep, find_node_by_path, set_compatible
+from patches.lib.devicetree import DeviceTreeStep, find_node_by_path, props, set_compatible
+from patches.lib.model import hw
 
-NODE = ["arm-io", "uart3", "bluetooth"]
 COMPATIBLE = ("bluetooth,n88", "BLTH")
 
 
@@ -17,7 +17,8 @@ class BluetoothUART(DeviceTreeStep):
     note = "蓝牙节点 compatible 加 BLTH（macOS bluetoothd 走 UART）"
 
     def edit(self, ctx, tree):
-        node = find_node_by_path(tree, NODE)
-        if node is None:
-            raise ValueError("DeviceTree 缺少 /" + "/".join(NODE))
+        path = ["arm-io", hw(ctx)["bluetooth_uart"], "bluetooth"]
+        node = find_node_by_path(tree, path)
+        if node is None or props(node)["compatible"] != COMPATIBLE[0]:
+            raise ValueError("DeviceTree 里 /" + "/".join(path) + f" 没有或不是 {COMPATIBLE[0]}")
         set_compatible(node, *COMPATIBLE)

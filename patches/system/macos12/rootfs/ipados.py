@@ -1,9 +1,9 @@
-"""从原机 iPadOS 15.8.8 搬到 macOS 系统卷的用户态部件：A8X 显卡驱动与编译器、带 BCM4350 固件的 BlueTool、触摸屏插件与固件、
+"""从原机 iPadOS 15.8.8 搬到 macOS 系统卷的用户态部件：显卡驱动与编译器、带 BCM4350 固件的 BlueTool、触摸屏插件与固件、
 软件 HEVC 解码器（见 HEVC_DECODER）、摄像头（见 camera）。
 
 显卡：从 iPadOS 的 DSC 派生 AGX 驱动与编译器。
 
-内核就是 iPadOS 的（AGXG4G + IOAcceleratorFamily2，IORegistry 声明 MetalPluginName = AGXMetalA8X），
+内核就是 iPadOS 的（A8X：AGXG4G，A8：AGXG4P，加 IOAcceleratorFamily2；IORegistry 声明 MetalPluginName = AGXMetalA8X / AGXMetalA8），
 缺的只是用户态。依赖两边是同一代：libLLVM 31001.255（版本同，但编译器一套用 iOS 的，见 LIBRARIES）/ IOGPU 35.29 两边相同，IOAccelerator 462.7→462.8，
 Metal 261.13→263.8；三个库的全部 bind 在 macOS 缓存里都能按名字解析（标准库的 re-export 除外）。
 
@@ -43,6 +43,7 @@ iOS 发请求的是 driverkitd，macOS 由 kernelmanagerd 做，搬 iPadOS 的 d
 Wi-Fi 不用换程序：两边 wifiFirmwareLoader 同一份代码，文件由内核驱动给出；固件由收尾从原机系统卷拷。
 """
 import hashlib
+import importlib
 import inspect
 import io
 import json
@@ -57,6 +58,7 @@ from pathlib import Path
 from core import log
 from core import target as targets
 from patches.system.macos12.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
+from patches.lib.model import hw
 from patches.lib.userland import arm64e
 from patches.system.macos12.rootfs import ios_binary, layer, userland
 
@@ -108,9 +110,8 @@ MTLCOMPILER_WORDS = {0x46e8: (struct.pack("<I", 0x54000721), struct.pack("<I", 0
 COMPILER_SERVICE = "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc"
 COMPILER_SERVICE_EXE = f"{COMPILER_SERVICE}/Contents/MacOS/MTLCompilerService"
 MTLCOMPILER_LIBDIR = (_GPUC.encode() + b"\0", TOOLCHAIN_DIR.encode() + b"/\0")      # 按目录拼库名的串带结尾斜杠
-LIBRARIES = (
+LIBRARIES = (                     # 另加本机芯片的 AGX 驱动，见 libraries
     *IOS_TOOLCHAIN,
-    "/System/Library/Extensions/AGXMetalA8X.bundle/AGXMetalA8X",
     "/System/Library/PrivateFrameworks/AGXCompilerCore-S2A8.framework/AGXCompilerCore-S2A8",
     "/System/Library/PrivateFrameworks/AGXCompilerConnection-S2A8.framework/AGXCompilerConnection-S2A8",
     "/System/Library/VideoCodecs/VCPHEVC.videocodec",
@@ -319,37 +320,44 @@ TRACKPAD_ENTITLEMENTS = {"com.apple.developer.hid.virtual.device": True,
                          # 蓝牙键盘的 IOHIDUserDevice 带 RequiresTCCAuthorization，IOHIDLib 打开前要"输入监控"授权
                          # （不看上面的 entitlement），否则 TCC deny IOHIDDeviceOpen；平台二进制用这个免弹窗直接放行
                          "com.apple.private.tcc.allow": ["kTCCServiceListenEvent"]}
-BUNDLES = (
-    "System/Library/Extensions/AGXMetalA8X.bundle",
+BUNDLES = (                       # 另加本机芯片的 AGX 驱动包
     "System/Library/PrivateFrameworks/AGXCompilerCore-S2A8.framework",
     "System/Library/PrivateFrameworks/AGXCompilerConnection-S2A8.framework",
 )
-# iOS 路径 → macOS 路径（框架的 Versions/A|C 按规则推）
-AGX_DRIVER = "/System/Library/Extensions/AGXMetalA8X.bundle/AGXMetalA8X"
-# 补 macOS 专有 MTLDevice 方法的小库（agx_shim.c），作为驱动的附加依赖加载
-AGX_SHIM = "/System/Library/Extensions/AGXMetalA8X.bundle/refract-agx-shim.dylib"   # 驱动包内：WindowServer 沙盒可读
 
-# AGXMetalA8X 直接调 IOConnectCall* 发的是 iOS 编号的选择子，与 macOS 编号冲突（IOAccelerator 用的是 macOS 编号，
+
+def agx_bundle(ctx):
+    """本机芯片的 Metal 驱动包（A8X：AGXMetalA8X.bundle，A8：AGXMetalA8.bundle），相对卷根。"""
+    return f"System/Library/Extensions/{hw(ctx)['gpu']['metal']}.bundle"
+
+
+def agx_driver(ctx):
+    return f"/{agx_bundle(ctx)}/{hw(ctx)['gpu']['metal']}"
+
+
+def agx_shim(ctx):
+    """补 macOS 专有 MTLDevice 方法的小库（agx_shim.c），作为驱动的附加依赖加载。放在驱动包内：WindowServer 沙盒可读。"""
+    return f"/{agx_bundle(ctx)}/refract-agx-shim.dylib"
+
+
+def libraries(ctx):
+    """从 iPadOS 缓存派生的全部库。"""
+    at = len(IOS_TOOLCHAIN)
+    return (*LIBRARIES[:at], agx_driver(ctx), *LIBRARIES[at:])
+
+
+# AGX 驱动（A8X：AGXMetalA8X，A8：AGXMetalA8）直接调 IOConnectCall* 发的是 iOS 编号的选择子，与 macOS 编号冲突（IOAccelerator 用的是 macOS 编号，
 # 内核翻译）。约定：驱动直发的选择子一律 +0x1000，内核见到 >= 0x1000 就减回去原样放行。
-# 表项：装载选择子的 mov w1,#imm 所在偏移（文本段 vmaddr==fileoff，= DSC VA - 0x1dadb1000）→ 原选择子。
-# 25 处全是立即数，调用点：AsyncScalar 1、Scalar 1、Struct 23。
+# 每个驱动要改的位置在芯片层的 agx_sites（清单的 agx_sites）：SELECTORS {装载选择子的 mov w1,#imm 所在偏移: 原选择子}、
+# FEATURE_PROFILE_AT。
 SELECTOR_BIAS = 0x1000
-AGX_SELECTORS = {
-    0x4b7b8: 0x10,                                  # IOConnectCallAsyncScalarMethod
-    0x4c0ec: 0x8, 0x5fc78: 0xa,                     # Struct
-    0x7a99c: 0x100,                                 # IOConnectCallScalarMethod
-    **{a: 0xf for a in (0x4df40, 0x4df68, 0x4df98, 0x4dfc0, 0x4dfec, 0x4e070, 0x4e098, 0x51c90, 0x52254,
-                        0x5249c, 0x53018, 0x53394, 0x53598, 0x535bc, 0x535ec, 0x539c0, 0x53b6c, 0x53bc0,
-                        0x53be8, 0x53c10, 0x53e74)},  # Struct
-}
 # 内核（iogpu_compat.c 的 ios_selector_ok）只放行这几个 +0x1000 直通的 iOS 选择子，其余拒绝：改上表时两处一起改
 KERNEL_PASSTHROUGH = frozenset({0x8, 0xa, 0xf, 0x10, 0x100})
-assert set(AGX_SELECTORS.values()) == KERNEL_PASSTHROUGH, "AGX_SELECTORS 与 iogpu_compat.c ios_selector_ok 不一致"
 
-# -[AGXA8XDevice featureProfile] 返回 iOS 的 A8 档 1；macOS Metal 的 -[_MTLDevice initLimits] 只认 6..9（A12 起）
+# -[AGXA8XDevice featureProfile]（A8 是 AGXA8Device）返回 iOS 的 A8 档 1；macOS Metal 的 -[_MTLDevice initLimits] 只认 6..9（A12 起）
 # 和 0x2710/0x2711（Mac），不认就所有 limits 为 0，断言 maxColorAttachments > 0 失败。改成最低的 6（A12，
 # 与 macOS AGXMetalA12 的 featureProfile 相同）；limits 比 A8X 实际能力偏高，先让设备建起来。
-FEATURE_PROFILE_AT, FEATURE_PROFILE_IOS, FEATURE_PROFILE_MAC = 0x4cea8, 1, 6
+FEATURE_PROFILE_IOS, FEATURE_PROFILE_MAC = 1, 6
 
 CLANG_A8 = [*layer.CLANG, "-O2"]
 
@@ -375,10 +383,12 @@ def _movz_w1(imm):
     return _movz(1, imm)
 
 
-def _bias_selectors(binary):
-    """选择子 +0x1000、featureProfile 改 6。"""
-    words = {at: (_movz_w1(sel), _movz_w1(sel + SELECTOR_BIAS)) for at, sel in AGX_SELECTORS.items()}
-    words[FEATURE_PROFILE_AT] = (_movz(0, FEATURE_PROFILE_IOS), _movz(0, FEATURE_PROFILE_MAC))
+def _bias_selectors(binary, sites):
+    """选择子 +0x1000、featureProfile 改 6。sites：芯片层的 agx_sites 模块。"""
+    if set(sites.SELECTORS.values()) != KERNEL_PASSTHROUGH:
+        raise ValueError(f"{sites.__name__} 的 SELECTORS 与 iogpu_compat.c ios_selector_ok 不一致")
+    words = {at: (_movz_w1(sel), _movz_w1(sel + SELECTOR_BIAS)) for at, sel in sites.SELECTORS.items()}
+    words[sites.FEATURE_PROFILE_AT] = (_movz(0, FEATURE_PROFILE_IOS), _movz(0, FEATURE_PROFILE_MAC))
     _patch_words(binary, words)
 
 
@@ -768,7 +778,7 @@ def _add_h264(ctx, work, info, library, mark):
     log.log(f"ipados 层：补 H.264 硬件编解码（{Path(bundle).stem}）…")
     _h264_sandboxes(root, mac)
     with CacheIndex(ipad / IOS_CACHE) as source, CacheIndex(mac / MAC_CACHE) as target:
-        own, real = set(LIBRARIES), set(target.images)
+        own, real = set(libraries(ctx)), set(target.images)
         mapping = {dep: PLACE.get(dep) or ios_binary.mac_path(dep, real, own)
                    for dep in (l["path"] for l in source.images[library].loads)
                    if dep not in shims or _has_mac(dep, real)}
@@ -879,12 +889,16 @@ def _userland_digest(ctx):
                    *_source(_patch_userland, _compiler_service))
 
 
-def _agx_shim(root):
-    """编译驱动垫片（agx_shim.c）；返回 cdhash。驱动包的签名由调用方在驱动主程序签完之后统一封。"""
-    shim = root / AGX_SHIM.lstrip("/")
+def _agx_shim(ctx, root):
+    """编译驱动垫片（agx_shim.c）；返回 cdhash。驱动包的签名由调用方在驱动主程序签完之后统一封。
+    驱动的类名带芯片名（AGXA8XDevice / AGXA8Device），由宏给。"""
+    install_name = agx_shim(ctx)
+    prefix = "AGX" + hw(ctx)["gpu"]["metal"].removeprefix("AGXMetal")
+    shim = root / install_name.lstrip("/")
     shim.parent.mkdir(parents=True, exist_ok=True)
     shim.unlink(missing_ok=True)
-    subprocess.run([*CLANG_A8, "-fexceptions", "-dynamiclib", "-Wl,-no_warn_inits", "-install_name", AGX_SHIM, "-lobjc",
+    subprocess.run([*CLANG_A8, "-fexceptions", "-dynamiclib", "-Wl,-no_warn_inits", "-install_name", install_name, "-lobjc",
+                    f'-DAGX_CLASS="{prefix}"',
                     str(_HERE / "agx/agx_shim.c"), "-o", str(shim)], check=True)
     return ios_binary.sign(shim)
 
@@ -911,11 +925,11 @@ def _add_gl(ctx, work, info):
     log.log("ipados 层：补 OpenGL 走 GPU（GL 插件、中继、MTLCompiler、驱动垫片）…")
     library = "/System/Library/Frameworks/OpenGLES.framework/libGLVMPlugin.dylib"
     compiler = root / PLACE["/System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler"].lstrip("/")
-    driver_bundle = (root / AGX_SHIM.lstrip("/")).parent
+    driver_bundle = (root / agx_shim(ctx).lstrip("/")).parent
     stale = [h for path in (root / PLACE[library].lstrip("/"), root / GLVM_RELAY.lstrip("/"), compiler,
-                            root / AGX_SHIM.lstrip("/"), driver_bundle) for h in _hashes_of(path)]
+                            root / agx_shim(ctx).lstrip("/"), driver_bundle) for h in _hashes_of(path)]
     with CacheIndex(ipad / IOS_CACHE) as source, CacheIndex(mac / MAC_CACHE) as target:
-        own, real = set(LIBRARIES), set(target.images)
+        own, real = set(libraries(ctx)), set(target.images)
         mapping = {dep: PLACE.get(dep) or ios_binary.mac_path(dep, real, own) for dep in (l["path"] for l in source.images[library].loads)}
         for dep, path in mapping.items():
             if dep not in real and dep not in own:
@@ -934,7 +948,7 @@ def _add_gl(ctx, work, info):
     _patch_words(compiler, MTLCOMPILER_WORDS)          # 已打过的跳过
     compiler.chmod(0o755)
     hashes.append(ios_binary.sign(compiler))
-    hashes.append(_agx_shim(root))
+    hashes.append(_agx_shim(ctx, root))
     hashes.append(ios_binary.sign(driver_bundle))   # 驱动包签名封住垫片
     info = {**_swap_hashes(info, stale, hashes), "gl": _gl_digest()}
     (work / "ipados.json").write_text(json.dumps(info, indent=1) + "\n")
@@ -1047,7 +1061,7 @@ def build(ctx):
     ipad, mac = Path(ctx.mount_rootfs(ctx.t["gpu_source"])), Path(ctx.mount_userland())
     shutil.rmtree(work, ignore_errors=True)
     root = work / "root"
-    for bundle in BUNDLES:
+    for bundle in (agx_bundle(ctx), *BUNDLES):
         shutil.copytree(ipad / bundle, root / bundle, symlinks=True,
                         ignore=shutil.ignore_patterns("_CodeSignature", "PlugIns"))
     (root / "usr/sbin").mkdir(parents=True)
@@ -1101,12 +1115,12 @@ def build(ctx):
         (root / rel).write_bytes(plistlib.dumps(types, fmt=plistlib.FMT_BINARY))
     _display_preview(mac, root, sorted({d["UTTypeIconFile"] for d in types["UTExportedTypeDeclarations"]
                                         if model_code in d.get("UTTypeTagSpecification", {}).get("com.apple.device-model-code", [])}))
-    log.log("搬 iPadOS 用户态部件：A8X 显卡驱动与编译器、BlueTool…")
+    log.log("搬 iPadOS 用户态部件：显卡驱动与编译器、BlueTool…")
     hashes = entitled_hashes
     with CacheIndex(ipad / IOS_CACHE) as source, CacheIndex(mac / MAC_CACHE) as target:
-        own, real = set(LIBRARIES), set(target.images)
+        own, real = set(libraries(ctx)), set(target.images)
         mapping = {dep: PLACE.get(dep) or ios_binary.mac_path(dep, real, own)
-                   for library in LIBRARIES for dep in (l["path"] for l in source.images[library].loads)
+                   for library in libraries(ctx) for dep in (l["path"] for l in source.images[library].loads)
                    if dep not in {**HEVC_SHIMS, **H264_SHIMS} or _has_mac(dep, real)}   # CMCapture 只走桩库
         for dep, path in mapping.items():
             if dep not in real and dep not in own:
@@ -1117,7 +1131,7 @@ def build(ctx):
             ios_binary.retarget(binary, {p: PLACE.get(p) or ios_binary.mac_path(p, real, own) for p in ios_binary.loads(binary)})
             hashes.append(ios_binary.sign(binary, entitlements))
         hashes.append(_compiler_service(ctx, root, mac))   # macOS 的编译服务，只换 MTLCompiler 路径
-        hashes.append(_agx_shim(root))
+        hashes.append(_agx_shim(ctx, root))
         hashes += _touch_plugin(root, mac)
         hashes.append(_trackpadd(root / TRACKPAD_DAEMON))
         (root / HIDLIB_LINK[0]).parent.mkdir(parents=True, exist_ok=True)
@@ -1130,7 +1144,7 @@ def build(ctx):
         hashes.append(_glvm_relay(root))
         hashes += _gg_shim(root)
         hashes += camera.build(ipad, mac, root, ios_binary.sign, ios_binary.entitlements)
-        for library in LIBRARIES:
+        for library in libraries(ctx):
             extracted = derive.extract(source, library, work / "extracted")
             entry = derive.build_one(library, extracted, work / "libraries", work, source, target,
                                      derive.Resolver(source),
@@ -1139,8 +1153,8 @@ def build(ctx):
             binary = root / PLACE.get(library, library).lstrip("/")
             binary.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(work / "libraries" / library.lstrip("/"), binary)
-            if library == AGX_DRIVER:
-                _bias_selectors(binary)                  # 在 ios_binary.retarget 去签名之前，签名随后重做
+            if library == agx_driver(ctx):
+                _bias_selectors(binary, importlib.import_module(ctx.t["agx_sites"]))   # 在 ios_binary.retarget 去签名之前，签名随后重做
             if library.endswith("/MTLCompiler"):
                 ios_binary.replace_cstring(binary, *MTLCOMPILER_LIBDIR)
                 _patch_words(binary, MTLCOMPILER_WORDS)
@@ -1148,12 +1162,12 @@ def build(ctx):
                 {dep: path for dep, (path, _) in H264_BUNDLES[library][1].items()} if library in H264_BUNDLES else \
                 {"/usr/lib/libSystem.B.dylib": GG_SHIM} if library in GG_LIBRARIES else {}
             ios_binary.retarget(binary, {**_moved(entry), **mapping, library: PLACE.get(library, library), **shims},
-                      (AGX_SHIM,) if library == AGX_DRIVER else ())
+                      (agx_shim(ctx),) if library == agx_driver(ctx) else ())
             if library in H264_BUNDLES and H264_BUNDLES[library][3]:
                 ios_binary.add_exports(binary, H264_BUNDLES[library][3])       # 在去签名之后、重签之前
             binary.chmod(0o755)
             hashes.append(ios_binary.sign(binary))
-        hashes.append(ios_binary.sign((root / AGX_SHIM.lstrip("/")).parent))   # 和增量路径一样封驱动包（主程序与垫片都已签）
+        hashes.append(ios_binary.sign((root / agx_shim(ctx).lstrip("/")).parent))   # 和增量路径一样封驱动包（主程序与垫片都已签）
         _metal_headers(ipad, root)
         hashes += _gl_window(ctx, root, mac)
         hashes.append(ios_binary.sign(root / HEVC_BUNDLE))          # 封住 Info.plist 与桩库
@@ -1172,7 +1186,7 @@ def build(ctx):
 class Ipados(layer.Layer):
     id = "rootfs.ipados"
     settings = {"disable_background_gpu_analysis": True}
-    note = "iPadOS 15.8.8 的 A8X Metal 驱动/编译器、BlueTool、触摸屏插件，改成 macOS 平台、4K 重签"
+    note = "iPadOS 15.8.8 的 Metal 驱动/编译器、BlueTool、触摸屏插件，改成 macOS 平台、4K 重签"
 
     build = staticmethod(build)
 

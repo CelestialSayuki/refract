@@ -33,7 +33,7 @@ class J82PortTests(unittest.TestCase):
         self.assertEqual(akd_identity.identity(Ctx()), {"model": "J82AP"})
 
     def test_speaker_params_use_j82_directory_with_same_file(self):
-        ctx = SimpleNamespace(t={"device": {"id": "j82"}})
+        ctx = SimpleNamespace(t={"device": target.device("j82")})
         self.assertEqual(speaker_dsp.ipad_params(ctx),
                          "Library/Audio/Tunings/J82/AU/j81-aufx-spp3-appl.plist")
 

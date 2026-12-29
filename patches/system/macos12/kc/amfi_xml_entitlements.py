@@ -19,12 +19,13 @@ import struct
 
 from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.kernel.step import KernelStep
+from patches.system.macos12.kc import _sites
 
 SITE, SITE_WORD = 0xfffffff005ba97cc, 0xB4000208        # cbz x8, <报错>（x8 = DER）
 FLAG, FLAG_WORD = 0xfffffff005ba98ac, 0x52800002        # mov w2, #0（不是转换来的）
 NONE, NONE_WORD = 0xfffffff005ba9738, 0xAA1403E0        # "没有任何权限"：mov x0, x20
 TRANSMUTE, TRANSMUTE_WORD = 0xfffffff005ba5114, 0xD10403FF      # sub sp, sp, #0x100
-MESSAGE = (0xfffffff0051eb4fa, b"entitlement validation failed, binary has XML entitlements but no DER slot is present.")
+MESSAGE = b"entitlement validation failed, binary has XML entitlements but no DER slot is present.\0"
 NEW_FLAG = 0x2A1803E2       # mov w2, w24
 
 # x20 = blob；[sp, #0x48] = DER，[sp, #0x40] = 长度（SITE + 4 从这里重新读长度）
@@ -50,27 +51,27 @@ def _b(pc, target, link):
     return 0x14000000 | link << 31 | ((delta >> 2) & 0x3FFFFFF)
 
 
-def apply_words(data, kernel, cave):
-    """原地改 bytearray；cave 是 CAVE_SIZE 字节的空闲可执行内存。原指令不符、代码洞不空就拒绝。"""
-    for va, old in ((SITE, (SITE_WORD,)), (FLAG, (FLAG_WORD,)), (NONE, (NONE_WORD,)), (TRANSMUTE, (TRANSMUTE_WORD,)),
+def apply_words(data, kernel, cave, at=lambda value: value):
+    """原地改 bytearray；cave 是 CAVE_SIZE 字节的空闲可执行内存；at 换算地址（见 _sites）。原指令不符、代码洞不空就拒绝。"""
+    site, flag, none, transmute, code = at((SITE, FLAG, NONE, TRANSMUTE, CODE))
+    for va, old in ((site, (SITE_WORD,)), (flag, (FLAG_WORD,)), (none, (NONE_WORD,)), (transmute, (TRANSMUTE_WORD,)),
                     (cave, (0,) * len(CODE))):
         if struct.unpack_from(f"<{len(old)}I", data, kernel.offset(va, 4 * len(old))) != old:
             raise ValueError(f"{va:#x} 原内容不符（内核变了？）")
-    words = [_b(cave + 4 * i, *w) if isinstance(w, tuple) else w for i, w in enumerate(CODE)]
+    words = [_b(cave + 4 * i, *w) if isinstance(w, tuple) else w for i, w in enumerate(code)]
     struct.pack_into(f"<{len(words)}I", data, kernel.offset(cave, CAVE_SIZE), *words)
-    struct.pack_into("<I", data, kernel.offset(SITE, 4), _b(SITE, cave, 0))
-    struct.pack_into("<I", data, kernel.offset(FLAG, 4), NEW_FLAG)
+    struct.pack_into("<I", data, kernel.offset(site, 4), _b(site, cave, 0))
+    struct.pack_into("<I", data, kernel.offset(flag, 4), NEW_FLAG)
 
 
 class AmfiXmlEntitlements(KernelStep):
     id = "kc.amfi_xml_entitlements"
     feature = "macos"
-    after = ("kc.kextport",)          # MESSAGE 是扩区之后的地址，扩区前读不到
+    after = ("kc.kextport",)
     note = "AMFI：只有 XML 权限的旧签名请 amfid 转成 DER，旧版 Mac 程序能启动、权限生效"
 
     def edit(self, ctx, ed):
         kernel, data = ed.kernel, ed.data
-        va, text = MESSAGE
-        if kernel.read(va, len(text)) != text:
+        if data.count(MESSAGE) != 1:
             raise ValueError("AMFI 的 DER 权限报错变化")
-        apply_words(data, kernel, allocate_prelink(kernel, CAVE_SIZE))
+        apply_words(data, kernel, allocate_prelink(kernel, CAVE_SIZE), lambda value: _sites.at(ctx, value))

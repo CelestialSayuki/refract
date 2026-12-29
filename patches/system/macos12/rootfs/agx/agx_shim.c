@@ -60,6 +60,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* 驱动的类名前缀，随芯片：A8X 是 AGXA8X（默认），A8 是 AGXA8（ipados.py 给） */
+#ifndef AGX_CLASS
+#define AGX_CLASS "AGXA8X"
+#endif
+
 /* 每次绘制都走的方法：选择子只查一次。sel_registerName 每次都要算哈希、查 dyld 共享缓存里的表（上机实测占 OpenGL 游戏主线程的 2%）。 */
 #define SELECTOR(name) ({ \
         static SEL cached_; \
@@ -368,7 +373,7 @@ static void dispatch_threads(id self, SEL cmd, mtl_size threads, mtl_size group)
 
 static void hook_draws(void)
 {
-    static const char *const CLASSES[] = {"AGXA8XRenderContext", "AGXA8XSampledRenderContext"};
+    static const char *const CLASSES[] = {AGX_CLASS "RenderContext", AGX_CLASS "SampledRenderContext"};
     SEL draw = sel_registerName("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:");
     SEL indexed = sel_registerName("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:");
     unsigned used = 0;
@@ -390,7 +395,7 @@ static void hook_draws(void)
         used++;
     }
     /* 计算编码器：本类定义了 dispatchThreads 的都换掉（不需要原实现） */
-    Class device = objc_getClass("AGXA8XDevice");
+    Class device = objc_getClass(AGX_CLASS "Device");
     const char *image = device ? class_getImageName(device) : 0;
     unsigned count = 0;
     const char **names = image ? objc_copyClassNamesForImage(image, &count) : 0;
@@ -672,7 +677,7 @@ static void hook_method(Class cls, const char *name, IMP imp, IMP *orig)
 
 static void point_install(void)
 {
-    static const char *const CLASSES[] = {"AGXA8XRenderContext", "AGXA8XSampledRenderContext"};
+    static const char *const CLASSES[] = {AGX_CLASS "RenderContext", AGX_CLASS "SampledRenderContext"};
     const IMP hooks[] = {(IMP)point_set_0, (IMP)point_set_1};
     for (unsigned i = 0; i < 2; i++) {
         Class cls = objc_getClass(CLASSES[i]);
@@ -683,12 +688,12 @@ static void point_install(void)
 
 static void hook_store_actions(void)
 {
-    static const char *const CLASSES[] = {"AGXA8XRenderContext", "AGXA8XSampledRenderContext", "AGXA8XThreadedRenderPass"};
+    static const char *const CLASSES[] = {AGX_CLASS "RenderContext", AGX_CLASS "SampledRenderContext", AGX_CLASS "ThreadedRenderPass"};
     static const char *const NAMES[] = {"setColorStoreAction:atIndex:", "setDepthStoreAction:", "setStencilStoreAction:", "endEncoding"};
     const IMP hooks[][4] = {{(IMP)color_store_0, (IMP)depth_store_0, (IMP)stencil_store_0, (IMP)end_encoding_0},
                             {(IMP)color_store_1, (IMP)depth_store_1, (IMP)stencil_store_1, (IMP)end_encoding_1},
                             {(IMP)color_store_2, (IMP)depth_store_2, (IMP)stencil_store_2, (IMP)end_encoding_2}};
-    Class buffer = objc_getClass("AGXA8XCommandBuffer");
+    Class buffer = objc_getClass(AGX_CLASS "CommandBuffer");
     int complete[3];
     for (unsigned i = 0; i < 3; i++) {                    /* 少一个就不启用：只改描述符而不拦后面的 set，等于没改 */
         Class cls = objc_getClass(CLASSES[i]);
@@ -847,22 +852,22 @@ static id compute_pipeline(id self, SEL cmd, id desc, uint64_t options, id *refl
 
 __attribute__((constructor)) static void refract_agx_shim(void)
 {
-    Class blit = objc_getClass("AGXA8XBlitContext");
+    Class blit = objc_getClass(AGX_CLASS "BlitContext");
     if (blit) {                                           /* 父类有报错实现，本类没有：addMethod 只加到本类 */
         class_addMethod(blit, sel_registerName("synchronizeResource:"), (IMP)sync_nop, "v24@0:8@16");
         class_addMethod(blit, sel_registerName("synchronizeTexture:slice:level:"), (IMP)sync_nop, "v40@0:8@16Q24Q32");
     }
     hook_draws();
     hook_store_actions();
-    Class render = objc_getClass("AGXA8XRenderContext");
+    Class render = objc_getClass(AGX_CLASS "RenderContext");
     if (render) {
         hook_method(render, "setViewports:count:", (IMP)set_viewports, &viewports_orig);
         hook_method(render, "setScissorRects:count:", (IMP)set_scissors, &scissors_orig);
     }
-    Class texture = objc_getClass("AGXA8XTexture");
+    Class texture = objc_getClass(AGX_CLASS "Texture");
     if (texture)
         class_replaceMethod(texture, sel_registerName("canGenerateMipmapLevels"), (IMP)no, "B16@0:8");
-    Class cls = objc_getClass("AGXA8XDevice");
+    Class cls = objc_getClass(AGX_CLASS "Device");
     if (!cls)
         return;
     bc_install(blit, texture);

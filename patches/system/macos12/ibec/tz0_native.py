@@ -1,5 +1,6 @@
 """系留 bootx 启动也用原生的 TZ0 大小（12MB），让睡眠唤醒时 SEP 能从内存恢复。
 
+（地址是 iPad Air 2 的 iBEC，只作说明：补丁按指令特征找，见 sites。）
 iBEC 0x870012b00(arg) 设 TZ0（carveout region 4，基址 0x800000000）：arg==0 → 0xC00000，否则 0x1E00000；
 后面的 region 0x18 及主内存都接在 TZ0 之后自动排。原生从 NAND 启动走 fsboot（0x8700009dc 传 0）= 12MB；
 bootx 本是刷机/恢复用的（恢复 SEP 要更大的 TZ0），两处都传 2 = 30MB。
@@ -13,10 +14,23 @@ import struct
 from core.patch import Patch
 from patches.lib.epitaxy import isa
 
-BASE = 0x870000000
-TZ0_SETUP = 0x870012B00
-SITES = (0x870000D2C, 0x870000F88)      # bootx 里 mov w0, #2 ; bl 0x870012b00
 MOV_W0_2, MOV_W0_0 = 0x52800040, 0x52800000
+SIZES = (0x52A03C08, 0x52A01809)        # TZ0 设置函数里相邻的 mov w8, #0x1e00000 ; mov w9, #0xc00000
+WITHIN = 16                             # 这两条离函数入口不超过这么多条
+
+
+def sites(data):
+    """bootx 里两处 mov w0, #2 ; bl <TZ0 设置函数> 的文件偏移（指令序号 × 4）。"""
+    words = struct.unpack_from(f"<{len(data) // 4}I", data)
+    sizes = [i for i in range(len(words) - 1) if words[i:i + 2] == SIZES]
+    if len(sizes) != 1:
+        raise ValueError(f"iBEC 里 TZ0 的两个大小应恰好一处，找到 {len(sizes)} 处")
+    calls = {4 * i: isa.branch_target(words[i + 1], 4 * (i + 1)) for i in range(len(words) - 1)
+             if words[i] == MOV_W0_2 and words[i + 1] >> 26 == 0x25}
+    found = {at: target for at, target in calls.items() if 0 <= sizes[0] - target // 4 <= WITHIN}
+    if len(found) != 2 or len(set(found.values())) != 1:
+        raise ValueError(f"iBEC bootx 的 TZ0 传参应恰好两处，找到 {[hex(at) for at in found]}")
+    return sorted(found)
 
 
 class Tz0Native(Patch):
@@ -27,12 +41,8 @@ class Tz0Native(Patch):
 
     def apply(self, ctx, art):
         data = bytearray(open(art, "rb").read())
-        for site in SITES:
-            off = site - BASE
-            word, call = struct.unpack_from("<II", data, off)
-            if word != MOV_W0_2 or call != isa.bl(site + 4, TZ0_SETUP):
-                raise ValueError(f"iBEC bootx 的 TZ0 传参处不符 {site:#x}")
-            struct.pack_into("<I", data, off, MOV_W0_0)
+        for at in sites(data):
+            struct.pack_into("<I", data, at, MOV_W0_0)
         out = ctx.wk("iBEC.tz0.raw")
         with open(out, "wb") as f:
             f.write(data)

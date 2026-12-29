@@ -1,8 +1,10 @@
-"""iPad Air 2（A8X）能装的系统，J81、J82 共用。键是 systems/ 下的系统名；原机由 devices/j81.py、j82.py 提供。"""
+"""iPad5,x 能装的系统：iPad Air 2（A8X：J81、J82）和 iPad mini 4（A8：J96、J97）共用。
+键是 systems/ 下的系统名；原机由 devices/ 下各机型提供。"""
 
 
-def ports(board):
-    """board：机型代号。内核两个机型是同一份，设备树和 iPadOS 里的机型文件按机型取。"""
+def ports(board, **differences):
+    """board：机型代号。同一颗芯片的两个机型内核是同一份，设备树和 iPadOS 里的机型文件按机型取。
+    differences：这个机型的 macos12 项和下面不同的键。"""
     return {
         # 原机 iPadOS 15.8.8 内核 + macOS 12.6 用户态
         "macos12": {
@@ -18,6 +20,7 @@ def ports(board):
             },
             "xnu_sites": "patches.system.macos12.kc.xnu_sites",
             "kc_sites": "patches.system.macos12.kc.kc_sites",
+            "agx_sites": "patches.device.t7001.macos12.rootfs.agx_sites",
             "gpu_source": board,
             "macos_extras": ["patches.system.macos12.rootfs.ipados",
                              "patches.system.macos12.rootfs.oscar",
@@ -54,8 +57,9 @@ def ports(board):
             "trim_analytics_submission": False,     # 不自动提交诊断与分析数据
             "visual_defaults": False,              # 不换墙纸：保留系统默认的动态墙纸
             "reduce_transparency": False,          # 不开"减少透明度"：保留 Dock/菜单栏毛玻璃
-            # 温控：用 iPadOS 15.8.8 自带 J81 模型的 thermalmonitord（未上机验证；目前缺 Celestial 等三个框架，实际不装；关：改 False 重装 rootfs）
+            # 温控：用 iPadOS 15.8.8 自带本机型模型的 thermalmonitord（未上机验证；目前缺 Celestial 等三个框架，实际不装；关：改 False 重装 rootfs）
             "ios_thermalmonitord": True,
             "features": ["macos"],
+            **differences,
         },
     }
