@@ -13,7 +13,7 @@ from . import log
 from .context import REPO
 from .ramdisk import Ramdisk
 from .apfs import Apfs
-from .tools import Tools, run, wait_mode
+from .tools import Tools, run
 from . import bootlogo, firmware, img4, kcversion, native
 from .trustcache import TrustCache
 from .installation import IndependentInstallation, bind_volumes, restore_layout
@@ -241,8 +241,17 @@ class Flow:
           否则 build 无法签名。
         """
         self._need_ramdisk()
+        from . import target
         from .llb import Llb
-        return Llb(self.ctx, self.rd).extract_im4m()
+        llb = Llb(self.ctx, self.rd)
+        saved = os.path.join(target.generation_dir(), "IM4M.bin")
+        if os.path.exists(saved) and os.path.exists(llb.backup_path()):
+            from .slots_cli import _state
+            recorded = _state().get("container")
+            if recorded and recorded == self.rd.container_uuid():       # 刷机会重建容器：没变就还是这张 ticket
+                log.log(f"已有 IM4M 和 LLB 备份，设备没刷过机，跳过：{saved}")
+                return saved
+        return llb.extract_im4m()
 
     # ============================ volumes ============================
     def volumes(self):
@@ -868,77 +877,23 @@ def build_logo(ctx, out, rotated=False):
 
 
 def send_chain(ctx, imgs, os_version):
-    """设备在 DFU：gaster pwn → iBSS → iBEC → DeviceTree → TrustCache → KernelCache → bootx。"""
+    """设备在 DFU：发启动链开系统。"""
     import time
-    irec = ctx.tool("irecovery")
-    from . import generation, target
-    others = target.running()                   # 同时插着的、正常开机的别的设备
-    for attempt in range(3):
-        try:
-            _send_chain_once(ctx, imgs, os_version, irec)
-        except generation.IBootLost as e:
-            # iBoot panic：设备自己回 DFU，从 pwn 开始重发
-            if attempt == 2 or not wait_mode(irec, "DFU", 30):
-                log.die(f"{e}，设备没回到 DFU")
-            log.log(f"{e}（多为 iBoot panic），设备已回 DFU，从头重发启动链…")
-            continue
-        # iBoot panic / 启动链没接上（含 KernelCache 传一半断开）时设备几秒内回到 DFU（LLB=dfu）：
-        # 看 30 秒，回来了就重发；最后一次也要看，三次都回 DFU 就报错，不让调用方空等开机。
-        # 系统把 USB 带起来了就不用再等。设备不在 DFU 时 irecovery -q 会等到超时，所以按截止时间算
+    from . import bootchain, target
+    others = target.running() or 0              # 同时插着的、正常开机的别的设备
+
+    def came_up(_):
+        # iBoot panic / 启动链没接上（含 KernelCache 传一半断开）时设备几秒内回到 DFU（LLB=dfu）。看 30 秒，系统把 USB 带起来了就不用再等
         deadline = time.time() + 30
         while time.time() < deadline:
             time.sleep(1)
-            now = target.running()
-            if now is not None and now > (others or 0):
+            if (target.running() or 0) > others:
                 log.log("设备已启动。")
-                return
-            if _in_dfu(irec):
-                log.log("设备回到 DFU（iBoot panic 或启动链未生效），重发启动链…")
-                break
-        else:
-            return
-    log.die("启动链连发 3 次设备都回到 DFU，启动失败")
+                return True
+            if bootchain.in_dfu(ctx.tool("irecovery")):
+                return False
+        return True
 
-
-def _in_dfu(irec):
-    """不在 DFU 时 irecovery -q 会一直等设备，超时即视为不在。"""
-    import subprocess
-    try:
-        return b"MODE: DFU" in (run([irec, "-q"], check=False, timeout=5).stdout or b"")
-    except subprocess.TimeoutExpired:
-        return False
-
-
-def _send_chain_once(ctx, imgs, os_version, irec):
-    import time
-    # irecovery 的输出一律收进管道：进度直通终端/日志管道时 KC 偶发只传到 2.4% 就断（手动收输出则稳定）
-    gaster = ctx.tool("gaster")
-    log.step(1, 7, "准备 DFU（gaster pwn/reset）")
-    q = run([irec, "-q"], check=False, timeout=10).stdout or b""
-    if b"PWND" not in q:
-        run([gaster, "pwn"], capture=False)
-    run([gaster, "reset"], capture=False, check=False); wait_mode(irec, "DFU", 10)
-    log.step(2, 7, "发送 iBSS"); run([irec, "-f", imgs["iBSS"]]); time.sleep(1); wait_mode(irec, "DFU", 10)
-    log.step(3, 7, "发送 iBEC"); run([irec, "-f", imgs["iBEC"]])
-    # iBEC 初始化完 USB 前就往里传（logo/DT/KC）偶尔会让它复位回 DFU：等到它以 Recovery 模式应答再发
-    wait_mode(irec, "Recovery", 20)
-    from . import generation
-    if generation.ensure(ctx, irec):
-        log.die("这台设备刷过机（NVRAM 里的标记已换新），启动包是按旧 ticket 签的：先进 ramdisk 重新 extract-im4m、安装")
-    if getattr(ctx, "generation_switched", False):
-        log.die("设备代次已切换（连的是另一台同型号设备？），启动包与系统记录属于原来那一代：确认设备后重新运行")
-    if imgs.get("logo") and os.path.exists(imgs["logo"]):
-        # iBEC：setpicture optmask，地址/大小缺省即刚上传的这张。0x1 刷新屏幕，0x4 按 restore 图处理：
-        # 只有带 0x4 时 iBoot 才按设备颜色策略反色（白色机器白底黑苹果），bgcolor 管不到不透明的 logo 图。
-        log.log("显示开机 logo")
-        run([irec, "-f", imgs["logo"]], check=False)
-        # 彩色的 Refract 图不能按颜色策略反色
-        run([irec, "-c", "setpicture 0x1" if bootlogo.enabled(ctx.t) else "setpicture 0x5"], check=False)
-    log.step(4, 7, "发送 DeviceTree")
-    run([irec, "-f", imgs["DT"]]); run([irec, "-c", "devicetree"]); wait_mode(irec, "Recovery", 10)
-    log.step(5, 7, "发送 TrustCache")
-    run([irec, "-f", imgs["TC"]]); run([irec, "-c", "firmware"]); wait_mode(irec, "Recovery", 10)
-    log.step(6, 7, "发送 KernelCache"); run([irec, "-f", imgs["KC"]])
-    log.step(7, 7, f"启动 {'macOS' if ctx.t.get('userland') == 'mac' else 'iOS'} {os_version}（bootx）")
-    run([irec, "-c", "bootx"])
-    log.log("启动链已发完，等设备起来（掉回 DFU 会自动重发，最多等 30 秒）…")
+    # 彩色的 Refract 图不能按颜色策略反色
+    bootchain.launch(ctx, imgs, f"{'macOS' if ctx.t.get('userland') == 'mac' else 'iOS'} {os_version}", came_up,
+                     picture="0x1" if bootlogo.enabled(ctx.t) else "0x5", same_device=True)
