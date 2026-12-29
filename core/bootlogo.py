@@ -1,4 +1,5 @@
-"""Refract 开机图（设置 refract_boot_logo，默认开，关掉用苹果原标）与 iBootIm 编解码。图在 boot_art/。
+"""Refract 开机图（设置 refract_boot_logo，默认开，关掉用苹果原标）与 iBootIm 编解码。图在 boot_art/，
+深浅两套，跟 GUI 当前的配色走（环境变量 REFRACT_THEME，web/runner.py 传来；命令行不设就是浅色）。
 
 iBootIm：0x40 字节头（magic、adler32、'lzss'、像素格式、宽、高、x/y 偏移、压缩长度）+ LZSS 数据。
 adler32 覆盖 0x0C 起到末尾。argb 像素是 B,G,R,A，A 取反（0 = 不透明）；iBoot 把图居中画，比屏幕大就拒收。
@@ -28,7 +29,8 @@ def art_path(device_id, rotated=False):
     width, height = PANELS[device_id]
     if rotated:
         width, height = height, width
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "boot_art", f"{width}x{height}.png")
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "boot_art",
+                        f"{width}x{height}{'-dark' if os.environ.get('REFRACT_THEME') == 'dark' else ''}.png")
 
 
 def encode(width, height, pixels, fmt=b"argb", x=0, y=0):

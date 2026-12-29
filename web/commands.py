@@ -77,7 +77,7 @@ def run_stage(b):
     else:
         args = stage_args(b)
     needs_root = stage in SUDO_STAGES or stage in RAMDISK_STAGES and privilege.stale_root_proxies()
-    return privilege.start(args, stage, b.get("password"), needs_root)
+    return privilege.start(args, stage, b.get("password"), needs_root, b.get("theme"))
 
 
 def run_action(b):
@@ -86,4 +86,4 @@ def run_action(b):
         raise ValueError(f"不认识的操作 {b.get('action')}")
     action = b["action"]
     needs_root = action in SUDO_ACTIONS or action in RAMDISK_ACTIONS and privilege.stale_root_proxies()
-    return privilege.start(args, action, b.get("password"), needs_root)
+    return privilege.start(args, action, b.get("password"), needs_root, b.get("theme"))
