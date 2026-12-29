@@ -80,7 +80,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 `rootfs.ios_activation` 把 iPadOS 15.8.8 的 `mobileactivationd`、`fairplayd.A2` 原样搬来，改成 `refract-ios-mad`、`refract-ios-fairplayd`，Mach 服务名换成 `com.refract.*`，与 macOS 自带的同名守护进程并存。
 
 - 以 LaunchAgent（`gui/501`）运行，只在有客户端连接时拉起，**需要有人登录**：SEP 引用密钥只能在用户会话域里创建。状态目录归 uid 501。
-- 缺的库由桩 dylib（`patches/device/t7001/macos12/rootfs/activation/ios_stubs.m`）顶替：lockdown、ReverseProxy、ManagedConfiguration、FindMyDevice、MobileStoreDemoKit，并转发容器目录、钥匙串、服务名查找，把 `__progname` 改回原名（FairPlay 按它放行）。
+- 缺的库由桩 dylib（`patches/system/macos12/rootfs/activation/ios_stubs.m`）顶替：lockdown、ReverseProxy、ManagedConfiguration、FindMyDevice、MobileStoreDemoKit，并转发容器目录、钥匙串、服务名查找，把 `__progname` 改回原名（FairPlay 按它放行）。
 - MSUDataAccessor 要读 DT `/chosen` 的 `boot-uuid`、`boot-objects-path`，iOS 的 DT 没有，桩库在 mad 进程内拦截并返回固定值（**不能写进 DT**：内核看到 `boot-uuid` 会按它找根卷，开机 panic）；`apticket.der` 放在系统卷 `System/Volumes/Preboot/<标识>/System/Library/Caches/`，Preboot 本身不挂载。
 - 验证记录用的 CA 放在 `/System/Library/Lockdown/`。mad 默认在未激活时按工厂证书（Raptor）验记录，而 Albert 对如实上报版本的本机下发 iPhone Activation 链，桩库把 `UseFactoryCertificates` 固定为 NO。
 - 流程（Tunnel1）：`createTunnel1SessionInfo` → POST `albert.apple.com/deviceservices/drmHandshake` → `createTunnel1ActivationInfo` → POST `deviceActivation` → `handleActivationInfo`。mad 对 `ActivationRandomness` 校验，整个流程必须在同一个 mad 进程里完成。
@@ -382,7 +382,7 @@ launchctl print gui/$UID/com.refract.homed | grep -E 'state|pid'
 
 ### Refract.app（设备上的设置）
 
-`rootfs.settings_app`（开关 `settings_app`，默认开）在系统卷装 `/System/Applications/Refract.app` 和按需启动的 root 助手 `/usr/libexec/refract-settingsd`（`com.refract.settings`，空闲 20 秒退出）。首页两张卡片“平板”“电脑”一次设好一组值（不改熄屏时间），其余各页改的就是本文列出的偏好：屏幕键盘、触摸、Home 键与电源键、旋转、熄屏时间、SSH。“状态”页显示内存、交换、处理器、GPU、温度、电池的实时读数，并能导出去掉用户名、地址、编号的诊断文本。“关于”页可以全部恢复成第一次打开时的样子（SSH 除外）。源码在 `patches/device/t7001/macos12/rootfs/refract_app`，翻译在 `strings/*.strings`（键是英文原文，`core/test_settings_app.py` 检查各语言齐全）。
+`rootfs.settings_app`（开关 `settings_app`，默认开）在系统卷装 `/System/Applications/Refract.app` 和按需启动的 root 助手 `/usr/libexec/refract-settingsd`（`com.refract.settings`，空闲 20 秒退出）。首页两张卡片“平板”“电脑”一次设好一组值（不改熄屏时间），其余各页改的就是本文列出的偏好：屏幕键盘、触摸、Home 键与电源键、旋转、熄屏时间、SSH。“状态”页显示内存、交换、处理器、GPU、温度、电池的实时读数，并能导出去掉用户名、地址、编号的诊断文本。“关于”页可以全部恢复成第一次打开时的样子（SSH 除外）。源码在 `patches/system/macos12/rootfs/refract_app`，翻译在 `strings/*.strings`（键是英文原文，`core/test_settings_app.py` 检查各语言齐全）。
 
 助手只收白名单里的键和取值，只应答占着控制台的管理员；改 SSH 每次都要输管理员密码。SSH 的选择写在 `/usr/local/etc/refract/ssh-mode`（`all`、`usb`、`off`），`sshd.sh` 启动时读；`off` 时另外停用 `com.refract.sshd`，要在 App 里或 ramdisk 上才能重新打开。
 
@@ -419,7 +419,7 @@ python3 refract.py --device j81 slots rebuild macos12-1
 python3 refract.py --device j81 boot --system macos12-1
 ```
 
-补丁在 `patches/system/macos12` 和 `patches/device/t7001/macos12`，通用的在 `patches/shared`。
+补丁在 `patches/system/macos12`，通用的在 `patches/shared`。
 
 需要的 IPSW 放在 `ipsw/`：
 
@@ -490,7 +490,7 @@ python3 refract.py update --system <编号> --allow-experimental --host <iPad �
 
 ## 补丁要点
 
-内核（`patches/device/t7001/macos12/kc`）：
+内核（`patches/system/macos12/kc`）：
 
 - `kc.hw_model_identifier`：`hw.model` 报 `iPad5,3`。
 - `kc.amfi_map_jit`：MAP_JIT 不再要求 iOS 的 `dynamic-codesigning`。
@@ -509,7 +509,7 @@ python3 refract.py update --system <编号> --allow-experimental --host <iPad �
 - `kc.kext_collection_type`：已加载 kext 的集合种类报 `Primary`，kernelmanagerd 才会收这些条目。
 - `kc.nand_internal_icon`：内置磁盘取 `Internal.icns`。
 
-用户态（`patches/system/macos12/rootfs`、`patches/device/t7001/macos12/rootfs`）：
+用户态（`patches/system/macos12/rootfs`）：
 
 - `lse_tramp.py`（DSC 补丁，排在最后）：系统库里 A8X 没有的 LSE/CAS/CASP 原子指令和 FP16 的 `FCMP(E) Hn`、`FMOV Hd,#imm`，原来每条都陷入 `kc.lse_emul`（约 450 ns），这里在构建时换成 `b 跳板`，跳板是原生 LDXR/STXR（LDXP/STXP、FCVT）代码，每次 5–40 ns。只处理基础库、界面、图形、音视频、网络、WebKit/JSC、Swift/SwiftUI、地图（VectorKit、GeoServices、UIKitCore）、符号化（CoreSymbolication）、音频驱动等（`WHITELIST`），不写死地址：在用户自己的缓存上找指令、做保守活跃性分析选临时寄存器（不够就保存在红区以下的栈上）、把跳板放进不属于任何节的全零区（大空闲区放不下的，再用 32 字节以上的对齐空隙）。实际换了多少处以每次构建的日志为准：`lse_tramp 放置：…` 一行分别给出 LSE/CAS/CASP 与 FP16 的"放下/找到"，并列出没放下最多的镜像；同样的数字写进 `macos-userland.json` 的 `dsc.patch_reports.lse_tramp`，任一类放下率低于 95% 时构建日志会警告（没放下的指令仍走内核模拟）。同形状的跳板除回跳外逐字相同。验证工具 `tools/debug/lse_check/`：`gen.py` 生成每种形状的测试并核对构建结果与计划逐字一致；`lse_check` 对照真指令（Apple Silicon Mac）或内核模拟（A8X）比较全部寄存器、NZCV、内存，并做多线程计数/加锁/CASP 双计数；`fp16_check` 另比较 v0–v31 与 FPSR。上机实测：内核模拟占用的 CPU 时间，空闲 49% → 0.6%，打开 App 时 26% → 0.4%，网页 25% → 0.2%；`pthread_mutex` 加解锁 900 → 81 ns，`CFRetain/Release` 约 1000 → 169 ns，信号量 920 → 55 ns；控制中心 74% → 41%（单核占用）。App 自己的二进制不在缓存里，仍由内核模拟。
 - `kernelmanagerd.py`：只留 bundle id → 路径的查询，与 iPadOS 的 driverkitd 并存；`IOStorageFamily.kext` 的资源保留在系统卷里。

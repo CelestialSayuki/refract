@@ -9,7 +9,7 @@ from pathlib import Path
 
 try:
     import capstone  # noqa: F401
-    from patches.device.t7001.macos12.rootfs import lse_macho
+    from patches.system.macos12.rootfs import lse_macho
 except ImportError:
     lse_macho = None
 

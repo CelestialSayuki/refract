@@ -19,7 +19,7 @@ import struct
 from pathlib import Path
 
 from core.context import REPO
-from patches.device.t7001.macos12.rootfs.ipados import MAC_CACHE
+from patches.system.macos12.rootfs.ipados import MAC_CACHE
 from patches.system.macos12.rootfs import ios_binary, layer
 
 SRC = Path(__file__).parent / "activation/ios_stubs.m"

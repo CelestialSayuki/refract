@@ -6,7 +6,7 @@
 
 本组与设备无关：设备的 ports 写 kernel_family（借哪个 iOS
 内核）和 source_profiles["mac"]，再补一个设备自己的 finalize（固件/Preboot + firstboot）。
-设备侧的例子见 ports/j81.py 与 patches/device/t7001/macos12。
+设备侧的例子见 ports/t7001.py。
 内核侧见 patches/system/macos12/kc。
 """
 import functools

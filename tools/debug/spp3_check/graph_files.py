@@ -13,7 +13,7 @@ ROOT = next(p for p in Path(__file__).resolve().parents if (p / "core/target.py"
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("REFRACT_DEVICE", "j81")
 
-from patches.device.t7001.macos12.rootfs import speaker_dsp as dsp  # noqa: E402
+from patches.system.macos12.rootfs import speaker_dsp as dsp  # noqa: E402
 
 
 def main(system, parameters, out, target=None):

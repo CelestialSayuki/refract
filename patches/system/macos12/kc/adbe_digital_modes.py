@@ -12,7 +12,7 @@ CA（QuartzCore 0x28c490）对这类显示器要求 color 数 > 1 或 timing 数
 PreciseSyncRate/SyncRate 为 16.16 定点（垂直 Hz、水平 kHz，同 Apple Silicon 内屏）；
 color 取 Apple 内屏的 RGB 8bit：PixelEncoding 0、Depth 8、Colorimetry 16、EOTF 0、DynamicRange 0。
 """
-from patches.device.t7001.macos12.kc.xnu_sites import DIGITAL_COLOR_ID, DIGITAL_TIMING_ID
+from patches.system.macos12.kc.xnu_sites import DIGITAL_COLOR_ID, DIGITAL_TIMING_ID
 from patches.lib.kernel.step import KernelStep
 
 BUNDLE = b"<string>com.apple.driver.AppleH7GADBE0</string><key>IOKitPersonalities</key><dict><key>AppleADBE0-8970X</key><dict>"

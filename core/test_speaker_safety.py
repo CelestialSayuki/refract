@@ -1,7 +1,7 @@
 """喇叭功放配置表（dt.speaker_safety）。"""
 import unittest
 
-from patches.device.t7001.macos12.dt import speaker_safety as spk
+from patches.system.macos12.dt import speaker_safety as spk
 
 
 class SpeakerSafetyTest(unittest.TestCase):

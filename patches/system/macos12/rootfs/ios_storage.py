@@ -1,4 +1,4 @@
-"""macOS 用户态里按 Apple Silicon 布局写死、iPad 上不成立的地方（容器层级本身见 t7001 kc/apfs_container_scheme.py）。
+"""macOS 用户态里按 Apple Silicon 布局写死、iPad 上不成立的地方（容器层级本身见 kc/apfs_container_scheme.py）。
 
 mount_phase_one 挂 iSC 容器里的 xART 卷（Apple Silicon 才有）失败即退出；改成和 Update 一样不致命。
 wait_for_node（所有按角色/路径等 IOKit 节点的统一入口）每次 CFRunLoopRunInMode 等 3 秒、重试 10 次，

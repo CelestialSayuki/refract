@@ -6,7 +6,7 @@
    Sandbox 取 vnode 的 rootless 存储类时先看 va_flags 是否带 SF_RESTRICTED/SF_NOUNLINK/0x80：都没有就当普通文件。
    把这个判断改成无条件"普通文件"——只影响 ramdisk，macOS 启动用的是另一个 KC。
 """
-from patches.device.t7001.macos12.kc import kc_sites
+from patches.system.macos12.kc import kc_sites
 from patches.system.macos12.kc import apfs_unenc
 from patches.lib.kernel.image import Editor, Kernel
 from patches.lib.epitaxy import isa

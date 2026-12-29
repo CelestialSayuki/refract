@@ -217,7 +217,7 @@ def _sh_quote(text):
 
 
 TRIM_SH = r"""#!/bin/sh
-# Refract：精简后台服务的系统级部分（patches/device/t7001/macos12/rootfs/trim.py 生成，开关在构建时写死）
+# Refract：精简后台服务的系统级部分（patches/system/macos12/rootfs/trim.py 生成，开关在构建时写死）
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/libexec
 SOFTWARE_UPDATE=@SOFTWARE_UPDATE@
 SPOTLIGHT=@SPOTLIGHT@
@@ -378,7 +378,7 @@ exit 0
 """
 
 FIRSTLOGIN_SH = r"""#!/bin/sh
-# Refract：每个用户首次登录时播种一次的默认值（patches/device/t7001/macos12/rootfs/trim.py 生成）
+# Refract：每个用户首次登录时播种一次的默认值（patches/system/macos12/rootfs/trim.py 生成）
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 VISUAL=@VISUAL@
 TRANSPARENCY=@TRANSPARENCY@

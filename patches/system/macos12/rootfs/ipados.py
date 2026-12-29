@@ -56,7 +56,7 @@ from pathlib import Path
 
 from core import log
 from core import target as targets
-from patches.device.t7001.macos12.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
+from patches.system.macos12.rootfs import camera, kernelmanagerd, lse_macho, powerchime, sysinfo
 from patches.lib.userland import arm64e
 from patches.system.macos12.rootfs import ios_binary, layer, userland
 

@@ -41,5 +41,5 @@ def ipad(board, *, product, slices, baseband=None):
 
         # iPad Air 2 没有 12.5.x，ramdisk 用原机版本
         "ramdisk": {"version": "15.8.8", "password": "alpine", "port": 2223,
-                    "kernel_patch": "patches.device.t7001.macos12.kc.ramdisk_kernel"},
+                    "kernel_patch": "patches.system.macos12.kc.ramdisk_kernel"},
     }

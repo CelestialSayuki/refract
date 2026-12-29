@@ -15,7 +15,7 @@ blr 改掉的 x30 函数尾声会从栈上恢复。
 """
 import struct
 
-from patches.device.t7001.macos12.rootfs import lse_tramp as L
+from patches.system.macos12.rootfs import lse_tramp as L
 from patches.lib.epitaxy import isa
 
 SITE = 0x1E1ABCBE8

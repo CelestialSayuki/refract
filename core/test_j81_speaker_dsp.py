@@ -12,9 +12,9 @@ from unittest import mock
 os.environ.setdefault("REFRACT_DEVICE", "j81")
 
 from core.flow import ROOTFS_DONE
-from patches.device.t7001.macos12.rootfs import speaker_dsp as dsp
-from patches.device.t7001.macos12.kc.audio_controls import SPEAKER_DSP, missing_tuning
-from patches.device.t7001.macos12.rootfs.speaker_dsp import SpeakerDsp
+from patches.system.macos12.rootfs import speaker_dsp as dsp
+from patches.system.macos12.kc.audio_controls import SPEAKER_DSP, missing_tuning
+from patches.system.macos12.rootfs.speaker_dsp import SpeakerDsp
 
 
 def entry(kind, channels=None):

@@ -10,7 +10,7 @@ use-AAB-architecture 下接受。不用 dfr-brightness-control：内核会因此
 最低亮度：J81 设备树 /backlight 自带 LminProduct 4 nits、LmidProduct 140 nits、LmaxProduct 400 nits（16.16）。
 没有证据表明 iOS 的 AppleARMBacklight 会把下发的 brightness-nits 夹到 Lmin（iOS 上是 backboardd 按 Lmin 算），
 而 macOS 的滑块到 0 时 CoreBrightness 会关背光，所以下限不放在设备树里，由用户态 refract-autobrightnessd
-（t7001 rootfs.autobrightness）按 LmaxProduct 换算、事件驱动地拉回；这里不加属性。
+（rootfs.autobrightness）按 LmaxProduct 换算、事件驱动地拉回；这里不加属性。
 """
 from patches.lib.devicetree import DeviceTreeStep, add_prop, find_node_by_path
 

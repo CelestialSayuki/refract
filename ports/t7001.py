@@ -16,32 +16,32 @@ def ports(board):
                 "mac": {"build": "21G115", "rootfs_entry": "078-70950-018.dmg",
                         "ipsw": "UniversalMac_12.6_21G115_Restore.ipsw"},
             },
-            "xnu_sites": "patches.device.t7001.macos12.kc.xnu_sites",
-            "kc_sites": "patches.device.t7001.macos12.kc.kc_sites",
+            "xnu_sites": "patches.system.macos12.kc.xnu_sites",
+            "kc_sites": "patches.system.macos12.kc.kc_sites",
             "gpu_source": board,
-            "macos_extras": ["patches.device.t7001.macos12.rootfs.ipados",
-                             "patches.device.t7001.macos12.rootfs.oscar",
-                             "patches.device.t7001.macos12.rootfs.ios_activation",
+            "macos_extras": ["patches.system.macos12.rootfs.ipados",
+                             "patches.system.macos12.rootfs.oscar",
+                             "patches.system.macos12.rootfs.ios_activation",
                              # 温控：iPadOS 的 thermalmonitord（开关 ios_thermalmonitord，已开启；关时或依赖不全时不产出，用 macOS 原版）
-                             "patches.device.t7001.macos12.rootfs.thermal",
+                             "patches.system.macos12.rootfs.thermal",
                              # 亮度下限 / 自动亮度代理（开关 brightness_floor 默认开、auto_brightness 默认关）
-                             "patches.device.t7001.macos12.rootfs.autobrightness",
+                             "patches.system.macos12.rootfs.autobrightness",
                              # Home 键与电源键代理（开关 hardware_buttons 默认开）
-                             "patches.device.t7001.macos12.rootfs.hardware_buttons",
+                             "patches.system.macos12.rootfs.hardware_buttons",
                              # 窗口按钮触摸放大：前台窗口关闭/最小化/缩放按钮位置发给触摸插件（开关 window_button_targets，默认开）
-                             "patches.device.t7001.macos12.rootfs.winbuttons",
+                             "patches.system.macos12.rootfs.winbuttons",
                              # Refract.app：在 iPad 上改上面这些代理的偏好（开关 settings_app，默认开）
-                             "patches.device.t7001.macos12.rootfs.settings_app"],
-            "dsc_patches": ["patches.device.t7001.macos12.rootfs.metal_compiler",
-                            "patches.device.t7001.macos12.rootfs.native_rotation",
-                            "patches.device.t7001.macos12.rootfs.nanozone",
-                            "patches.device.t7001.macos12.rootfs.jsc_jit",
+                             "patches.system.macos12.rootfs.settings_app"],
+            "dsc_patches": ["patches.system.macos12.rootfs.metal_compiler",
+                            "patches.system.macos12.rootfs.native_rotation",
+                            "patches.system.macos12.rootfs.nanozone",
+                            "patches.system.macos12.rootfs.jsc_jit",
                             # OpenGL 走 GPU：Photo Booth 拍照、录像和 QuickTime 录像以前会卡死 GPU 固件，现在不会（见 docs/j81/macos12.md
                             # 的 OpenGL 一节）。要退回软件渲染（慢，占 CPU），把下面这行注释掉，删掉构建目录里的
                             # macos-userland.json 再构建
-                            "patches.device.t7001.macos12.rootfs.gl_renderer",
+                            "patches.system.macos12.rootfs.gl_renderer",
                             # 放最后：在其他补丁打完的缓存上找 LSE/CAS/FP16 指令并换成原生跳板
-                            "patches.device.t7001.macos12.rootfs.lse_tramp"],
+                            "patches.system.macos12.rootfs.lse_tramp"],
             "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],
             # 可选的精简后台服务与外观默认值（rootfs.trim）：默认全关，保留完整系统。按系统打开：网页「系统设置」或
             # slots set <编号> --setting trim_find_my=true；关回去时原版配置与偏好会恢复（见 docs/j81/macos12.md"精简后台服务"）

@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from core import bootlogo, target
-from patches.device.t7001.macos12.rootfs import speaker_dsp
+from patches.system.macos12.rootfs import speaker_dsp
 from ports.ipsw_sources import ipsw_for
 from patches.system.macos12.rootfs import akd_identity
 

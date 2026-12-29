@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from patches.device.t7001.macos12.kc import anon_exec
+from patches.system.macos12.kc import anon_exec
 
 
 class FakeKernel:

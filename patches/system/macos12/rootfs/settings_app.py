@@ -15,7 +15,7 @@ from pathlib import Path
 from core.context import REPO
 from patches.system.macos12.rootfs import ios_binary, layer
 
-SRC = Path(REPO) / "patches/device/t7001/macos12/rootfs/refract_app"
+SRC = Path(REPO) / "patches/system/macos12/rootfs/refract_app"
 APP = "System/Applications/Refract.app"
 DAEMON = "usr/libexec/refract-settingsd"
 PLIST = "System/Library/LaunchDaemons/com.refract.settings.plist"
