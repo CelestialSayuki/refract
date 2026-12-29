@@ -8,8 +8,9 @@ from core.context import load_target
 from patches.device.s5l8960x.ios14.rootfs import motion as motion14
 from patches.device.s5l8960x.ios15.rootfs import motion as motion15
 from patches.device.s5l8960x.ios15.rootfs.camera import Camera
+from patches.device.s5l8960x.ios15.rootfs import speaker
 from patches.device.s5l8960x.ios15.rootfs.photos import Photos
-from patches.lib.userland import bluetoothd
+from patches.lib.userland import bluetoothd, macho_patch
 
 MODELS = {"j71": 0x25, "j72": 0x26, "j85": 0x2b}        # CoreLocation 的硬件枚举
 
@@ -53,6 +54,18 @@ class SharedA7Patches(unittest.TestCase):
             except (SystemExit, KeyError):
                 continue
             self.assertEqual("rootfs.photos" in [step.id for step in chosen], target.device(model)["soc"] == "s5l8960x", model)
+
+    def test_speaker_only_for_models_without_settings(self):
+        """J71、J72 在 15 的 VirtualAudio 里有设置，不能改；J85 的每处改动不重叠，原长度不变。"""
+        self.assertEqual([model for model in MODELS if speaker.Speaker().items_for(Ctx(f"{model}-ios15"))], ["j85"])
+        sites = sorted((offset, macho_patch._bytes(before), macho_patch._bytes(after)) for offset, before, after in speaker.edits(42))
+        for (offset, before, after), following in zip(sites, [*sites[1:], (1 << 32,)]):
+            self.assertEqual(len(before), len(after))
+            self.assertLessEqual(offset + len(before), following[0])
+        self.assertEqual({offset: after.hex() for offset, _, after in sites if len(after) == 2},
+                         {0x4c2a12: "a800", 0x4c27e2: "1f03", 0x4c30a0: "7100"})
+        self.assertEqual({offset: after.hex() for offset, _, after in sites if offset in (0x4250ec, 0x466f4c)},
+                         {0x4250ec: "a91d9c52", 0x466f4c: "41058052"})         # 位图加上 42；mov w1, #42
 
     def test_default_dfu_blocked_before_touching_device(self):
         for model in MODELS:

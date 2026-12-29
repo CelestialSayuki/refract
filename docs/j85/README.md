@@ -26,6 +26,14 @@ ipsw/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw       # 装 13 时用
 - 蓝牙、相机能力、机型文件按 `devices/j85.py` 的机型名和 `product_id` 取。
 - 运动传感器：CoreLocation 的硬件枚举是 0x2b（J72 是 0x26），12.5.8 到 15.8.8 按 product-id 都是这个值；12.5.8 和 13.7 的 locationd 给两台的能力掩码相同，14、15 要补表里自己那一格。
 
+## 15 的扬声器保护
+
+15.8.8 的声音插件 VirtualAudio 删了 J85 的通路设置（J71、J72 还在），能出声，但没有扬声器保护和音效处理，音量 100% 时功放开到 +12 dB，有烧坏扬声器的风险；一台实机最大音量时扬声器发烫、失真。`rootfs.speaker` 把 J85 接到 J71 的设置上，仍读本机的声音文件，两项音量值照 12.5.8 改回，见 `device/s5l8960x/ios15/rootfs/speaker.py`。
+
+- 上机验证过（同样的字节改动，用 bindfs 盖在原文件上，没有重装系统）：日志有 `spp2`（扬声器保护）和 `j85_speaker_general`，功放固定 0 dB，播放正常，mediaserverd 没有崩溃。
+- 没试：写进系统卷的版本、麦克风、耳机、通话、长时间大音量。蓝牙能出声。
+- 13、14 没查。
+
 ## 上机已核对
 
 - DFU、gaster、iBSS/iBEC 解密、12.5.8 SSH ramdisk 正常。
