@@ -336,7 +336,11 @@ void refract_iogpu_client_gone(void *client)
  * 那边增删调用点时两处一起改。 */
 static int ios_selector_ok(uint32_t sel)
 {
+#ifdef IOGPU_A7
+	return sel == 0x9 || sel == 0xb || sel == 0xc;
+#else
 	return sel == 0x8 || sel == 0xa || sel == 0xf || sel == 0x10 || sel == 0x100;
+#endif
 }
 
 /* IOGraphicsAccelerator2::newUserClient(this, task, securityID, type, IOUserClient **handler) */

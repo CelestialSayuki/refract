@@ -45,7 +45,12 @@ class Kernel:
 
     @cached_property
     def kexts(self):
-        return {e['CFBundleIdentifier']: e for e in self.info['_PrelinkInfoDictionary']}
+        found = {}
+        for e in self.info['_PrelinkInfoDictionary']:       # 同一个标识出现两次时留有代码的那个
+            bid = e['CFBundleIdentifier']
+            if bid not in found or '_PrelinkExecutableLoadAddr' in e or '_PrelinkKmodInfo' in e:
+                found[bid] = e
+        return found
 
     def decode(self, e):
         if 'IDREF' in e.attrib:

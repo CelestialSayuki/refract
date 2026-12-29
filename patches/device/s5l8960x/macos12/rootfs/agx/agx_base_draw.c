@@ -1,0 +1,260 @@
+/* A8X 没有 baseVertex/baseInstance，驱动一律抛 APINotSupported；这里用“平移顶点缓冲偏移”的办法画出同样的结果。
+ * 由 agx_shim.c 直接 #include。
+ *
+ * Metal 的语义：按顶点步进的属性取第 baseVertex + 顶点号 个元素，按实例步进的取第 baseInstance + 实例号/stepRate 个。
+ * 所以画之前把每个用到的缓冲偏移加上 base × stride，画完还原，属性读到的内容就和原调用一样。
+ * 做不到等价的一律返回 0，由调用方交给原实现（照旧抛异常，不静默画错）：
+ *   - 着色器自己读 [[instance_id]] / [[vertex_id]]（它们应当包含 base，这里改不了）。看顶点函数位码里有没有
+ *     air.instance_id / air.vertex_id；拿不到位码按“读了”处理；
+ *   - 用到的槽没绑缓冲、或是 setVertexBytes 的内联数据；平移后偏移为负。
+ *
+ * 需要知道两样东西：管线的顶点布局（建管线时从描述符记下，挂在管线对象上）和编码器每个槽当前的偏移（记在编码器上）。
+ * 只在 /System、/usr 以外的程序里启用：系统自己的程序不走这条路，WindowServer 等不多担一层风险。
+ */
+#include <Block.h>
+#include <mach-o/dyld.h>
+#include <stdatomic.h>
+
+#define VB_SLOTS 31
+typedef struct { uint64_t location, length; } vb_range;
+typedef struct { uint32_t instance_mask, vertex_mask, reads_instance_id, reads_vertex_id; uint64_t stride[VB_SLOTS]; } vb_layout;
+typedef struct { const vb_layout *layout; uint32_t bound; uint64_t offset[VB_SLOTS]; } vb_state;
+
+static char vb_layout_key, vb_state_key;
+static _Atomic uint32_t vb_generation = 1;        /* 任一编码器结束就加一：各线程缓存的指针随之作废（地址可能被新编码器复用） */
+static __thread struct { id self; vb_state *state; uint32_t generation; } vb_cache;
+
+#define VB_SEND(type, ...) ((type (*)(id, SEL, ##__VA_ARGS__))objc_msgSend)
+
+static id vb_data(const void *bytes, uint64_t length)          /* +0 的 NSMutableData，由关联对象持有 */
+{
+    return VB_SEND(id, const void *, uint64_t)((id)objc_getClass("NSMutableData"), sel_registerName("dataWithBytes:length:"), bytes, length);
+}
+
+static void *vb_bytes(id data) { return data ? VB_SEND(void *)(data, sel_registerName("mutableBytes")) : 0; }
+
+static vb_state *vb_state_of(id encoder)
+{
+    uint32_t generation = atomic_load_explicit(&vb_generation, memory_order_acquire);
+    if (vb_cache.self == encoder && vb_cache.generation == generation)
+        return vb_cache.state;
+    id data = objc_getAssociatedObject(encoder, &vb_state_key);
+    if (!data) {
+        static const vb_state empty;
+        data = vb_data(&empty, sizeof empty);
+        objc_setAssociatedObject(encoder, &vb_state_key, data, OBJC_ASSOCIATION_RETAIN);
+    }
+    vb_cache.self = encoder;
+    vb_cache.state = vb_bytes(data);
+    vb_cache.generation = generation;
+    return vb_cache.state;
+}
+
+/* ---- 建管线：从描述符记下顶点布局 ---- */
+static int vb_describe(id descriptor, vb_layout *out)
+{
+    memset(out, 0, sizeof *out);
+    id function = VB_SEND(id)(descriptor, sel_registerName("vertexFunction"));
+    id vertex = VB_SEND(id)(descriptor, sel_registerName("vertexDescriptor"));
+    if (!function || !vertex)
+        return 0;
+    id attributes = VB_SEND(id)(vertex, sel_registerName("attributes")), layouts = VB_SEND(id)(vertex, sel_registerName("layouts"));
+    SEL at = sel_registerName("objectAtIndexedSubscript:");
+    for (uint64_t i = 0; i < VB_SLOTS; i++) {
+        id attribute = VB_SEND(id, uint64_t)(attributes, at, i);
+        if (!VB_SEND(uint64_t)(attribute, sel_registerName("format")))
+            continue;
+        uint64_t slot = VB_SEND(uint64_t)(attribute, sel_registerName("bufferIndex"));
+        if (slot >= VB_SLOTS)
+            return 0;
+        id layout = VB_SEND(id, uint64_t)(layouts, at, slot);
+        uint64_t step = VB_SEND(uint64_t)(layout, sel_registerName("stepFunction"));
+        out->stride[slot] = VB_SEND(uint64_t)(layout, sel_registerName("stride"));
+        if (step == 1)                                          /* MTLVertexStepFunctionPerVertex */
+            out->vertex_mask |= 1u << slot;
+        else if (step == 2)                                     /* PerInstance */
+            out->instance_mask |= 1u << slot;
+        else if (step != 0)                                     /* 曲面细分的步进方式 */
+            return 0;
+    }
+    SEL bitcode = sel_registerName("bitcodeData");
+    id code = class_respondsToSelector(object_getClass(function), bitcode) ? VB_SEND(id)(function, bitcode) : 0;
+    if (code && !VB_SEND(BOOL, Class)(code, sel_registerName("isKindOfClass:"), objc_getClass("NSData")))
+        code = 0;
+    const void *bytes = code ? VB_SEND(const void *)(code, sel_registerName("bytes")) : 0;
+    uint64_t length = code ? VB_SEND(uint64_t)(code, sel_registerName("length")) : 0;
+    out->reads_instance_id = !bytes || memmem(bytes, length, "air.instance_id", 15) || memmem(bytes, length, "air.base_instance", 17);
+    out->reads_vertex_id = !bytes || memmem(bytes, length, "air.vertex_id", 13) || memmem(bytes, length, "air.base_vertex", 15);
+    return 1;
+}
+
+static void vb_attach(id pipeline, const vb_layout *layout)
+{
+    if (pipeline)
+        objc_setAssociatedObject(pipeline, &vb_layout_key, vb_data(layout, sizeof *layout), OBJC_ASSOCIATION_RETAIN);
+}
+
+static IMP vb_new_error, vb_new_reflection, vb_new_async, vb_new_async_options;
+
+static id vb_new_pipeline(id self, SEL cmd, id descriptor, id *error)
+{
+    vb_layout layout;
+    int known = vb_describe(descriptor, &layout);
+    id pipeline = ((id (*)(id, SEL, id, id *))vb_new_error)(self, cmd, descriptor, error);
+    if (known)
+        vb_attach(pipeline, &layout);
+    return pipeline;
+}
+
+static id vb_new_pipeline_reflection(id self, SEL cmd, id descriptor, uint64_t options, id *reflection, id *error)
+{
+    vb_layout layout;
+    int known = vb_describe(descriptor, &layout);
+    id pipeline = ((id (*)(id, SEL, id, uint64_t, id *, id *))vb_new_reflection)(self, cmd, descriptor, options, reflection, error);
+    if (known)
+        vb_attach(pipeline, &layout);
+    return pipeline;
+}
+
+static void vb_new_pipeline_async(id self, SEL cmd, id descriptor, void (^done)(id, id))
+{
+    vb_layout layout;
+    if (!done || !vb_describe(descriptor, &layout)) {
+        ((void (*)(id, SEL, id, void (^)(id, id)))vb_new_async)(self, cmd, descriptor, done);
+        return;
+    }
+    void (^wrapped)(id, id) = Block_copy(^(id pipeline, id error) { vb_attach(pipeline, &layout); done(pipeline, error); });
+    ((void (*)(id, SEL, id, void (^)(id, id)))vb_new_async)(self, cmd, descriptor, wrapped);
+    Block_release(wrapped);
+}
+
+static void vb_new_pipeline_async_options(id self, SEL cmd, id descriptor, uint64_t options, void (^done)(id, id, id))
+{
+    vb_layout layout;
+    if (!done || !vb_describe(descriptor, &layout)) {
+        ((void (*)(id, SEL, id, uint64_t, void (^)(id, id, id)))vb_new_async_options)(self, cmd, descriptor, options, done);
+        return;
+    }
+    void (^wrapped)(id, id, id) = Block_copy(^(id pipeline, id reflection, id error) { vb_attach(pipeline, &layout); done(pipeline, reflection, error); });
+    ((void (*)(id, SEL, id, uint64_t, void (^)(id, id, id)))vb_new_async_options)(self, cmd, descriptor, options, wrapped);
+    Block_release(wrapped);
+}
+
+/* ---- 编码器：记下当前管线布局与每个槽的偏移。两个类各一份原实现（子类里调 super 会再进父类那份，重复记录无害） ---- */
+static struct { IMP pipeline, buffer, buffers, offset, bytes, end; } vb_orig[MAX_DRAW_CLASSES];
+
+static void vb_note(id self, uint64_t slot, id buffer, uint64_t offset)
+{
+    if (slot >= VB_SLOTS)
+        return;
+    vb_state *s = vb_state_of(self);
+    s->offset[slot] = offset;
+    s->bound = buffer ? s->bound | 1u << slot : s->bound & ~(1u << slot);
+}
+
+#define VB_ENCODER(N) \
+static void vb_set_pipeline_##N(id self, SEL cmd, id pipeline) { \
+    vb_state_of(self)->layout = pipeline ? vb_bytes(objc_getAssociatedObject(pipeline, &vb_layout_key)) : 0; \
+    ((void (*)(id, SEL, id))vb_orig[N].pipeline)(self, cmd, pipeline); } \
+static void vb_set_buffer_##N(id self, SEL cmd, id buffer, uint64_t offset, uint64_t slot) { \
+    vb_note(self, slot, buffer, offset); \
+    ((void (*)(id, SEL, id, uint64_t, uint64_t))vb_orig[N].buffer)(self, cmd, buffer, offset, slot); } \
+static void vb_set_buffers_##N(id self, SEL cmd, const id *buffers, const uint64_t *offsets, vb_range range) { \
+    for (uint64_t i = 0; i < range.length && range.location + i < VB_SLOTS; i++) \
+        vb_note(self, range.location + i, buffers[i], offsets[i]); \
+    ((void (*)(id, SEL, const id *, const uint64_t *, vb_range))vb_orig[N].buffers)(self, cmd, buffers, offsets, range); } \
+static void vb_set_offset_##N(id self, SEL cmd, uint64_t offset, uint64_t slot) { \
+    if (slot < VB_SLOTS) \
+        vb_state_of(self)->offset[slot] = offset; \
+    ((void (*)(id, SEL, uint64_t, uint64_t))vb_orig[N].offset)(self, cmd, offset, slot); } \
+static void vb_set_bytes_##N(id self, SEL cmd, const void *bytes, uint64_t length, uint64_t slot) { \
+    vb_note(self, slot, 0, 0); \
+    ((void (*)(id, SEL, const void *, uint64_t, uint64_t))vb_orig[N].bytes)(self, cmd, bytes, length, slot); } \
+static void vb_end_##N(id self, SEL cmd) { \
+    atomic_fetch_add_explicit(&vb_generation, 1, memory_order_release); \
+    ((void (*)(id, SEL))vb_orig[N].end)(self, cmd); }
+VB_ENCODER(0)
+VB_ENCODER(1)
+
+static int vb_enabled;
+
+/* 把各槽平移 base × stride；成功返回 1，*moved 是动过的槽。不能等价时一个都不动，返回 0。 */
+static int vb_shift(id self, int64_t base_vertex, uint64_t base_instance, vb_state **state, uint32_t *moved)
+{
+    if (!vb_enabled)
+        return 0;
+    vb_state *s = vb_state_of(self);
+    const vb_layout *l = s->layout;
+    if (!l || (base_instance && l->reads_instance_id) || (base_vertex && l->reads_vertex_id))
+        return 0;
+    uint32_t mask = (base_vertex ? l->vertex_mask : 0) | (base_instance ? l->instance_mask : 0);
+    int64_t to[VB_SLOTS];
+    for (uint32_t m = mask; m; m &= m - 1) {
+        unsigned i = __builtin_ctz(m);
+        int64_t delta;
+        if (!(s->bound >> i & 1) ||
+            __builtin_mul_overflow(l->vertex_mask >> i & 1 ? base_vertex : (int64_t)base_instance, (int64_t)l->stride[i], &delta) ||
+            __builtin_add_overflow((int64_t)s->offset[i], delta, &to[i]) || to[i] < 0)
+            return 0;
+    }
+    SEL set = sel_registerName("setVertexBufferOffset:atIndex:");
+    uint64_t old[VB_SLOTS];
+    memcpy(old, s->offset, sizeof old);
+    for (uint32_t m = mask; m; m &= m - 1) {
+        unsigned i = __builtin_ctz(m);
+        VB_SEND(void, uint64_t, uint64_t)(self, set, (uint64_t)to[i], i);
+    }
+    memcpy(s->offset, old, sizeof old);                         /* 记录里保留调用方的偏移，还原时照它写 */
+    *state = s;
+    *moved = mask;
+    return 1;
+}
+
+static void vb_restore(id self, vb_state *s, uint32_t moved)
+{
+    SEL set = sel_registerName("setVertexBufferOffset:atIndex:");
+    for (uint32_t m = moved; m; m &= m - 1) {
+        unsigned i = __builtin_ctz(m);
+        VB_SEND(void, uint64_t, uint64_t)(self, set, s->offset[i], i);
+    }
+}
+
+static void vb_hook(Class cls, const char *name, IMP imp, IMP *orig)
+{
+    Method m = class_getInstanceMethod(cls, sel_registerName(name));
+    *orig = method_getImplementation(m);
+    method_setImplementation(m, imp);
+}
+
+/* classes[0] 必须自己定义全部方法；少一个就整体不启用。 */
+static void vb_install(const Class *classes, unsigned count, Class device)
+{
+    static const char *const NAMES[] = {"setRenderPipelineState:", "setVertexBuffer:offset:atIndex:", "setVertexBuffers:offsets:withRange:",
+                                        "setVertexBufferOffset:atIndex:", "setVertexBytes:length:atIndex:", "endEncoding"};
+    static const char *const CREATE[] = {"newRenderPipelineStateWithDescriptor:error:", "newRenderPipelineStateWithDescriptor:options:reflection:error:",
+                                         "newRenderPipelineStateWithDescriptor:completionHandler:",
+                                         "newRenderPipelineStateWithDescriptor:options:completionHandler:"};
+    IMP hooks[2][6] = {{(IMP)vb_set_pipeline_0, (IMP)vb_set_buffer_0, (IMP)vb_set_buffers_0, (IMP)vb_set_offset_0, (IMP)vb_set_bytes_0, (IMP)vb_end_0},
+                       {(IMP)vb_set_pipeline_1, (IMP)vb_set_buffer_1, (IMP)vb_set_buffers_1, (IMP)vb_set_offset_1, (IMP)vb_set_bytes_1, (IMP)vb_end_1}};
+    char path[1024] = "";
+    uint32_t size = sizeof path;
+    if (!count || !device || _NSGetExecutablePath(path, &size) || !strncmp(path, "/System/", 8) || !strncmp(path, "/usr/", 5))
+        return;
+    for (unsigned i = 0; i < 6; i++)
+        if (!defines(classes[0], sel_registerName(NAMES[i])))
+            return;
+    for (unsigned i = 0; i < 4; i++)
+        if (!defines(device, sel_registerName(CREATE[i])))
+            return;
+    for (unsigned c = 0; c < count && c < 2; c++) {
+        IMP *orig = &vb_orig[c].pipeline;
+        for (unsigned i = 0; i < 6; i++)
+            if (defines(classes[c], sel_registerName(NAMES[i])))
+                vb_hook(classes[c], NAMES[i], hooks[c][i], &orig[i]);
+    }
+    vb_hook(device, CREATE[0], (IMP)vb_new_pipeline, &vb_new_error);
+    vb_hook(device, CREATE[1], (IMP)vb_new_pipeline_reflection, &vb_new_reflection);
+    vb_hook(device, CREATE[2], (IMP)vb_new_pipeline_async, &vb_new_async);
+    vb_hook(device, CREATE[3], (IMP)vb_new_pipeline_async_options, &vb_new_async_options);
+    vb_enabled = 1;
+}
