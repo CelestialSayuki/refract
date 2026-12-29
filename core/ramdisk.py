@@ -147,10 +147,16 @@ class Ramdisk:
             contents = re.sub(r'\.\./"\$oscheck"/pzb -g (.+) "\$ipswurl"$',
                               lambda m: f"unzip -o -j -q {shlex.quote(local)} {m.group(1)}",
                               contents, flags=re.M)
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        # iBoot64Patcher 之后、签名之前：它找错 NVRAM 白名单时纠正（见 ibootpatch.fix_nvram_unlock）
+        contents = re.sub(r'^(.*iBoot64Patcher work/iBEC\.dec work/iBEC\.patched .*)$',
+                          lambda m: f"{m.group(1)}\ncd {shlex.quote(root)} && {shlex.quote(sys.executable)} -m "
+                                    f"core.ibootpatch {shlex.quote(sshrd)}/work/iBEC.dec "
+                                    f"{shlex.quote(sshrd)}/work/iBEC.patched; cd - >/dev/null",
+                          contents, flags=re.M)
         kernel_patch = self.ctx.t.get("ramdisk_kernel_patch")
         if kernel_patch:
             # KPloosh 之后、kerneldiff 之前给 ramdisk 内核加设备补丁（模块以 __main__ 原地改 raw）
-            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             contents = re.sub(r'^(.*KPlooshFinder work/kcache\.raw work/kcache\.patched)$',
                               lambda m: f"{m.group(1)}\ncd {shlex.quote(root)} && {shlex.quote(sys.executable)} -m "
                                         f"{kernel_patch} {shlex.quote(sshrd)}/work/kcache.patched; cd - >/dev/null",
