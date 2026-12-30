@@ -23,6 +23,7 @@ patches/
     devicetree.py        设备树读写；model.py 取机型数值；parallel.py 多核
   shared/                跨设备、跨系统（如 set_roles、kernelcache、apticket）；kc/carry/ 是搬驱动时几个芯片共用的对照事实
   jailbreak/<越狱>/      只为越狱做的：checkra1n（13、14）、palera1n（15 起，另有 upstream/ 固定的上游包、runtime/ 首次开机的核对程序）；下面的 <系统>/ 是各系统的数据。common/ 是 SSH 登录方式和密钥
+  apple_bugs/            苹果自己的 bug，和移植无关，一个 bug 一个文件，各系统要改的位置在文件里的表，清单见 [apple-bugs.md](apple-bugs.md)
   system/<系统>/         某系统、不止一种芯片用（如旧 SEP 与闪存协议、写系统）
   device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J71、J72、J85；t7000 = A8：N56、N61；t7001 = A8X：J81、J82）
   device/<SoC>/<系统>/   SoC × 系统：只有这颗芯片的这个系统用的
@@ -41,6 +42,7 @@ docs/<设备>/             设备文档（README.md）与各系统结论（<版�
 - 和芯片无关的进 `system/<系统>`，几个系统做法相同的进 `shared`；
 - 同一颗芯片几个系统相同的进 `device/<SoC>`，只有一个系统用的进 `device/<SoC>/<系统>`；
 - 只为越狱做的都进 `jailbreak/<越狱>`，各系统的进它下面的 `<系统>/`；
+- 原版系统在原厂机型上也有的毛病进 `apple_bugs`，步骤 ID 用 `apple.` 开头，归到补丁 `apple.bugs`；
 - 同一颗芯片的机型之间只差数值的，补丁放 `device/<SoC>`，数值写进 `devices/<设备>.py`（补丁里用 `patches/lib/model.py` 的 `hw` 取），补丁里不按机型分支。
 
 **通用目录里不放某个系统的数据**，文件名也不带版本号。几个系统做法相同、只差地址或大小时：做法写成不带 `id` 的基类，放通用目录，要填的数据是类属性；每个系统在自己目录里放同名文件，继承它，填数据、写 `id`。只有一个系统特殊时，通用的那份照常写 `id`，由那个系统的同名文件覆盖。例如：
@@ -54,7 +56,7 @@ system/ios15/kc/rtbuddy_legacy.py         class RtbuddyLegacy(rtbuddy_legacy.Rtb
 
 **`device/` 下的目录之间不能互相引用**，`lib/`、`shared/`、`jailbreak/`、`system/` 也不能反过来引用 `device/`（`core/test_patch_layout.py` 会查）。第二颗芯片也要用的，挪到通用层；只挪真的共用的那部分，别把一颗芯片自己的事实一起带过去。通用层的文件名、补丁 ID 按功能起，不带机型和 donor 的名字：内核底包都叫 `kc.base`，设备树底包都叫 `dt.base`，原机驱动都叫 `kc.native_drivers`。
 
-目标按 `shared` → `jailbreak/<越狱>` → `jailbreak/<越狱>/<系统>` → `system/<系统>` → `device/<SoC>` → `device/<SoC>/<系统>` 加载（`core/patch.py` 的 `groups`，不用登记），ID 相同的补丁以后面的组为准。依赖与顺序由 `requires`、`after` 描述；没有写明先后的按文件名排，各步骤在内核里依次占用空闲区，改名后要用 `refract.py compare` 确认内核没变。
+目标按 `shared` → `jailbreak/<越狱>` → `jailbreak/<越狱>/<系统>` → `apple_bugs` → `system/<系统>` → `device/<SoC>` → `device/<SoC>/<系统>` 加载（`core/patch.py` 的 `groups`，不用登记），ID 相同的补丁以后面的组为准。依赖与顺序由 `requires`、`after` 描述；没有写明先后的按文件名排，各步骤在内核里依次占用空闲区，改名后要用 `refract.py compare` 确认内核没变。
 
 每个 `Patch` 子类是一个步骤；`patches/groups.py` 按用途把步骤收成补丁（如 `kc.drivers`、`rootfs.system`），`list`、`--patches`、`--exclude` 认补丁名也认步骤名，同名时指步骤。执行、断点和启动包指纹仍按步骤，先后不变。加新步骤时记得写进这张表。
 
@@ -72,7 +74,7 @@ system/ios15/kc/rtbuddy_legacy.py         class RtbuddyLegacy(rtbuddy_legacy.Rtb
 
 | 步骤里写 | 收的是 |
 | --- | --- |
-| `cache_edits(ctx, cache)`：共享缓存的 `(地址, 原字节, 新字节)` | `rootfs.dyld_cache` |
+| `cache_edits(ctx, cache)`：共享缓存的 `(地址, 原字节, 新字节)`；换算不到别的机型时写 `located_edits` | `rootfs.dyld_cache` |
 | `launchd_edit(ctx, cache)`：增删 launchd 任务 | `rootfs.launchd_cache` |
 | `signing_inputs(ctx)`：换进系统卷的程序（`SourceOverlay` 自动给出） | TrustCache |
 

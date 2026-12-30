@@ -157,12 +157,12 @@ def relocate(edits, origin_root, root):
     return tuple(result)
 
 
-def plan_userland(ctx, edits, *, owner):
-    """地址按 J96 的缓存写的改动，打到目标实际用的用户态上。"""
+def plan_userland(ctx, edits, *, owner, located=()):
+    """地址按 J96 的缓存写的改动，打到目标实际用的用户态上；located 已经是目标的地址。"""
     root = ctx.mount_userland()
     if ctx.t["userland"] != "j96":
         edits = relocate(edits, ctx.mount_rootfs("j96"), root)
-    return plan_edits(root, edits, owner=owner)
+    return plan_edits(root, [*edits, *located], owner=owner)
 
 
 def plan_edits(source_root, edits, *, owner='ios15-cache'):

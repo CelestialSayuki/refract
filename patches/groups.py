@@ -34,8 +34,10 @@ IOS = {
     "rootfs.photos": ("照片", "photos"),
     "rootfs.speaker": ("扬声器", "speaker"),
     "rootfs.video": ("视频编解码", "media venc"),
-    "rootfs.icloud": ("iCloud 备份", "backupd_empty_snapshot"),
     "rootfs.jailbreak": ("越狱环境", "checkra1n_bootstrap paleinfo rootless_bootstrap rootful_bootstrap show_apps tweaks tweaks_rootful"),
+    # 苹果自己的 bug，不修系统也能用
+    "apple.bugs": ("苹果 bug：备份空记录、首个免费签名 App、iCloud 登录页文案、储存空间名称、网页调试服务、按下时扫 App 资源库",
+                   "backupd_empty_snapshot installd_empty_containers cdp_strings storage_app_name web_inspector library_icon_scan"),
 }
 MACOS = {
     "dt.device": ("设备树", "base bluetooth_uart backlight_force_control soc_identity speaker_safety"),
