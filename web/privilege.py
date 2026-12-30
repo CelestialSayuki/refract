@@ -5,14 +5,14 @@ import subprocess
 from web.paths import REPO
 from web.runner import RUNNER
 
-IPROXY = os.path.join(REPO, "tools/SSHRD_Script/Darwin/iproxy")
+IPROXY = os.path.join(REPO, "core/iproxy.py")
 
 
 def stale_root_proxies():
     """之前 sudo 跑留下的本项目 iproxy 属于 root，普通用户结束不了，要先拿到密码。"""
     out = subprocess.run(["ps", "-axo", "user=,command="], capture_output=True, text=True).stdout
     rows = (line.split(None, 1) for line in out.splitlines())
-    return any(len(row) == 2 and row[0] == "root" and row[1].startswith(IPROXY + " ") for row in rows)
+    return any(len(row) == 2 and row[0] == "root" and f" {IPROXY} " in row[1] for row in rows)
 
 
 def password_ok(password):

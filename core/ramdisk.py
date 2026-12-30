@@ -30,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import decmpfs, img4, log, rootread
+from .context import REPO
 from .tarutil import normalize_args, owner_args
 from .tools import run
 from .usbmux import LegacyUsbMuxd
@@ -42,6 +43,7 @@ SEP_RAM_MOUNTS = ("/mnt3", "/mnt4", "/mnt2")
 
 
 DROPBEAR = "usr/local/bin/dropbear"
+IPROXY = os.path.join(REPO, "core/iproxy.py")       # USB 端口转发
 
 
 def quiet_dropbear(script, wrapper):
@@ -282,7 +284,7 @@ class Ramdisk:
             self.bulk_port = self.port + 100
             log.warn(f"本地端口 {configured_port} 已占用，SSH 代理改用 {self.port}")
         self._proxy = subprocess.Popen(
-            [self.ctx.tool("iproxy"), f"{self.port}:22"],
+            [sys.executable, IPROXY, f"{self.port}:22"],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         for _ in range(20):  # 等 iproxy 监听起来或提前退出
             if self._proxy.poll() is not None:
@@ -302,15 +304,14 @@ class Ramdisk:
 
     def _kill_stale_proxy(self, spec=None):
         """回收已失去父进程的本项目 SSH 转发，包括上次临时换用的端口。"""
-        prefix = f"{self.ctx.tool('iproxy')} "
         out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="],
                              capture_output=True, text=True).stdout
         stale = []
         for line in out.splitlines():
             parts = line.split(None, 2)
-            if len(parts) != 3 or parts[1] != "1" or not parts[2].startswith(prefix):
+            if len(parts) != 3 or parts[1] != "1" or f" {IPROXY} " not in parts[2]:
                 continue
-            forwarded = parts[2][len(prefix):]
+            forwarded = parts[2].rpartition(" ")[2]
             local, _, remote = forwarded.partition(":")
             matches = forwarded == spec if spec is not None else local.isdecimal() and remote == "22"
             if matches:
@@ -830,8 +831,7 @@ class Ramdisk:
     # ---- 大块数据：分批经大窗口通道发送，断流就重发这一批 ----
     # ramdisk 自带的 dropbear 2016.74 默认接收窗口只有 24KB，经 usbmux 实测只有约 4 MB/s
     # （与加密算法无关）。另起一个 -W 1MB 的 dropbear，加上设备上算得快的 aes128-cbc + hmac-md5，
-    # 实测约 30 MB/s。但它传大流时会随机断开（连接被重置，ssh 退出码 255；实测 100–250MB 断一次，
-    # 与窗口大小无稳定关系）。SSH 有逐包校验，断开只会截断、不会写错，所以按几十 MB 一批发送，
+    # 实测约 30 MB/s。SSH 有逐包校验，断开只会截断、不会写错，所以按几十 MB 一批发送，
     # 断了就重发这一批（覆盖写，可重复）。只走本机 USB，算法强弱无关紧要。
     BULK_WINDOW = 1048576
     BULK_CRYPTO = ["-o", "Ciphers=aes128-cbc,aes128-ctr", "-o", "MACs=hmac-md5,hmac-sha1,hmac-sha2-256"]
@@ -856,8 +856,8 @@ class Ramdisk:
         return r.returncode == 0
 
     def _bulk_argv(self):
-        # REFRACT_NO_BULK=1：完全跳过快速通道，走普通 SSH。快速通道在长连接下
-        # 偶发反复断流（压缩文件批量写入时尤为明显），关掉它更慢但可靠。
+        # REFRACT_NO_BULK=1：完全跳过快速通道，走普通 SSH。更慢，
+        # 排查断流时用。
         if os.environ.get("REFRACT_NO_BULK"):
             return list(self._ssh_base)
         with self._bulk_lock:            # 并行写压缩文件时多个线程会同时来要通道
@@ -870,7 +870,7 @@ class Ramdisk:
         spec = f"{self.bulk_port}:{self.bulk_port}"
         if not (self._bulk_proxy and self._bulk_proxy.poll() is None):
             self._kill_stale_proxy(spec)
-            self._bulk_proxy = subprocess.Popen([self.ctx.tool("iproxy"), spec],
+            self._bulk_proxy = subprocess.Popen([sys.executable, IPROXY, spec],
                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             time.sleep(0.5)
         if self._bulk_alive():
@@ -1078,7 +1078,7 @@ class Ramdisk:
             "  2. 在 ramdisk 里清掉这个文件的标志并删掉它，再重跑本阶段。ramdisk 内核没放行 rootless 时 chflags 也会被拒"
             "（Operation not permitted），那就只能用办法 1。",
             f"     设备要在 ramdisk 里（不在就先跑 {python} {cli} ramdisk）；本机另开终端执行 "
-            f"{shlex.quote(self.ctx.tool('iproxy'))} {self.port}:22 转发端口，再执行：",
+            f"{shlex.quote(sys.executable)} {shlex.quote(IPROXY)} {self.port}:22 转发端口，再执行：",
         ]
         quoted = shlex.quote(path)
         if device and mountpoint:

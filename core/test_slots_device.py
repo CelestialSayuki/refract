@@ -10,7 +10,7 @@ from unittest import mock
 os.environ["REFRACT_DEVICE"] = "n56"   # 用例按 N56 的版本、分区与白名单写；core 模块导入时就绑定设备，必须在导入前固定，不跟 state/device 走
 
 from core import log, slots_cli, slots_device, volume_identify
-from core.ramdisk import Ramdisk
+from core.ramdisk import IPROXY, Ramdisk
 from core.slots import VERSION_BY_BUILD
 
 PREFIX = slots_device.MOUNT + "/"
@@ -31,8 +31,8 @@ class ProxyCleanupTests(unittest.TestCase):
         flow.close.assert_called_once_with()
 
     def test_reaps_orphaned_repo_proxies_only(self):
-        iproxy = "/repo/tools/iproxy"
-        rd = SimpleNamespace(ctx=SimpleNamespace(tool=lambda key: iproxy), port=2223)
+        iproxy = f"/usr/bin/python3 {IPROXY}"
+        rd = SimpleNamespace(port=2223)
         output = f"""123 1 {iproxy} 2223:22
 124 1 {iproxy} 2226:22
 125 999 {iproxy} 2225:22

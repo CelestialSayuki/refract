@@ -32,8 +32,6 @@ TOOLS = {
                "tools/dualra1n/binaries/Linux/gaster"],
     "irecovery": ["tools/SSHRD_Script/Darwin/irecovery", "tools/SSHRD_Script/Linux/irecovery",
                   "tools/dualra1n/binaries/Linux/irecovery"],
-    "iproxy": ["tools/SSHRD_Script/Darwin/iproxy", "tools/SSHRD_Script/Linux/iproxy",
-               "tools/dualra1n/binaries/Linux/iproxy"],
     "sshpass": ["tools/SSHRD_Script/Darwin/sshpass", "tools/SSHRD_Script/Linux/sshpass"],
 }
 
