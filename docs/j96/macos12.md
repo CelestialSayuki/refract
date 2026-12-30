@@ -37,7 +37,7 @@ iBoot64Patcher `-n` 在 J96 的 iBEC 上把 setenv 的白名单函数（`0x1d00`
 iPadOS 内核在可用页低于内存的 5% 时按档位杀进程，不看交换区。J96 上开着 YouTube（后台还有测试和 Spotlight）时一秒内杀了 223 个后台服务，交换区只用了约 160 MB；
 launchservicesd 也被杀，菜单栏整条消失。两处改动：
 
-- `dt.memory_thresholds`（开关 `kernel_low_jetsam`，iPad mini 4 默认开）：水位线降到 2%；
+- `dt.memory_thresholds`（开关 `kernel_low_jetsam`，2 GB 的 iPad5,x 默认开）：水位线降到 2%；
 - `rootfs.jetsam`：launchservicesd、pboard 等拿不回状态的进程抬到 18 档。
 
 同一个测试（以 60 MB/s 写满 900 MB，再保持 8 秒），改前后各跑一次，开机时长不同（改前 36 分钟，改后 3 分钟）：

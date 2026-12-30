@@ -45,6 +45,7 @@ def ports(board, **differences):
                             # 放最后：在其他补丁打完的缓存上找 LSE/CAS/FP16 指令并换成原生跳板
                             "patches.system.macos12.rootfs.lse_tramp"],
             "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],
+            "kernel_low_jetsam": True,              # 四个机型都是 2 GB：先换出，少杀后台服务（dt.memory_thresholds）
             # 可选的精简后台服务与外观默认值（rootfs.trim）：默认全关，保留完整系统。按系统打开：网页「系统设置」或
             # slots set <编号> --setting trim_find_my=true；关回去时原版配置与偏好会恢复（见 docs/j81/macos12.md"精简后台服务"）
             "trim_software_update": False,          # 关自动检查/下载/安装更新（只支持 21G115），停更新通知代理

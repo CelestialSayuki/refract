@@ -9,5 +9,4 @@ def ports(board):
         kernel_reference="j81-19H422/kernel.raw",
         kernel_moved="patches.device.t7000.macos12.kc.moved",
         agx_sites="patches.device.t7000.macos12.rootfs.agx_sites",
-        kernel_low_jetsam=True,                  # 只有两个核、2 GB：先换出，少杀后台服务（dt.memory_thresholds）
     )
