@@ -50,7 +50,7 @@ export default {
   "keep": "保留数据",
   "dlg.keep": "保留",
   "dlg.erase": "清空",
-  "dlg.noteKeep": "只重写 System，Data 保留；写不进旧数据会在动手前停下。越狱插件要重装。确认设备{ready}，运行时不要断开。",
+  "dlg.noteKeep": "只重写 System，Data 保留；写不进旧数据会在动手前停下。同版本重装时 rootless 的插件也留着，换了版本或越狱方式要重装。确认设备{ready}，运行时不要断开。",
   "llbMode.label": "装完后的开机方式",
   "llbMode.keep": "保持现状",
   "llbMode.dfu": "进 DFU",

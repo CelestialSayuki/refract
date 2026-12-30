@@ -50,7 +50,7 @@ export default {
   "keep": "データを残す",
   "dlg.keep": "残す",
   "dlg.erase": "消去",
-  "dlg.noteKeep": "System だけを書き直し、Data は残します。古いデータに書き込めない場合は、変更前に停止します。Tweak は再インストールが必要です。デバイスが{ready}ことを確認し、実行中は接続を切らないでください。",
+  "dlg.noteKeep": "System だけを書き直し、Data は残します。古いデータに書き込めない場合は、変更前に停止します。同じバージョンの再インストールでは rootless の Tweak も残ります。バージョンや脱獄方式を変えた場合は再インストールが必要です。デバイスが{ready}ことを確認し、実行中は接続を切らないでください。",
   "llbMode.label": "インストール後の起動方法",
   "llbMode.keep": "変更しない",
   "llbMode.dfu": "DFU に入る",

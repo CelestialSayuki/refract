@@ -2,7 +2,7 @@
 
   check    动任何卷之前：能挂、钥匙包对得上、写得进去，缺一样就停，设备没有改动
   unlock   在这次 ramdisk 里加载 Data 自己的钥匙包，之后才能往上面写文件
-  clean    System 换掉后，去掉只对旧 System 有效的东西（refract 的标记、越狱环境）
+  clean    System 换掉后，去掉只对旧 System 有效的东西（refract 的标记、越狱环境）；同版本重装、都是 rootless 时留着，插件不用重装
   merge    新系统的 /private/var 里，Data 上没有的才补，已有的一概不动
 
 有锁屏密码时，钥匙包加载了也只有 D 级（开机就能用）的文件能写；根目录、mobile/Library 等目录里新建的文件默认是 C 级
@@ -18,6 +18,7 @@ import subprocess
 
 from core import log, rootread, slots
 from core.iosbuild import build_macho
+from core.jailbreak_mode import selected_mode
 from core.slots_device import write_data_marker
 from patches.lib.keys import systembag
 
@@ -126,8 +127,12 @@ def check(ctx, state, encrypted):
         if encrypted and ctx.ssh.sh(f"test -s {ctx.data_mount}/keybags/systembag.kb && echo yes || true").strip() != b"yes":
             log.die(f"{where} 上没有钥匙包，不能保留数据。设备上还没有改动")
         unlock(ctx)
+        jailbreak = ctx.ssh.sh(f"[ -e {ctx.data_mount}/jb ] || [ -L {ctx.data_mount}/jb ] && echo yes || true").strip() == b"yes"
     finally:
         installation.close()
+    ctx.keep_jailbreak = jailbreak and was == slot["version"] and selected_mode(ctx.t) == "rootless"
+    if jailbreak:
+        log.log("越狱环境和插件一起保留" if ctx.keep_jailbreak else "系统版本或越狱方式变了：越狱环境会清掉重装，插件要重新装")
     log.log(f"保留 {where} 的数据（{slots.os_label(was)} → {slots.os_label(slot['version'])}）")
     if int(was.removeprefix("macos")) > int(slot["version"].removeprefix("macos")):
         log.warn("这是降级：旧系统不一定读得懂新系统改过的数据库，个别 App 的数据可能打不开")
@@ -135,6 +140,8 @@ def check(ctx, state, encrypted):
 
 def clean(ctx):
     """System 已经清空。只删目录项，不用读内容。"""
+    if ctx.keep_jailbreak:
+        return
     try:
         ctx.installation.mount_data()
         ctx.ssh.sh(f"cd {ctx.data_mount} && rm -rf " + " ".join(STALE))

@@ -48,7 +48,7 @@ export default {
   "keep": "保留資料",
   "dlg.keep": "保留",
   "dlg.erase": "清空",
-  "dlg.noteKeep": "只重寫 System，Data 保留；寫不進舊資料會在動手前停下。越獄插件要重新安裝。確認裝置{ready}，執行時不要中斷連線。",
+  "dlg.noteKeep": "只重寫 System，Data 保留；寫不進舊資料會在動手前停下。同版本重裝時 rootless 的插件也留著，換了版本或越獄方式要重新安裝。確認裝置{ready}，執行時不要中斷連線。",
   "llbMode.label": "安裝後的開機方式",
   "llbMode.keep": "保持現狀",
   "llbMode.dfu": "進 DFU",

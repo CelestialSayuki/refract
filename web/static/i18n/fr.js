@@ -50,7 +50,7 @@ export default {
   "keep": "Garder les données",
   "dlg.keep": "Conserve",
   "dlg.erase": "Efface",
-  "dlg.noteKeep": "Réécrit seulement le système et garde Data. Si les anciennes données ne sont pas accessibles en écriture, tout s’arrête avant la moindre modification. Les tweaks devront être réinstallés. Vérifiez que l’appareil {ready} et qu’il reste branché.",
+  "dlg.noteKeep": "Réécrit seulement le système et garde Data. Si les anciennes données ne sont pas accessibles en écriture, tout s’arrête avant la moindre modification. Les tweaks rootless sont gardés si vous réinstallez la même version ; si la version ou le type de jailbreak change, il faudra les réinstaller. Vérifiez que l’appareil {ready} et qu’il reste branché.",
   "llbMode.label": "À l’allumage, après l’installation",
   "llbMode.keep": "Ne rien changer",
   "llbMode.dfu": "Passer en DFU",

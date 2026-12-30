@@ -116,7 +116,7 @@ def build_parser():
     p.add_argument("--adopt", action="store_true", help="update：没有上次的记录时，确认只能在 ramdisk 里做的步骤和安装时一样")
     p.add_argument("--rollback", action="store_true", help="update：退回上一次在线更新")
     p.add_argument("--keep-data", action="store_true",
-                   help="保留 Data：重装或升降级时只换 System，写不进旧 Data 就在动手前停下（还没上机）")
+                   help="保留 Data：重装或升降级时只换 System，写不进旧 Data 就在动手前停下")
     p.add_argument("--llb", choices=("dfu", "restore"), default=None,
                    help="all：装完、启动前设置开机方式：dfu=开机默认进 DFU（仅 agent 调试用，唤醒会掉 DFU），restore=写回原版 LLB（正常开机进 iOS 12）")
     p.add_argument("--allow-experimental", action="store_true",

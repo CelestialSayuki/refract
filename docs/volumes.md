@@ -29,7 +29,7 @@
 | 认不出类型的卷 | 禁止，确定没用就先删掉 | 可以 | 可以 |
 | 空号 | 可以 | — | — |
 
-**16 起的 Preboot 卷**：16 把一部分系统（cryptex：共享缓存、Safari 等）移到了 Preboot。`volumes` 阶段给系统另建一个 `名称 - Preboot` 卷（取最小空号），重装时换新，删系统时一起删。内容直接展开放进去，没有苹果的封印；开机时 dyld 按设备树卷表把它挂到 `/private/preboot`。它只按角色找卷，所以容器里已有 Preboot 时（原机 15 的机型，或已装了一个 16）不另建，也不挂那一个，内容放在 System 的 `/private/preboot` 目录。更早装的 16 也是放在目录里，照常能用。建卷这种还没上机。
+**16 起的 Preboot 卷**：16 把一部分系统（cryptex：共享缓存、Safari 等）移到了 Preboot。`volumes` 阶段给系统另建一个 `名称 - Preboot` 卷（取最小空号），重装时换新，删系统时一起删。内容直接展开放进去，没有苹果的封印；开机时 dyld 按设备树卷表把它挂到 `/private/preboot`。它只按角色找卷，所以容器里已有 Preboot 时（原机 15 的机型，或已装了一个 16）不另建，也不挂那一个，内容放在 System 的 `/private/preboot` 目录。更早装的 16 也是放在目录里，照常能用。J72 上已验证建卷这种能开机。
 
 能不能用只看卷的类型（role，role 为空时看内容），不看编号，System 和 Data 怎么配都行；写盘前还会按设备上的实际类型再核对一次。只覆盖 s1、s2 其中一个，原机系统同样开不了机。
 
@@ -51,11 +51,11 @@ python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
 
 ### 保留数据（重装、升降级）
 
-`--keep-data`，网页里是「保留数据」开关：System 照常重建，Data 只加不删。可以沿用原机 iOS 12 或 refract 装的 iOS 系统的 Data；iOS 和 macOS 之间不通用。J72 上 13 → 14 已上机，其他组合没试过。
+`--keep-data`，网页里是「保留数据」开关：System 照常重建，Data 只加不删。可以沿用原机 iOS 12 或 refract 装的 iOS 系统的 Data；iOS 和 macOS 之间不通用。J72 上 13 → 14 → 15 → 16 和 16 重装都已上机。
 
 1. 动任何卷之前先挂上 Data，加载它自己的钥匙包并试写一次；写不进去、来源不明或加密方式不同就停。
 2. 重建 System，卷名和记录改成新系统，密钥标签照常迁移。
-3. 新系统的 `/private/var` 里 Data 上没有的才补进去。越狱环境按旧系统装的，会清掉重装，插件要重新装。
+3. 新系统的 `/private/var` 里 Data 上没有的才补进去。同版本重装、前后都是 rootless 时，越狱环境和插件也留着；换了版本或越狱方式就清掉重装，插件要重新装。
 
 有锁屏密码也不用先关：根目录、`mobile/Library` 等目录里新建的文件默认要首次解锁后才能写，补文件时把这些目录临时改成开机就能写（`patches/lib/keys/dprotect.c`），补完改回去，不用输密码。J72 的 14.8 上只试过写临时文件，带密码的完整升级还没上机。
 
@@ -135,7 +135,7 @@ IM4M、系统与分区记录、donor 快照和原版 LLB 只在 `state/` 里有�
 
 **哪些卷写 role**：只有原机那一对卷（s1、s2，覆盖安装时也是）带 System / Data role，装在别的分区的系统一律写 0（`rootfs.set_roles`）。原机 15 按 role 找卷，容器里多出一对就会反复重启。识别分区不看 System / Data role。
 
-refract 的 iOS 开机不看 role，挂哪个卷由设备树卷表的 `vol.fs_spec` 定：14 起内核照它给卷，容器里没有 System role 时也给（`kc.boot_volumes`），`mount` 找 Data 也改问卷表（`rootfs.mount_volumes`）；13 的内核不读卷表，`mount`、`umount`、`fsck` 直接用 `vol.fs_spec`。改法只离线核对过，没上机。以前装的系统要重跑 `patch-rootfs` 和 `build` 才换过来。
+refract 的 iOS 开机不看 role，挂哪个卷由设备树卷表的 `vol.fs_spec` 定：14 起内核照它给卷，容器里没有 System role 时也给（`kc.boot_volumes`），`mount` 找 Data 也改问卷表（`rootfs.mount_volumes`）；13 的内核不读卷表，`mount`、`umount`、`fsck` 直接用 `vol.fs_spec`。J72 上覆盖原机安装的 16 已上机；装在别的分区、和原机并存的还没上机。以前装的系统要重跑 `patch-rootfs` 和 `build` 才换过来。
 
 macOS 例外：它的内核和 `apfs_boot_util` 靠 role 认卷组，装在哪都写。所以 macOS 装在新分区、和原机 15 并存时，原机 15 不能直接开机（见 [j96/macos12.md](j96/macos12.md)）；覆盖原机安装没有这个问题。
 
@@ -143,4 +143,4 @@ macOS 例外：它的内核和 `apfs_boot_util` 靠 role 认卷组，装在哪�
 
 ## 未在设备上验证
 
-`slots snapshot`、按记录的号建卷、`apfs_deletefs`、`identify` / `adopt` 的挂载与标记读写、ECID 读取格式、快照模式下的 SEP 加载、`--keep-data`。
+`slots snapshot`、按记录的号建卷、`apfs_deletefs`、`identify` / `adopt` 的挂载与标记读写、ECID 读取格式、快照模式下的 SEP 加载。

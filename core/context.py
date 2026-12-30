@@ -72,6 +72,7 @@ class Context:
         self.slot = None
         # 安装时保留 Data 卷（--keep-data）；卷建好以后以系统记录为准，见 slots.keeps_data。
         self.keep_data = False
+        self.keep_jailbreak = False
         # 端到端装完、启动前设置的开机方式（--llb）：'dfu' 默认进 DFU / 'restore' 正常开机 / None 不改。
         self.llb_mode = None
 

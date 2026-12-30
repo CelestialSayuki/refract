@@ -50,7 +50,7 @@ export default {
   "keep": "Keep data",
   "dlg.keep": "Keep",
   "dlg.erase": "Erase",
-  "dlg.noteKeep": "Rewrites System only and keeps Data. If the old data can’t be written, it stops before changing anything. Tweaks need reinstalling. Make sure the device {ready} and stays connected.",
+  "dlg.noteKeep": "Rewrites System only and keeps Data. If the old data can’t be written, it stops before changing anything. Rootless tweaks are kept when you reinstall the same version; after changing the version or jailbreak type they need reinstalling. Make sure the device {ready} and stays connected.",
   "llbMode.label": "Power-on behavior after install",
   "llbMode.keep": "Leave as is",
   "llbMode.dfu": "Enter DFU",

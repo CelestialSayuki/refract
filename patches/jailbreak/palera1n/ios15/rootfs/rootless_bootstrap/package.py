@@ -358,7 +358,14 @@ def _clear_staging(ctx, session, identity):
     def present(path):
         return session.sh(f'test -e {q(path)} -o -L {q(path)} && echo yes || true').strip() == b'yes'
     stale = ['/mnt6' + BASE, parent + '.pending']
-    if not present(parent + '/procursus/.refract/configured'):
+    configured = '/procursus/.refract/configured'
+    if not present(parent + configured):
+        # 保留数据重装：System 是新建的，目录名里的 UUID 变了，把装好的那份改到新名字下
+        volume, name = posixpath.split(parent)
+        old = session.sh(f'ls -d {q(posixpath.dirname(volume))}/*/{name}{configured} 2>/dev/null || true').decode().split()
+        if old:
+            session.sh(f'rm -rf -- {q(volume)} && mv {q(old[0][:-len("/" + name + configured)])} {q(volume)}')
+    if not present(parent + configured):
         stale.append(parent)
     for path in stale:
         if present(path):
