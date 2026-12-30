@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 from core import bootlogo, firmware, target
 from patches.lib.kernel.same_build import locator
-from patches.lib.devicetree import props
+from patches.lib.devicetree import pack, parse, props
 from patches.shared.dt import memory_thresholds
-from patches.system.macos12.dt import bluetooth_uart, soc_identity
+from patches.system.macos12.dt import bluetooth_uart, smart_cover, soc_identity
 from patches.system.macos12.kc import kc_sites, xnu_sites
 from patches.system.macos12.rootfs import ipados
 from ports.ipsw_sources import ipsw_for
@@ -65,6 +65,22 @@ class J96PortTests(unittest.TestCase):
         self.assertEqual({k: v for k, v in props(defaults).items() if k != "name"}, memory_thresholds.THRESHOLDS)
         with self.assertRaises(ValueError):
             memory_thresholds.MemoryThresholds().edit(None, tree)
+
+    def test_smart_cover_sensors_are_dropped(self):
+        for board, wanted in (("j81", False), ("j82", False), ("j96", True), ("j97", True)):
+            self.assertEqual(target.load(f"{board}-macos12").get("kernel_ignore_cover", False), wanted)
+        named = lambda name, *items: [{"name": "name", "length": len(name) + 1, "flags": 0, "value": name}, *items]
+        tree = lambda *names: named("device-tree", named("buttons", {
+            "name": "button-names", "length": sum(len(name) + 1 for name in names), "flags": 0,
+            "value": "".join(name + "\\x00" for name in names)}))
+        keys = ("hold", "menu", "voldown", "volup")
+        done = tree(*keys, "halleffect", "halleffect1")
+        smart_cover.SmartCover().edit(None, done)
+        self.assertEqual(pack(done), pack(tree(*keys)))
+        parse(pack(done))
+        for names in (keys, ("hold", "halleffect", "menu"), ("halleffect",)):   # 没有传感器、不在最后、少了键
+            with self.assertRaises(ValueError):
+                smart_cover.SmartCover().edit(None, tree(*names))
 
 
 @unittest.skipUnless(all(path.exists() for path in KERNELS), "本地没有 J81、J96 的 15.8.8 内核")

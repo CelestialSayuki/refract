@@ -1,4 +1,4 @@
-"""睡眠中被定时器或充电结束叫醒时不亮屏，做完事接着睡。
+"""睡眠中被定时器、充电结束（和不认保护套时的磁铁）叫醒时不亮屏，做完事接着睡。
 
 iOS 内核（xnu-8020）编译时 gDarkWakeFlags = kDarkWakeFlagPromotionEarly：每次唤醒都当成用户唤醒
 （IOPMrootDomain::handlePowerNotification 的 SLEEP_STATE 分支，"Full wake on dark wake promotion boot-arg"），
@@ -7,6 +7,9 @@ macOS 就亮屏，一直亮到熄屏时间。Mac 的默认值不这样：这种�
 
 做法：在置 wranglerTickled 之前看 gWakeReasonString。整串正好是 "rtc" 或 "chg_end" 就跳过提升；
 按键（menu、hold）、外设、几个原因一起、原因还没写进来（空串）都照旧亮屏。暗唤醒期间按键，macOS 自己会转成完全唤醒。
+
+开关 kernel_ignore_cover 开着时，原因以 halleffect 开头、或正好是 "gpio21"（总和霍尔传感器一起出现，设备树里没有名字）也跳过。
+原因按电源管理芯片的顺序拼：acc、usb、hold、menu 都排在 gpio 前面，所以同时按了键的不会被当成只有磁铁。
 
 依据：站点紧跟提升用的字符串引用（0xfffffff007771ce0）；gWakeReasonString = 0xfffffff00786d118，
 就是写 "Wake Reason" 属性（0xfffffff007772974）和打印 "system wake events: %s" 时用的缓冲区。
@@ -46,6 +49,7 @@ reason_add:
     movk  x10, #0x0064, lsl #48
     cmp   x8, x10
     b.eq  dark
+    /* 保护套 */
     ldr   w8, [x24]
 full_ret:
     nop
@@ -54,10 +58,27 @@ dark_ret:
     nop
 """
 
+COVER = """
+    movz  x10, #0x6168
+    movk  x10, #0x6c6c, lsl #16
+    movk  x10, #0x6665, lsl #32
+    movk  x10, #0x6566, lsl #48
+    cmp   x8, x10
+    b.eq  dark
+    lsl   x8, x8, #8
+    movz  x10, #0x6700
+    movk  x10, #0x6970, lsl #16
+    movk  x10, #0x326f, lsl #32
+    movk  x10, #0x0031, lsl #48
+    cmp   x8, x10
+    b.eq  dark
+"""
+
 
 class TimerWakeDark(KernelStep):
     id = "kc.timer_wake_dark"
     feature = "macos"
+    settings = {"kernel_ignore_cover": False}
     note = "定时器、充电结束叫醒时保持黑屏（iOS 内核默认每次唤醒都亮屏）"
 
     def edit(self, ctx, ed):
@@ -66,7 +87,7 @@ class TimerWakeDark(KernelStep):
         if struct.unpack_from("<I", kernel.read(site, 4))[0] != old:
             raise ValueError(f"唤醒提升站点 {site:#x} 原指令不符")
         source = Path(ctx.wk("timer_wake_dark.S"))
-        source.write_text(SOURCE)
+        source.write_text(SOURCE.replace("    /* 保护套 */\n", COVER if ctx.t.get("kernel_ignore_cover") else ""))
         code, labels = assemble(source, Path(ctx.wk("timer_wake_dark.o")))
         code = bytearray(code)
         try:
