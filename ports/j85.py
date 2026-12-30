@@ -7,7 +7,7 @@ from ports.donors import donor, parts
 from ports.s5l8960x import ports
 
 PORTS = {
-    **ports(baseband=False, tested=("ios15",)),
+    **ports(baseband=False, tested=("ios13", "ios14", "ios15")),       # 13、14 是用户上机反馈：#164
     # J96 iPadOS 15.8.8 内核 + A7 12.5.8 移植驱动 + macOS 12.6 用户态（单卷、不碰 SEP 密钥袋）
     "macos12": {
         "experimental": True,

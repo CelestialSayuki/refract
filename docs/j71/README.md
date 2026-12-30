@@ -2,11 +2,11 @@
 
 设备 `j71`：J71AP / iPad4,1（A1474），A7（S5L8960X）。原机系统 iOS 12.5.8（16H88）。
 
-**状态：iPadOS 13.7、14.8、15.8.8 都是实验性的，只离线构建过，没有上机。** 做法全部沿用蜂窝版 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[15-17.md](../j72/15-17.md)。
+**状态：iPadOS 13.7、14.8、15.8.8 由用户上机确认能用（[#164](https://github.com/CelestialSayuki/refract/issues/164)），没有逐项功能清单。iPadOS 16.7.16 是实验性的，离线构建过，没有上机。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[16.md](../j72/16.md)、[15-17.md](../j72/15-17.md)。
 
-    python3 refract.py all --target j71-ios15 --system new:15 --allow-experimental      # 13、14 换掉两处数字
+    python3 refract.py all --target j71-ios15 --system new:15      # 13、14 换掉两处数字；16 再加 --allow-experimental
 
-`ipsw/` 里需要的和 [J85](../j85/README.md) 相同，原机那份 IPSW 三台共用。
+`ipsw/` 里需要的和 [J85](../j85/README.md) 相同，原机那份 IPSW 三台共用；16 用的见 [J72 的 16.md](../j72/16.md)。
 
 ## 和 J72 不同的地方
 
@@ -18,7 +18,7 @@
 - 相机 `sensor-type` 是 0x20（J72 是 0x21），能力表用原机 `J71` 目录里的。
 - 触摸没有差别：两台的设备树写的都是 `multi-touch,j72`。
 
-## 上机要看
+## 装 16 要看
 
 先核对 `slots identify` 的卷表是不是 s1 System、s2 Data，再看能不能进桌面，然后是触摸、Wi-Fi、蓝牙、扬声器、前后相机、旋转、睡眠唤醒。
 
