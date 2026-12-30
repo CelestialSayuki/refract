@@ -54,7 +54,7 @@ MACOS = {
     "kc.audio": ("音频：音量控制，隐藏通话通路", "audio_controls audio_private"),
     "kc.mac_identity": ("Mac 样式的机型和图标（开关 kernel_mac_identity）",
                         "agx_core_count hw_model_identifier kext_collection_type nand_internal_icon"),
-    "kc.more_swap": ("扩大交换空间（开关 kernel_more_swap）", "swap_files swap_first"),
+    "kc.more_swap": ("扩大交换空间（开关 kernel_more_swap）", "swap_files"),
     # 用户态
     "rootfs.system": ("写系统、指令改写、Data、收尾", "base_stream userland data_volume finish set_roles"),
     "rootfs.controls": ("亮度、按键、窗口按钮和 Refract.app",

@@ -187,8 +187,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
 | 开关 | 补丁 |
 |---|---|
 | `kernel_mac_identity` | `agx_core_count`、`hw_model_identifier`、`kext_collection_type`、`nand_internal_icon` |
-| `kernel_more_swap` | `swap_files`、`swap_first` |
-| `kernel_low_jetsam` | `dt.memory_thresholds`：可用内存的 jetsam 水位线 5% → 2%（2 GB 的 iPad5,x 默认开；iPad mini 4 上机过，Air 2 还没有） |
+| `kernel_more_swap` | `swap_files` |
 
 ```sh
 .venv/bin/python refract.py --device j81 slots settings macos12-1            # 列出能改的开关：端口默认值 → 实际值，* 为覆盖
@@ -292,25 +291,18 @@ log show --last 10m --info --predicate 'senderImagePath CONTAINS "AudioDSP" AND 
 
 ## 内存（2 GB）
 
-内核是 iPadOS 的，带 jetsam：可用内存低于水位线时按档位从低到高杀进程（Mac 的内核没有这一步，所以 macOS 自带的表放在这里不合适）。
+iPadOS 和 macOS 的内核是同一份源码，内存不够时的做法不同。这里全部照 macOS（`kc.macos_memory`、`dt.memory_thresholds`），不看可用内存杀进程：
 
-- **jetsam 表**（`rootfs.jetsam`）：以 macOS 自带的 `com.apple.jetsamproperties.Mac.plist` 为底，只抬档位、不降。launchd 遇到两份 jetsamproperties 会报错，所以只改原来那一份。档位（0–21）：
+- 先压缩、换出。
+- 有内存压力时，让声明过可以空闲退出的后台服务退出，一秒一个，用到时由 launchd 再拉起。
+- 压缩器或交换区快满时，5 秒最多处理一次：先看压缩内存最大的后台进程，占得太多就结束它；否则结束空闲档里的；再没有，就按 App 事先登记的方式挂起或结束，并通知系统（“应用程序内存不足”窗口由此而来）。
+- App 进入 App Nap 后归到空闲档，出来时放回去。
+- jetsam 表用 macOS 自带的（`rootfs.jetsam`）；以前的版本改过，跑一次 `patch-rootfs` 恢复。没有单进程内存上限（`max_task_pmem=0`）。
 
-  | 档位 | 进程 |
-  | --- | --- |
-  | 19 | WindowServer、hidd、watchdogd、`com.refract.trackpadd`（触摸）、`com.refract.osk` 与 `com.refract.osk-login`（桌面和登录窗口的屏幕键盘） |
-  | 18 | loginwindow、configd、logd、runningboardd、coreservicesd、opendirectoryd、securityd、UserEventAgent、diskarbitrationd、fseventsd、powerd、kernelmanagerd、driverkitd、keybagd、cfprefsd、distnoted、trustd、tccd、sandboxd、launchservicesd（记着最前面的 App，被杀后菜单栏消失）、notifyd、lsd、pboard、UserEventAgent-Aqua、用户会话的 distnoted、`com.refract.osk-grant`、`com.refract.sshd`、`com.refract.console` |
-  | 12 | coreaudiod、bluetoothd（蓝牙键盘）、airportd、mDNSResponder、oscard、`com.refract.rotate`、`com.refract.autobrightness` |
-  | 11 | Dock、SystemUIServer、控制中心、通知中心、Finder（表里同时写 `com.apple.finder` 和 `com.apple.Finder`，launchd 按哪个查都一样） |
-  | 1 | App（原表的默认值），以及系统设置的面板（`*.remoteservice`）和各种 ViewService |
-  | 其余 | 原表的默认值（多数是 0），比 App 低，内存紧张时先被杀，用到时由 launchd 再拉起 |
+尚未上机验证。被杀的记录看 `log show --last 1h --predicate 'eventMessage CONTAINS "memorystatus" OR eventMessage CONTAINS "low swap"'`。
 
-  底表若是 0–210 刻度（macOS 13 起），整表按 ÷10 折回内核的 0–21。不经 launchd 起的进程（终端里跑的命令等）在内核默认档 18。
-- **单进程内存上限**：表项里的键是 `Active/Inactive` × `Soft/Hard` `MemoryLimit`（MB）。Soft 不致命：超了只记一次 EXC_RESOURCE，进程照常跑，但内存紧张时 iOS 内核会先杀超了自己上限的进程（highwater，不看档位），launchd 再拉起；Hard 一超就杀。表里没写上限或写 -1 的进程落到 `max_task_pmem=1024` 这个系统级上限，**它是致命的**：超过 1 GB 立即被杀（macOS 自带的表里 WindowServer 就是 -1，在 Mac 内核上等于不限）。所以 WindowServer、hidd、loginwindow、watchdogd、`com.refract.trackpadd`、`com.refract.osk`、`com.refract.osk-login` 另写 1536 MB 的软上限（Active、Inactive 都写，去掉同一项的 Hard 键；原表更大时保留），其余进程的上限沿用原表，失控的普通进程仍在 1 GB 处被杀。
-  系统设置的面板和各种 ViewService 是单独的 XPC 服务，把画面嵌进主程序窗口。原表只给它们 15 MB 软上限，一打开就超，内存紧张时最先被杀，面板变成一片白（“桌面与屏幕保护程序”用到 160 MB）；改成 300 MB，与系统设置主程序相同。新表已在设备上核对过；那次面板仍然变白，但同时有另一个崩溃（着色器编译服务共享的代码被代码签名检查拦下），单看这一处的效果还没有上机验证。
-  上机核对：`launchctl print system/com.apple.WindowServer | grep -i jetsam`（应为 `jetsam priority = 19` 和 `jetsam memory limit (active, soft) = 1536 MB`，没有 `hard`）、`launchctl print gui/501/com.refract.osk | grep -i jetsam`、`launchctl print system/com.apple.watchdogd | grep -i jetsam`；被杀的记录看 `log show --last 1h --predicate 'eventMessage CONTAINS "memorystatus"'`。
 - **交换文件**（`vm_compressor=4` + `com.refract.swapfile-prefix`）：iOS 内核默认把交换文件建在 `/private/var/vm`（Data 卷），开机任务等 VM 卷挂上后把 `vm.swapfileprefix` 改成 `/System/Volumes/VM/swapfile`。VM 卷 2 分钟内没挂上就以非零退出，launchd 60 秒后重跑，直到设成功；本次开机还没用过交换（`vm.swapusage` 的 total 为 0）时顺手清掉上次残留的 swapfile。结果写统一日志和 `/private/var/log/refract-swap.log`。
-  上机核对：`sysctl vm.swapfileprefix vm.swapusage`、`ls -l /System/Volumes/VM`、`log show --last boot --predicate 'senderImagePath CONTAINS "logger" AND eventMessage CONTAINS "swapfileprefix"'`。交换文件每个 128 MB，上限 32 个（`kc.swap_files`）；16 GB 机型要留意剩余空间（`df -h /System/Volumes/VM`），APFS 容器满了内核不再建新的交换文件，接着就是 jetsam 杀进程。
+  上机核对：`sysctl vm.swapfileprefix vm.swapusage`、`ls -l /System/Volumes/VM`、`log show --last boot --predicate 'senderImagePath CONTAINS "logger" AND eventMessage CONTAINS "swapfileprefix"'`。交换文件每个 128 MB，上限 32 个（`kc.swap_files`）；16 GB 机型要留意剩余空间（`df -h /System/Volumes/VM`），APFS 容器满了内核不再建新的交换文件，接着就按上面交换区快满的办法处理。
 - **Hardware 卷**：`com.refract.hardware-volume` 改为常驻的 `refract-hwvol`，阻塞在 kqueue 的文件系统挂载/卸载事件上，diskarbitrationd 卸掉 Hardware 卷就重挂；不再每 3 秒跑一次 `mount | grep`。上机核对：`mount | grep Hardware`、`log show --predicate 'subsystem == "com.refract.hwvol"'`。
 
 ## 温控
@@ -433,11 +425,11 @@ ipsw/UniversalMac_12.6_21G115_Restore.ipsw           # macOS 用户态
 默认启动参数（`systems/macos12.py`）：
 
 ```text
-amfi_get_out_of_my_way=1 cs_enforcement_disable=1 max_task_pmem=1024 IOUSBDeviceController-configuration=standardBringup kernelmanagerd=1 ipc_control_port_options=0 vm_compressor=4
+amfi_get_out_of_my_way=1 cs_enforcement_disable=1 max_task_pmem=0 IOUSBDeviceController-configuration=standardBringup kernelmanagerd=1 ipc_control_port_options=0 vm_compressor=4
 ```
 
 - 不再带 `wdt=-1`：硬件看门狗保留，内核卡死会自动复位。
-- `max_task_pmem=1024`：单进程物理内存的系统级上限 1 GB，**致命**（超过立即被杀）；jetsam 表里没写上限（或写 -1）的进程都落到这个值。关键进程的 1536 MB 非致命软上限见上面"内存"一节。
+- `max_task_pmem=0`：不设单进程内存上限，同 macOS。设备树里带着 iPadOS 的值，要写明 0 才能盖掉。
 - 设备记录里存了自定义值（`slots set --bootargs`、GUI）时，自定义值整体替换默认值，但 `bootargs_required` 里的必需项（`amfi_get_out_of_my_way=1`、`cs_enforcement_disable=1`、`IOUSBDeviceController-configuration=standardBringup`、`kernelmanagerd=1`、`ipc_control_port_options=0`、`vm_compressor=4`）缺了会自动补上，日志里会打出补了什么。自定义值里同一个键写了别的值（如 `vm_compressor=2`）时按用户的值，只打警告。
 - 默认值改了以后，没存自定义值的系统下次 `build` 自动用新值；存了的要自己用 `slots set --bootargs` 改（必需项不用写）。
 - 上机核对：`sysctl kern.bootargs`。
@@ -477,7 +469,6 @@ python3 refract.py update --system <编号> --allow-experimental --host <iPad �
 3. **内存**：见“内存”一节。
 
    ```sh
-   launchctl print system/com.apple.WindowServer | grep -i jetsam   # priority = 19，(active, soft) = 1536 MB，没有 hard
    sysctl vm.swapfileprefix vm.swapusage
    df -h /System/Volumes/VM                                         # 留意剩余空间，交换文件每个 128 MB
    ```
@@ -502,7 +493,7 @@ python3 refract.py update --system <编号> --allow-experimental --host <iPad �
 - `kc.anon_exec`：没用 MAP_JIT 的匿名内存写好代码再 `mprotect` 成可执行，照 macOS 规则能执行（iPadOS 内核里第一次执行就被杀：CODESIGNING，Invalid Page）。LuaJIT 这样做，所以 IINA 一打开视频就退出。只放开带执行权限的匿名内存；文件映射的代码照旧验签。开了强化运行时的程序照 macOS 要有 `com.apple.security.cs.allow-unsigned-executable-memory`（或 `…disable-executable-page-protection`）权限，否则仍会被杀；按缺页所在的 map 判断，不看当前进程。已上机：IINA 能播放；五种签名的小程序与真正的 Mac 结果一致（强化运行时无权限的被杀）。
 - `kc.jit_sharing`：MAP_JIT 区域可以经 `mach_make_memory_entry_64` 共享给别的进程，对方那份映射也保留 JIT 标记，能执行（iOS 版 xnu 一律返回 KERN_INVALID_ARGUMENT，上机用小程序核对过）。macOS 的 OpenGL 着色器编译服务 CVMServer 靠它把编好的代码交给程序；不打这个补丁它每次都失败，第二个要同一着色器的程序还会让它空指针崩溃，正在等它的程序（Grapher）跟着卡死。只放开共享、不保留标记的话，对方一访问就被代码签名检查杀掉（上机见过）。已上机：共享出去的代码能执行，Grapher 和“桌面与屏幕保护程序”面板都正常。只管带 `MAP_MEM_VM_SHARE` 做的内存条目（CVMServer 用的就是它）；不带的做出来没有 JIT 标记，映射后一访问仍会被杀。依赖 `kc.multiple_jit`（否则只有进程里第一个 JIT 区域带标记），会自动选上。共享来的映射不被 fork 出的子进程继承，与 iOS 上普通 JIT 区域相同。`vm_remap` 走同一处，也跟着放开（同 macOS）。
 - `kc.swap_files`：交换文件上限 5 → 32 个（每个 128 MB，640 MB → 4 GB），按需创建，不用不占空间。已上机。
-- `kc.swap_first`：内存紧张时先换出，压缩器到告警线或交换区用尽才叫醒 jetsam（照 macOS）；原来一判定“该换出”就杀进程，交换区用量还是 0。按可用页数触发的 jetsam 不动。已上机：测试程序约 110 MB/s 填内存，原来到 1050 MB 就被杀，现在是 2450 MB；超过约 2 GB 时系统服务仍会先于它被杀。
+- `kc.macos_memory`：内存不够时照 macOS 处理，见“内存”一节。尚未上机验证。
 - `kc.vm_all_cpus`：回收内存的内核线程不再绑在一个核上，`vm_pageout_scan` 平时的优先级 4 → 91（照 macOS；xnu 在 CPU 不超过 3 个时才那样绑）。已上机：开 VS Code 时申请 1 MB 最长等 8.5 秒 → 0.5 秒以内。
 - `kc.vm_max_address`：用户地址空间上限 63GB → 256GB（页表本身是 38-bit），`vm_map_exec` 保留表里的 GPU Carveout 384GB → 16GB；照 macOS 内核的同一张保留表和 `MACH_VM_MAX_ADDRESS` 站点改。另把建用户 map 时按内存取上限的那段改成直接取 256GB（macOS 同款）。已上机：开机正常，96GB+64GB 的大映射放得下，jsc 不需要 gigacage 补丁；nano zone 要固定高地址，38-bit 放不下，由 DSC 补丁 `nanozone` 默认不启用（等价 `MallocNanoZone=0`），不再预留也不再打印 abandoned。GPU 是否受影响待验证。
 - `kc.volfs`：`/.vol/<卷号>/<文件号>[/路径]` 能打开（iOS 内核没编 CONFIG_VOLFS）。AppleFSCompression 写压缩文件时靠它，原来 `ditto --hfsCompression` 和 .pkg 安装会留下空文件却返回成功；以前装过的 .pkg（命令行工具、XProtect 数据）要重装一次。

@@ -14,8 +14,8 @@ PORTS = {
         "default_placement": "new",
         "userland": "mac",
         "kernel_family": "ios15",
-        # 1 GB 内存：单进程物理内存上限收紧到 512 MB，开 swap 压缩器 + 扩展交换文件
-        "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 max_task_pmem=512 "
+        # 开 swap 压缩器 + 扩展交换文件；不设单进程内存上限，同 macOS
+        "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 max_task_pmem=0 "
                     "IOUSBDeviceController-configuration=standardBringup kernelmanagerd=1 "
                     "ipc_control_port_options=0 vm_compressor=4",
         "volumes": {

@@ -150,27 +150,6 @@ SWAP_FILES = (
     ),
 )
 
-SWAP_FIRST = {
-    'site': 0xfffffff0071ee588,
-    'should_swap': 0xfffffff0071ee7e0,
-    'flag_page': 0xfffffff00785c000,
-    'room': 0xfffffff0071ee5a4,
-    'room_end': 0xfffffff0071ee604,
-    'skip': 0xfffffff0071ee5a0,
-    'skip_to': 0xfffffff0071ee660,
-    'fingerprints': {
-        0xfffffff0071ee340: 0xb0003095,
-        0xfffffff0071ee588: 0xd0003368,
-        0xfffffff0071ee58c: 0x395f7109,
-        0xfffffff0071ee5a0: 0x34000608,
-        0xfffffff0071ee5a4: 0xd00033c8,
-        0xfffffff0071ee600: 0x14000063,
-        0xfffffff0071ee610: 0xb944c2a9,
-        0xfffffff0071ee7e0: 0xf0003248,
-        0xfffffff0071ee7f0: 0x52800020,
-    },
-}
-
 TASK_ROLE = (
     (0xfffffff0071a7788, 0x540007a0, 0xd503201f),
     (0xfffffff0071a77a4, 0x528010c9, 0x528013c9),

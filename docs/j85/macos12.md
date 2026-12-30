@@ -46,7 +46,6 @@ System 和 Data 在同一个卷上（`single_volume`）。
 - `kc.base`：J96 内核一次做完旧 SEP、旧 ANS 兼容和 A7 驱动搬入，后面的步骤按搬完驱动的内核写地址。
 - `kc.art_wait`：12.5.8 的 SEP 启动超过 15 秒，AppleSEPARTStorage 等不到端点会 panic，延长等待。
 - `dt.boot_volumes`：单卷安装时只写 System 的卷号。
-- 启动参数 `max_task_pmem=512`：单进程上限按 1 GB 内存收紧。
 
 用户态：
 
@@ -56,7 +55,6 @@ System 和 Data 在同一个卷上（`single_volume`）。
   临时关掉：`notifyutil -s com.refract.agx.shadow 1 && notifyutil -p com.refract.agx.shadow`，重启后恢复。
 - `malloc_pages`（共享缓存）：A7 内核页 4 KB、用户页 16 KB，libmalloc 按内核页归还内存会清掉同页里还在用的数据，改成按用户页。
 - `rootfs.gasgauge`：iPadOS 的电量计插件由 UserEventAgent 加载。只报电池温度给温控的 `AppleHDQGasGaugeHID.plugin` 没搬。
-- `rootfs.jetsam`：优先级和 Air 2 同一张表，内存上限按 1 GB 收紧（关键进程 768 MB、设置面板 200 MB）。
 
 ## 使用
 
