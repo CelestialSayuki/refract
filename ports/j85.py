@@ -22,7 +22,6 @@ PORTS = {
             "mode": "independent",
             "names": {"system": "SystemMac12", "data": "DataMac12"},
             "min_slice": 3,
-            "allow_duplicate_roles": True,
             "single_volume": True,
             "volume_group": False,
         },

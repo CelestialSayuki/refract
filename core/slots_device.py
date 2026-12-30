@@ -186,7 +186,7 @@ def wipe_slice(ctx, rd, slice_no, encrypted=False, on_deleted=None):
     try:
         Apfs(ctx).append_volume(name, encrypted=encrypted, index=slice_no)
         if role:
-            Apfs(ctx).set_roles({slice_no: role}, write=True, allow_duplicates=True)   # 写回原状，不另查重
+            Apfs(ctx).update_superblocks({slice_no: {"role": role}}, write=True)
     except BaseException:
         log.warn(f"s{slice_no}（{name}）已删除，但重建空卷没有完成：设备上可能缺这个卷"
                  f"（encrypted={encrypted}，role={role}），需要按这些参数重建")

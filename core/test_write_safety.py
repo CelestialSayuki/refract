@@ -29,7 +29,7 @@ def _superblock(name):
 
 
 class FakeApfs:
-    """记录 append_volume / set_roles；volumes 返回 present 里的卷。"""
+    """记录 append_volume / update_superblocks；volumes 返回 present 里的卷。"""
     present = {}
     calls = []
     fail_append = None
@@ -48,8 +48,8 @@ class FakeApfs:
         if FakeApfs.fail_append:
             raise FakeApfs.fail_append
 
-    def set_roles(self, roles, write=False, allow_duplicates=False):
-        FakeApfs.calls.append(("roles", roles))
+    def update_superblocks(self, changes, write=False):
+        FakeApfs.calls.append(("update", changes))
 
 
 @SKIP
@@ -72,7 +72,7 @@ class WipeSliceBookkeepingTests(unittest.TestCase):
         with self.assertRaises(OSError):
             slots_device.wipe_slice(SimpleNamespace(), mock.Mock(), 6, on_deleted=broken)
         self.assertIn(("append", "SystemMac12", 6), FakeApfs.calls)
-        self.assertIn(("roles", {6: 1}), FakeApfs.calls)
+        self.assertIn(("update", {6: {"role": 1}}), FakeApfs.calls)
 
     def test_bookkeeping_runs_before_rebuild(self):
         order = []

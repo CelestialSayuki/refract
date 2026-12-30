@@ -9,7 +9,6 @@ SYSTEM = {
         "mode": "independent",
         "names": {"system": "System15", "data": "Data15"},
         "min_slice": 3,
-        "allow_duplicate_roles": True,
     },
     "system_policy": {"mode": "livefs", "ssv": "bypass",
                       "root_readonly": True, "snapshot_policy": "none",

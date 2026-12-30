@@ -9,7 +9,6 @@ SYSTEM = {
         "mode": "independent",
         "names": {"system": "System14", "data": "Data14"},
         "min_slice": 3,
-        "allow_duplicate_roles": True,
     },
     "data_protection": "encrypted",
     "data_protection_modes": ["none", "encrypted"],

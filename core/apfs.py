@@ -3,8 +3,7 @@
 移植自 apfs_setrole.py。为什么 role 要事后改：
   newfs_apfs(libapfs) 建卷时把 System 强制放进 fs 槽位 0、Data 放进槽位 1，
   这两个槽被 iOS12 的卷占用，所以 SystemB/DataB 只能先以 role 0 建出来，
-  最后直接改卷超级块的 apfs_role 字段(偏移 0x3C4)并重算 Fletcher-64。
-  iOS12 的卷都是 role 0，0x1/0x40 在容器内唯一，不冲突。
+  最后直接改卷超级块的 apfs_role 字段(偏移 0x3C4)并重算 Fletcher-64。哪些卷写 role 见 rootfs.set_roles。
 
 所有读写都是 /dev/rdisk0s1 的 4K 原始块（raw 节点在卷挂载时仍可读写），
 写前本地备份、写后读回校验。
@@ -248,8 +247,9 @@ class Apfs:
     # ---- 改 role ----
     def update_superblocks(self, changes, write=False):
         """changes: {卷号: {"role": u16, "features_or": u64, "next_obj_id": u64, "volume_group": 卷号, "name": 卷名}}。
-        与 set_roles 同样的流程：先卸载容器内所有卷，再按最新 checkpoint 读卷超级块，备份、写、读回、重新枚举核对。
-        "volume_group": n 表示卷组 UUID 取 s{n} 的卷 UUID。不查角色唯一性（第二套 System/Data 本来就重复）。"""
+        先卸载容器内所有卷，再读卷超级块：还有卷挂着时写 /dev/rdisk0s1 报 Resource busy；卸载会提交事务，
+        卷超级块写时复制到新的物理块，卸载前读到的块号作废。然后备份、写、读回，重新枚举核对。
+        "volume_group": n 表示卷组 UUID 取 s{n} 的卷 UUID。不查角色唯一性。"""
         if write:
             mnt = self.ssh.sh("/sbin/mount").decode(errors="replace")
             for line in reversed(mnt.splitlines()):       # 后挂的先卸：Preboot 挂在 System 里面
@@ -302,59 +302,3 @@ class Apfs:
                 if fresh.get(idx, b"")[0x28:0x400] != want:
                     log.die(f"s{idx}: 改完重新枚举读到的超级块与写入的不一致（未生效）")
                 log.log(self.describe(idx, 0, fresh[idx]))
-
-    def set_roles(self, targets, write=False, allow_duplicates=False):
-        """targets: {卷号: role}；write=False 只打印不写。写入前会卸载容器内所有卷。"""
-        if write:
-            # 容器里只要还有卷挂着（哪怕只读，如加载 SEP 时挂的 s1），写 /dev/rdisk0s1 就报 Resource busy。
-            # 必须先卸载、再读卷超级块：卸载会提交事务，卷超级块写时复制到新的物理块；
-            # 卸载前读到的块号已经作废，改了也不生效（第 98 次安装就是这样：读回是 1，开机还是 0）。
-            mnt = self.ssh.sh("/sbin/mount").decode(errors="replace")
-            for line in reversed(mnt.splitlines()):       # 后挂的先卸：Preboot 挂在 System 里面
-                if line.startswith("/dev/disk0s1s") and " on " in line:
-                    point = line.split(" on ", 1)[1].split(" (", 1)[0]
-                    self.ssh.sh(f'/sbin/umount "{point}"')
-            mnt = self.ssh.sh("/sbin/mount").decode(errors="replace")
-            if "/dev/disk0s1s" in mnt:
-                log.die("容器内仍有卷挂载，无法写 role：\n" + mnt)
-        vols = self.volumes()
-        for v in vols:
-            log.log(self.describe(*v))
-
-        used = {struct.unpack_from("<H", sb, ROLE_OFF)[0]: idx
-                for idx, _, sb in vols if idx not in targets}
-        os.makedirs(self.backup_dir, exist_ok=True)
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        for idx, role in sorted(targets.items()):
-            vol = next((v for v in vols if v[0] == idx), None)
-            if vol is None:
-                log.die(f"s{idx} 不存在")
-            _, paddr, sb = vol
-            if not self.checksum_ok(sb):
-                log.die(f"s{idx}: 现有校验和无效，拒绝改动")
-            if role and role in used and not allow_duplicates:
-                log.die(f"role 0x{role:x} 已被 s{used[role]} 占用")
-            new = bytearray(sb)
-            struct.pack_into("<H", new, ROLE_OFF, role)
-            new = self.with_checksum(new)
-            old_role = struct.unpack_from("<H", sb, ROLE_OFF)[0]
-            log.log(f"s{idx}: role 0x{old_role:x} -> 0x{role:x}")
-            if not write:
-                continue
-            bak = os.path.join(self.backup_dir, f"block-{paddr}-s{idx}-{stamp}.bin")
-            with open(bak, "wb") as f:
-                f.write(sb)
-            self.write_block(paddr, new)
-            if self.read_block(paddr) != new:
-                log.die(f"s{idx}: 读回不一致！用备份恢复: {bak}")
-            log.log(f"  已写入并校验（备份: {bak}）")
-        if write:
-            # 重新枚举（按最新 checkpoint 找卷超级块）核对 role 真正生效
-            fresh = self.volumes()
-            for v in fresh:
-                log.log(self.describe(*v))
-            for idx, role in targets.items():
-                sb = next((v[2] for v in fresh if v[0] == idx), None)
-                actual = struct.unpack_from("<H", sb, ROLE_OFF)[0] if sb else None
-                if actual != role:
-                    log.die(f"s{idx}: role 写入后重新枚举读到 0x{actual or 0:x}，不是 0x{role:x}（未生效）")

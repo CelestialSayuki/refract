@@ -1,8 +1,8 @@
-"""容器里有几套系统时，System/Data 角色不止一个；sbin/mount、sbin/fsck 按角色找，查到两个就退出，launchd 随即 panic。
-改成用设备树卷表里写明的 vol.fs_spec（dt.base / dt.boot_volumes 写入）。
+"""sbin/mount、sbin/fsck 原来按角色找 System/Data，没有或不止一个就退出，launchd 随即 panic。
+只有原机那一对卷带角色（rootfs.set_roles），所以一律用设备树卷表里写明的 vol.fs_spec（dt.base / dt.boot_volumes 写入）。
 
 14 起  libinfo 的 getfsent / getfsfile 读内核的 vfs.generic.apfs.edt_fstab，kc.boot_volumes 已让它按 vol.fs_spec 给卷，
-       fsck、umount 都走这条。只有 mount 自己又按角色查一遍 Data：查到两个以上时改问 getfsfile("/private/var")。
+       fsck、umount 都走这条。只有 mount 自己又按角色查一遍 Data：改问 getfsfile("/private/var")。
 13     mount、umount、fsck 各带一份同样的卷表解析。里面有一支给带 vol.fs_ephemeral 的条目填 "ramdisk"，
        卷表里没有这个属性：把它换成 vol.fs_spec，条目带着就直接用，没带的照旧按角色找。
 """
@@ -51,12 +51,16 @@ def _expect(ok, what):
 
 
 def data_lookup(data, at):
-    """mount（14 起）：查到不止一个 Data 时，返回卷表里 /private/var 那条的 fs_spec。"""
+    """mount（14 起）：不按角色查 Data，返回卷表里 /private/var 那条的 fs_spec。"""
     start, missing = at["multiple"], at["multiple"] + 40
     _expect(data[at["path"] - BASE:][:13] == b"/private/var\0", "/private/var 字符串")
     message = isa.adr_target(_word(data, start + 12), start + 12)
     _expect(data[message - BASE:][:28] == b"found multiple data volumes\n", "多个 Data 的分支")
     _expect(_word(data, missing) == 0xd2800013, "分支后的 mov x19, #0")
+    find = [va for va in range(start - 0x80, start, 4)
+            if _word(data, va - 4) == 0x52800801 and _word(data, va) >> 26 == 0x25]      # mov w1, #0x40；bl _APFSVolumeRoleFind
+    _expect(len(find) == 1, "按角色查 Data 的调用")
+    _put(data, find[0], [isa.b(find[0], start)])
     _put(data, start, [
         isa.adr(start, at["path"], 0),
         isa.bl(start + 4, at["getfsfile"]),
@@ -131,7 +135,7 @@ class MountVolumes(SourceOverlay):
     id = "rootfs.mount_volumes"
     feature = "core"
     versions = ("ios13", "ios14", "ios15", "ios16", "ios17")
-    note = "mount 按设备树写明的卷挂载，装了几套系统也能开机"
+    note = "mount 按设备树写明的卷挂载，不看角色"
 
     def items_for(self, ctx):
         return [SourceItem(source="patch:mount-volumes", dest=path, op="patch", depends_on_signing=True,

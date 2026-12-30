@@ -33,7 +33,6 @@ SYSTEM = {
         "mode": "independent",
         "names": {"system": "SystemMac12", "data": "DataMac12"},
         "min_slice": 3,
-        "allow_duplicate_roles": True,
         # System/Data 组成 macOS 卷组：Data 由开机时的 apfs_boot_util 挂到 /System/Volumes/Data，firmlink 生效
         "volume_group": True,
     },

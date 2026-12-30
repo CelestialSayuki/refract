@@ -2,6 +2,9 @@
 
 原代码按 vol.fs_role 查卷（role_lookup）。hook 落在查卷前的那条 mov 上：System(1)/Data(0x40) 改为直接
 读 vol.fs_spec 到 fs_spec 缓冲区再走原来的出口，其余 role 照旧。各系统的地址写在 system/<系统>/kc/boot_volumes.py。
+
+读卷表之前，原代码先找带 System 角色的容器，找不到就不给卷表。只有原机那一对卷带角色（rootfs.set_roles），
+原机是 12 时连它也没有，所以这几处找不到时再认没写角色的卷。
 """
 from dataclasses import dataclass
 import hashlib
@@ -14,7 +17,8 @@ from patches.lib.epitaxy import isa
 
 APFS = "com.apple.filesystems.apfs"
 PROPERTY = b"vol.fs_spec\0"
-CAVE_SIZE = 80
+CAVE_SIZE = 112
+SYSTEM_ROLE = 0x52800021         # mov w1, #1
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,7 @@ class Layout:
     hook: int               # mov x0, <容器>；下一条是 bl role_lookup
     container: int          # hook 处的原指令
     role_lookup: int
+    containers: tuple       # 找 System 角色所在容器的 bl role_lookup
     get_property: int
     ready: int
     error: int
@@ -55,6 +60,21 @@ def hook_code(at, layout):
     return struct.pack(f"<{len(words)}I", *words) + PROPERTY
 
 
+def container_code(at, role_lookup):
+    """role_lookup(容器, System)，没有就 role_lookup(容器, 0)。"""
+    done = at + 28
+    return struct.pack("<9I",
+                       0xa9be7bfd,                          # stp x29, x30, [sp, #-0x20]!
+                       0xf9000be0,                          # str x0, [sp, #0x10]
+                       isa.bl(at + 8, role_lookup),
+                       isa.cbz(at + 12, done, 0, nonzero=True),
+                       0xf9400be0,                          # ldr x0, [sp, #0x10]
+                       0x52800001,                          # mov w1, #0
+                       isa.bl(at + 24, role_lookup),
+                       0xa8c27bfd,                          # ldp x29, x30, [sp], #0x20
+                       0xd65f03c0)                          # ret
+
+
 def adapt(kernel, layout):
     """返回 (新内核字节, 报告)。"""
     version = kernel.kexts[APFS]["CFBundleVersion"]
@@ -66,12 +86,19 @@ def adapt(kernel, layout):
     for address, size, digest in layout.regions:
         if hashlib.sha256(kernel.read(address, size)).hexdigest() != digest:
             raise ValueError(f"APFS {version} 代码 {address:#x} 与预期不符")
+    for site in layout.containers:
+        if kernel.read(site - 4, 8) != struct.pack("<II", SYSTEM_ROLE, isa.bl(site, layout.role_lookup)):
+            raise ValueError(f"APFS {version} 找 System 角色处 {site:#x} 的原指令不符")
     cave = allocate_hook(kernel, CAVE_SIZE)
     code = hook_code(cave, layout)
+    find = cave + len(code)
+    code += container_code(find, layout.role_lookup)
     data = bytearray(kernel.data)
     at = kernel.offset(cave, len(code))
     data[at:at + len(code)] = code
     struct.pack_into("<I", data, kernel.offset(layout.hook, 4), isa.b(layout.hook, cave))
+    for site in layout.containers:
+        struct.pack_into("<I", data, kernel.offset(site, 4), isa.bl(site, find))
     return data, dict(hook=hex(layout.hook), cave=dict(address=hex(cave), size=CAVE_SIZE))
 
 

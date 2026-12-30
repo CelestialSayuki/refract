@@ -6,7 +6,8 @@ from patches.shared.kc.boot_volumes import Layout
 class BootVolumes(boot_volumes.BootVolumes):
     id = "kc.boot_volumes"
     layout = Layout("2142.140.9", 0xfffffff006bbcec4, 0xaa1703e0,           # x23
-                   role_lookup=0xfffffff006b57270, get_property=0xfffffff006b576ac,
+                   role_lookup=0xfffffff006b57270, containers=(0xfffffff006bbcb70, 0xfffffff006bbcbd0),
+                   get_property=0xfffffff006b576ac,
                    ready=0xfffffff006bbce0c, error=0xfffffff006bbcd9c,
                    entry=0xaa1903e0, buffer=0xaa1c03e2, release=(0xd2800019,),   # x25；x28；x25
                    regions=((0xfffffff006bbc978, 0x6fc, "289cd11da22c51ae2588f4875f4dc722888bccc3a8aae5b26bee9ce33449c63f"),

@@ -7,7 +7,7 @@ from core import log
 from core.patch import Patch
 from patches.lib.devicetree import add_prop, collect_phandles, find_node_by_path, find_top_node, load_jsonc, props, write
 
-# 新系统卷超级块上的角色也是这两个
+# 卷表里的角色；系统只拿它分辨 System / Data，卷本身带不带角色见 rootfs.set_roles
 ROLES = {"System": 1, "Data": 64}
 PORTED = ("filesystems", "osenvironments")
 CHOSEN = (

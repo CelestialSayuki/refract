@@ -133,9 +133,11 @@ IM4M、系统与分区记录、donor 快照和原版 LLB 只在 `state/` 里有�
 - 原机 Data（s2）按约定、基带数据卷按 role 或卷名认，都不挂载。
 - 核对结果：`ok`、`unknown`（没标记或加密卷挂不上）、`mismatch`。
 
-不用 role 判断：`newfs_apfs` 建卷检查角色唯一，但 `set_roles` 直接改超级块绕过了检查。
+**哪些卷写 role**：只有原机那一对卷（s1、s2，覆盖安装时也是）带 System / Data role，装在别的分区的系统一律写 0（`rootfs.set_roles`）。原机 15 按 role 找卷，容器里多出一对就会反复重启。识别分区不看 System / Data role。
 
-每套系统的 System / Data 都带同样的 role，开机挂哪个由设备树卷表的 `vol.fs_spec` 定：14 起内核照它给卷（`kc.boot_volumes`），`mount` 自己按 role 又查一遍 Data，查到两个就退出、开机 panic，由 `rootfs.mount_volumes` 改掉；13 的内核不读卷表，`mount`、`umount` 改成直接用 `vol.fs_spec`。改法离线模拟过，没上机。以前装的系统要重跑 `patch-rootfs` 和 `build` 才有。
+refract 的 iOS 开机不看 role，挂哪个卷由设备树卷表的 `vol.fs_spec` 定：14 起内核照它给卷，容器里没有 System role 时也给（`kc.boot_volumes`），`mount` 找 Data 也改问卷表（`rootfs.mount_volumes`）；13 的内核不读卷表，`mount`、`umount`、`fsck` 直接用 `vol.fs_spec`。改法只离线核对过，没上机。以前装的系统要重跑 `patch-rootfs` 和 `build` 才换过来。
+
+macOS 例外：它的内核和 `apfs_boot_util` 靠 role 认卷组，装在哪都写。所以 macOS 装在新分区、和原机 15 并存时，原机 15 不能直接开机（见 [j96/macos12.md](j96/macos12.md)）；覆盖原机安装没有这个问题。
 
 删卷用 ramdisk 自带的 `/sbin/apfs_deletefs`，输出 `Successfully deleted fs` 且容器里已没有该卷才算成功。在 Mac 上用同格式的 APFS 容器验证过：删掉中间的卷，其他卷号不变，删掉的号留下空槽。新建卷用 `newfs_apfs -o fsindex` 指定号码，复用空槽还没在设备上跑过。
 

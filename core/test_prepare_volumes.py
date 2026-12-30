@@ -33,8 +33,6 @@ class Prepare(unittest.TestCase):
                     disk[n] = (c.get("name", disk[n][0]), c.get("role", disk[n][1]), disk[n][2])
             def append_volume(self, name, encrypted=False, index=None):
                 done.append(("new", index)); disk[index] = (name, 0, encrypted)
-            def set_roles(self, roles, **_):
-                self.update_superblocks({n: {"role": r} for n, r in roles.items()})
 
         def delete(ctx, rd, n):
             done.append(("delete", n)); del disk[n]
