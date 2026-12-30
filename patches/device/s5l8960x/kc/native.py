@@ -8,12 +8,11 @@
 from core import firmware
 from patches.device.s5l8960x.kc import common as C, kernel_functions
 from patches.shared.kc.carry import kernels, versions
-from patches.device.s5l8960x.kc import display, native_calls, native_wifi
+from patches.device.s5l8960x.kc import display, native_calls, native_shared, native_wifi
 from patches.device.s5l8960x.kc import native_source as source
 from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy.classes import matching, steps
 
-_STEP13 = None                                                                           # 12→13 那一段，later 里取
 DP, DPTX, FB = C.DP, C.DPTX, C.FB
 # 版本差异表里没有、近亲作证定出来的基类槽（12 的槽号）
 KEPT = {14: {FB: {208: 258}}, 15: {FB: {208: 251}}, 16: {FB: {208: 253}}, 17: {FB: {208: 264, 338: 346}}}
@@ -29,24 +28,15 @@ POWER_STATE = (0x394b8008, 0x6b08003f, 0x54000041, 0xd65f03c0, 0x390b8001, 0xf94
 PTMF = "__ZN15OSMetaClassBase9_ptmf2ptfEPKS_MS_FvvEm"                                     # 最后一个参数的类型各版不同
 
 
-def slot(cls, new):
-    """13 的槽号 → 12 的。"""
-    return next(i for i, j in steps.slot_map(_STEP13["slots"][cls]).items() if j == new)
-
-
-def offset(cls, new):
-    """13 的字段偏移 → 12 的。"""
-    return next((new - d for lo, hi, d in _STEP13["layout"].get(cls, ()) if d is not None and lo + d <= new < hi + d), new)
+slot, offset = versions.slot, versions.field
 
 
 LATER = "STEPS", "GONE_SLOTS", "GRAFTS", "DIRECT", "INTERFACES", "INNER_FIELDS", "MOVED_FIELDS", "FIELD_SEEDS"
 
 
-def later(version, tables):
+def later(version, table):
     """要等版本差异表的几项。"""
-    global _STEP13
-    parts = [table() for table in tables]
-    _STEP13, found, zero = steps.load(parts[:1]), steps.load(parts), C.DP_ZERO[version]
+    found, zero = steps.load(table()), C.DP_ZERO[version]
     gone = {cls: set(rows) for cls, rows in found.get("gone", {}).items()}                    # 版本差异里删掉的，加上人工登记的
     for cls, rows in {FB: C.FB_GONE[version], DP: C.DP_GONE}.items():
         gone.setdefault(cls, set()).update(slot(cls, s) for s in rows)
@@ -58,8 +48,8 @@ def later(version, tables):
     if version in C.LOG_SLOTS:                                                                 # 成了普通函数；其余槽号在版本差异表里
         direct["CCLogStream", slot("CCLogStream", 178)] = C.LOG_SLOTS[version][1]
     native_calls.amend(found, gone, direct, version)
-    target = steps.slot_map(steps.load(parts[1:])["slots"][DP])                                # 13 的槽号 → 目标版本的
-    grafts = {b: {**g, "slots": {cls: {target[j]: at for j, at in rows.items()} for cls, rows in g["slots"].items()}} for b, g in source.GRAFTS.items()}
+    target = steps.slot_map(found["slots"][DP])
+    grafts = {b: {**g, "slots": {cls: {target[slot(DP, j)]: at for j, at in rows.items()} for cls, rows in g["slots"].items()}} for b, g in source.GRAFTS.items()}
     return dict(
         STEPS=found, GONE_SLOTS=gone, GRAFTS=grafts, DIRECT=direct,
         INTERFACES={DP: {at: {i: slot(DP, s) for i, s in rows.items()}
@@ -78,10 +68,10 @@ def facts(version):
     same = {k: v for k, v in C.SAME_AS.items() if version < 16 or "WLAN" not in k}
     matching.ahead(K12_PATH=source.K12_PATH, K13_PATH=C.new(version), VIRTUAL=source.VIRTUAL, SAME_AS=same,
                    REPLACED=frozenset(kernels.OLD_WIFI if version > 15 else ()))              # 等差异表的工夫先把函数配起来
-    tables = versions.tables("ipad4", firmware.get(source.K12_PATH), version)
+    table = versions.table("ipad4", firmware.get(source.K12_PATH), version)
     out.update(
         NAME=f"j72-ios{version}-native", K13_PATH=C.new(version), CTOR13=C.CTOR13[version], DEEP_NEW=True,
-        LATER=(LATER, lambda: later(version, tables)), KEPT_VSLOTS=KEPT.get(version, {}), FACTS={},
+        LATER=(LATER, lambda: later(version, table)), KEPT_VSLOTS=KEPT.get(version, {}), FACTS={},
         RENAMED={FB: C.LEGACY}, SAME_AS=same,
         ORDER=[b for b in source.ORDER if b != "com.apple.driver.AppleMAX98711Amp"],                   # 14 起用底座内核自带的
         ADDED_PROPERTIES={"com.apple.driver.AppleD2089PMU": {"PMU": {"IOPMUPrimary": 1}}},            # watchdogd 按它找电源芯片，找不到就崩
@@ -108,4 +98,5 @@ def facts(version):
     native_calls.apply(out, version)
     if version > 15:
         native_wifi.apply(out, version)
+        native_shared.apply(out, version)
     return out

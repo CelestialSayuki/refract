@@ -10,11 +10,13 @@
   已插过会报错；部署前用 has_systemhook(data) 判断，重跑 finalize 时跳过。
 
 systemhook 放 System 卷 SYSTEMHOOK_SYS；ellekit/TweakInject 放 <jb_prefix>（rootless 在
-Data 的 /var/jb，rootful 在 System 根）。设备 bootargs 带 amfi_get_out_of_my_way=1，
-ad-hoc 签名的注入件与被改的 launchd 均可加载。
+Data 的 /var/jb，rootful 在 System 根）。
 """
+import gzip
+import io
 import struct
 import subprocess
+import tarfile
 from pathlib import Path
 
 from core.iosbuild import build_macho
@@ -30,6 +32,9 @@ ELLEKIT = [
      "Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate",
      "Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate"),
 ]
+
+ELLEKIT_VERSION = "1.1.3"
+PACKAGE = "ellekit"                         # 和官方同名：官方新版在 Sileo 里就是普通升级
 
 
 def build_systemhook(work, jb_prefix, sign):
@@ -58,6 +63,53 @@ def stage_ellekit(work, jb_prefix, sign):
                 sign(local)
             staged.append((local, dst_rel))
     return staged
+
+
+
+def build_deb(work, jb_prefix, staged):
+    """把已放好的 ellekit 登记成软件包：提供 mobilesubstrate 这个依赖名，并把插件的老安装目录指到 TweakInject。
+    不带官方包的 loader：注入由 systemhook 负责；换成官方包时 systemhook 会跳过它的 loader。"""
+    from patches.jailbreak.palera1n.upstream.sileo import _ar
+    root = f"{jb_prefix}/".lstrip("/")
+    library = f"{jb_prefix}/usr/lib/libellekit.dylib"
+    links = {"Library/MobileSubstrate/DynamicLibraries": f"{jb_prefix}/usr/lib/TweakInject",
+             **{f"usr/lib/{name}.dylib": library for name in ("libsubstrate", "libhooker", "libblackjack")}}
+    control = f"""Package: {PACKAGE}
+Name: ElleKit (Refract)
+Version: {ELLEKIT_VERSION}
+Architecture: {"iphoneos-arm64" if jb_prefix else "iphoneos-arm"}
+Maintainer: Refract
+Section: Tweak Injection
+Provides: mobilesubstrate (= 99), org.coolstar.libhooker (= 1.6.9)
+Conflicts: mobilesubstrate, org.coolstar.libhooker, com.ex.substitute, science.xnu.substitute
+Replaces: mobilesubstrate, org.coolstar.libhooker, com.ex.libsubstitute
+Description: Refract 自带的 ElleKit
+"""
+
+    def pack(files, links=(), folders=()):
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w", format=tarfile.GNU_FORMAT) as tar:
+            names = {*files, *links, *folders}
+            parents = {str(p) for n in names for p in Path(n).parents if str(p) != "."} | set(folders)
+            for name in sorted(parents | names):
+                info = tarfile.TarInfo("./" + name)
+                info.mode = 0o755
+                if name in files:
+                    info.mode, info.size = files[name][1], len(files[name][0])
+                elif name in links:
+                    info.type, info.linkname = tarfile.SYMTYPE, links[name]
+                else:
+                    info.type = tarfile.DIRTYPE
+                tar.addfile(info, io.BytesIO(files[name][0]) if name in files else None)
+        return gzip.compress(out.getvalue(), mtime=0)
+
+    deb = Path(work) / "refract-ellekit.deb"
+    deb.write_bytes(_ar([
+        ("debian-binary", b"2.0\n"),
+        ("control.tar.gz", pack({"control": (control.encode(), 0o644)})),
+        ("data.tar.gz", pack({root + dest: (Path(local).read_bytes(), 0o755) for local, dest in staged},
+                             {root + name: to for name, to in links.items()}, (root + "usr/lib/TweakInject",)))]))
+    return deb
 
 
 def has_systemhook(data):

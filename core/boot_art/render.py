@@ -1,7 +1,7 @@
 """生成全屏 Refract 开机图（本目录的 PNG）。改了设计后在仓库根运行 python3 core/boot_art/render.py。
 
-照 celestialsayuki.com 的 Refract 页面（昼间）：阴天天光、漂着的玻璃碎片与玫瑰花瓣；一束白光从左边射进碎晶，
-折成四条色带出去，下面是墨色的 Cormorant Italic 字标。光束和色带的角度、颜色、浓淡取自那页的 refract.js，
+照 celestialsayuki.com 的 Refract 页面，昼夜各一套（夜间的文件名带 -dark）：昼间是阴天天光和玫瑰花瓣，夜间是暗云和雨丝；
+都漂着玻璃碎片，一束白光从左边射进碎晶，折成四条色带出去，下面是 Cormorant Italic 字标。光束和色带的角度、颜色、浓淡取自那页的 refract.js，
 crystal.webp 就是那页的碎晶图。iOS / iPadOS 用竖版，macOS 用按横屏单独排的版（和网页桌面端一样的构图）。
 全程浮点合成，最后用 8×8 有序抖动量化到 8 位：消色带，又能让 iBoot 的 LZSS 压得动（随机噪声压不动）。
 wordmark.txt 是 “Refract” 的字形路径，取自 Cormorant Italic（字重 400），
@@ -18,14 +18,16 @@ SS = 4    # 超采样倍数
 # 文件名 -> (宽, 高, 单位尺度)：尺度按屏幕物理尺寸定（iPhone 6 = 1）；2048x1536 是 macOS 的横版
 SIZES = {"750x1334": (750, 1334, 1.0), "1080x1920": (1080, 1920, 1.42),
          "1536x2048": (1536, 2048, 1.7), "2048x1536": (2048, 1536, 1.7)}
-# 网页昼间配色
-TOP, MID, BOTTOM = (181, 196, 216), (225, 230, 237), (244, 234, 229)
-INK, SHADE, WHITE = (31, 38, 51), (163, 178, 200), (255, 255, 255)
-GLOW = (255, 240, 225)
-# refract.js 的开场光：碎晶图里光打中的位置（占边长）、入射角、色带中线与各条偏角、半宽、昼间颜色
+# 网页配色
+DAY = {"sky": ((181, 196, 216), (225, 230, 237), (244, 234, 229)), "ink": ((31, 38, 51), (58, 68, 94)),
+       "bands": ((236, 120, 152), (238, 166, 88), (72, 184, 164), (116, 136, 234))}
+NIGHT = {"sky": ((8, 12, 22), (19, 27, 44), (34, 45, 70)), "ink": ((244, 247, 255), (196, 208, 232)),
+         "bands": ((255, 150, 180), (255, 208, 150), (140, 232, 214), (160, 178, 255))}
+SHADE, WHITE, GLOW = (163, 178, 200), (255, 255, 255), (255, 240, 225)
+NIGHT_CLOUD, NIGHT_SHADE, NIGHT_GLOW, RAIN = (70, 86, 122), (5, 8, 15), (116, 153, 220), (159, 188, 240)
+# refract.js 的开场光：碎晶图里光打中的位置（占边长）、入射角、色带中线与各条偏角、半宽
 HIT = (612 / 1254, 642 / 1254)
 IN, BASE, OFFS, HALF = 6.7, 13.7, (-7.5, -2.5, 2.5, 7.5), 1.7
-BANDS = ((236, 120, 152), (238, 166, 88), (72, 184, 164), (116, 136, 234))
 
 
 def mask(size, polys, offset):
@@ -64,6 +66,11 @@ def over(img, color, alpha):
     img += (np.asarray(color, np.float32) - img) * np.clip(alpha, 0, 1)[..., None]
 
 
+def add(img, color, alpha):
+    """发光：把颜色加上去（夜间的光）。"""
+    img += np.asarray(color, np.float32) * np.clip(alpha, 0, 1)[..., None]
+
+
 def value_noise(shape, cell, rng):
     """双线性（smoothstep）插值的值噪声，cell 为 (x, y) 格子像素数。"""
     h, w = shape
@@ -76,13 +83,14 @@ def value_noise(shape, cell, rng):
     return top * (1 - fy[:, None]) + low * fy[:, None]
 
 
-def sky(width, height, s):
+def sky(width, height, s, night):
     """渐变天空、淡云（域扭曲的分形噪声，左上受光）、左上来的微光与光线。"""
+    top, mid, bottom = (NIGHT if night else DAY)["sky"]
     rng = np.random.default_rng(0x5A7A)
     t = (np.arange(height, dtype=np.float32) / (height - 1))[:, None, None]
     ramp = lambda a, b, u: np.array(a, np.float32) + (np.array(b, np.float32) - a) * (u * u * (3 - 2 * u))
-    column = np.where(t < 0.55, ramp(TOP, MID, np.clip(t / 0.55, 0, 1)),
-                      ramp(MID, BOTTOM, np.clip((t - 0.55) / 0.45, 0, 1)))
+    column = np.where(t < 0.55, ramp(top, mid, np.clip(t / 0.55, 0, 1)),
+                      ramp(mid, bottom, np.clip((t - 0.55) / 0.45, 0, 1)))
     img = np.repeat(column.astype(np.float32), width, axis=1)
 
     def fbm(cell):
@@ -97,16 +105,41 @@ def sky(width, height, s):
                   np.clip(xx + (wx - 0.5) * 420 * s, 0, width - 1).astype(int)]
     d = int(16 * s)
     lift = np.pad(cloud, ((d, 0), (d, 0)), mode="edge")[:height, :width]
-    over(img, SHADE, np.clip((cloud - 0.48) * 2.6, 0, 1) * 0.30)
-    over(img, WHITE, np.clip((0.56 - lift) * 2.4 + (cloud - lift) * 3, 0, 1) * 0.42)
+    shade, lit = np.clip((cloud - 0.48) * 2.6, 0, 1), np.clip((0.56 - lift) * 2.4 + (cloud - lift) * 3, 0, 1)
+    over(img, NIGHT_SHADE if night else SHADE, shade * (0.45 if night else 0.30))
+    over(img, NIGHT_CLOUD if night else WHITE, lit * 0.42)
 
     sx, sy = -0.05 * width, -0.08 * height
     dist = np.hypot(xx - sx, yy - sy) / max(width, height)
+    if night:
+        add(img, NIGHT_GLOW, np.exp(-dist * 2.6) * 0.30)
+        edge = np.hypot(xx / width - 0.5, yy / height - 0.5)
+        over(img, NIGHT_SHADE, np.clip(edge - 0.35, 0, 1) * 0.9)
+        return img
     over(img, GLOW, np.exp(-dist * 2.6) * 0.75)
     angle = np.arctan2(yy - sy, xx - sx)
     ray = (0.5 + 0.5 * np.sin(angle * 23 + 1.3) * np.sin(angle * 11 + 0.4)) ** 3
     over(img, WHITE, ray * np.exp(-dist * 1.7) * 0.26)
     return img
+
+
+def rain(img, s):
+    """夜间的雨丝：越近越长越亮，头淡尾亮。"""
+    rng = np.random.default_rng(0x7A1E)
+    h, w = img.shape[:2]
+    lean = 0.24
+    for _ in range(int(150 * w * h / (750 * 1334 * s * s))):
+        near = rng.random() ** 2
+        x, y, length = rng.uniform(-0.05, 1.05) * w, rng.uniform(-0.05, 1) * h, (26 + 70 * near) * s
+        half, strength = (0.45 + 0.45 * near) * s, 0.10 + 0.20 * near
+        x0, y0 = max(int(x - half) - 1, 0), max(int(y), 0)
+        x1, y1 = min(int(x + lean * length + half) + 2, w), min(int(y + length) + 1, h)
+        if x0 >= x1 or y0 >= y1:
+            continue
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        along = np.clip((yy - y) / length, 0, 1)
+        cover = np.clip(half + 0.5 - np.abs(xx - x - (yy - y) * lean), 0, 1)
+        add(img[y0:y1, x0:x1], RAIN, cover * along * strength)
 
 
 def box_blur(a, r):
@@ -123,7 +156,7 @@ def box_blur(a, r):
     return a
 
 
-def shard(img, center, size, angle, blur, s, seed, tint=(236, 242, 255)):
+def shard(img, center, size, angle, blur, s, seed, night, tint=(236, 242, 255)):
     """一片玻璃：把背后的天空放大错位当折射，亮棱，两侧蓝/玫瑰色散，下方淡影。"""
     rng = np.random.default_rng(seed)
     w = 0.34 + rng.random() * 0.3
@@ -150,14 +183,14 @@ def shard(img, center, size, angle, blur, s, seed, tint=(236, 242, 255)):
         glass[..., channel] = behind[zoom(wh[1], k)][:, zoom(wh[0], k), channel]
     yy, xx = np.mgrid[0:wh[1], 0:wh[0]].astype(np.float32)
     u = np.clip(((xx - pad) * 0.5 + (yy - pad)) / max(wh[1] - 2 * pad + (wh[0] - 2 * pad) * 0.5, 1), 0, 1)
-    over(glass, tint, 0.18 + 0.34 * (1 - u) ** 2)
-    over(glass, (118, 134, 170), 0.26 * u ** 2)
+    over(glass, tint, (0.05 + 0.16 * (1 - u) ** 2) if night else (0.18 + 0.34 * (1 - u) ** 2))
+    over(glass, (118, 134, 170), (0.10 if night else 0.26) * u ** 2)
     out = behind.copy()
-    over(out, (96, 112, 150), shadow * 0.20)
+    over(out, NIGHT_SHADE if night else (96, 112, 150), shadow * (0.35 if night else 0.20))
     over(out, (110, 165, 255), np.clip(cover((-3 * s, -1 * s)) - body, 0, 1) * 0.75)
     over(out, (232, 130, 165), np.clip(cover((3 * s, 1 * s)) - body, 0, 1) * 0.65)
     out += (glass - out) * body[..., None]
-    over(out, WHITE, edge * (0.95 - 0.5 * u))
+    over(out, (176, 200, 246) if night else WHITE, edge * (0.95 - 0.5 * u) * (0.8 if night else 1))
     if blur:
         out = box_blur(out, blur * s)
     y0, x0 = max(lo[1], 0), max(lo[0], 0)
@@ -176,30 +209,32 @@ def petal(img, center, size, angle):
     paint(img, [pts @ np.array([(c, sn), (-sn, c)]) * size + center], (214, 112, 138), (244, 200, 210), alpha=0.9)
 
 
-def light(img, hit, unit, portrait):
+def light(img, hit, unit, portrait, night):
     """入射的白光和折出去的四条色带。hit 是打中碎晶的点，unit 是网页 1 CSS 像素对应的像素数。"""
     h, w = img.shape[:2]
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     dx, dy = xx - hit[0], yy - hit[1]
     spread, half = (1.45, HALF * 1.25) if portrait else (1.0, HALF)
-    for off, color in zip(OFFS, BANDS):
+    lay = add if night else over
+    for off, color in zip(OFFS, (NIGHT if night else DAY)["bands"]):
         a = np.radians(BASE + off * spread)
         along, across = dx * np.cos(a) + dy * np.sin(a), dy * np.cos(a) - dx * np.sin(a)
         length = min((w - hit[0]) / np.cos(a), (h - hit[1]) / np.sin(a)) * 1.08
         t = along / length
         fade = np.interp(t, (0, 0.7, 1), (1, 0.45, 0))
-        for wide, strength in ((2.4, 0.14), (1.0, 0.74)):
+        for wide, strength in ((2.4, 0.14), (1.0, 0.70 if night else 0.74)):
             cover = np.clip(along * np.tan(np.radians(half * wide)) - np.abs(across) + 0.5, 0, 1)
-            over(img, color, cover * fade * strength * (along > 0))
+            lay(img, color, cover * fade * strength * (along > 0))
     a = np.radians(IN)
     along, across = dx * np.cos(a) + dy * np.sin(a), dy * np.cos(a) - dx * np.sin(a)
-    for wide, color, strength in ((30, (120, 150, 215), 0.07), (12, (130, 160, 225), 0.16),
-                                  (5, WHITE, 0.85), (2, WHITE, 1.0)):
-        over(img, color, np.clip(wide * unit / 2 - np.abs(across) + 0.5, 0, 1) * (along < 0) * strength)
+    beam = tuple((wide, (220, 235, 255), strength) for wide, strength in ((36, 0.06), (14, 0.18), (5, 0.5), (2, 1.0))) if night else (
+        (30, (120, 150, 215), 0.07), (12, (130, 160, 225), 0.16), (5, WHITE, 0.85), (2, WHITE, 1.0))
+    for wide, color, strength in beam:
+        lay(img, color, np.clip(wide * unit / 2 - np.abs(across) + 0.5, 0, 1) * (along < 0) * strength)
 
 
-def crystal(img, hit, size):
-    """网页的碎晶图和它昼间的投影。"""
+def crystal(img, hit, size, night):
+    """网页的碎晶图；昼间有投影，夜间是一圈微光。"""
     from PIL import Image as PILImage
     art = PILImage.open(os.path.join(HERE, "crystal.webp")).convert("RGBA")
     art = art.resize((size, size), PILImage.LANCZOS)
@@ -214,7 +249,10 @@ def crystal(img, hit, size):
         over(part, color if np.ndim(color) == 1 else color[y0 - y:y1 - y, x0 - x:x1 - x], a)
 
     drop = int(size * 0.022)
-    lay(np.array((52, 72, 110)), box_blur(rgba[..., 3] / 255, size * 0.016) * 0.32, x, y + drop)
+    if night:
+        glow(img, hit, size * 0.62, size * 0.62, (96, 120, 190), 0.22)
+    else:
+        lay(np.array((52, 72, 110)), box_blur(rgba[..., 3] / 255, size * 0.016) * 0.32, x, y + drop)
     lay(rgba[..., :3], rgba[..., 3] / 255, x, y)
 
 
@@ -268,13 +306,15 @@ for _ in range(3):
     BAYER = np.block([[4 * BAYER, 4 * BAYER + 2], [4 * BAYER + 3, 4 * BAYER + 1]])
 
 
-def render(width, height, s):
+def render(width, height, s, night=False):
     landscape = width > height
-    img = sky(width, height, s)
+    img = sky(width, height, s, night)
+    if night:
+        rain(img, s)
     for i, (x, y, size, angle, blur) in enumerate(LANDSCAPE_GLASS if landscape else PORTRAIT_GLASS):
-        shard(img, (x * width, y * height), size * s, angle, blur, s, i + 3,
+        shard(img, (x * width, y * height), size * s, angle, blur, s, i + 3, night,
               (255, 222, 230) if i == 3 else (236, 242, 255))
-    for x, y, size, angle in LANDSCAPE_PETALS if landscape else PORTRAIT_PETALS:
+    for x, y, size, angle in () if night else LANDSCAPE_PETALS if landscape else PORTRAIT_PETALS:
         petal(img, np.array((x * width, y * height)), size * s, angle)
 
     polys = wordmark_polys()
@@ -283,12 +323,12 @@ def render(width, height, s):
     # 网页的排法：碎晶居中偏上，字标在光下面；竖屏时碎晶略偏左，给色带留地方
     size = int(min(width * 1.06, height * 0.48) if not landscape else min(height * 0.68, width * 0.5))
     hit = np.array((width * (0.5 if landscape else 0.47), height * (0.43 if landscape else 0.44)))
-    light(img, hit, size / 700, not landscape)
-    crystal(img, hit, size)
+    light(img, hit, size / 700, not landscape, night)
+    crystal(img, hit, size, night)
     glow(img, hit, size * 0.12, size * 0.12, WHITE, 0.55)
     ws = size * (0.45 if landscape else 0.56) / span[0]
     off = np.array((width / 2 - span[0] * ws / 2, hit[1] + size * 0.33))
-    paint(img, [[off + (p - low) * ws for p in poly] for poly in polys], INK, (58, 68, 94))
+    paint(img, [[off + (p - low) * ws for p in poly] for poly in polys], *(NIGHT if night else DAY)["ink"])
 
     threshold = np.tile((BAYER + 0.5) / 64, (height // 8 + 1, width // 8 + 1))[:height, :width]
     out = np.floor(img + threshold[..., None].astype(np.float32))
@@ -297,6 +337,7 @@ def render(width, height, s):
 
 if __name__ == "__main__":
     for name, args in SIZES.items():
-        path = os.path.join(HERE, name + ".png")
-        render(*args).save(path, optimize=True)
-        print(path, os.path.getsize(path))
+        for suffix, night in (("", False), ("-dark", True)):
+            path = os.path.join(HERE, name + suffix + ".png")
+            render(*args, night).save(path, optimize=True)
+            print(path, os.path.getsize(path))

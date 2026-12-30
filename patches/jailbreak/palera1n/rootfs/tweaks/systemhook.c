@@ -3,7 +3,6 @@
  * 由 /sbin/launchd 的 LC_LOAD_WEAK_DYLIB 载入（在 System 卷，launchd 加载时即可用，
  * 不依赖 Data/ /var/jb 已挂载）。靠 DYLD_INTERPOSE 钩 posix_spawn/posix_spawnp，给每个
  * 子进程环境追加 DYLD_INSERT_LIBRARIES=本库，于是注入沿进程树传播（launchd → 所有子进程）。
- * 平台二进制也认 DYLD_INSERT：设备 boot-args 带 amfi_get_out_of_my_way=1。
  *
  * tweak 本体在 /var/jb（Data 卷），等它挂上后按进程懒加载：扫 TweakInject 下的 dylib，
  * 读同名 .plist 的 Filter（Bundles / Executables）决定是否 dlopen。tweak 自己的依赖
@@ -14,6 +13,7 @@
  * --safe-mode 能进系统卸掉有问题的 tweak。
  */
 #include <dlfcn.h>
+#include <errno.h>
 #include <spawn.h>
 #include <string.h>
 #include <stdlib.h>
@@ -31,6 +31,10 @@
 #define JB_PREFIX "/var/jb"                          /* rootless；rootful 构建时 -DJB_PREFIX="" */
 #endif
 #define TWEAK_DIR JB_PREFIX "/usr/lib/TweakInject"
+#define ELLEKIT_LOADER JB_PREFIX "/usr/libexec/ellekit/loader"
+#define ELLEKIT_RC JB_PREFIX "/etc/rc.d/ellekit-loader"
+#define ELLEKIT_INJECTOR JB_PREFIX "/usr/lib/ellekit/libinjector.dylib"
+#define TRUE_PATH JB_PREFIX "/usr/bin/true"
 #define INSERT_KEY "DYLD_INSERT_LIBRARIES"
 
 #define DYLD_INTERPOSE(_replacement, _replacee) \
@@ -143,22 +147,48 @@ static char **env_with_insert(const char *path, char *const envp[])
     return out;
 }
 
+/* 我们只新增/改写了 INSERT 那一串；找出来 free，再 free 外层数组。 */
+static void free_env(char **patched, char *const envp[])
+{
+    if (!patched) return;
+    for (int i = 0; patched[i]; i++) {
+        bool original = false;
+        for (int j = 0; envp && envp[j]; j++) if (patched[i] == envp[j]) { original = true; break; }
+        if (!original) { free(patched[i]); break; }
+    }
+    free(patched);
+}
+
+/* 官方 ElleKit 的 loader（安装脚本和 rc.d 各跑一次）会再往 launchd 注入一次，和本库冲突。
+ * 照 palera1n 换成 true：官方包就能正常安装、升级，注入仍由本库负责。 */
+static const char *skip_loader(const char *path)
+{
+    if (!path) return path;
+    const char *p = strncmp(path, "/private/", 9) == 0 ? path + 8 : path;
+    return strcmp(p, ELLEKIT_LOADER) == 0 || strcmp(p, ELLEKIT_RC) == 0 ? TRUE_PATH : path;
+}
+
+/* shell 和 sshd 是 fork + execve，不经过 posix_spawn。sshd 给会话新建环境，这里不补上注入，SSH 里装官方 ElleKit 就拦不住。 */
+static int hook_execve(const char *path, char *const argv[], char *const envp[])
+{
+    path = skip_loader(path);
+    char **patched = env_with_insert(path, envp);
+    int r = execve(path, argv, patched ? patched : envp);
+    int saved = errno;                          /* 走到这里就是没成功 */
+    free_env(patched, envp);
+    errno = saved;
+    return r;
+}
+
 static int hook_posix_spawn(pid_t *restrict pid, const char *restrict path,
                             const posix_spawn_file_actions_t *restrict fa,
                             const posix_spawnattr_t *restrict attr,
                             char *const argv[restrict], char *const envp[restrict])
 {
+    path = skip_loader(path);
     char **patched = env_with_insert(path, envp);
     int r = posix_spawn(pid, path, fa, attr, argv, patched ? patched : envp);
-    if (patched) {
-        /* 我们只新增/改写了 INSERT 那一串；找出来 free，再 free 外层数组。 */
-        for (int i = 0; patched[i]; i++) {
-            bool original = false;
-            for (int j = 0; envp && envp[j]; j++) if (patched[i] == envp[j]) { original = true; break; }
-            if (!original) { free(patched[i]); break; }
-        }
-        free(patched);
-    }
+    free_env(patched, envp);
     return r;
 }
 
@@ -167,21 +197,16 @@ static int hook_posix_spawnp(pid_t *restrict pid, const char *restrict file,
                              const posix_spawnattr_t *restrict attr,
                              char *const argv[restrict], char *const envp[restrict])
 {
+    file = skip_loader(file);
     char **patched = env_with_insert(file, envp);
     int r = posix_spawnp(pid, file, fa, attr, argv, patched ? patched : envp);
-    if (patched) {
-        for (int i = 0; patched[i]; i++) {
-            bool original = false;
-            for (int j = 0; envp && envp[j]; j++) if (patched[i] == envp[j]) { original = true; break; }
-            if (!original) { free(patched[i]); break; }
-        }
-        free(patched);
-    }
+    free_env(patched, envp);
     return r;
 }
 
 DYLD_INTERPOSE(hook_posix_spawn, posix_spawn)
 DYLD_INTERPOSE(hook_posix_spawnp, posix_spawnp)
+DYLD_INTERPOSE(hook_execve, execve)
 
 /* 当前进程是否命中某 tweak 的 Filter。极简：只看 Bundles（CFBundleIdentifier）与
  * Executables（可执行名）。无 plist 或解析失败 → 不加载（保守）。 */
@@ -254,6 +279,10 @@ static CFDictionaryRef read_plist(const char *path)
 static void load_tweaks(void)
 {
     if (!root_owned(TWEAK_DIR, true)) return;   /* Data 未挂载、没装 tweak，或目录属主/权限不可信 */
+    if (root_owned(ELLEKIT_INJECTOR, false)) {  /* 装了官方 ElleKit：由它挑选和加载 tweak，也带它的安全模式 */
+        dlopen(ELLEKIT_INJECTOR, RTLD_NOW);
+        return;
+    }
     DIR *dir = opendir(TWEAK_DIR);
     if (!dir) return;
     struct dirent *e;

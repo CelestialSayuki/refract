@@ -18,7 +18,7 @@ STOCK_LOADER = "/System/Library/LaunchDaemons/com.apple.wifiFirmwareLoader.plist
 
 class WifiFirmware(SourceOverlay):
     id = "rootfs.wifi_firmware"
-    versions = ("ios13", "ios14", "ios15")
+    versions = ("ios13", "ios14", "ios15", "ios16")
     feature = "wifi"
     note = "本机 4324b5 Wi-Fi 固件目录与 12.5.8 的 wifiFirmwareLoaderLegacy"
     # 12.5.8 的签名只有 XML entitlements、没有 DER，15 起的 AMFI 拒绝执行（崩溃报告写的是 EXEC、Bad Mach-O，每 10 秒一次；

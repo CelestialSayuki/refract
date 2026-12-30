@@ -10,7 +10,9 @@ def plan(ctx):
         from patches.lib.userland.dsc_derive.cache import CacheIndex
         with CacheIndex(f"{ctx.mount_rootfs('j96')}/{CACHE}") as cache:
             edits = [edit for step in select(ctx.t)["rootfs"] for edit in step.cache_edits(ctx, cache)]
-        ctx._dyld_cache_plan = plan_userland(ctx, edits, owner=DyldCache.id)
+        with CacheIndex(f"{ctx.mount_userland()}/{CACHE}") as cache:
+            located = [edit for step in select(ctx.t)["rootfs"] for edit in step.located_edits(ctx, cache)]
+        ctx._dyld_cache_plan = plan_userland(ctx, edits, owner=DyldCache.id, located=located)
     return ctx._dyld_cache_plan
 
 

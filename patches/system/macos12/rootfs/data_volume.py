@@ -109,8 +109,9 @@ class DataVolume(Patch):
             if not os.path.isdir(origin):           # 原版系统卷上没有落点（如 /AppleInternal），不设 firmlink
                 continue
             st = os.stat(origin)
-            session.sh(f'umask 022; mkdir -p "{dst}" && /usr/sbin/chown {st.st_uid}:{st.st_gid} "{dst}" '
-                       f'&& /bin/chmod {stat.S_IMODE(st.st_mode):o} "{dst}"')
+            attrs = (f'/usr/sbin/chown {st.st_uid}:{st.st_gid} "{dst}" && '
+                     f'/bin/chmod {stat.S_IMODE(st.st_mode):o} "{dst}"')
+            session.sh(f'umask 022; mkdir -p "{dst}" && {attrs}')
             # firmlink 设过之后，ramdisk 里 src 可能就是 dst：再搬就是把 Data 上的内容删掉
             where = session.sh(f'/usr/bin/stat -f %d:%i "{src}" "{dst}"', check=False).split()
             if len(set(where)) == 1 and len(where) == 2:
@@ -126,6 +127,10 @@ class DataVolume(Patch):
                                  f'[ -e "{dst}/$p" ] || [ -L "{dst}/$p" ] || echo "$p"; done', check=False).strip()
             if missing:
                 log.die(f"{source} 有条目没搬进 Data：\n{missing.decode(errors='replace')}")
+            # cp -Rp 也会把源目录自己的属主/权限套到 dst 上。源目录（如 /Applications）不一定和原版
+            # 的属性相同，会把上面的 chown/chmod 覆盖掉：权限变成 root:wheel 755，管理员在 Finder
+            # 里拖不进 App。复制内容后再照原版设一次目录本身的属主和权限。
+            session.sh(attrs)
             session.sh(f'cd "{src}" && for p in * .[!.]* ..?*; do {{ [ -e "$p" ] || [ -L "$p" ]; }} || continue; '
                        f'/bin/rm -rf "$p"; done', check=False, timeout=3600)
             moved += 1

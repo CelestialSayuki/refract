@@ -54,6 +54,7 @@ CONTROLS = (
     (0xfffffff006995488, "ffc300d1", 0x52800000),               # 没有 locker
     (0xfffffff00699548c, "f44f01a9", isa.RET),
     (0xfffffff0066ef4c4, "a0080054", isa.b(0xfffffff0066ef4c4, 0xfffffff0066ef5d8)),    # 不取 volume cookie
+    (0xfffffff0066fd934, "28008052", 0x52800008),                  # 加载临时解锁凭据：版本 1 → 0，升级时靠它保持解锁
 )
 
 

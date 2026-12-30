@@ -24,7 +24,7 @@ def password_ok(password):
         return False
 
 
-def start(args, what, password=None, needs_root=False):
+def start(args, what, password=None, needs_root=False, theme=None):
     """起一个阶段。reason：need-sudo（要密码）、bad-password、busy。"""
     if not needs_root or os.geteuid() == 0:
         password = None
@@ -33,5 +33,5 @@ def start(args, what, password=None, needs_root=False):
     elif not password_ok(password):
         RUNNER.put(f"[!] {what}：管理员密码不正确。\n")
         return {"ok": False, "reason": "bad-password"}
-    ok = RUNNER.start(args, password=password)
+    ok = RUNNER.start(args, password=password, theme=theme)
     return {"ok": ok, "reason": "" if ok else "busy"}

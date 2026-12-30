@@ -51,7 +51,7 @@ INLINE = {14: {0xfffffff007fc69c8: 0x91038000}}
 # 15 里只剩内联的：改省电状态（0x2e0 和虚槽 0x580 都没变，照抄）；取接口名字（this+0xd8 → [0x88]+0x38）
 WRITTEN = {15: {0xfffffff007fbcff0: 11, 0xfffffff007fc69c8: (0xf9404400, 0x9100e000, 0xd65f03c0)}}
 
-# tvOS 内核里没有、J72 设备树用得上的（16、17）。前一组 A8X 的 15.8.8 里也有，用 <系统>/kc/shared.py（J81 那份配置改清单）先搬进底座；
+# tvOS 内核里没有、J72 设备树用得上的（16、17）。前一组和 A8X 共用，对象类型见 native_shared.py；
 SHARED = [
     "com.apple.driver.AppleIPAppender",
     "com.apple.driver.usb.hsic.cellular",
@@ -74,8 +74,8 @@ SHARED = [
 ]
 # 16 的用户态要这几个功能都登记了才让 USB 上总线（音频、网卡、IDAM）；tvOS 内核没有
 USB_FUNCTIONS = ["com.apple.driver." + name for name in ("AppleUSBAudio", "AppleUSBDeviceAudioController", "AppleUSBMike", "AppleIDAMInterface", "AppleUSBEthernetDevice")]
-# USB 设备端（连电脑）：tvOS 自带的只会描述符 DMA；15.8.8 的还带着 A7 用的那条（usb-device,s5l8900x，普通 DMA）。各版驱动都只按设备树名字选路、
-# 不读硬件能力位，A7 的控制器支不支持描述符 DMA 查不到依据，所以整个换成 15.8.8 的
+# USB 设备端（连电脑）：tvOS 自带的只会描述符 DMA；原机 12.5.8 的带着 A7 用的那条（普通 DMA）。各版驱动都只按设备树名字选路、
+# 不读硬件能力位，A7 的控制器支不支持描述符 DMA 查不到依据，所以整个换成原机的
 USB = "com.apple.driver.AppleSynopsysOTGDevice"
 
 SAME_AS = {                                                      # A8 的同族近亲

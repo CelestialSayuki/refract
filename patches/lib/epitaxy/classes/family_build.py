@@ -513,7 +513,7 @@ class FamilyBuilder:
         self.code_ranges = []                                           # (旧 lo, 旧 hi, 新 lo)
         self.spans = []                                                 # (旧 lo, 旧 hi, 新 lo) 数据对象
         self.direct = {}
-        self.direct_owner = {}
+        self.direct_owner, self.got_target = {}, {}
         for m in self.members:
             before = set(self.direct)
             self.code_ranges.append((m.stub.code, m.stub.end, m.va["__TEXT_EXEC"], m.bundle))
@@ -524,17 +524,18 @@ class FamilyBuilder:
             m.string_va, cursor = {}, m.va["__TEXT"] + m.cstring_off
             for old, raw in m.string_bytes.items():
                 m.string_va[old] = cursor; cursor += len(raw)
-            for old, new in m.string_va.items():
-                self.direct[old] = new
             for i, c in enumerate(m.spec["classes"]):
                 self.direct[c["meta_object"]] = m.va["__DATA"] + m.meta_off + META_OBJ_SIZE * i
                 if c["vtable"] is not None:
                     self.direct[c["vtable"]] = m.va["__DATA_CONST"] + c["_class_off"]
                 self.direct[c["meta"]["vtable"]] = m.va["__DATA_CONST"] + c["_meta_off"]
-            for i, old in enumerate(m.got):
-                self.direct[old] = m.va["__DATA_CONST"] + m.dc_got_off + 8 * i
             for key in set(self.direct) - before:
                 self.direct_owner[key] = m.bundle
+            # 合并式内核里大家共用的常数、指针表：放在谁那里谁都能读，不算依赖它（算的话会成环，AMFI 加载不了）；指针要看指向谁
+            self.direct |= m.string_va
+            for i, old in enumerate(m.got):
+                self.direct[old] = m.va["__DATA_CONST"] + m.dc_got_off + 8 * i
+                self.got_target[old] = m.spec["got"][old]
             m.own_code, m.own_data = Placed([self.code_ranges[-1][:3]]), Placed(m.span_ro + m.span_ptr)
         self.placed = Placed(self.spans)
 
@@ -629,7 +630,10 @@ class FamilyBuilder:
         if address == PORT.PURE12 and PORT.STEPS:
             return self.pure13
         if address in self.direct:
-            self._dep(0, self.direct_owner.get(address))
+            if address in self.got_target:
+                self.remap(self.got_target[address])
+            else:
+                self._dep(0, self.direct_owner.get(address))
             return self.direct[address]
         if PORT.STEPS and self.cur is not None and (to := self.cur.own_data(address)) is not None:      # 几个 kext 各带了一份的常数，用自己那份；可写的只有一份，大家共用
             return to
@@ -654,6 +658,9 @@ class FamilyBuilder:
                 to = self.rebase(table[0] - 16)
                 self._dep(table[0] - 16)
                 return to
+            if (to := self._ctx().elsewhere(address, self.cur and self.cur.bundle)) is not None:
+                self._dep(to)
+                return self.rebase(to)
             self.unresolved[address] = self.unresolved.get(address, 0) + 1
             self.where.setdefault(address, set()).add(self.ctx)
             return address                                              # 先占位，最后统一报告
@@ -769,9 +776,16 @@ class FamilyBuilder:
                     if i not in mapping and below < j < above:
                         mapping[i] = j
                 kernel_maps[key] = (b12, b13, mapping)
+                ups = [(reg.vt12(x)[1], reg.vt13(x)[1], reg.slot_map(x)[0]) for x in reg.chain(name)[1:] if reg.vt12(x) and reg.vt13(x)] if name else []
                 for i, j in mapping.items():                            # 基类槽函数的 12→13 对应，顺带登记给 remap（别的地方引用同一函数时用）
-                    if i < len(b12) and j < len(b13) and b12[i] != b13[j]:
-                        self.resolve.manual.setdefault(b12[i], b13[j])
+                    if i < len(b12) and j < len(b13):
+                        to = b13[j]
+                        for old, new, slots in ups:                     # 继承来的按最早有它的那个类对：这个基类在新内核里可能自己重写了
+                            if i >= len(old) or old[i] != b12[i] or i not in slots:
+                                break
+                            to = new[slots[i][0]]
+                        if b12[i] != to:
+                            self.resolve.manual.setdefault(b12[i], to)
             return kernel_maps[key]
         registry = getattr(self, "_registry", {})
         self._registry = registry
@@ -815,6 +829,8 @@ class FamilyBuilder:
                     and c["_own"][i] != PORT.PURE12 and slots[j] == self.pure13]
             if pure:
                 raise ValueError(f"{m.bundle}: {c['name']} 这些虚函数旧内核有实现、新内核是纯虚，补进 GRAFTS：{pure}")
+            if PORT.PURE12 not in c["_own"] and len(c["_own"]) >= len(b12) and self.pure13 in slots:      # 旧内核里能建对象的类，调到就 panic（旧表短了的是抽象类）
+                raise ValueError(f"{m.bundle}: {c['name']} 还有纯虚函数没人实现，补进 NEW_SLOTS：{[j for j, f in enumerate(slots) if f == self.pure13]}")
             registry[c["vtable"]] = slots
             class_slots.append(slots)
             class_notes.append(notes)
@@ -870,8 +886,7 @@ class FamilyBuilder:
             at = m.graft_off - m.pool_off
             struct.pack_into(f"<{len(m.graft['words'])}I", pool, at, *m.graft["words"])
             for i, target in m.graft["calls"].items():
-                off = exec_va + target - stub.code - (exec_va + m.graft_off + 4 * i)
-                struct.pack_into("<I", pool, at + 4 * i, 0x94000000 | ((off // 4) & 0x3ffffff))
+                struct.pack_into("<I", pool, at + 4 * i, isa.bl(exec_va + m.graft_off + 4 * i, remap(target)))
         if m.has_noop:
             struct.pack_into("<II", pool, m.noop_off - m.pool_off, 0x52800000, 0xd65f03c0)    # mov w0,#0; ret
         self._hooks(m, relocated)
@@ -1632,12 +1647,21 @@ def strip_kexts(j, data, ids):
 
 
 def verify(out, builder):
-    """读回产物：头链、各成员 plist、段位置、KASLR 槽、分支目标。"""
+    """读回产物：头链、各成员 plist、依赖、段位置、KASLR 槽、分支目标。"""
     k = Kernel(out)
     verify_header_chain(k, expected=[m.new_id for m in builder.members])
     slots = set(k.slide_slots())
     problems = []
     allowed = [(s["vm"], s["vm"] + s["vs"]) for s in k.segs if s["name"] in ("__TEXT_EXEC", "__PLK_TEXT_EXEC") and s["vs"]]
+    needs = {b: [d for d in info.get("OSBundleLibraries", {}) if d in k.kexts] for b, info in k.kexts.items()}
+    for m in builder.members:
+        before, ahead = set(), list(needs[m.new_id])
+        while ahead:
+            if (b := ahead.pop()) not in before:
+                before.add(b)
+                ahead += needs[b]
+        if m.new_id in before:
+            problems.append(f"{m.new_id}: 依赖绕回了自己，内核不会加载它")
     for m in builder.members:
         info = k.kexts[m.new_id]
         for a in m.slide:

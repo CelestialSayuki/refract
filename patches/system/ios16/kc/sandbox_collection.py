@@ -1,4 +1,4 @@
-"""内置 profile 集合（"builtin collection"）换成 iPhone 8 Plus 16.7.16 内核里的那份。
+"""内置 profile 集合（"builtin collection"）换成 iOS 16.7.16 内核里的那份（来源同 sandbox_platform）。
 
 tvOS 16.6 的集合缺 iPhone 守护进程的 profile（CommCenter、ptpd、healthd 等），sandbox_builtin 让它们以
 "无 profile"运行；而 iOS 平台 profile 对这种进程拒绝 iokit-open-user-client（第 29/30 轮：
@@ -24,15 +24,13 @@ import struct
 
 import numpy as np
 
-from core import firmware
-from patches.lib.kernel.image import Kernel
-from patches.system.ios16.kc.sandbox_platform import IOS_KERNEL
+from patches.system.ios16.kc.sandbox_platform import ios_data
 from patches.lib.kernel.cave import allocate_prelink
 from patches.lib.kernel.step import KernelStep
 from patches.lib.kernel.strip import _targets
 from patches.lib.epitaxy import isa
 
-IOS_BLOB, IOS_SIZE = 0xfffffff0052537a0, 0xcf95b
+IOS_SIZE = 0xcf95b
 IOS_HEADER = bytes.fromhex("008000ecba13040011010f010a00ea00")
 
 ADRP, ADD = 0xfffffff0065c2be0, 0xfffffff0065c2be4
@@ -85,9 +83,7 @@ class SandboxCollection(KernelStep):
         for address, old in OLD.items():
             if word(address) != old:
                 raise ValueError(f"内置集合加载参数指令变化: {address:#x}")
-        blob = Kernel(firmware.get(IOS_KERNEL)).read(IOS_BLOB, IOS_SIZE)
-        if blob[:16] != IOS_HEADER:
-            raise ValueError("iOS 内置 profile 集合头不对")
+        blob = ios_data(ctx, IOS_HEADER, IOS_SIZE)
 
         # 整段除已知引用外无人指向（tvOS 集合的唯一引用是本步要改的 ADRP 处，平台 profile 已由 sandbox_platform 改走）
         known = set(BLOCK_REFS) | {SECOND_REF, ADRP}

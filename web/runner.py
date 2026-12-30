@@ -53,8 +53,8 @@ class Runner:
             return False
         return True
 
-    def start(self, args, password=None):
-        """password：用 sudo -S 跑这一个阶段，只写进 sudo 的 stdin 一次，不记录、不保留。"""
+    def start(self, args, password=None, theme=None):
+        """password：用 sudo -S 跑这一个阶段，只写进 sudo 的 stdin 一次，不记录、不保留。theme：页面当前配色，开机图跟着用。"""
         with self.start_lock:       # 检查与占位要原子
             if self.running():
                 self.put("[!] 有阶段正在运行。\n")
@@ -66,14 +66,15 @@ class Runner:
             self.put("\n$ " + ("sudo " if password else "") + " ".join(args) + "\n")
             if self.before_start:
                 self.before_start(args)
-            threading.Thread(target=self._run, args=(args, password), daemon=True).start()
+            threading.Thread(target=self._run, args=(args, password, theme), daemon=True).start()
         except BaseException:
             self.starting = False   # 线程没起来，_run 不会复位
             raise
         return True
 
-    def _run(self, args, password):
-        command = ["sudo", "-k", "-S", "-p", "", "--", "env", "REFRACT_GUI=1", *args] if password else args    # sudo 会丢环境变量
+    def _run(self, args, password, theme):
+        env = {"REFRACT_GUI": "1", "REFRACT_THEME": "dark" if theme == "dark" else "light"}
+        command = ["sudo", "-k", "-S", "-p", "", "--", "env", *(f"{k}={v}" for k, v in env.items()), *args] if password else args    # sudo 会丢环境变量
         # Popen 与 starting 复位在同一把锁里：stop() 看到的要么是"还没启动"，要么是新进程
         with self.start_lock:
             try:
@@ -83,7 +84,7 @@ class Runner:
                     return
                 proc = self.proc = subprocess.Popen(
                     command, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1, text=True,
-                    env=dict(os.environ, REFRACT_GUI="1"), stdin=subprocess.PIPE)
+                    env={**os.environ, **env}, stdin=subprocess.PIPE)
             except Exception as exc:
                 self.put(f"[ERROR] 启动失败：{exc}\n")
                 return

@@ -6,18 +6,21 @@ from core.overlay import SourceItem, SourceOverlay
 from patches.lib.userland import macho_patch
 
 SOURCE = "System/Library/PrivateFrameworks/MobileBackup.framework/backupd"
-AFTER = bytes.fromhex("a00500b4")                                               # cbz x0, +0xb4：各版这段距离都正好是收尾
+# 文件偏移, cbz x0 → 断言, 改成 cbz x0 → 收尾
+SITES = {"ios13": (0x127dc4, "200900b4", "a00500b4"), "ios14": (0x133a20, "400800b4", "a00500b4"), "ios15": (0xed48, "400800b4", "a00500b4"),
+         "ios16": (0xbfbc, "800500b4", "800300b4")}
 
 
 class BackupdEmptySnapshot(SourceOverlay):
+    id = "apple.backupd_empty_snapshot"
+    versions = tuple(SITES)
     note = "允许旧 MBS 接口返回无备份标识的空记录"
-    site = None         # 各系统填：(文件偏移, cbz x0 → 断言)
     items = (SourceItem(source="patch:backupd", dest=SOURCE, op="patch", depends_on_signing=True, mode=0o755, uid=0, gid=0),)
 
     def patch(self, ctx, name, item):
-        offset, before = self.site
+        offset, before, after = SITES[ctx.t["version"]]
         output = Path(ctx.wk(name))
         output.write_bytes(macho_patch.edit((Path(ctx.mount_userland()) / SOURCE).read_bytes(),
-                                            [(offset, bytes.fromhex(before), AFTER)], name))
+                                            [(offset, bytes.fromhex(before), bytes.fromhex(after))], name))
         macho_patch.sign(output, macho_patch.PRESERVE)
         return str(output)
