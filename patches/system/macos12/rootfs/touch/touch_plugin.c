@@ -7,6 +7,8 @@
 //         精确滚动管线，带惯性）；不动按住 HoldToDragDelay 以上再移动 = 左键拖拽（从按下点开始，选字、拖窗口、
 //         拖文件），按住满 HoldToDragDelay 时发一次 Darwin 通知 com.refract.touch.dragmode（只是通知，
 //         提示界面由别的进程决定要不要做）；没移动就在抬起时出单击，不动按住超过 LongPress 再抬起出右键（可关）。
+//         按够 LongPress 由定时器判断，不靠触摸帧：手指完全不动时面板可能不再送帧。按够时发布 com.refract.touch.longpress
+//         （状态 = 位 63 有效 | x << 16 | y，归一化坐标 × 65535；0 = 收起），refract-osk 在手指周围画一个圈，提示可以抬手了。
 //         从屏幕边缘握持带里落下的单指移动时不滚动（握持的拇指滑动不该翻页），照旧按左键拖拽。
 //         以上是 OneFingerScroll=YES 时的行为；默认 NO（或 HoldToDrag>0）：单指移动即左键拖拽（拖窗口、拉选择框、选字），
 //         HoldToDrag>0 时不动按住即按左键。
@@ -189,6 +191,7 @@ static const char *const REGION_NOTES[REGION_COUNT] = {REGION_KEYBOARD_NOTE, REG
 #define WINBUTTONS_NOTE "com.refract.winbuttons"
 // 单指按住满 HoldToDragDelay、进入"移动即拖拽"时发一次（只 post，不带状态）
 #define DRAGMODE_NOTE "com.refract.touch.dragmode"
+#define LONGPRESS_NOTE "com.refract.touch.longpress"    // 长按已够时间、还没抬手（格式见文件头）
 // refract-rotate 在控制台会话里发布的"自然滚动"偏好（com.apple.swipescrolldirection）：1 开（默认），2 关，0 未知
 #define SCROLLDIR_NOTE "com.refract.touch.scrolldirection"
 enum { SCROLLDIR_NATURAL = 1, SCROLLDIR_TRADITIONAL = 2 };
@@ -316,6 +319,7 @@ typedef struct {
     uint8_t primary_flags;
     bool palm_armed;
     bool drag_armed;                            // 单指已不动按住满 HoldToDragDelay（再移动即拖拽）
+    bool hold_ready, hold_shown;                // 已按够 LongPress（抬起即右键）；圈正显示着
     bool edge_start;                            // 单指是从边缘握持带里落下的（移动时不滚动）
     bool last_snapped;                          // 上一次单击吸附到了窗口按钮（双击第二下跟着吸附）
     uint64_t winbuttons_down;                   // 手指落下时的窗口按钮框（轻点按落下时的布局吸附）
@@ -335,6 +339,7 @@ typedef struct {
     bool zoom_on;                               // 已发 Began、还没发 Ended/Cancelled
     // 惯性
     dispatch_source_t momentum_timer;
+    dispatch_source_t hold_timer;               // 长按计时，只在单指按住期间走
     bool momentum_on, momentum_started;
     double mvx, mvy;
     uint64_t momentum_last;
@@ -991,7 +996,14 @@ static void momentum_tick(void *context) {
     p->momentum_started = true;
 }
 static void momentum_cancelled(void *context) { release(context); }     // 定时器持有的引用
+static void hold_teardown(Proxy *p) {
+    if (!p->hold_timer) return;
+    dispatch_source_cancel(p->hold_timer);
+    dispatch_release(p->hold_timer);
+    p->hold_timer = NULL;
+}
 static void momentum_teardown(Proxy *p) {
+    hold_teardown(p);
     if (!p->momentum_timer) return;
     p->momentum_on = false;
     dispatch_source_cancel(p->momentum_timer);                // 取消回调里释放引用：在途的 tick 跑完前 Proxy 不会被释放
@@ -1202,7 +1214,10 @@ static void begin(Proxy *p, const int *v, int n, uint64_t ts) {
     Contact *t = &p->contacts[v[0]];
     if (presses_at_once(p, t)) { press_begin(p, v[0], ts); return; }
     p->mode = PENDING, p->primary = v[0], p->primary_id = t->id, p->primary_flags = t->flags;
-    p->t_down = ts, p->max_gap = 0, p->down = t->pos, p->drag_armed = false;
+    p->t_down = ts, p->max_gap = 0, p->down = t->pos, p->drag_armed = p->hold_ready = false;
+    if (p->hold_timer && p->cfg.long_press_right)
+        dispatch_source_set_timer(p->hold_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(p->cfg.long_press * NSEC_PER_SEC)),
+                                  DISPATCH_TIME_FOREVER, 10 * NSEC_PER_MSEC);
     p->edge_start = t->edge0 < p->cfg.edge_band * PX_PER_PT;
     p->winbuttons_down = stable_winbuttons(p, ts);   // 按落下时（已稳定）的布局吸附
     // 可能是双击的第二下：指针直接停在上一下的位置，不先移到手指处。NX 翻译器从上一次按下起累计指针位移，
@@ -1210,6 +1225,33 @@ static void begin(Proxy *p, const int *v, int n, uint64_t ts) {
     // 先移到手指处再在 tap() 里吸附回来，按下时就只算单击（桌面上双击打不开文件）
     Spot at;
     pointer(p, ts, double_tap_spot(p, t->pos, ts, &at) ? at : t->pos, 0);
+}
+
+// 长按的圈：在配置队列上发，不在 HID 队列上等 notifyd；连着变时只发最后的值
+static _Atomic uint64_t hold_state;
+static void post_hold(void *context) {
+    (void)context;
+    static int token = -1;
+    if (token < 0 && notify_register_check(LONGPRESS_NOTE, &token) != NOTIFY_STATUS_OK) { token = -1; return; }
+    notify_set_state(token, atomic_load(&hold_state));
+    notify_post(LONGPRESS_NOTE);
+}
+static void show_hold(Proxy *p, bool on) {
+    if (on == p->hold_shown) return;
+    p->hold_shown = on;
+    Spot size = screen_size(p->rotation);
+    uint64_t x = (uint64_t)(clamp01(p->down.x / size.x) * 65535), y = (uint64_t)(clamp01(p->down.y / size.y) * 65535);
+    atomic_store(&hold_state, on ? 1ull << 63 | x << 16 | y : 0);
+    if (config_queue) dispatch_async_f(config_queue, NULL, post_hold);
+}
+static void hold_tick(void *context) {
+    Proxy *p = context;
+    if (p->mode != PENDING || (p->primary_flags & CONTACT_EDGE)) return;
+    if (elapsed(p->t_down, mach_absolute_time()) < p->cfg.long_press * 0.9) return;     // 上一次按下排的，已经换了一次
+    p->hold_ready = true;
+    show_hold(p, true);
+    if (p->cfg.debug) LOG("长按已够 %.2fs，抬起即右键（这期间帧间隔最长 %.0f ms）", p->cfg.long_press,
+                          fmax(p->max_gap, elapsed(p->last_ts, mach_absolute_time())) * 1000);
 }
 
 static void drag_to(Proxy *p, uint64_t ts, Spot raw) {
@@ -1231,9 +1273,9 @@ static void tap(Proxy *p, uint64_t ts) {
     const Config *c = &p->cfg;
     double held = elapsed(p->t_down, ts);
     bool watched = p->max_gap <= STALL_GAP && elapsed(p->last_ts, ts) <= STALL_GAP;
-    if (held >= c->long_press) {
+    if (held >= c->long_press) {            // 按抬起的时刻算：早就抬了、事件晚到的，圈出过也还是单击
         if (p->primary_flags & CONTACT_EDGE) return;        // 边缘长按 = 握持，不出任何点击
-        if (c->long_press_right && watched) { click(p, ts, p->down, 2); return; }
+        if (c->long_press_right && (watched || p->hold_ready)) { click(p, ts, p->down, 2); return; }
     }
     // 双击第二下落在上一下附近就点在同一位置；上一下吸附过窗口按钮时，"附近"放宽到 SnapRadius（双击标题栏按钮照样成立），
     // 上一下没吸附过就不再吸附按钮（双击位置不跳）。不是双击时才按窗口按钮框吸附（长按右键不走这里，不吸附）
@@ -1415,7 +1457,8 @@ static void step(Proxy *p, int *v, int n, uint64_t ts) {
         if (gap > p->max_gap) p->max_gap = gap;
         p->primary_flags = t->flags;
         if (n >= 2) { begin_two(p, v, n, ts, p->t_down); return; }
-        bool moved = dist(t->pos, p->down) > c->tap_slop * PX_PER_PT;
+        // 圈已经出来：抬手时手指会滚一下，放宽一倍，别变成拖拽
+        bool moved = dist(t->pos, p->down) > c->tap_slop * PX_PER_PT * (p->hold_ready ? 2 : 1);
         double held = elapsed(p->t_down, ts);
         if (c->hold_to_drag > 0) {              // 旧行为：移动即拖拽，不动按住即按下左键
             if (moved || (held >= c->hold_to_drag && p->max_gap <= STALL_GAP && !(t->flags & CONTACT_EDGE)))
@@ -1482,6 +1525,7 @@ static void touches(Proxy *p, IOHIDEventRef event) {
     if (orientation == ROTATION_SUSPENDED) retire_all(p);   // 转屏中落下的手指也作废
     int v[MAX_CONTACTS], n = valid_contacts(p, v);
     step(p, v, n, ts);
+    if (p->mode != PENDING || !p->hold_ready) show_hold(p, false);
     p->last_ts = ts;
 }
 
@@ -1630,6 +1674,14 @@ static void schedule(void *self, dispatch_queue_t queue) {
         dispatch_source_set_cancel_handler_f(p->momentum_timer, momentum_cancelled);
         dispatch_source_set_timer(p->momentum_timer, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
         dispatch_resume(p->momentum_timer);
+    }
+    if ((p->hold_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue))) {
+        add_ref(p);
+        dispatch_set_context(p->hold_timer, p);
+        dispatch_source_set_event_handler_f(p->hold_timer, hold_tick);
+        dispatch_source_set_cancel_handler_f(p->hold_timer, momentum_cancelled);
+        dispatch_source_set_timer(p->hold_timer, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
+        dispatch_resume(p->hold_timer);
     }
     (*s)->scheduleWithDispatchQueue(s, queue);
 }

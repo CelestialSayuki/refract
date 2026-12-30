@@ -42,6 +42,7 @@ static void drain(void) { while (gDones.count) fire(0); }
 static NSRect gRegion[OSKRegionCount];
 void OSKSetRegion(OSKRegion r, NSRect f) { gRegion[r] = f; }
 void OSKRegionsStart(void) {}
+void OSKHoldStart(void) {}
 void OSKRegionsRefresh(BOOL force) { (void)force; }
 void OSKRegionsClear(void) {}
 BOOL OSKRotationSettling(void) { return NO; }

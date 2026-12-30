@@ -1589,6 +1589,7 @@ int main(int argc, char **argv) {
         notify_register_dispatch("com.refract.osk.config", &token, dispatch_get_main_queue(), ^(int t __unused) { [ctl reload]; });
         if (!login)
             notify_register_dispatch("com.refract.osk.toggle", &token, dispatch_get_main_queue(), ^(int t __unused) { [ctl toggle]; });
+        if (!login) OSKHoldStart();
         if (!login && sessionOnConsole() && !lockedAtLaunch()) notify_post("com.refract.unlocked");   // Aqua 会话刚起来 = 刚登录；锁屏时重启的不算
         // 切换应用、切空间后仍保持在最前
         NSNotificationCenter *wc = NSWorkspace.sharedWorkspace.notificationCenter;
