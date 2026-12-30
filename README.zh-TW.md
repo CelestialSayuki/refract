@@ -46,7 +46,7 @@ Refract 把為新機型發布的系統移植到舊裝置上：iPhone 上的新�
 | iPad mini 4 Wi-Fi（`j96`）、行動網路版（`j97`） | A8 | iPadOS 15.8.8 | macOS 12.6（實驗性；`j96` 已上機，`j97` 未上機） | [docs/j96](docs/j96/README.md)（簡體中文） |
 | iPad Air 行動網路版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8；16.7.16（實驗性） | [docs/j72](docs/j72/README.md)（簡體中文） |
 | iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8（實驗性，未上機） | [docs/j71](docs/j71/README.md)（簡體中文） |
-| iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 15.8.8；13.7、14.8（實驗性） | [docs/j85](docs/j85/README.md)（簡體中文） |
+| iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 15.8.8；13.7、14.8、macOS 12.6（實驗性） | [docs/j85](docs/j85/README.md)（簡體中文） |
 
 目前標為已驗證的只有 J72 的 iPadOS 13.7、14.8、15.8.8 和 J85 的 iPadOS 15.8.8。其他目標都是實驗性的：除 `list` 外各階段要加 `--allow-experimental`，可用與不可用的功能見各自文件。
 

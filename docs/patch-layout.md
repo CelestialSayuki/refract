@@ -106,7 +106,7 @@ rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文�
 同一份 IPSW 里几个机型的内核，本体和共有的 kext 是同一次编译，只是 kext 排的位置不同。补丁的地址只按一个内核写，
 别的机型在 `ports/` 里写 `kernel_reference`（参照内核），`patches/lib/kernel/same_build.py` 负责换算；补丁里用
 `patches/system/macos12/kc/_sites.py` 的 `at(ctx, 地址或表)`、`load`、`module` 取。换算不了的（随芯片换的驱动）写进
-`kernel_moved` 指的表（例：`patches/device/t7000/macos12/kc/moved.py`）。
+`kernel_moved` 指的表（例：`patches/device/t7000/macos12/kc/moved.py`；原指令也不同的见 `patches/device/s5l8960x/macos12/kc/xnu_sites.py`）。
 
 ## 改系统卷上的二进制
 

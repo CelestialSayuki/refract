@@ -1,4 +1,4 @@
-"""AppleMobileADBE0（A8X 在 AppleH7GADBE0 里，A8 在 AppleH7ADBE0 里）的 personality 补 TimingElements / ColorElements（macOS 的数字输出模式表）。
+"""AppleMobileADBE0（A8X 在 AppleH7GADBE0 里，A8 在 AppleH7ADBE0 里，A7 在 AppleH6ADBE0 里）的 personality 补 TimingElements / ColorElements（macOS 的数字输出模式表）。
 
 macOS IOMobileFramebufferGetSupportedDigitalOutModes 从 IOMFB 服务的注册表属性取这两个数组；
 iOS 驱动不发布它们，CoreAnimation 就没有模式表，当前模式是哨兵 16383x16383。
@@ -12,11 +12,13 @@ CA（QuartzCore 0x28c490）对这类显示器要求 color 数 > 1 或 timing 数
 PreciseSyncRate/SyncRate 为 16.16 定点（垂直 Hz、水平 kHz，同 Apple Silicon 内屏）；
 color 取 Apple 内屏的 RGB 8bit：PixelEncoding 0、Depth 8、Colorimetry 16、EOTF 0、DynamicRange 0。
 """
+import re
+
 from patches.system.macos12.kc.xnu_sites import DIGITAL_COLOR_ID, DIGITAL_TIMING_ID
 from patches.lib.kernel.step import KernelStep
 from patches.lib.model import hw
 
-PERSONALITY = "<string>{}</string><key>IOKitPersonalities</key><dict><key>AppleADBE0-8970X</key><dict>"
+PERSONALITY = r"<string>{}</string><key>IOKitPersonalities</key><dict><key>AppleADBE0-\w+</key><dict>"      # 名字随芯片：8970X、8960X
 WIDTH, HEIGHT, HZ = 1536, 2048, 60
 
 
@@ -53,9 +55,9 @@ class AdbeDigitalModes(KernelStep):
 
     def edit(self, ctx, ed):
         xml, bundle = ed.kernel.xml, hw(ctx)["display"]
-        head = PERSONALITY.format(bundle).encode()
-        if xml.count(head) != 1:
+        heads = list(re.finditer(PERSONALITY.format(re.escape(bundle)).encode(), xml))
+        if len(heads) != 1:
             raise ValueError(f"{bundle} personality 结构变化")
-        at = xml.index(head) + len(head)
+        at = heads[0].end()
         xml = xml[:at] + elements() + xml[at:]
         ed.set_prelink_info(xml)

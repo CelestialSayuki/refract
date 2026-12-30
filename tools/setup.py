@@ -46,6 +46,21 @@ def exclude_built(submodule, rules):
         exclude.write_text(current + "\n" + rules)
 
 
+def patch_gaster():
+    """打上 tools/patches/ 里给 gaster 的补丁（A7 payload 刷缓存，见 tools/UPSTREAM.md）；打过的跳过。
+    刚打上时删掉以前编的，后面按新源码重编。返回这次有没有新打。"""
+    gaster, fresh = REPO / "tools/gaster", False
+    for patch in sorted((REPO / "tools/patches").glob("gaster-*.patch")):
+        if subprocess.run(["git", "apply", "--reverse", "--check", str(patch)], cwd=gaster, capture_output=True).returncode == 0:
+            continue
+        run("git", "apply", str(patch), cwd=gaster)
+        fresh = True
+    if fresh:
+        for built in (gaster / "gaster", *(REPO / "tools/SSHRD_Script" / host / "gaster" for host in ("Darwin", "Linux"))):
+            built.unlink(missing_ok=True)
+    return fresh
+
+
 def ensure_linux_gaster():
     """Linux 也从 tools/gaster 源码构建：dualra1n 的预编译版早于 A7 修复。SSHRD 的脚本从自己目录里找它。"""
     gaster = REPO / "tools/gaster"
@@ -79,6 +94,7 @@ def setup(checkra1n=True):
     modules.read(REPO / ".gitmodules")
     for name in ("SSHRD_Script", "gaster"):
         run("git", "submodule", "update", "--init", f"tools/{name}")
+    patch_gaster()
 
     # Keep the Darwin tools checkout small; firmware stays in donors/.
     path = "tools/dualra1n"

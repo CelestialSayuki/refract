@@ -172,6 +172,10 @@ enum { EVENT_NO_ACCELERATION = 1 << 8 };
 #define CONFIG_NOTE "com.refract.touch.config"
 #define CONFIG_MAX_BYTES 65536
 
+#ifndef REFRACT_SNAP_RADIUS
+#define REFRACT_SNAP_RADIUS 8      // 吸附半径（pt）；屏幕小的机型编译时用 -D 改大
+#endif
+
 // ---- 屏幕键盘区域（refract-osk 发布，见 patches/system/macos12/rootfs/osk/osk_regions.m 的 OSKSetRegion）----
 // 每个区域一个 Darwin 通知名，状态是 64 位：位 48–63 = x，32–47 = y，16–31 = 宽，0–15 = 高，都是主屏的归一化
 // 坐标 × 65535（左上角原点，界面当前方向，与本插件发出的绝对指针坐标 pointer_norm 同一个空间），0 = 不显示。
@@ -221,7 +225,7 @@ static const NumberKey NUMBER_KEYS[] = {
     {"MomentumMinVelocity", offsetof(Config, momentum_min), 300, 50, 5000},    // 手指 pt/秒：抬手速度低于不出惯性（甩动才有）
     // pt：轻点离窗口按钮框（量到框的边）不超过这么远就吸附到按钮中心。默认 8：框本身已有十几 pt 高，再大就会把
     // 标题栏下方工具栏/标签页上的点按也吸过去
-    {"SnapRadius", offsetof(Config, snap_radius), 8, 0, 40},
+    {"SnapRadius", offsetof(Config, snap_radius), REFRACT_SNAP_RADIUS, 0, 40},
     {"SmoothMinCutoff", offsetof(Config, smooth_min_cutoff), 1.0, 0.1, 30},    // Hz：1€ 最低截止频率（越低慢速越稳）
     {"SmoothBeta", offsetof(Config, smooth_beta), 0.05, 0, 1},                 // 1€ 速度系数（越大快速越跟手；滞后上限约 1/(2πβ) 像素）
     {"CalibrationXMin", offsetof(Config, cal_x0), 0, -0.05, 0.05},      // 面板竖放归一化坐标里，屏幕左边对应的读数

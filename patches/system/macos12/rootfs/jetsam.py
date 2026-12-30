@@ -51,6 +51,7 @@ import plistlib
 from pathlib import Path
 
 from core import log
+from patches.lib.model import hw
 from patches.system.macos12.rootfs import layer
 
 LAUNCH_DAEMONS = "System/Library/LaunchDaemons"
@@ -205,8 +206,13 @@ def _panes(table):
             if label.endswith(PANE_SUFFIXES) or label in PANE_LABELS]
 
 
-def compose(base):
-    """base：macOS 自带的表。返回 (新表, 档位改动[(类别, Label, 旧档位, 新档位)],
+def limits_for(ctx):
+    """(关键进程的软上限, 界面服务的软上限)，MB。1 GB 内存的机型收紧。"""
+    return (768, 200) if hw(ctx)["memory"]["size"] <= 1 << 30 else (RELAXED_LIMIT_MB, PANE_LIMIT_MB)
+
+
+def compose(base, relaxed_mb=RELAXED_LIMIT_MB, pane_mb=PANE_LIMIT_MB):
+    """base：macOS 自带的表；两个上限见 limits_for。返回 (新表, 档位改动[(类别, Label, 旧档位, 新档位)],
     上限改动[(类别, Label, 改前, 改后)], 是否从 0–210 折回)。"""
     out = copy.deepcopy(base)
     if "Version4" not in out:
@@ -224,8 +230,8 @@ def compose(base):
                 entry["JetsamPriority"] = wanted
                 changes.append((name, label, old, wanted))
     limits = []
-    for (default_category, label), mb in [*((key, RELAXED_LIMIT_MB) for key in NONFATAL),
-                                          *((pane, PANE_LIMIT_MB) for pane in panes)]:
+    for (default_category, label), mb in [*((key, relaxed_mb) for key in NONFATAL),
+                                          *((pane, pane_mb) for pane in panes)]:
         for name in _where(out, default_category, label):
             relaxed = _relax(_entry(_override(out, name), label), mb)
             if relaxed:
@@ -249,7 +255,7 @@ def build(ctx, root):
     rel = source(mac)
     if rel is None:
         return [], []
-    table, changes, limits, rescaled = compose(plistlib.loads((mac / rel).read_bytes()))
+    table, changes, limits, rescaled = compose(plistlib.loads((mac / rel).read_bytes()), *limits_for(ctx))
     if rescaled:
         log.warn(f"jetsam：{rel} 是 0–210 刻度，已整表折回内核的 0–21")
     (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -260,7 +266,7 @@ def build(ctx, root):
 class Jetsam(layer.Layer):
     id = "rootfs.jetsam"
     note = ("jetsam 表：WindowServer/hidd/触摸/屏幕键盘/watchdogd 19，登录与关键守护进程 18，音频蓝牙 Wi-Fi 12，Dock 等 11；"
-            "显示、输入、登录、看门狗另给 1536 MB 非致命软上限（max_task_pmem 的 1024 MB 系统级上限是致命的）；"
+            "显示、输入、登录、看门狗另给 1536 MB（1 GB 内存的机型 768 MB）非致命软上限（max_task_pmem 的 1024 MB 系统级上限是致命的）；"
             "系统设置面板等界面服务的软上限 15 → 300 MB、档位与 App 相同")
 
     checkpoint_version = "panes-300mb-v1"      # 改了表就换一个值，已装的系统上 patch-rootfs 才会重写（只写系统卷上这一份 plist）

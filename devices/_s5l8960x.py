@@ -6,15 +6,19 @@ slices  原机分区：系统、数据。12.5.8 没有单独的基带数据卷�
 """
 
 
-def ipad(board, *, name, product, product_id, cl_platform, touch, amp, baseband=None, audio_product=None):
+def ipad(board, *, name, product, product_id, cl_platform, touch, amp, baseband=None, audio_product=None, accept_builds=()):
     """board：机型代号（j72）；product_id：设备树 /product 的 product-id；cl_platform：CoreLocation 的硬件枚举；
-    baseband：基带固件目录名，没有基带不写；
+    baseband：基带固件目录名，没有基带不写；accept_builds：原机停在别的 12.5.x、实机核对过能用的 build；
     audio_product：VirtualAudio 的机型编号 {系统: 编号}，只有新系统删了设置、要接到 J71 上的机型写（rootfs.speaker）。"""
     files = board.upper()
     return {
         "id": board,
         "name": name,
         "soc": "s5l8960x",
+        "soc_name": "Apple A7",
+        "cpu_cores": 2,
+        "bluetooth_uart": "uart1",
+        "display": "com.apple.driver.AppleH6ADBE0",      # 带 AppleMobileADBE0 的 kext
         "kernel_chip": "s5l8960x",      # 内核版本串里的芯片名：原机 12.5.8 官方写 S5L8960X（13 的内核底子是 A8 的 T7000）
         "model": f"{board}ap",
         "product": product,
@@ -33,6 +37,7 @@ def ipad(board, *, name, product, product_id, cl_platform, touch, amp, baseband=
             "version": "12",
             "profile": board,
             "build": "16H88",
+            "accept_builds": tuple(accept_builds),
             "ipsw": "iPad_64bit_12.5.8_16H88_Restore.ipsw",
             "rootfs_entry": "038-87004-062.dmg",
         },

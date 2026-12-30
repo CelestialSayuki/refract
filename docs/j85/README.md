@@ -2,7 +2,7 @@
 
 设备 `j85`：J85AP / iPad4,4（A1489），A7（S5L8960X）。原机系统 iOS 12.5.8（16H88）。
 
-**状态：iPadOS 15.8.8 已在一台 A1489 上启动，触摸、Wi-Fi、蓝牙、扬声器、前后相机、旋转正常；睡眠唤醒还没核对。iPadOS 13.7、14.8 是实验性的，只离线构建过，没有上机。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[15-17.md](../j72/15-17.md)。
+**状态：iPadOS 15.8.8 已在一台 A1489 上启动，触摸、Wi-Fi、蓝牙、扬声器、前后相机、旋转正常；睡眠唤醒还没核对。iPadOS 13.7、14.8 是实验性的，只离线构建过，没有上机。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[15-17.md](../j72/15-17.md)。macOS 12.6 也是实验性的，见 [macos12.md](macos12.md)。
 
     python3 refract.py all --target j85-ios15 --system new:15      # 13、14 换掉两处数字，再加 --allow-experimental
 
@@ -47,6 +47,7 @@ ipsw/iPad_64bit_TouchID_13.7_17H35_Restore.ipsw       # 装 13 时用
 - 此后 iBSS、iBEC 都能发过去，但设备一直停在 DFU，没有出现 Recovery。15 的启动包和之前能用的 12.5.8 ramdisk 都一样。
 - 写回原版 LLB 要先进 ramdisk，这条路走不通。换 logo 时起不来，恢复原版 LLB 后重装 15 一次就启动成功，所以问题出在 LLB 换成 logo；具体机理未确认。
 - 能恢复的办法：按 Home + 电源强制重启一次（清掉 gaster 状态，否则 Finder 报 2005），再用 Finder 恢复 12.5.8。会清空设备，已实机验证。
+- 后来有一台 LLB 是 logo 的 J85，给 gaster 打上刷缓存的补丁后能从 DFU 启动 macOS；是不是同一个原因没有对照过，见 [macos12.md](macos12.md)。
 - 因此 `llb dfu` 在 A7 机型上都已禁用（机型定义里的 `llb_dfu_blocked`），`llb restore` 仍可用。
 
 ## 上机要看

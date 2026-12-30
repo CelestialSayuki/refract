@@ -31,6 +31,11 @@ def whitelist(device=None):
     return target.device(device or target.current())["donor_whitelist"]
 
 
+def accepted_builds(device=None):
+    """设备定义里另外认的原机 build（accept_builds）：实机核对过、停在别的小版本上也能用的。"""
+    return target.device(device or target.current())["native"].get("accept_builds", ())
+
+
 def _sha256(path):
     digest = hashlib.sha256()
     with open(path, "rb") as stream:
@@ -201,7 +206,7 @@ def snapshot_device(session, system_slice, dest, device_id, expected_build, entr
         version_path = os.path.join(staging, "System/Library/CoreServices/SystemVersion.plist")
         with open(version_path, "rb") as stream:
             build = plistlib.load(stream).get("ProductBuildVersion", "")
-        if build != expected_build:
+        if build != expected_build and build not in accepted_builds():
             raise DonorError(f"设备 SystemA 为 build {build}，期望 {expected_build}，不生成快照")
         return finalize(staging, dest, device_id, build, entries)
     except BaseException:

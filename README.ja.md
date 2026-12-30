@@ -46,7 +46,7 @@ Refract は新しい機種向けにリリースされたシステムを古いデ
 | iPad mini 4 Wi-Fi（`j96`）、Cellular（`j97`） | A8 | iPadOS 15.8.8 | macOS 12.6（実験的；`j96` は実機で動作、`j97` は実機未検証） | [docs/j96](docs/j96/README.md)（中国語） |
 | iPad Air セルラー版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16（実験的） | [docs/j72](docs/j72/README.md)（中国語） |
 | iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8（実験的、実機未確認） | [docs/j71](docs/j71/README.md)（中国語） |
-| iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 15.8.8、13.7・14.8（実験的） | [docs/j85](docs/j85/README.md)（中国語） |
+| iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 15.8.8、13.7・14.8・macOS 12.6（実験的） | [docs/j85](docs/j85/README.md)（中国語） |
 
 検証済みとしているのは J72 の iPadOS 13.7、14.8、15.8.8 と J85 の iPadOS 15.8.8 だけです。それ以外はすべて実験的ターゲットで、`list` 以外の各段階には `--allow-experimental` が必要です。使える機能と使えない機能は各ドキュメントを参照してください。
 

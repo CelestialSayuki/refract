@@ -273,7 +273,7 @@ class Context:
                 log.die(f"无法读取 SystemA 版本: {exc}")
         actual = version.get("ProductBuildVersion")
         expected = self.t["native"]["build"]
-        if actual != expected:
+        if actual != expected and actual not in self.t["native"].get("accept_builds", ()):
             log.die(f"SystemA build 为 {actual}，原机系统应为 {expected}")
         self._device_system_verified = True
 
