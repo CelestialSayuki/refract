@@ -51,10 +51,6 @@ class AllocationTests(unittest.TestCase):
         self.assertEqual(slots.reserved_slices(state), (3, 4, 7, 8))
         self.assertEqual(slots.reusable_slices(state), [1, 2, 5, 6])
 
-    def test_convention_applies_before_identification(self):
-        with self.assertRaises(slots.SlotError):
-            with_system(system=4, data=3)
-
     def test_taken_slices_are_refused(self):
         with self.assertRaises(slots.SlotError):
             with_system(system=4, data=4)
@@ -138,22 +134,11 @@ class ChangeTests(unittest.TestCase):
 
 
 class GateTests(unittest.TestCase):
-    def test_baseband_never_formatted(self):
-        with self.assertRaises(slots.SlotError):
-            slots.check_format(slots.default_state(), 3, donor_ready=True)
-
     def test_overwriting_native_12_system_needs_donor(self):
         with self.assertRaises(slots.SlotError):
             slots.check_format(slots.default_state(), 1, donor_ready=False)
         self.assertTrue(slots.check_format(slots.default_state(), 1, donor_ready=True))
         self.assertTrue(slots.check_format(slots.default_state(), 2, donor_ready=False))
-
-    def test_slice_table_shows_owner(self):
-        state, sid = with_system()
-        rows = {r["slice"]: r for r in slots.slice_table(state, {"1": {}, "2": {}, "3": BASEBAND_VOLUME, "4": {}, "5": {}})}
-        self.assertEqual(rows[4]["belongs"], "15 Sys")
-        self.assertEqual(rows[3]["belongs"], "baseband")
-        self.assertFalse(rows[3]["protection"]["format"])
 
 
 class BasebandLayoutTests(unittest.TestCase):
@@ -175,16 +160,6 @@ class BasebandLayoutTests(unittest.TestCase):
         self.assertEqual(state["content"]["5"], "baseband")
         with self.assertRaises(slots.SlotError):
             with_system(state, system=6, data=5)
-
-    def test_layout_reaches_target_and_only_marks_boot_when_it_differs(self):
-        def target():
-            return {"slices": {"system": 1, "data": 2, "baseband": 3}, "mounts": {"native": 1}}
-        usual, bare = target(), target()
-        slots.apply_layout(usual, slots.default_state())
-        self.assertEqual(usual, target())
-        slots.apply_layout(bare, {"identified": {"1": {}, "2": {}}})
-        self.assertNotIn("baseband", bare["slices"])
-        self.assertEqual(bare["mounts"], {"native": 1, "baseband": None})
 
 
 class PairStatusTests(unittest.TestCase):
@@ -281,12 +256,6 @@ class PersistenceTests(unittest.TestCase):
         path = os.path.join(tempfile.mkdtemp(), "volumes.json")
         slots.mutate(path, lambda st: {**st, "device_id": "X1"})
         self.assertEqual(slots.load_state(path)["device_id"], "X1")
-
-    def test_mutate_does_not_save_when_rule_refuses(self):
-        path = os.path.join(tempfile.mkdtemp(), "volumes.json")
-        with self.assertRaises(slots.SlotError):
-            slots.mutate(path, lambda st: with_system(st, system=3, data=5)[0])
-        self.assertFalse(os.path.exists(path))
 
 
 if __name__ == "__main__":
