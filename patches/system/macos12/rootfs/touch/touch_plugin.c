@@ -1273,7 +1273,7 @@ static void tap(Proxy *p, uint64_t ts) {
     const Config *c = &p->cfg;
     double held = elapsed(p->t_down, ts);
     bool watched = p->max_gap <= STALL_GAP && elapsed(p->last_ts, ts) <= STALL_GAP;
-    if (held >= c->long_press || p->hold_ready) {
+    if (held >= c->long_press) {            // 按抬起的时刻算：早就抬了、事件晚到的，圈出过也还是单击
         if (p->primary_flags & CONTACT_EDGE) return;        // 边缘长按 = 握持，不出任何点击
         if (c->long_press_right && (watched || p->hold_ready)) { click(p, ts, p->down, 2); return; }
     }
