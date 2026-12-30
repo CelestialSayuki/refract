@@ -71,6 +71,16 @@ def no_idle_surface(address):
     return address, struct.pack("<2Q", 0x7000, 0x7001), struct.pack("<2Q", 0x8960, 0x7001)
 
 
+def ask_before_half_turn(address, *flag):
+    """QuartzCore AppleCLCDDisplay::display_supports_rotation_p：12、13 问屏幕支不支持，14 起只在转 90°（第 2 位）时问，其余一律答支持。
+    A7 的图层只能上下翻转（H6ADBE0 的 verify_swap_hal 只收 0 和 4，QuartzCore 送的是值 × 2），转 180°（3）送 6、左右翻转（1）送 2，
+    整帧被拒（verify_swap failed）；画面的 IOFence 等不到，显卡每次卡满 5 秒后复位。改成这两种也问，不转（0）和上下翻转（2）照旧。
+    flag：中间读屏幕那一位到 w9 的指令，不动。"""
+    before = 0x721e02bf, 0x1a9f17e8, *flag, 0x2a080120      # tst w21, #4；cset w8, eq；…；orr w0, w9, w8
+    after = 0x720002bf, 0x7a440aa2, *flag, 0x1a9f2520       # tst w21, #1；ccmp w21, #4, #2, eq；…；csinc w0, w9, wzr, hs
+    return address, struct.pack(f"<{len(before)}I", *before), struct.pack(f"<{len(after)}I", *after)
+
+
 def _adapt_driver(data, edits):
     for offset, old, new in edits:
         if struct.unpack_from("<I", data, offset)[0] != old:

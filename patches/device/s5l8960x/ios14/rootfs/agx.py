@@ -77,9 +77,10 @@ NO_COMPRESSION = (0x18367ba44, struct.pack("<I", 0x52800028), struct.pack("<I", 
 
 # MPS 按 GPU family 判断支持与否：改成让它把 A7 按 A8 一档用（mov w2, #1002 → #1001），Siri 小球的模糊贴图才有内容
 MPS_ACCEPTS_A7 = (0x1950d6880, struct.pack("<I", 0x52807d42), struct.pack("<I", 0x52807d22))
+ASK_BEFORE_HALF_TURN = driver.ask_before_half_turn(0x1835341cc, 0x395d0a69, 0x12000129)     # ldrb w9, [x19, #0x742]；and w9, w9, #1
 
 
 class Agx(agx.Agx):
     id = "rootfs.agx"
-    release = driver.Release(DRIVER_EDITS, 0x11761c, (NO_COMPRESSION, driver.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7),
+    release = driver.Release(DRIVER_EDITS, 0x11761c, (NO_COMPRESSION, driver.no_idle_surface(0x183763f88), MPS_ACCEPTS_A7, ASK_BEFORE_HALF_TURN),
                              compiler_path=False, flags=("-DIOS14",), adapt=adapt, sources=(ARGS_SOURCE, Path(__file__)))

@@ -36,6 +36,7 @@ NO_COMPRESSION = (0x1882fb578, struct.pack("<I", 0x1a9f97e8), struct.pack("<I", 
 MPS_ACCEPTS_A7 = (0x1d36786a8, struct.pack("<I", 0x52807d42), struct.pack("<I", 0x52807d22))
 # 16 新增的胶片颗粒名单里也没有 A7，会当成支持；这里读到的芯片号换成 A8 的（bl MGGetSInt64Answer → mov w0, #0x7000）
 NO_FILM_GRAIN = (0x18844bd44, struct.pack("<I", isa.bl(0x18844bd44, 0x18db4c7a8)), struct.pack("<I", 0x528e0000))
+ASK_BEFORE_HALF_TURN = driver.ask_before_half_turn(0x1883114ec, 0x9127ca69, 0xf9400129, 0xd3504129)     # 位在 [x19, #0x9f2] 的第 16 位
 
 
 def adapt(data):
@@ -54,7 +55,7 @@ def finish(root):
         macho_patch.sign(Path(path), *macho_patch.PAGE_4K, *macho_patch.SHA256, macho_patch.PRESERVE)
 
 
-RELEASE = driver.Release(DRIVER_EDITS, 0x20465c, (NO_COMPRESSION, MPS_ACCEPTS_A7, NO_FILM_GRAIN), compiler_path=False, flags=("-DIOS14",), adapt=adapt,
+RELEASE = driver.Release(DRIVER_EDITS, 0x20465c, (NO_COMPRESSION, MPS_ACCEPTS_A7, NO_FILM_GRAIN, ASK_BEFORE_HALF_TURN), compiler_path=False, flags=("-DIOS14",), adapt=adapt,
                          sources=(ios14.ARGS_SOURCE, Path(ios14.__file__), COMPAT_SOURCE, Path(__file__)), system=system,
                          located=gpu_compat.cache_edits, finish=finish, extra=(COMPAT,))
 
