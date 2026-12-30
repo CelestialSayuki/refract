@@ -42,19 +42,20 @@ PREBOOT_MOUNT = "/mnt8"                          # 原机 Preboot 只读挂载�
 SEP_RAM_MOUNTS = ("/mnt3", "/mnt4", "/mnt2")
 
 
-DROPBEAR = "usr/local/bin/dropbear"
 IPROXY = os.path.join(REPO, "core/iproxy.py")       # USB 端口转发
 
 
-def quiet_dropbear(script, wrapper):
-    """sshrd.sh 解包 ssh.tar 之后，把 dropbear 改名成 dropbear.real，原位放 core/device/quiet-dropbear.c 编出来的 wrapper。"""
-    wrapper = shlex.quote(str(wrapper))
+def quiet_launchd(script):
+    """sshrd.sh 解包 ssh.tar 之后，用 core/quiet_launchd.py 改 ramdisk 的 launchd。"""
+    patch = f"(cd {shlex.quote(REPO)} && {shlex.quote(sys.executable)} -m core.quiet_launchd"
+    tool = '"$oscheck"/hfsplus work/ramdisk.dmg'
     steps = {
         r'"$oscheck"/gtar -x --no-overwrite-dir -f sshtars/ssh.tar.gz -C /tmp/SSHRD/':
-            f"mv /tmp/SSHRD/{DROPBEAR} /tmp/SSHRD/{DROPBEAR}.real && install -m 755 {wrapper} /tmp/SSHRD/{DROPBEAR}",
+            f"{patch} /tmp/SSHRD/sbin/launchd)",
         r'"$oscheck"/hfsplus work/ramdisk.dmg untar sshtars/ssh.tar > /dev/null':
-            " && ".join(f'"$oscheck"/hfsplus work/ramdisk.dmg {step} > /dev/null' for step in (
-                f"mv {DROPBEAR} {DROPBEAR}.real", f"add {wrapper} {DROPBEAR}", f"chmod 755 {DROPBEAR}")),
+            " && ".join((f"{tool} extract sbin/launchd work/launchd > /dev/null", f'{patch} "$OLDPWD/work/launchd")',
+                         f"{tool} rm sbin/launchd > /dev/null",          # 原文件是压缩存放的，删掉再放
+                         f"{tool} add work/launchd sbin/launchd > /dev/null", f"{tool} chmod 755 sbin/launchd > /dev/null")),
     }
     for line, step in steps.items():
         if script.count(line) != 1:
@@ -161,10 +162,7 @@ class Ramdisk:
                               lambda m: f"{m.group(1)}\ncd {shlex.quote(root)} && {shlex.quote(sys.executable)} -m "
                                         f"{kernel_patch} {shlex.quote(sshrd)}/work/kcache.patched; cd - >/dev/null",
                               contents, flags=re.M)
-        from .iosbuild import build_macho
-        wrapper = build_macho(self.ctx.local("core/device/quiet-dropbear.c"), self.ctx.wk("quiet-dropbear"))
-        run(["codesign", "-s", "-", "-f", wrapper])
-        contents = quiet_dropbear(contents, wrapper)
+        contents = quiet_launchd(contents)
         if contents != original:
             descriptor, script_to_run = tempfile.mkstemp(
                 prefix=".sshrd-refract-", suffix=".sh", dir=os.path.dirname(script))
