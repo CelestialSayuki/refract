@@ -26,6 +26,8 @@
 // 防抖：重力向量按时间常数低通；只有与新方向中心夹角不到 SWITCH_CONE（留 15° 回差）、设备基本静止
 // （模长接近 1g）且持续 SETTLE 秒才转；两次转屏至少隔 MIN_INTERVAL；平放（面内分量 < FLAT_MIN）保持不动。
 // 所有时长用加速度计事件自带的时间戳，进程被卡住时晚到的一批样本不会凑成"持续够久"。
+// 熄屏时（含按下电源键后、系统真正睡下前那一两秒，加速度计还在报）不转：熄屏中转了，亮屏后桌面仍按旧方向的
+// 尺寸画，只占屏幕的四分之三（iPad mini 4 上机见过）。等亮屏后重新满足 SETTLE 再转。
 // 默认只在两个横屏（R=90、R=270）之间转：竖着拿时保持当前横屏方向（偏好 AllowPortrait 打开后四个方向都转）。
 //
 // 转屏过渡（rotate_overlay.m）：防抖判定要转后，先发布"转屏中"（变暗的屏幕上点按一律丢弃），同时把全屏黑色遮罩
@@ -188,6 +190,8 @@ static void load_prefs(bool report) {
     prefs.fade_in = PREF_MS("FadeInMs", FADE_IN_DEFAULT, FADE_IN_MAX);
     prefs.portrait = PREF_BOOL("AllowPortrait", false);
 }
+static bool system_sleeping;             // 收到将睡眠，还没收到已唤醒
+static bool screen_off(void) { return system_sleeping || CGDisplayIsAsleep(CGMainDisplayID()); }
 static bool landscape(int r) { return r == 90 || r == 270; }
 
 static int read_cg_r(void) {
@@ -391,7 +395,7 @@ static void darkened(void) {
     disarm_fade();
     overlay_animate(1, 0, ++fade_anim);                 // 由定时器走到这里（动画没跑完）也保证全黑
     uint64_t now = mach_absolute_time();
-    if (!on_console() || read_display_r() == fade_target) {   // 变黑期间会话切走了，或屏幕已被别处转好
+    if (!on_console() || screen_off() || read_display_r() == fade_target) {   // 变黑期间会话切走、熄屏，或已被别处转好
         next_allowed = now + ticks(MIN_INTERVAL);
         on_settle(NULL, NULL);                          // 清掉"转屏中"并恢复
         return;
@@ -524,6 +528,10 @@ static void on_event(void *target, void *refcon, void *sender, EventRef e) {
         elapsed(settle_since, ts) < SETTLE)
         return;
     if (!on_console()) return;
+    if (screen_off()) {
+        settle_since = ts;
+        return;
+    }
     begin(c, ts);
 }
 
@@ -544,11 +552,14 @@ static void set_all_intervals(void) {
 static void on_power(void *refcon, io_service_t service, natural_t type, void *argument) {
     (void)refcon, (void)service;
     switch (type) {
-    case kIOMessageCanSystemSleep:
     case kIOMessageSystemWillSleep:
+        system_sleeping = true;
+        /* fallthrough */
+    case kIOMessageCanSystemSleep:
         IOAllowPowerChange(power_root, (long)argument);     // 注册了就必须应答，否则睡眠要等 30 秒超时
         break;
     case kIOMessageSystemHasPoweredOn:                      // 唤醒：传感器可能重新上电，重设上报间隔、重新判定、核对屏幕
+        system_sleeping = false;
         reset_gravity();
         set_all_intervals();
         load_prefs(false);
