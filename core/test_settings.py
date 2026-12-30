@@ -109,7 +109,7 @@ class RecordTests(unittest.TestCase):
 
 class LeafDefaultsTests(unittest.TestCase):
     """补丁声明的默认值必须和 enabled() 在清单没写时的行为一致。"""
-    LEAVES = "patches.device.t7001.macos12.rootfs"
+    LEAVES = "patches.system.macos12.rootfs"
 
     def leaf(self, module, cls):
         try:

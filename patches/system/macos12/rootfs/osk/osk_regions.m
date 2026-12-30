@@ -1,4 +1,4 @@
-// 屏幕键盘区域：把键盘面板和浮动按钮的位置发给触摸插件（patches/device/t7001/macos12/rootfs/touch/touch_plugin.c）。
+// 屏幕键盘区域：把键盘面板和浮动按钮的位置发给触摸插件（patches/system/macos12/rootfs/touch/touch_plugin.c）。
 // 插件在这些区域里按下即按左键（区域外是"抬手才点、长按右键"），键盘才能按下高亮、按住连发，浮动按钮才能跟手拖。
 #import "osk.h"
 #include <notify.h>

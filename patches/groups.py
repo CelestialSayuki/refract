@@ -42,7 +42,7 @@ IOS = {
                    "backupd_empty_snapshot installd_empty_containers cdp_strings storage_app_name web_inspector library_icon_scan"),
 }
 MACOS = {
-    "dt.device": ("设备树", "base bluetooth_uart backlight_force_control soc_identity speaker_safety"),
+    "dt.device": ("设备树", "base bluetooth_uart backlight_force_control soc_identity speaker_safety memory_thresholds"),
     # 内核
     "kc.core": ("内核底子和必要的小改：系统卷可写、VM 卷、挂载、JIT 与签名查询、USB 限制、CPU 分账等",
                 "base syscalls gethostuuid_open iopolicy_darwin_bg task_role root_auth root_rw apfs_unenc amfi_xml_entitlements spawn_disable_aslr "

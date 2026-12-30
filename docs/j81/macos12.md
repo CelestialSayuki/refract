@@ -80,7 +80,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 `rootfs.ios_activation` 把 iPadOS 15.8.8 的 `mobileactivationd`、`fairplayd.A2` 原样搬来，改成 `refract-ios-mad`、`refract-ios-fairplayd`，Mach 服务名换成 `com.refract.*`，与 macOS 自带的同名守护进程并存。
 
 - 以 LaunchAgent（`gui/501`）运行，只在有客户端连接时拉起，**需要有人登录**：SEP 引用密钥只能在用户会话域里创建。状态目录归 uid 501。
-- 缺的库由桩 dylib（`patches/device/t7001/macos12/rootfs/activation/ios_stubs.m`）顶替：lockdown、ReverseProxy、ManagedConfiguration、FindMyDevice、MobileStoreDemoKit，并转发容器目录、钥匙串、服务名查找，把 `__progname` 改回原名（FairPlay 按它放行）。
+- 缺的库由桩 dylib（`patches/system/macos12/rootfs/activation/ios_stubs.m`）顶替：lockdown、ReverseProxy、ManagedConfiguration、FindMyDevice、MobileStoreDemoKit，并转发容器目录、钥匙串、服务名查找，把 `__progname` 改回原名（FairPlay 按它放行）。
 - MSUDataAccessor 要读 DT `/chosen` 的 `boot-uuid`、`boot-objects-path`，iOS 的 DT 没有，桩库在 mad 进程内拦截并返回固定值（**不能写进 DT**：内核看到 `boot-uuid` 会按它找根卷，开机 panic）；`apticket.der` 放在系统卷 `System/Volumes/Preboot/<标识>/System/Library/Caches/`，Preboot 本身不挂载。
 - 验证记录用的 CA 放在 `/System/Library/Lockdown/`。mad 默认在未激活时按工厂证书（Raptor）验记录，而 Albert 对如实上报版本的本机下发 iPhone Activation 链，桩库把 `UseFactoryCertificates` 固定为 NO。
 - 流程（Tunnel1）：`createTunnel1SessionInfo` → POST `albert.apple.com/deviceservices/drmHandshake` → `createTunnel1ActivationInfo` → POST `deviceActivation` → `handleActivationInfo`。mad 对 `ActivationRandomness` 校验，整个流程必须在同一个 mad 进程里完成。
@@ -128,7 +128,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
     出现几百字节以上的陌生变量时，确认 j81 的 iBoot 不读它，再把名字加进 `.Lnvram_mac_vars`。
 ## 精简后台服务与外观默认值
 
-`rootfs.trim`（`rootfs/trim.py`）。每组一个端口配置开关，写在 `ports/t7001.py` 的 macos12 项里，默认全部关闭，保留完整系统；要哪项开哪项（网页「系统设置」或 `slots set`）。建议打开 `trim_software_update`：本移植只支持 21G115，装了系统更新可能起不来。每个系统还可以在记录里单独覆盖（见下文"开关"）。
+`rootfs.trim`（`rootfs/trim.py`）。每组一个端口配置开关，写在 `ports/ipad5.py` 的 macos12 项里，默认全部关闭，保留完整系统；要哪项开哪项（网页「系统设置」或 `slots set`）。建议打开 `trim_software_update`：本移植只支持 21G115，装了系统更新可能起不来。每个系统还可以在记录里单独覆盖（见下文"开关"）。
 
 | 开关 | 停掉 / 改掉什么 | 保留什么 |
 | --- | --- | --- |
@@ -178,7 +178,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
 
 ## 开关（端口默认值与每个系统的覆盖）
 
-上面各节的开关（`ssh_usb_only`：SSH 只听回环、要插 USB，默认关，Wi-Fi 也能用密钥连；`trim_*`、`disable_background_gpu_analysis`、`visual_defaults`、`reduce_transparency`、`ios_thermalmonitord`、`brightness_floor`、`auto_brightness`、`hardware_buttons`、`window_button_targets`、`speaker_protection`）的默认值写在 `ports/t7001.py` 或补丁里；每个系统的记录还可以单独覆盖（`volumes.json` 里系统的 `config.settings`），构建、patch-rootfs 时合到目标清单上（`core/target.apply_settings`）。能改哪些键由补丁声明（各补丁叶子的 `settings`，`core/patch.declared_settings`），拼错或类型不对（开关只认 true/false）直接报错。
+上面各节的开关（`ssh_usb_only`：SSH 只听回环、要插 USB，默认关，Wi-Fi 也能用密钥连；`trim_*`、`disable_background_gpu_analysis`、`visual_defaults`、`reduce_transparency`、`ios_thermalmonitord`、`brightness_floor`、`auto_brightness`、`hardware_buttons`、`window_button_targets`、`speaker_protection`）的默认值写在 `ports/ipad5.py` 或补丁里；每个系统的记录还可以单独覆盖（`volumes.json` 里系统的 `config.settings`），构建、patch-rootfs 时合到目标清单上（`core/target.apply_settings`）。能改哪些键由补丁声明（各补丁叶子的 `settings`，`core/patch.declared_settings`），拼错或类型不对（开关只认 true/false）直接报错。
 
 另有一个各机型各系统通用的启动链开关 `refract_boot_logo`（默认 true，启动中显示 `core/boot_art/` 里的全屏 Refract 图，macOS 用横版；false 换回苹果原标），改后直接 `boot` 即可，不用重跑 patch-rootfs；尚未上机验证。
 
@@ -188,6 +188,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
 |---|---|
 | `kernel_mac_identity` | `agx_core_count`、`hw_model_identifier`、`kext_collection_type`、`nand_internal_icon` |
 | `kernel_more_swap` | `swap_files`、`swap_first` |
+| `kernel_low_jetsam` | `dt.memory_thresholds`：可用内存的 jetsam 水位线 5% → 2%（iPad mini 4 默认开，Air 2 默认关，未在 Air 2 上试过） |
 
 ```sh
 .venv/bin/python refract.py --device j81 slots settings macos12-1            # 列出能改的开关：端口默认值 → 实际值，* 为覆盖
@@ -208,7 +209,7 @@ mdfind -name Safari | head -3     # App 仍能搜到
 
 ## OpenGL
 
-- **默认走 GPU**：DSC 补丁 `gl_renderer`（libGFXShared 读不到 IOGLBundleName 时改用 AppleMetalOpenGLRenderer，让 OpenGL 借 Metal 走 GPU）在 j81 上默认打。早先 Photo Booth 拍照、QuickTime 录像会让 GPU 固件报 firmware-detected lockup、进程被内核终止，所以关过一阵；原因是多重采样附件推迟决定 store action（见下），改掉后 Photo Booth 拍照、录像和 QuickTime 录像都没有再卡（原因是在 Photo Booth 上查的，QuickTime 当时的卡死没有单独复现）。只在一台 iPad Air 2 上长期用过。要退回软件渲染（慢，占 CPU）：在 `ports/t7001.py` 的 `dsc_patches` 里注释掉那一行，删掉构建目录里的 `macos-userland.json`，再重新构建并重装 rootfs。本节其余的 GL 垫片（`gl_window_shim`、`glvm_relay`）只在打了 `gl_renderer` 时起作用。
+- **默认走 GPU**：DSC 补丁 `gl_renderer`（libGFXShared 读不到 IOGLBundleName 时改用 AppleMetalOpenGLRenderer，让 OpenGL 借 Metal 走 GPU）在 j81 上默认打。早先 Photo Booth 拍照、QuickTime 录像会让 GPU 固件报 firmware-detected lockup、进程被内核终止，所以关过一阵；原因是多重采样附件推迟决定 store action（见下），改掉后 Photo Booth 拍照、录像和 QuickTime 录像都没有再卡（原因是在 Photo Booth 上查的，QuickTime 当时的卡死没有单独复现）。只在一台 iPad Air 2 上长期用过。要退回软件渲染（慢，占 CPU）：在 `ports/ipad5.py` 的 `dsc_patches` 里注释掉那一行，删掉构建目录里的 `macos-userland.json`，再重新构建并重装 rootfs。本节其余的 GL 垫片（`gl_window_shim`、`glvm_relay`）只在打了 `gl_renderer` 时起作用。
 - **GLES 没有的管线状态**：iPadOS 的 GL 插件不接收 alpha test、用户裁剪面、点的大小，由中继 `glvm_relay.c` 补进生成的 AIR（值由渲染器接在程序常量后面送来）。没补时 alpha test 与裁剪面不起作用，点不显示或变成随机大小的白块（A8X 上点的大小只能由顶点函数给）。对照 Mac 上机测了 40 种组合：33 种逐像素统计一致，6 种边缘差 1–5 个像素，点与裁剪面同时用时裁法不同。Metal 会缓存编好的着色器：更新中继后要删掉 `$(getconf DARWIN_USER_CACHE_DIR)` 下各程序的 `com.apple.metal*`，否则旧结果还在。
 - **打了 `gl_renderer` 时，`agx_shim.c` 补上的几处**（A8X 或 iPadOS 编译器与 macOS 渲染器对不上）：
   - 多重采样附件推迟决定 store action 会卡死 GPU（上面说的 Photo Booth 拍照就是这个），改为一开始就保存；
@@ -298,7 +299,7 @@ log show --last 10m --info --predicate 'senderImagePath CONTAINS "AudioDSP" AND 
   | 档位 | 进程 |
   | --- | --- |
   | 19 | WindowServer、hidd、watchdogd、`com.refract.trackpadd`（触摸）、`com.refract.osk` 与 `com.refract.osk-login`（桌面和登录窗口的屏幕键盘） |
-  | 18 | loginwindow、configd、logd、runningboardd、coreservicesd、opendirectoryd、securityd、UserEventAgent、diskarbitrationd、fseventsd、powerd、kernelmanagerd、driverkitd、keybagd、cfprefsd、distnoted、trustd、tccd、sandboxd、`com.refract.osk-grant`、`com.refract.sshd`、`com.refract.console` |
+  | 18 | loginwindow、configd、logd、runningboardd、coreservicesd、opendirectoryd、securityd、UserEventAgent、diskarbitrationd、fseventsd、powerd、kernelmanagerd、driverkitd、keybagd、cfprefsd、distnoted、trustd、tccd、sandboxd、launchservicesd（记着最前面的 App，被杀后菜单栏消失）、notifyd、lsd、pboard、UserEventAgent-Aqua、用户会话的 distnoted、`com.refract.osk-grant`、`com.refract.sshd`、`com.refract.console` |
   | 12 | coreaudiod、bluetoothd（蓝牙键盘）、airportd、mDNSResponder、oscard、`com.refract.rotate`、`com.refract.autobrightness` |
   | 11 | Dock、SystemUIServer、控制中心、通知中心、Finder（表里同时写 `com.apple.finder` 和 `com.apple.Finder`，launchd 按哪个查都一样） |
   | 1 | App（原表的默认值），以及系统设置的面板（`*.remoteservice`）和各种 ViewService |
@@ -316,7 +317,7 @@ log show --last 10m --info --predicate 'senderImagePath CONTAINS "AudioDSP" AND 
 
 - 现状：macOS 12 的 thermalmonitord 只有 Mac 机型的模型（"no thermal model for device"），J81 上没有持续温控；兜底只有 SoC 自己的 dietempctl（设备树 `loop-release-temp` 80 ℃）和 tempsensor 的 `alarm-temp` 100 ℃。长时间高负载会一直跑满，直到硬件保护。
 - 电量计插件要的 `OSThermalNotificationCurrentLevel`（`gasgauge_compat.c`）不再恒报 Normal：先读 iOS 的 `com.apple.system.thermalstatus`，没人写时按 macOS 的 `com.apple.system.thermalpressurelevel` 换算，都没人写时仍是 Normal。上机核对：`notifyutil -g com.apple.system.thermalpressurelevel`（空闲时应为 0）。
-- **j81 已开启，但目前实际什么都不装**（补丁本身默认关）：`ports/t7001.py` 写了 `"ios_thermalmonitord": True`，`rootfs.thermal` 想把 iPadOS 15.8.8 自带 J81 温控模型的 thermalmonitord 整个搬来顶替 macOS 版（模型与标定都在 Apple 的二进制里）。构建时逐条检查它的依赖在 macOS 上是否存在，缺就不装。21G115 上它依赖的 `Celestial`、`MobileWiFi`、`AppleBasebandManager` 三个框架都没有，所以一次真实构建的日志里是"ios_thermalmonitord：macOS 缺 …"，设备上仍是 macOS 版，**J81 现在仍然没有持续温控**。要让它真正生效，得先补上这三个依赖（移植或桩库），或者改掉 thermalmonitord 对它们的依赖，这一步还没做。下面的观察项和风险是给依赖补齐以后用的：它会直接控制 CPU/GPU 性能上限和背光上限，读不到传感器时可能保守降频。
+- **j81 已开启，但目前实际什么都不装**（补丁本身默认关）：`ports/ipad5.py` 写了 `"ios_thermalmonitord": True`，`rootfs.thermal` 想把 iPadOS 15.8.8 自带 J81 温控模型的 thermalmonitord 整个搬来顶替 macOS 版（模型与标定都在 Apple 的二进制里）。构建时逐条检查它的依赖在 macOS 上是否存在，缺就不装。21G115 上它依赖的 `Celestial`、`MobileWiFi`、`AppleBasebandManager` 三个框架都没有，所以一次真实构建的日志里是"ios_thermalmonitord：macOS 缺 …"，设备上仍是 macOS 版，**J81 现在仍然没有持续温控**。要让它真正生效，得先补上这三个依赖（移植或桩库），或者改掉 thermalmonitord 对它们的依赖，这一步还没做。下面的观察项和风险是给依赖补齐以后用的：它会直接控制 CPU/GPU 性能上限和背光上限，读不到传感器时可能保守降频。
 - **开机后要看的**：
   ```sh
   pgrep -l thermalmonitord                                            # 应有一个常驻进程
@@ -327,7 +328,7 @@ log show --last 10m --info --predicate 'senderImagePath CONTAINS "AudioDSP" AND 
   hidutil list --matching '{"PrimaryUsagePage":0xff00,"PrimaryUsage":5}'   # 温度传感器
   ```
   要关掉的症状：不热时也明显变慢、`CPU_Speed_Limit` 长期低于 100、亮度被压低拉不上去、thermalmonitord 反复崩溃重启；或者反过来，长时间高负载后机身烫手却从不降频（模型在 macOS 上没起作用）。
-- **关掉**：`ports/t7001.py` 改成 `"ios_thermalmonitord": False`，或只改这个系统的记录：`refract.py slots set <编号> --setting ios_thermalmonitord=false`；然后 `refract.py patch-rootfs --system <编号>`、`refract.py build --system <编号>`（TrustCache 跟着变）再启动。设备上换回 macOS 原版的 thermalmonitord 与 launchd 配置，不用重装、不清数据。
+- **关掉**：`ports/ipad5.py` 改成 `"ios_thermalmonitord": False`，或只改这个系统的记录：`refract.py slots set <编号> --setting ios_thermalmonitord=false`；然后 `refract.py patch-rootfs --system <编号>`、`refract.py build --system <编号>`（TrustCache 跟着变）再启动。设备上换回 macOS 原版的 thermalmonitord 与 launchd 配置，不用重装、不清数据。
 ## Apple 的可下载资源与内部版标志
 
 桌面图片、字体、词典、语音等的目录由 `mobileassetd` 取，它只看 `csr_check(APPLE_INTERNAL)`：放开这一位就去 `basejumper.apple.com` 取，列表一直为空。内核 csrctl 和 kext 桩现在报 `0xfef`（不含这一位），不再写 `MobileAssetServerURL-…`（未上机）。早先装的系统里那份 `/Library/Preferences/com.apple.MobileAsset.plist` 指向的就是公开地址，可留可删。
@@ -382,7 +383,7 @@ launchctl print gui/$UID/com.refract.homed | grep -E 'state|pid'
 
 ### Refract.app（设备上的设置）
 
-`rootfs.settings_app`（开关 `settings_app`，默认开）在系统卷装 `/System/Applications/Refract.app` 和按需启动的 root 助手 `/usr/libexec/refract-settingsd`（`com.refract.settings`，空闲 20 秒退出）。首页两张卡片“平板”“电脑”一次设好一组值（不改熄屏时间），其余各页改的就是本文列出的偏好：屏幕键盘、触摸、Home 键与电源键、旋转、熄屏时间、SSH。“状态”页显示内存、交换、处理器、GPU、温度、电池的实时读数，并能导出去掉用户名、地址、编号的诊断文本。“关于”页可以全部恢复成第一次打开时的样子（SSH 除外）。源码在 `patches/device/t7001/macos12/rootfs/refract_app`，翻译在 `strings/*.strings`（键是英文原文，`core/test_settings_app.py` 检查各语言齐全）。
+`rootfs.settings_app`（开关 `settings_app`，默认开）在系统卷装 `/System/Applications/Refract.app` 和按需启动的 root 助手 `/usr/libexec/refract-settingsd`（`com.refract.settings`，空闲 20 秒退出）。首页两张卡片“平板”“电脑”一次设好一组值（不改熄屏时间），其余各页改的就是本文列出的偏好：屏幕键盘、触摸、Home 键与电源键、旋转、熄屏时间、SSH。“状态”页显示内存、交换、处理器、GPU、温度、电池的实时读数，并能导出去掉用户名、地址、编号的诊断文本。“关于”页可以全部恢复成第一次打开时的样子（SSH 除外）。源码在 `patches/system/macos12/rootfs/refract_app`，翻译在 `strings/*.strings`（键是英文原文，`core/test_settings_app.py` 检查各语言齐全）。
 
 助手只收白名单里的键和取值，只应答占着控制台的管理员；改 SSH 每次都要输管理员密码。SSH 的选择写在 `/usr/local/etc/refract/ssh-mode`（`all`、`usb`、`off`），`sshd.sh` 启动时读；`off` 时另外停用 `com.refract.sshd`，要在 App 里或 ramdisk 上才能重新打开。
 
@@ -419,7 +420,7 @@ python3 refract.py --device j81 slots rebuild macos12-1
 python3 refract.py --device j81 boot --system macos12-1
 ```
 
-补丁在 `patches/system/macos12` 和 `patches/device/t7001/macos12`，通用的在 `patches/shared`。
+补丁在 `patches/system/macos12`，通用的在 `patches/shared`。
 
 需要的 IPSW 放在 `ipsw/`：
 
@@ -490,7 +491,7 @@ python3 refract.py update --system <编号> --allow-experimental --host <iPad �
 
 ## 补丁要点
 
-内核（`patches/device/t7001/macos12/kc`）：
+内核（`patches/system/macos12/kc`）：
 
 - `kc.hw_model_identifier`：`hw.model` 报 `iPad5,3`。
 - `kc.amfi_map_jit`：MAP_JIT 不再要求 iOS 的 `dynamic-codesigning`。
@@ -509,7 +510,7 @@ python3 refract.py update --system <编号> --allow-experimental --host <iPad �
 - `kc.kext_collection_type`：已加载 kext 的集合种类报 `Primary`，kernelmanagerd 才会收这些条目。
 - `kc.nand_internal_icon`：内置磁盘取 `Internal.icns`。
 
-用户态（`patches/system/macos12/rootfs`、`patches/device/t7001/macos12/rootfs`）：
+用户态（`patches/system/macos12/rootfs`）：
 
 - `lse_tramp.py`（DSC 补丁，排在最后）：系统库里 A8X 没有的 LSE/CAS/CASP 原子指令和 FP16 的 `FCMP(E) Hn`、`FMOV Hd,#imm`，原来每条都陷入 `kc.lse_emul`（约 450 ns），这里在构建时换成 `b 跳板`，跳板是原生 LDXR/STXR（LDXP/STXP、FCVT）代码，每次 5–40 ns。只处理基础库、界面、图形、音视频、网络、WebKit/JSC、Swift/SwiftUI、地图（VectorKit、GeoServices、UIKitCore）、符号化（CoreSymbolication）、音频驱动等（`WHITELIST`），不写死地址：在用户自己的缓存上找指令、做保守活跃性分析选临时寄存器（不够就保存在红区以下的栈上）、把跳板放进不属于任何节的全零区（大空闲区放不下的，再用 32 字节以上的对齐空隙）。实际换了多少处以每次构建的日志为准：`lse_tramp 放置：…` 一行分别给出 LSE/CAS/CASP 与 FP16 的"放下/找到"，并列出没放下最多的镜像；同样的数字写进 `macos-userland.json` 的 `dsc.patch_reports.lse_tramp`，任一类放下率低于 95% 时构建日志会警告（没放下的指令仍走内核模拟）。同形状的跳板除回跳外逐字相同。验证工具 `tools/debug/lse_check/`：`gen.py` 生成每种形状的测试并核对构建结果与计划逐字一致；`lse_check` 对照真指令（Apple Silicon Mac）或内核模拟（A8X）比较全部寄存器、NZCV、内存，并做多线程计数/加锁/CASP 双计数；`fp16_check` 另比较 v0–v31 与 FPSR。上机实测：内核模拟占用的 CPU 时间，空闲 49% → 0.6%，打开 App 时 26% → 0.4%，网页 25% → 0.2%；`pthread_mutex` 加解锁 900 → 81 ns，`CFRetain/Release` 约 1000 → 169 ns，信号量 920 → 55 ns；控制中心 74% → 41%（单核占用）。App 自己的二进制不在缓存里，仍由内核模拟。
 - `kernelmanagerd.py`：只留 bundle id → 路径的查询，与 iPadOS 的 driverkitd 并存；`IOStorageFamily.kext` 的资源保留在系统卷里。

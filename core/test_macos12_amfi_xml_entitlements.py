@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from patches.device.t7001.macos12.kc import amfi_xml_entitlements as amfi
+from patches.system.macos12.kc import amfi_xml_entitlements as amfi
 
 
 class FakeKernel:

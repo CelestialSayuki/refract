@@ -1,45 +1,22 @@
 """iPad Air 2（A8X/T7001）两个机型共用的部分；各机型只写自己的差别（devices/j81.py、j82.py）。
 
-native  原机最后一个官方系统 iPadOS 15.8.8（19H422）。s1/s2 上的就是它；iBSS/iBEC、SEP 固件与 donor 快照都从这里取。
-        内核、iBSS/iBEC、系统镜像两个机型是同一份，只有设备树和 SEP 固件不同。
+内核、iBSS/iBEC、系统镜像两个机型是同一份，只有设备树和 SEP 固件不同。
 """
+from devices._ipad5 import ipad as _ipad
 
 
-def ipad(board, *, product, slices, baseband=None):
-    """board：机型代号（j81）；slices：原机分区；baseband：基带型号，没有基带不写。"""
-    return {
-        "id": board,
-        "name": "iPad Air 2",
-        "soc": "t7001",
-        "model": f"{board}ap",
-        "product": product,
-        "pmu": "d2207",
-        "touch": "multi-touch,j82",
-        "codec": "cs42l81",
-        "charger": "k48",
-        **({"baseband": baseband} if baseband else {}),
-        "memory": {"base": 0x800000000, "size": 0x80000000},
-
-        "native": {
-            "version": "15",
-            "profile": board,
-            "build": "19H422",
-            "ipsw": "iPad_64bit_TouchID_15.8.8_19H422_Restore.ipsw",
-            "rootfs_entry": "098-68727-067.dmg",
-        },
-        "slices": slices,
-        # 覆盖 s1 前要快照下来的原机文件
-        "donor_whitelist": (
-            "System/Library/CoreServices/SystemVersion.plist",
-            # 本机个性化的 SEP 固件：覆盖 s1 后 ramdisk 加载 SEP（加密 Data、systembag）只能从快照取
-            "usr/standalone/firmware/sep-firmware.img4",
-            # Wi-Fi（BCM4350）、蓝牙、触控等用户态加载的固件（rootfs/finish.py 整目录拷）
-            "usr/share/firmware",
-            # 出厂数据：15 实际在 Hardware 卷，这里只是指过去的路径（快照为空）；收尾直接从 Hardware 卷拷
-            "System/Library/Caches/com.apple.factorydata",
-        ),
-
-        # iPad Air 2 没有 12.5.x，ramdisk 用原机版本
-        "ramdisk": {"version": "15.8.8", "password": "alpine", "port": 2223,
-                    "kernel_patch": "patches.device.t7001.macos12.kc.ramdisk_kernel"},
-    }
+def ipad(board, **differences):
+    return _ipad(
+        board, name="iPad Air 2", soc="t7001", soc_name="Apple A8X", cpu_cores=3,
+        touch="multi-touch,j82",
+        bluetooth_uart="uart3",
+        # 每颗 MAX98721 功放的出厂配置（设备树 speaker-config，两颗相同）
+        speaker_config="d116002a00840003010050ffffffffff",
+        # iPadOS 15.8.8 的扬声器保护参数：文件名、sha256（rootfs.speaker_dsp 用）
+        speaker_params=("j81-aufx-spp3-appl.plist",
+                        "8660eea8393268b1b95e873d9c923f0e418c4ef1e573f432e17ea7912126821b"),
+        # personality：内核 AGX 驱动的匹配项名；metal：Metal 驱动名；cores：PowerVR GXA6850 是 8 核
+        gpu={"personality": "AGXG4G_A0", "metal": "AGXMetalA8X", "cores": 8},
+        display="com.apple.driver.AppleH7GADBE0",      # 带 AppleMobileADBE0 的 kext
+        **differences,
+    )

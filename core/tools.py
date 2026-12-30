@@ -79,6 +79,7 @@ class Tools:
         except BootArgsError as exc:
             log.die(str(exc))
         run([self._t("iBoot64Patcher"), inp, out, "-b", bootargs, "-n"])
+        Path(out).write_bytes(ibootpatch.fix_nvram_unlock(Path(inp).read_bytes(), Path(out).read_bytes()))
 
     def kairos(self, inp, out, root_part):
         """iBEC root-matching：启动指定分区（原 kairos -d，现为内置实现）。"""

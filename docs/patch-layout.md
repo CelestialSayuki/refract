@@ -25,7 +25,7 @@ patches/
   jailbreak/<越狱>/      只为越狱做的：checkra1n（13、14）、palera1n（15 起，另有 upstream/ 固定的上游包、runtime/ 首次开机的核对程序）；下面的 <系统>/ 是各系统的数据。common/ 是 SSH 登录方式和密钥
   apple_bugs/            苹果自己的 bug，和移植无关，一个 bug 一个文件，各系统要改的位置在文件里的表，清单见 [apple-bugs.md](apple-bugs.md)
   system/<系统>/         某系统、不止一种芯片用（如旧 SEP 与闪存协议、写系统）
-  device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J71、J72、J85；t7000 = A8：N56、N61；t7001 = A8X：J81、J82）
+  device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J71、J72、J85；t7000 = A8：N56、N61、J96、J97；t7001 = A8X：J81、J82）
   device/<SoC>/<系统>/   SoC × 系统：只有这颗芯片的这个系统用的
 state/<设备>/            本机状态（不进 Git）：<ECID>/<标记>/ 下是随刷机作废的分区记录、IM4M、donor 快照、LLB 备份（core/generation.py）
 docs/<设备>/             设备文档（README.md）与各系统结论（<版本>.md）
@@ -101,6 +101,13 @@ rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文�
 - `family_port`：旧内核是 12 那种合并式的，先把散开的驱动合成 Mach-O 再搬；
 - `carry_build`：旧内核是分段式的（13 起），整段搬。
 
+## 同一版系统、不同机型的内核
+
+同一份 IPSW 里几个机型的内核，本体和共有的 kext 是同一次编译，只是 kext 排的位置不同。补丁的地址只按一个内核写，
+别的机型在 `ports/` 里写 `kernel_reference`（参照内核），`patches/lib/kernel/same_build.py` 负责换算；补丁里用
+`patches/system/macos12/kc/_sites.py` 的 `at(ctx, 地址或表)`、`load`、`module` 取。换算不了的（随芯片换的驱动）写进
+`kernel_moved` 指的表（例：`patches/device/t7000/macos12/kc/moved.py`）。
+
 ## 改系统卷上的二进制
 
 | 要做的事 | 用 |
@@ -122,8 +129,8 @@ rootfs 的 overlay/finalize 补丁若整文件替换或删除系统卷上的文�
 
 ## 新增设备
 
-1. `devices/<设备>.py`：硬件、原机最后一个系统（IPSW、build、iBSS/iBEC 解密件路径）、原机分区、ramdisk、donor 白名单，以及补丁要用的机型数值。和已有机型几乎一样的（A7 iPad：`devices/_s5l8960x.py`，iPad Air 2：`devices/_t7001.py`）调用它的 `ipad()`，只写差别。
-2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、补丁基底和默认功能。芯片已有的（A7：`ports/s5l8960x.py`，A8 iPhone：`ports/t7000.py`，iPad Air 2：`ports/t7001.py`）直接用它的 `ports()`，只写差别。新的 IPSW 在 `ports/ipsw_sources.py` 登记官方地址、sha256 和大小后会自动下载，没登记的要用户自己放进 `ipsw/`。只用到包里几个小文件的来源写上 `parts`，没有整包时从 Apple 只取那几个。
+1. `devices/<设备>.py`：硬件、原机最后一个系统（IPSW、build、iBSS/iBEC 解密件路径）、原机分区、ramdisk、donor 白名单，以及补丁要用的机型数值。和已有机型几乎一样的（A7 iPad：`devices/_s5l8960x.py`，iPad Air 2：`devices/_t7001.py`，iPad mini 4：`devices/_t7000.py`）调用它的 `ipad()`，只写差别。
+2. `ports/<设备>.py`：每个要装的系统一项，写 donor IPSW、补丁基底和默认功能。芯片已有的（A7：`ports/s5l8960x.py`，A8 iPhone：`ports/t7000.py`，iPad Air 2：`ports/t7001.py`，iPad mini 4：`ports/t7000_ipad.py`，两者相同的在 `ports/ipad5.py`）直接用它的 `ports()`，只写差别。新的 IPSW 在 `ports/ipsw_sources.py` 登记官方地址、sha256 和大小后会自动下载，没登记的要用户自己放进 `ipsw/`。只用到包里几个小文件的来源写上 `parts`，没有整包时从 Apple 只取那几个。
 3. 补丁进 `patches/device/<SoC>/`（及 `<SoC>/<系统>/`）。`shared`、`system/<系统>` 自动复用；跨设备通用的工具提到 `patches/lib/`。
 4. 新系统版本另加 `systems/<系统>.py`。
 5. `docs/<设备>/README.md`：所需 IPSW、各系统可用功能；主 README 的设备表加一行。
