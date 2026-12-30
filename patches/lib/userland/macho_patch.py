@@ -45,8 +45,9 @@ def add_library(data, library):
 
 
 def sign(path, *options, entitlements=None, identifier=None, verify=False):
-    """ad-hoc 重签（options 用上面的常量），权限置 0755。"""
-    command = ["codesign", "-s", "-", "-f", *options]
+    """ad-hoc 重签（options 用上面的常量），权限置 0755。
+    15 起的内核要签名里有 DER 格式的权限，macOS 10.15 的 codesign 不写明就不生成：launchd 会加载不了，开机 panic。"""
+    command = ["codesign", "-s", "-", "-f", "--generate-entitlement-der", *options]
     if identifier:
         command += ["--identifier", identifier]
     if entitlements:

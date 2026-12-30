@@ -67,7 +67,7 @@ def build(source, stub, output, identifier, *options):
                     "-o", str(output)], check=True)
     facts = inspect(output)
     subprocess.run(["codesign", "-s", "-", "-f", "--timestamp=none", "--digest-algorithm=sha256", "--identifier", identifier,
-                    "--entitlements", str(ENTITLEMENTS), str(output)], check=True, capture_output=True)
+                    "--generate-entitlement-der", "--entitlements", str(ENTITLEMENTS), str(output)], check=True, capture_output=True)
     subprocess.run(["codesign", "--verify", "--strict", str(output)], check=True, capture_output=True)
     output.chmod(0o755)
     return facts

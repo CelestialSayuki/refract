@@ -90,7 +90,7 @@ def retag(raw, name):
 def build_tool(ctx):
     output = Path(ctx.wk("systembag/locker"))
     build_macho(TOOL, output)
-    subprocess.run(["codesign", "-s", "-", "-f", "--entitlements", str(TOOL.with_name("create_systembag.entitlements")),
+    subprocess.run(["codesign", "-s", "-", "-f", "--generate-entitlement-der", "--entitlements", str(TOOL.with_name("create_systembag.entitlements")),
                     str(output)], check=True, capture_output=True)
     return output
 

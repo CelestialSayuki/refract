@@ -87,10 +87,10 @@ def build_helper(ctx, profile="16H88"):
             libs = ["-framework", "CoreFoundation", "-framework", "IOKit"]
         run(["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", "-O2", *defines, str(source),
              *libs, "-o", output])
-        run(["codesign", "-s", "-", "-f", "--entitlements", str(source.with_suffix(".entitlements")), output])
+        run(["codesign", "-s", "-", "-f", "--generate-entitlement-der", "--entitlements", str(source.with_suffix(".entitlements")), output])
         return output
     build_macho(source, output, cflags=defines)
-    run(["codesign", "-s", "-", "-f", "--entitlements",
+    run(["codesign", "-s", "-", "-f", "--generate-entitlement-der", "--entitlements",
          str(source.with_suffix(".entitlements")), output])
     return output
 

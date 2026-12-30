@@ -49,7 +49,7 @@ def _build_dprotect(ctx):
     source, output = Path(__file__).with_name("dprotect.c"), Path(ctx.wk("systembag/dprotect"))
     output.parent.mkdir(parents=True, exist_ok=True)
     build_macho(source, output)
-    subprocess.run(["codesign", "-s", "-", "-f", "--entitlements", str(source.with_name("create_systembag.entitlements")),
+    subprocess.run(["codesign", "-s", "-", "-f", "--generate-entitlement-der", "--entitlements", str(source.with_name("create_systembag.entitlements")),
                     str(output)], check=True, capture_output=True)
     return output
 

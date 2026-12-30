@@ -60,7 +60,7 @@ class Llb:
         with tempfile.TemporaryDirectory() as tmp:
             build_macho(self.ctx.local("core/device/refract-llb.c"), output, optimize="-Os", frameworks=("IOKit", "CoreFoundation"),
                         cflags=("-Wall", "-Werror", *iokit_headers(macos_sdk(), tmp)))
-        run(["codesign", "-s", "-", "-f", "--entitlements", self.ctx.local("core/device/refract-llb.entitlements"), output])
+        run(["codesign", "-s", "-", "-f", "--generate-entitlement-der", "--entitlements", self.ctx.local("core/device/refract-llb.entitlements"), output])
         return output
 
     def _tool(self):

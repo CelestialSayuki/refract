@@ -58,7 +58,7 @@ def build_firmlinks(ctx):
         log.die("firmlink 工具需要在 macOS 上编译（iOS SDK 的 xattr 头）")
     output = Path(ctx.wk("macos-data/refract-firmlinks"))
     build_macho(FIRMLINKS_SRC, output, min_version="12.0", optimize="-O2")
-    run(["codesign", "-s", "-", "-f", "--entitlements", str(FIRMLINKS_SRC.with_suffix(".entitlements")),
+    run(["codesign", "-s", "-", "-f", "--generate-entitlement-der", "--entitlements", str(FIRMLINKS_SRC.with_suffix(".entitlements")),
          str(output)])
     return output
 

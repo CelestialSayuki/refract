@@ -45,7 +45,7 @@ def _dropbear(directory):
     out = directory / "dropbearmulti"
     out.write_bytes(DROPBEAR.read_bytes())
     subprocess.run(["codesign", "-s", "-", "-f", "--timestamp=none", "--pagesize", "4096",
-                    "--identifier", "com.refract.ios16.dropbear", "--entitlements", str(ENTITLEMENTS), str(out)],
+                    "--identifier", "com.refract.ios16.dropbear", "--generate-entitlement-der", "--entitlements", str(ENTITLEMENTS), str(out)],
                    check=True, capture_output=True)
     out.chmod(0o755)
     return out
