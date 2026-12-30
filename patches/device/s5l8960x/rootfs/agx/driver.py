@@ -88,6 +88,18 @@ def _adapt_driver(data, edits):
         struct.pack_into("<I", data, offset, new)
 
 
+# 着色器参数的属性 → 内置函数，12 的编译器核心里有一张表。threads_per_simdgroup 指向的函数它自己没实现，编译到就 abort
+# （16 的 mediaserverd 用到）；含义相同的 thread_execution_width 有实现，把这一项指过去：mov w9, #30；dup v0.2d, x9；adr x9, 函数名
+THREADS_PER_SIMDGROUP = (0x15bac, (0x4e080ea0, 0xf0000509, 0x91001529), (0x528003c9, 0x4e080d20, 0x105116c9))
+
+
+def _adapt_compiler(data):
+    offset, old, new = THREADS_PER_SIMDGROUP
+    if struct.unpack_from("<3I", data, offset) != old:
+        log.die(f"AGXCompilerCore+{offset:#x} 不是 12.5.8 的原指令")
+    struct.pack_into("<3I", data, offset, *new)
+
+
 def _drop_weak(data):
     from runtime_libraries import commands
     dyld = next(p for k, p, _ in commands(data) if k == 0x80000022)
@@ -152,6 +164,8 @@ def build(ctx, release):
                 _adapt_driver(data, release.driver_edits)
                 if release.adapt:
                     release.adapt(data)
+            if dest == REAL:
+                _adapt_compiler(data)
             for (old, new), least in zip(RENAMES, renames + (0,) * len(RENAMES)):
                 if len(old) != len(new) or data.count(old) < least:
                     log.die(f"{library}: 找不到要改的路径 {old.decode()}")

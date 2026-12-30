@@ -7,7 +7,7 @@
 
 # 补丁: (说明, 步骤)
 IOS = {
-    "dt.device": ("设备树", "base platform compatible boot_volumes rootful_data"),
+    "dt.device": ("设备树", "base platform compatible external_display boot_volumes rootful_data"),
     # 内核
     "kc.core": ("内核底子和必要的小改：选卷、腾空间、扩容、未加密 Data、判空等",
                 "base kernel64patcher boot_volumes strip art_wait apfs_unenc pmu_null usb_device "
@@ -33,6 +33,8 @@ IOS = {
     "rootfs.camera": ("相机", "camera"),
     "rootfs.photos": ("照片", "photos"),
     "rootfs.speaker": ("扬声器", "speaker"),
+    "rootfs.battery": ("电池健康度", "battery_health"),
+    "rootfs.blur": ("毛玻璃低画质", "blur_quality"),
     "rootfs.video": ("视频编解码", "media venc"),
     "rootfs.jailbreak": ("越狱环境", "checkra1n_bootstrap paleinfo rootless_bootstrap rootful_bootstrap show_apps tweaks tweaks_rootful"),
     # 苹果自己的 bug，不修系统也能用
