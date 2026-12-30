@@ -39,6 +39,9 @@ void OSKRegionsClear(void);         // 退出：把仍是本进程写的区域�
 BOOL OSKRotationSettling(void);     // 正在转屏（com.refract.display-rotation 位 17），或刚转完不到 1 秒：屏幕与各窗口还在变，
                                     // 遮挡、可见区这类判断先别下结论
 
+// ---- 长按提示圈（osk_hold.m）----
+void OSKHoldStart(void);            // 主程序启动时调一次（桌面会话）
+
 // ---- 输入法切换（osk_input.m，🌐 键）；都只在主线程调 ----
 void OSKInputStart(void);           // 主程序启动时调一次（登录窗口会话也调，里面自己判断要不要做事）
 // 键盘每发出一个按键都报一次（按下时，连发不报）：code、flags 与 CGEvent 上的相同。切换前要等刚打的字母先送到
