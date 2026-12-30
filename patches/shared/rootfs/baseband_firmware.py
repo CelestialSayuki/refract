@@ -27,6 +27,7 @@ class BasebandFirmware(SourceOverlay):
                      for dest in (source, "usr/standalone/firmware/Baseband/" + name))
 
     def apply(self, ctx, art=None):
+        ctx.installation.mount_system()     # finish 已把卷全卸了；只挂 System 的话，固件会写到 Preboot 卷底下，开机后看不到
         super().apply(ctx, art)
         ssh, firmware = ctx.ssh, self.items_for(ctx)[0].dest
         ssh.sh(f'test -s "{self.mount}/{firmware}/bbticket.der" && test -s "{self.mount}/{firmware}/sbl1.mbn"')
