@@ -136,6 +136,10 @@ PANE_SUFFIXES = (".remoteservice", "ViewService", "RemoteService")
 PANE_LABELS = ("com.apple.systempreferences.legacyLoader.arm64",)
 PANE_LIMIT_MB = 300           # = 表里 com.apple.systempreferences 的软上限
 PANE_PRIORITY = 1             # = App 类别的 Global
+# Safari 的网页进程和图形进程：底表给 1000 / 200 MB 软上限，Mac 上只是记一笔，这里内存一紧张就按 highwater 先杀它们，
+# 正在看的视频页会自己重新载入（上机：YouTube 1080p60 连放十来分钟，网页进程两次在 1000 MB、图形进程一次在 203 MB 被杀）
+WEB = {("XPCService", "com.apple.WebKit.WebContent"): RELAXED_LIMIT_MB,
+       ("XPCService", "com.apple.WebKit.GPU"): 512}
 SOFT_HARD = (("ActiveSoftMemoryLimit", "ActiveHardMemoryLimit"),
              ("InactiveSoftMemoryLimit", "InactiveHardMemoryLimit"))
 
@@ -230,8 +234,9 @@ def compose(base, relaxed_mb=RELAXED_LIMIT_MB, pane_mb=PANE_LIMIT_MB):
                 entry["JetsamPriority"] = wanted
                 changes.append((name, label, old, wanted))
     limits = []
+    web = WEB if relaxed_mb >= RELAXED_LIMIT_MB else {}         # 1 GB 内存的机型不放宽
     for (default_category, label), mb in [*((key, relaxed_mb) for key in NONFATAL),
-                                          *((pane, pane_mb) for pane in panes)]:
+                                          *((pane, pane_mb) for pane in panes), *web.items()]:
         for name in _where(out, default_category, label):
             relaxed = _relax(_entry(_override(out, name), label), mb)
             if relaxed:
@@ -267,9 +272,9 @@ class Jetsam(layer.Layer):
     id = "rootfs.jetsam"
     note = ("jetsam 表：WindowServer/hidd/触摸/屏幕键盘/watchdogd 19，登录与关键守护进程 18，音频蓝牙 Wi-Fi 12，Dock 等 11；"
             "显示、输入、登录、看门狗另给 1536 MB（1 GB 内存的机型 768 MB）非致命软上限（max_task_pmem 的 1024 MB 系统级上限是致命的）；"
-            "系统设置面板等界面服务的软上限 15 → 300 MB、档位与 App 相同")
+            "系统设置面板等界面服务的软上限 15 → 300 MB、档位与 App 相同；2 GB 机型的 Safari 网页 1000 → 1536 MB、图形 200 → 512 MB")
 
-    checkpoint_version = "panes-300mb-v1"      # 改了表就换一个值，已装的系统上 patch-rootfs 才会重写（只写系统卷上这一份 plist）
+    checkpoint_version = "web-1536mb-v1"      # 改了表就换一个值，已装的系统上 patch-rootfs 才会重写（只写系统卷上这一份 plist）
 
     build = staticmethod(build)
 

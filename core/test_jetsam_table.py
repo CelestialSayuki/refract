@@ -18,6 +18,18 @@ class JetsamTable(unittest.TestCase):
             self.assertEqual(override[label]["JetsamPriority"], jetsam.SYSTEM)
         self.assertEqual(override["com.apple.notifyd"]["ActiveSoftMemoryLimit"], 25)
 
+    def test_web_pages_may_outgrow_the_mac_limit(self):
+        web = {"com.apple.WebKit.WebContent": 1000, "com.apple.WebKit.GPU": 200}
+        base = {"Version4": {**self.BASE["Version4"], "XPCService": {"Override": {
+            label: {"ActiveSoftMemoryLimit": mb, "InactiveSoftMemoryLimit": mb, "JetsamPriority": 1} for label, mb in web.items()}}}}
+        table, *_ = jetsam.compose(base)
+        for (_, label), mb in jetsam.WEB.items():
+            self.assertEqual(table["Version4"]["XPCService"]["Override"][label],
+                             {"ActiveSoftMemoryLimit": mb, "InactiveSoftMemoryLimit": mb, "JetsamPriority": 1})
+        small, *_ = jetsam.compose(base, relaxed_mb=768)            # 1 GB 内存的机型：照底表
+        for label, mb in web.items():
+            self.assertEqual(small["Version4"]["XPCService"]["Override"][label]["ActiveSoftMemoryLimit"], mb)
+
     def test_compose_is_idempotent(self):
         table, *_ = jetsam.compose(self.BASE)
         again, changes, limits, _ = jetsam.compose(table)
