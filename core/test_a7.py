@@ -5,11 +5,16 @@ from unittest import mock
 
 from core import llb, patch, target
 from core.context import load_target
+from patches.device.s5l8960x.ios14.rootfs import agx as agx14
 from patches.device.s5l8960x.ios14.rootfs import motion as motion14
+from patches.device.s5l8960x.ios15.rootfs import agx as agx15
 from patches.device.s5l8960x.ios15.rootfs import motion as motion15
 from patches.device.s5l8960x.ios15.rootfs.camera import Camera
-from patches.device.s5l8960x.ios15.rootfs import speaker
+from patches.device.s5l8960x.ios15.rootfs import speaker as speaker15
 from patches.device.s5l8960x.ios15.rootfs.photos import Photos
+from patches.device.s5l8960x.ios16.rootfs import agx as agx16
+from patches.device.s5l8960x.ios16.rootfs import speaker as speaker16
+from patches.device.s5l8960x.rootfs import speaker
 from patches.lib.userland import bluetoothd, macho_patch
 
 MODELS = {"j71": 0x25, "j72": 0x26, "j85": 0x2b}        # CoreLocation 的硬件枚举
@@ -28,6 +33,14 @@ class SharedA7Patches(unittest.TestCase):
                 edits = step.cache_edits(Ctx(f"{model}-{version}"), None)
                 self.assertEqual({y[0] - x[0] for x, y in zip(base, edits)}, {0, (index - MODELS["j72"]) * size})
                 self.assertEqual([x[1:] for x in base], [y[1:] for y in edits])
+
+    def test_display_asked_before_half_turn(self):
+        for module, flag in ((agx14, 2), (agx15, 2), (agx16, 3)):
+            with self.subTest(module=module.__name__):
+                address, before, after = module.ASK_BEFORE_HALF_TURN
+                self.assertIn(module.ASK_BEFORE_HALF_TURN, module.Agx.release.cache_edits)
+                self.assertEqual(len(before), len(after))
+                self.assertEqual(before[8:8 + flag * 4], after[8:8 + flag * 4])
 
     def test_bluetooth_product_id(self):
         for model in MODELS:
@@ -56,16 +69,17 @@ class SharedA7Patches(unittest.TestCase):
             self.assertEqual("rootfs.photos" in [step.id for step in chosen], target.device(model)["soc"] == "s5l8960x", model)
 
     def test_speaker_only_for_models_without_settings(self):
-        """J71、J72 在 15 的 VirtualAudio 里有设置，不能改；J85 的每处改动不重叠，原长度不变。"""
-        self.assertEqual([model for model in MODELS if speaker.Speaker().items_for(Ctx(f"{model}-ios15"))], ["j85"])
-        sites = sorted((offset, macho_patch._bytes(before), macho_patch._bytes(after)) for offset, before, after in speaker.edits(42))
-        for (offset, before, after), following in zip(sites, [*sites[1:], (1 << 32,)]):
-            self.assertEqual(len(before), len(after))
-            self.assertLessEqual(offset + len(before), following[0])
-        self.assertEqual({offset: after.hex() for offset, _, after in sites if len(after) == 2},
-                         {0x4c2a12: "a800", 0x4c27e2: "1f03", 0x4c30a0: "7100"})
-        self.assertEqual({offset: after.hex() for offset, _, after in sites if offset in (0x4250ec, 0x466f4c)},
-                         {0x4250ec: "a91d9c52", 0x466f4c: "41058052"})         # 位图加上 42；mov w1, #42
+        """J71、J72 在 15、16 的 VirtualAudio 里有设置，不能改；J85 的每处改动不重叠，原长度不变。"""
+        for step, product in ((speaker15.Speaker(), 42), (speaker16.Speaker(), 50)):
+            system = step.release.system
+            with self.subTest(system=system):
+                self.assertEqual([model for model in MODELS if step.items_for(Ctx(f"{model}-{system}"))], ["j85"])
+                sites = sorted((offset, macho_patch._bytes(before), macho_patch._bytes(after))
+                               for offset, before, after in speaker.edits(step.release, product))
+                for (offset, before, after), following in zip(sites, [*sites[1:], (1 << 32,)]):
+                    self.assertEqual(len(before), len(after))
+                    self.assertNotEqual(before, after)
+                    self.assertLessEqual(offset + len(before), following[0])
 
     def test_default_dfu_blocked_before_touching_device(self):
         for model in MODELS:

@@ -9,7 +9,7 @@ slices  原机分区：系统、数据。12.5.8 没有单独的基带数据卷�
 def ipad(board, *, name, product, product_id, cl_platform, touch, amp, baseband=None, audio_product=None):
     """board：机型代号（j72）；product_id：设备树 /product 的 product-id；cl_platform：CoreLocation 的硬件枚举；
     baseband：基带固件目录名，没有基带不写；
-    audio_product：VirtualAudio 的机型编号，只有 15 删了设置、要接到 J71 上的机型写（rootfs.speaker）。"""
+    audio_product：VirtualAudio 的机型编号 {系统: 编号}，只有新系统删了设置、要接到 J71 上的机型写（rootfs.speaker）。"""
     files = board.upper()
     return {
         "id": board,
