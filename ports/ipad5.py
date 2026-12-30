@@ -1,10 +1,10 @@
-"""iPad5,x 能装的系统：iPad Air 2（A8X：J81、J82）和 iPad mini 4（A8：J96、J97）共用。
+"""iPad5,x 能装的系统里 iPad Air 2（t7001.py）和 iPad mini 4（t7000_ipad.py）相同的部分。
 键是 systems/ 下的系统名；原机由 devices/ 下各机型提供。"""
 
 
 def ports(board, **differences):
     """board：机型代号。同一颗芯片的两个机型内核是同一份，设备树和 iPadOS 里的机型文件按机型取。
-    differences：这个机型的 macos12 项和下面不同的键。"""
+    differences：macos12 项里随芯片不同的键（agx_sites 必须给）。"""
     return {
         # 原机 iPadOS 15.8.8 内核 + macOS 12.6 用户态
         "macos12": {
@@ -20,7 +20,6 @@ def ports(board, **differences):
             },
             "xnu_sites": "patches.system.macos12.kc.xnu_sites",
             "kc_sites": "patches.system.macos12.kc.kc_sites",
-            "agx_sites": "patches.device.t7001.macos12.rootfs.agx_sites",
             "gpu_source": board,
             "macos_extras": ["patches.system.macos12.rootfs.ipados",
                              "patches.system.macos12.rootfs.oscar",
