@@ -13,21 +13,23 @@ Home 单击显示桌面、双击调度中心、长按启动台（只在桌面）
 - com.apple.private.hid.client.event-monitor：以监听类型连 HID 事件系统（WindowServer 自己也带这一条）；
 - com.apple.private.tcc.allow：kTCCServiceListenEvent（"输入监控"：收键盘类事件）、kTCCServicePostEvent（Dock 接口
   不可用时发快捷键的后备）、kTCCServiceAppleEvents（给 loginwindow 发关机对话框/睡眠的苹果事件），免弹窗放行，
-  同 ipados.TRACKPAD_ENTITLEMENTS 的做法。
+  同 ipados.TRACKPAD_ENTITLEMENTS 的做法；kTCCServiceAccessibility 给“关掉最后一个窗口就退出应用”用（quitlast.m，默认关：
+  defaults write com.refract.quitlast Enabled -bool YES; notifyutil -p com.refract.quitlast.config）。
 """
 import plistlib
 from pathlib import Path
 
 from patches.system.macos12.rootfs import ios_binary, layer
 
-SRC = Path(__file__).with_name("homed.m")
+SRC = [Path(__file__).with_name(name) for name in ("homed.m", "quitlast.m")]
 DAEMON = "usr/libexec/refract-homed"
 PLIST = "System/Library/LaunchAgents/com.refract.homed.plist"
 LABEL = "com.refract.homed"
 SETTING = "hardware_buttons"
 ENTITLEMENTS = {
     "com.apple.private.hid.client.event-monitor": True,
-    "com.apple.private.tcc.allow": ["kTCCServiceListenEvent", "kTCCServicePostEvent", "kTCCServiceAppleEvents"],
+    "com.apple.private.tcc.allow": ["kTCCServiceListenEvent", "kTCCServicePostEvent", "kTCCServiceAppleEvents",
+                                      "kTCCServiceAccessibility"],
 }
 # LoginWindow 与 Aqua 会话各一个（电源键在登录窗口也要管）；只在控制台上的那个会话动作（homed.m 的 session_state）。
 # Interactive：按键响应不受后台节流；没有按键时阻塞在运行循环上，不占 CPU。

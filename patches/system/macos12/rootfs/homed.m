@@ -27,6 +27,7 @@
 //   com.refract.powerbutton：Enabled（YES）、ShortAction（sleep，可选 sleep、lock、none）、LongAction（dialog，可选
 //     dialog、none）、LongPress（2.0，1.0–10.0）、ShortMax（1.0，0.2–LongPress）。
 //   无效值按默认处理并记日志。
+// 另带一个默认关着的小功能：关掉最后一个窗口就退出应用（quitlast.m，域 com.refract.quitlast）。
 // 用法：refract-homed（LaunchAgent）；refract-homed --list 列出 HID 事件系统里的服务并标出按键服务，用于上机核对。
 // 编译：clang -arch arm64 -mcpu=apple-a8 -mmacosx-version-min=12.0 -fobjc-arc
 #import <AppKit/AppKit.h>
@@ -47,6 +48,7 @@
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include "quitlast.h"
 
 typedef struct __IOHIDEventSystemClient *ClientRef;
 typedef struct __IOHIDServiceClient *ServiceRef;
@@ -750,6 +752,7 @@ int main(int argc, char **argv) {
         IOHIDEventSystemClientScheduleWithRunLoop(client, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
         observe();
         watch_mice();
+        if (getuid() != 0 && getuid() != MBSETUP_UID) quitlast_start();     // 登录窗口、设置助理里不管
         os_log(logger, "已监听按键服务 0x%llx（Home = 0x0C/0x40，电源键 = 0x0C/0x30）",
                (unsigned long long)button_sender);
         CFRunLoopRun();

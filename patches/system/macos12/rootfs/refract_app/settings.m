@@ -10,14 +10,14 @@ NSNotificationName const RChanged = @"RChanged", RFailed = @"RFailed";
 
 NSString *L(NSString *en) { return [NSBundle.mainBundle localizedStringForKey:en value:en table:nil]; }
 
-// 默认值与各程序自己的一致（osk_launcher.m、touch_plugin.c、rotate.c、homed.m、winbuttons.m）
+// 默认值与各程序自己的一致（osk_launcher.m、touch_plugin.c、rotate.c、homed.m、quitlast.m、winbuttons.m）
 static NSDictionary *defaults(void) {
     static NSDictionary *d;
     if (!d) d = @{
         @"osk.LauncherMode": @"both", @"osk.ButtonDrag": @"move", @"osk.ButtonScrollSpeed": @1.0, @"osk.Scale": @1,
         @"osk.ButtonWhileKeyboardShown": @YES, @"osk.PasswordKeyboard": @"full",
         @"touch.OneFingerScroll": @NO, @"touch.ScrollSpeed": @0.065, @"touch.Momentum": @YES, @"touch.PinchEnabled": @YES,
-        @"touch.LongPressRightClick": @YES, @"winbuttons.Enabled": @YES,
+        @"touch.LongPressRightClick": @YES, @"winbuttons.Enabled": @YES, @"quitlast.Enabled": @NO,
         @"rotate.AllowPortrait": @NO, @"rotate.FadeEnabled": @YES,
         @"homebutton.SingleAction": @"showdesktop", @"homebutton.DoubleAction": @"missioncontrol",
         @"homebutton.LongAction": @"launchpad", @"homebutton.ComboScreenshot": @YES, @"powerbutton.ShortAction": @"sleep",
@@ -38,7 +38,7 @@ void RRefresh(void) {
     gPower = p;
     gSSH = [[NSString stringWithContentsOfFile:SSH_MODE_FILE encoding:NSUTF8StringEncoding error:NULL]
         stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    for (NSString *d in @[@"osk", @"rotate", @"homebutton", @"powerbutton", @"winbuttons"])
+    for (NSString *d in @[@"osk", @"rotate", @"homebutton", @"powerbutton", @"winbuttons", @"quitlast"])
         CFPreferencesAppSynchronize((__bridge CFStringRef)[@"com.refract." stringByAppendingString:d]);
 }
 
@@ -160,6 +160,8 @@ static void rawSet(NSString *key, id v) {       // v 为 nil：删掉，回到�
         }
     } else if ([d isEqual:@"rotate"]) {
         notify_post("com.refract.rotate.config");
+    } else if ([d isEqual:@"quitlast"]) {
+        notify_post("com.refract.quitlast.config");
     } else if ([d isEqual:@"winbuttons"]) {     // 关掉时代理自己退出；打开时要重新拉起
         notify_post("com.refract.winbuttons.config");
         if (!v || [v boolValue]) kickAgent(@"com.refract.winbuttons");

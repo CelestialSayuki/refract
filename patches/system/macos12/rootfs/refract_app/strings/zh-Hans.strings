@@ -47,6 +47,8 @@
 "Long press = right click" = "长按 = 右键";
 "Window buttons easy to hit" = "窗口按钮容易点中";
 "Close, minimise and zoom catch touches that land just beside them." = "手指点在关闭、最小化、缩放旁边也算。";
+"Closing the last window quits the app" = "关掉最后一个窗口就退出应用";
+"Except the Finder. Minimised windows still count as open." = "访达除外。最小化的窗口仍算打开。";
 "Buttons" = "按键";
 "HOME BUTTON" = "HOME 键";
 "Desktop" = "桌面";
