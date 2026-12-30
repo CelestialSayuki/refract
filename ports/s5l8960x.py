@@ -12,7 +12,7 @@ JAILBREAK = {"ios13": ("checkra1n",), "ios14": ("checkra1n",), "ios15": ("palera
 
 
 def ports(baseband, tested):
-    """baseband：有没有基带；tested：上机验证过的系统。"""
+    """baseband：有没有基带；tested：不再标实验性的系统。"""
     table = {}
     for system, build in BUILDS.items():
         port = table[system] = {
@@ -29,8 +29,7 @@ def ports(baseband, tested):
         if system not in tested:
             port["experimental"] = True
     for system, (userland, build, tvos, board) in NEWER.items():                    # docs/j72/16.md
-        table[system] = {
-            "experimental": True,
+        port = table[system] = {
             "default_placement": "new",
             "userland": userland,
             "jetsam_base": board,
@@ -43,4 +42,6 @@ def ports(baseband, tested):
             "bootargs": "",                                                             # 不需要关签名检查
             "features": ["core", "wifi", "bluetooth", *(["baseband"] if baseband else []), "palera1n", "rootless"],
         }
+        if system not in tested:
+            port["experimental"] = True
     return table

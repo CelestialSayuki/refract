@@ -2,7 +2,7 @@
 
 设备 `j85`：J85AP / iPad4,4（A1489），A7（S5L8960X）。原机系统 iOS 12.5.8（16H88）。
 
-**状态：iPadOS 15.8.8 已在一台 A1489 上启动，触摸、Wi-Fi、蓝牙、扬声器、前后相机、旋转正常；睡眠唤醒还没核对。13.7、14.8 由用户上机确认能用（[#164](https://github.com/CelestialSayuki/refract/issues/164)），没有逐项功能清单。iPadOS 16.7.16 是实验性的，没有上机。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[15-17.md](../j72/15-17.md)。macOS 12.6 也是实验性的，见 [macos12.md](macos12.md)。
+**状态：iPadOS 15.8.8 已在一台 A1489 上启动，触摸、Wi-Fi、蓝牙、扬声器、前后相机、旋转正常；睡眠唤醒还没核对。13.7、14.8 由用户上机确认能用（[#164](https://github.com/CelestialSayuki/refract/issues/164)），没有逐项功能清单。16.7.16 和 J72 同一套，没有单独上机。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[15-17.md](../j72/15-17.md)。macOS 12.6 是实验性的，见 [macos12.md](macos12.md)。
 
     python3 refract.py all --target j85-ios15 --system new:15      # 13、14 换掉两处数字
 

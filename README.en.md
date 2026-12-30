@@ -44,11 +44,11 @@ Each target is a device × system pair such as `n56-ios16` or `j81-macos12`. Dev
 | iPad Air 2 (`j81`) | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) (Chinese) |
 | iPad Air 2 Wi-Fi + Cellular (`j82`) | A8X | iPadOS 15.8.8 | macOS 12.6 (experimental) | [docs/j82](docs/j82/README.md) (Chinese) |
 | iPad mini 4 Wi-Fi (`j96`), Cellular (`j97`) | A8 | iPadOS 15.8.8 | macOS 12.6 (experimental; `j96` runs on a device, `j97` never tried) | [docs/j96](docs/j96/README.md) (Chinese) |
-| iPad Air Cellular (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8; 16.7.16 (experimental) | [docs/j72](docs/j72/README.md) (Chinese) |
-| iPad Air Wi-Fi (`j71`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8; 16.7.16 (experimental) | [docs/j71](docs/j71/README.md) (Chinese) |
-| iPad mini 2 Wi-Fi (`j85`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8; 16.7.16, macOS 12.6 (experimental) | [docs/j85](docs/j85/README.md) (Chinese) |
+| iPad Air Cellular (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/j72](docs/j72/README.md) (Chinese) |
+| iPad Air Wi-Fi (`j71`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/j71](docs/j71/README.md) (Chinese) |
+| iPad mini 2 Wi-Fi (`j85`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16; macOS 12.6 (experimental) | [docs/j85](docs/j85/README.md) (Chinese) |
 
-Only iPadOS 13.7, 14.8 and 15.8.8 on J71, J72 and J85 are marked verified. Every other target is experimental: all stages except `list` need `--allow-experimental`. See each device's documentation for what works and what doesn't.
+Only iPadOS 13.7, 14.8, 15.8.8 and 16.7.16 on J71, J72 and J85 are not marked experimental. Every other target is experimental: all stages except `list` need `--allow-experimental`. See each device's documentation for what works and what doesn't.
 
 Each device's documentation lists the IPSWs every system needs, what works, and the technical notes.
 

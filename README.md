@@ -44,11 +44,11 @@ Refract 把为新机型发布的系统移植到老设备上：iPhone 上的新�
 | iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) |
 | iPad Air 2 蜂窝版（`j82`） | A8X | iPadOS 15.8.8 | macOS 12.6（实验性） | [docs/j82](docs/j82/README.md) |
 | iPad mini 4 Wi-Fi（`j96`）、蜂窝版（`j97`） | A8 | iPadOS 15.8.8 | macOS 12.6（实验性；`j96` 已上机，`j97` 未上机） | [docs/j96](docs/j96/README.md) |
-| iPad Air 蜂窝版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8；16.7.16（实验性） | [docs/j72](docs/j72/README.md) |
-| iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8；16.7.16（实验性） | [docs/j71](docs/j71/README.md) |
-| iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8；16.7.16、macOS 12.6（实验性） | [docs/j85](docs/j85/README.md) |
+| iPad Air 蜂窝版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16 | [docs/j72](docs/j72/README.md) |
+| iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16 | [docs/j71](docs/j71/README.md) |
+| iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16；macOS 12.6（实验性） | [docs/j85](docs/j85/README.md) |
 
-目前标为已验证的只有 J71、J72、J85 的 iPadOS 13.7、14.8、15.8.8。其他目标都是实验性的：除 `list` 外各阶段要加 `--allow-experimental`，可用与不可用的功能见各自文档。
+目前不标实验性的只有 J71、J72、J85 的 iPadOS 13.7、14.8、15.8.8、16.7.16。其他目标都是实验性的：除 `list` 外各阶段要加 `--allow-experimental`，可用与不可用的功能见各自文档。
 
 每台设备各系统所需的 IPSW、可用功能和技术结论都在它的文档里。
 
