@@ -112,11 +112,16 @@ class DataVolume(Patch):
             attrs = (f'/usr/sbin/chown {st.st_uid}:{st.st_gid} "{dst}" && '
                      f'/bin/chmod {stat.S_IMODE(st.st_mode):o} "{dst}"')
             session.sh(f'umask 022; mkdir -p "{dst}" && {attrs}')
-            # firmlink 设过之后，ramdisk 里 src 可能就是 dst：再搬就是把 Data 上的内容删掉
-            where = session.sh(f'/usr/bin/stat -f %d:%i "{src}" "{dst}"', check=False).split()
-            if len(set(where)) == 1 and len(where) == 2:
+            # firmlink 设过之后，ramdisk 里 src 可能就是 dst：再搬就是把 Data 上的内容删掉。
+            # 在 dst 放个标记，看 src 里有没有
+            mark = ".refract-same-dir"
+            where = session.sh(f'touch "{dst}/{mark}" && {{ [ -e "{src}/{mark}" ] && echo same || echo different; }}; '
+                               f'/bin/rm -f "{dst}/{mark}"', check=False).strip()
+            if where == b"same":
                 log.log(f"{source} 已经在 Data 上")
                 continue
+            if where != b"different":
+                log.die(f"确认不了 {source} 是不是已经在 Data 上，停止，没有搬也没有删")
             if session.sh(f'test -d "{src}" && [ -n "$(/bin/ls -A "{src}" 2>/dev/null)" ] && echo yes || true',
                           check=False).strip() != b"yes":
                 continue
