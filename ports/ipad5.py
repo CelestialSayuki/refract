@@ -33,7 +33,11 @@ def ports(board, **differences):
                              # 窗口按钮触摸放大：前台窗口关闭/最小化/缩放按钮位置发给触摸插件
                              "patches.system.macos12.rootfs.winbuttons",
                              # Refract.app：在 iPad 上改上面这些代理的偏好，停用后台服务
-                             "patches.system.macos12.rootfs.settings_app"],
+                             "patches.system.macos12.rootfs.settings_app",
+                             # iPad Apps.app：装没有加密的 iPad 应用
+                             "patches.system.macos12.rootfs.ipad_apps",
+                             # iPad 应用的 OpenGL ES
+                             "patches.system.macos12.rootfs.ipad_gles"],
             "dsc_patches": ["patches.system.macos12.rootfs.metal_compiler",
                             "patches.system.macos12.rootfs.native_rotation",
                             "patches.system.macos12.rootfs.nanozone",
