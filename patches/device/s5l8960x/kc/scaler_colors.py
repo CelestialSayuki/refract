@@ -10,14 +10,14 @@ from core.patch import Patch
 
 A8 = struct.pack("<8I", 3, 2, 3, 2, 3, 2, 0, 0)
 A7 = struct.pack("<4I", 1, 2, 0, 0)
-TABLE = re.compile(re.escape(A8) + b"(?:.{16})?" + b"(" + re.escape(A7) + b")", re.S)     # 15 中间多隔一行
+TABLE = re.compile(re.escape(A8) + b"(?:.{16})?" + b"(" + re.escape(A7) + b")", re.S)     # 15、16 中间多隔一行
 
 
 class KcScalerColors(Patch):
     id = "kc.scaler_colors"
     layer = "kc"
     feature = "core"
-    versions = ("ios14", "ios15")
+    versions = ("ios14", "ios15", "ios16")
     requires = ()
     after = ("kc.native_drivers",)
     note = "A7 的硬件缩放器补上 YUV→RGB 颜色转换（缩略图颜色）"

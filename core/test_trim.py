@@ -1,4 +1,4 @@
-"""rootfs.trim（patches/device/t7001/macos12/rootfs/trim.py）里不碰设备的部分。"""
+"""rootfs.trim（patches/system/macos12/rootfs/trim.py）里不碰设备的部分。"""
 import plistlib
 import shutil
 import subprocess
@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from patches.device.t7001.macos12.rootfs import trim
+from patches.system.macos12.rootfs import trim
 
 
 def _job(root, rel, **job):

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 os.environ.setdefault("REFRACT_DEVICE", "j81")
 
-from patches.device.t7001.macos12.rootfs import ipados  # noqa: E402
+from patches.system.macos12.rootfs import ipados  # noqa: E402
 
 
 RULES = {**dict.fromkeys(ipados.H264_SANDBOXES, "AppleVXD393UserClient"),

@@ -7,7 +7,7 @@
 
 # 补丁: (说明, 步骤)
 IOS = {
-    "dt.device": ("设备树", "base platform compatible boot_volumes rootful_data"),
+    "dt.device": ("设备树", "base platform compatible external_display boot_volumes rootful_data"),
     # 内核
     "kc.core": ("内核底子和必要的小改：选卷、腾空间、扩容、未加密 Data、判空等",
                 "base kernel64patcher boot_volumes strip art_wait apfs_unenc pmu_null usb_device "
@@ -32,12 +32,17 @@ IOS = {
     "rootfs.motion": ("运动数据", "motion oscar"),
     "rootfs.camera": ("相机", "camera"),
     "rootfs.photos": ("照片", "photos"),
-    "rootfs.video": ("视频编解码", "venc"),
-    "rootfs.icloud": ("iCloud 备份", "backupd_empty_snapshot"),
+    "rootfs.speaker": ("扬声器", "speaker"),
+    "rootfs.battery": ("电池健康度", "battery_health"),
+    "rootfs.blur": ("毛玻璃低画质", "blur_quality"),
+    "rootfs.video": ("视频编解码", "media venc"),
     "rootfs.jailbreak": ("越狱环境", "checkra1n_bootstrap paleinfo rootless_bootstrap rootful_bootstrap show_apps tweaks tweaks_rootful"),
+    # 苹果自己的 bug，不修系统也能用
+    "apple.bugs": ("苹果 bug：备份空记录、首个免费签名 App、iCloud 登录页文案、储存空间名称、网页调试服务、按下时扫 App 资源库",
+                   "backupd_empty_snapshot installd_empty_containers cdp_strings storage_app_name web_inspector library_icon_scan"),
 }
 MACOS = {
-    "dt.device": ("设备树", "base platform compatible boot_volumes bluetooth_uart backlight_force_control soc_identity speaker_safety"),
+    "dt.device": ("设备树", "base platform compatible boot_volumes bluetooth_uart backlight_force_control soc_identity speaker_safety memory_thresholds"),
     # 内核
     "kc.core": ("内核底子和必要的小改：系统卷可写、VM 卷、挂载、JIT 与签名查询、USB 限制、CPU 分账等",
                 "base syscalls gethostuuid_open iopolicy_darwin_bg task_role root_auth root_rw apfs_unenc amfi_xml_entitlements spawn_disable_aslr "

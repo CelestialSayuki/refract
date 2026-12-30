@@ -2,7 +2,7 @@
 import struct
 import unittest
 
-from patches.device.t7001.macos12.kc import spawn_disable_aslr as patch
+from patches.system.macos12.kc import spawn_disable_aslr as patch
 
 M = 0xFFFFFFFF
 

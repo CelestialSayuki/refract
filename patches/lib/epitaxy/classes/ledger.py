@@ -60,16 +60,18 @@ def outsiders(plan, reg, bundle, eng=None, twin=None):
     owners = {d for d in _depends(reg.k12.kernel, bundle) if not d.startswith("com.apple.kpi")} | {"kernel"}
     absent = PORT.ABSENT["*"] | PORT.ABSENT.get(bundle, set())
     near = touched(plan, reg, bundle)
-    maps = {n: m for n, i in reg.info12.items() if n in near and i.get("owner") in owners and i.get("owner") != bundle
+    maps = {n: m for n, i in reg.info12.items() if i.get("owner") in owners and i.get("owner") != bundle
             and not any(c in absent for c in reg.chain(n)) for m in (reg.slot_map(n),) if m}
     out = []
     for r in plan:
-        if r.kind != "vcall" or r.receiver is not None or r.old_off < 0x60 or r.address in PORT.SETTLED_CALLS:
+        s = r.old_off // 8
+        known = r.receiver and reg.vt12(r.receiver)                       # 只认出基类、槽号却超出它的虚表：其实是哪个子类不知道
+        if r.kind != "vcall" or r.receiver is not None and not (known and s >= len(known[1])) or r.old_off < 0x60 or r.address in PORT.SETTLED_CALLS:
             continue
         if twin and twin.slot(r.address) == r.new_off:
             continue
-        s = r.old_off // 8
-        bad = [n for n, m in maps.items() if m[1] > s and m[0].get(s, (None,))[0] != r.new_off // 8]
+        bad = [n for n, m in maps.items() if (n in near or r.receiver) and m[1] > s and m[0].get(s, (None,))[0] != r.new_off // 8]
+        bad = [n for n in bad if not r.receiver or r.receiver in reg.chain(n) and reg.info12[n]["owner"] != "kernel"]      # 内核自己的那些（OSKext、NVRAM 等）驱动碰到了会有引用
         bad = [n for n in bad if not any(c in bad for c in reg.chain(n)[1:])]
         if bad:
             out.append(dict(site=hex(r.address), old=r.old_off, new=r.new_off, classes=bad, source=_origin(eng, r.address)))

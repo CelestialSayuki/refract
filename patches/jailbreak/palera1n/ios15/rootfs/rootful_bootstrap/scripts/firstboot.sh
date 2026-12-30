@@ -27,13 +27,11 @@ else
     rmdir "$STATE/firstboot.lock"
 fi
 /usr/libexec/refract-rootful-runtime start --binding "$BASE/binding.json" --package "$BASE/package.identity"
-if [ ! -f "$STATE/sileo-icon-registered" ]; then
+# 系统里没登记 Sileo 才登记（升级迁移、重建登记库都会丢）；已登记时重跑会让正在启动的 Sileo 崩
+if ! /usr/bin/uicache -l 2>/dev/null | /usr/bin/grep -q org.coolstar.SileoStore; then
     count=0
     while [ "$count" -lt 3 ]; do
-        if /usr/bin/uicache -p /Applications/Sileo.app; then
-            : > "$STATE/sileo-icon-registered"
-            break
-        fi
+        /usr/bin/uicache -p /Applications/Sileo.app && break
         count=$((count + 1))
         sleep 2
     done

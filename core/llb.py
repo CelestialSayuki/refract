@@ -67,21 +67,21 @@ class Llb:
         if self._ready:
             return
         self.rd.ensure()
-        if f" on {TOOL_MOUNT} " not in self.rd.sh("/sbin/mount").decode():
-            # 内存盘：只在 ramdisk 的 RAM 里，重启即消失
-            self.rd.sh(f'd=$(/usr/sbin/hdik -nomount ram://8192 | grep -o "/dev/disk[0-9]*" | head -1) && '
-                       f'/sbin/newfs_hfs "$d" >/dev/null && /sbin/mount_hfs "$d" {TOOL_MOUNT}')
-        self.rd.sh(f"rm -f {TOOL}")      # 覆盖同名可执行文件会因签名缓存被杀，先删
+        # 线不稳时 SSH 会中途断开，这几步都能重做。内存盘只在 ramdisk 的 RAM 里，重启即消失；已挂上就不再建
+        self.rd._sh_retry(f'/sbin/mount | grep -q " on {TOOL_MOUNT} " || {{ '
+                          f'd=$(/usr/sbin/hdik -nomount ram://8192 | grep -o "/dev/disk[0-9]*" | head -1) && '
+                          f'/sbin/newfs_hfs "$d" >/dev/null && /sbin/mount_hfs "$d" {TOOL_MOUNT}; }}', what="建内存盘")
+        self.rd._sh_retry(f"rm -f {TOOL}", what="删旧工具")      # 覆盖同名可执行文件会因签名缓存被杀，先删
         self.rd._deploy_file(self._helper(), TOOL)
-        self.rd.sh(f"chmod 755 {TOOL}")
+        self.rd._sh_retry(f"chmod 755 {TOOL}", what="设置工具权限")
         self._ready = True
 
     def node(self, cls):
         self._tool()
-        return "/dev/" + self.rd.sh(f"{TOOL} node {cls}").decode().strip()
+        return "/dev/" + self.rd._sh_retry(f"{TOOL} node {cls}", what="找设备节点").decode().strip()
 
     def _read(self, cls):
-        return self.rd.sh(f"dd if={self.node(cls)} bs=4096 2>/dev/null", timeout=300)
+        return self.rd._sh_retry(f"dd if={self.node(cls)} bs=4096 2>/dev/null", what="读固件区", timeout=300)
 
     def current(self):
         items = img4.split(self._read(LLB_CLASS))

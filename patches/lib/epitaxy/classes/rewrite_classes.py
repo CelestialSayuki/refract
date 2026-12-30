@@ -749,9 +749,9 @@ class Registry:
                 up = self.parent(c)
                 pa, pb = self.size12(up), self.size13(up)
                 if pa and pb and pa != pb and a - pa == b - pb and not self.ported(up):    # 自有字段区长度没变：父类部分照父类的表，自有部分整体平移
-                    return [(lo, min(hi, pa), d, q) for lo, hi, d, q in self.layout(up)[0] if lo < pa] + [(pa, a, pb - pa, M), (a, INF, layouts.own_shift(a, b), M)], c
+                    return [(lo, min(hi, pa), d, q) for lo, hi, d, q in self.layout(up)[0] if lo < pa] + [(pa, a, pb - pa, M), (a, INF, layouts.own_shift(c, a, b), M)], c
                 base = next((x for x in self.chain(c)[1:] if self.size12(x) and self.size12(x) == self.size13(x)), None)
                 kb = self.size12(base) if base else 0
-                return [(0, kb, 0, H), (kb, a, 0, L), (a, INF, layouts.own_shift(a, b), M)], c
+                return [(0, kb, 0, H), (kb, a, 0, L), (a, INF, layouts.own_shift(c, a, b), M)], c
             return None, c
         return None, None

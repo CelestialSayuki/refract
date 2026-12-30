@@ -11,6 +11,8 @@ from patches.lib.userland import macho_patch
 
 LAUNCHD = "sbin/launchd"
 INJECT = "usr/lib/TweakInject"
+DEB = "usr/lib/refract-ellekit.deb"            # 在 System，各版本的开机脚本配好 dpkg 后跑 rc.d，由它装上
+REGISTER = "etc/rc.d/refract-ellekit"
 FOLDERS = sorted({"", "usr", "usr/lib", INJECT, *(str(p) for _, dest, _ in common.ELLEKIT for p in Path(dest).parents if str(p) != ".")})
 
 
@@ -37,12 +39,15 @@ class Tweaks(SourceOverlay):
     prefix = "/var/jb"
     note = "tweak 注入：systemhook + launchd 弱加载 + ellekit"
     items = (SourceItem(source="patch:systemhook", dest=common.SYSTEMHOOK_SYS, op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),
-             SourceItem(source="patch:launchd", dest=LAUNCHD, op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0))
+             SourceItem(source="patch:launchd", dest=LAUNCHD, op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),
+             SourceItem(source="patch:deb", dest=DEB, op="copy", depends_on_signing=False, mode=0o644, uid=0, gid=0))
 
     def patch(self, ctx, name, item):
         work = Path(ctx.wk("tweaks"))
         if name == "systemhook":
             return str(common.build_systemhook(work, self.prefix, sign)[0])
+        if name == "deb":
+            return str(common.build_deb(work, self.prefix, common.stage_ellekit(work, self.prefix, sign)))
         work.mkdir(parents=True, exist_ok=True)
         output = work / "launchd"
         output.write_bytes(common.patch_launchd((Path(ctx.mount_userland()) / LAUNCHD).read_bytes()))
@@ -56,6 +61,13 @@ class Tweaks(SourceOverlay):
         ctx.installation.mount_data()
         return "/mnt7/jb"
 
+    def register(self, ssh, base):
+        script = (f"#!{self.prefix}/bin/sh\n"
+                  f"dpkg-query -W -f='${{Status}}' {common.PACKAGE} 2>/dev/null | grep -q 'install ok installed' || dpkg -i /{DEB}\n")
+        path = f"{base}/{REGISTER}"
+        ssh.sh(f'mkdir -p "{base}/etc/rc.d" && cat > "{path}" && /usr/sbin/chown 0:0 "{base}/etc/rc.d" "{path}" && '
+               f'chmod 755 "{base}/etc/rc.d" "{path}"', data=script.encode())
+
     def apply(self, ctx, art=None):
         super().apply(ctx, art)
         ssh, base = ctx.ssh, self.base(ctx)
@@ -65,6 +77,7 @@ class Tweaks(SourceOverlay):
             ssh.sh(f'chmod 755 "{base}/{dest}"')
         ssh.sh(f'mkdir -p "{base}/{INJECT}"')
         root_only(ssh, base, FOLDERS if self.mode == "rootless" else (INJECT,))
+        self.register(ssh, base)
         ssh.sync()
 
 

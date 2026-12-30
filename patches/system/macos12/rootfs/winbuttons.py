@@ -8,7 +8,7 @@
 com.apple.private.tcc.allow，tccd 直接放行（同 ipados.TRACKPAD_ENTITLEMENTS 的 kTCCServiceListenEvent），
 不必像 refract-osk 那样开机由 root 守护进程写 TCC 库。
 
-端口配置开关（ctx.t，写在 ports/ 的 macos12 项里）："window_button_targets"（默认 True）。关掉时这一层为空，
+端口配置开关（ctx.t，写在 ports/ipad5.py 的 macos12 项里）："window_button_targets"（默认 True）。关掉时这一层为空，
 安装时删掉旧的代理；运行时另有偏好 com.refract.winbuttons Enabled（默认 YES），见 winbuttons.m。
 """
 import plistlib

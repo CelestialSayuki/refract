@@ -131,6 +131,16 @@ class Context:
             self._twins[bundle] = Twin(self, bundle)
         return self._twins[bundle]
 
+    def elsewhere(self, address, bundle):
+        """两个内核直接配不上的函数和元类：元类按类名找，函数借同系统原生内核转一手（旧 → 原生 → 新），或看这个 kext 的原生版在同一位置引用的是谁。"""
+        name = next((n for n, i in self.reg.info12.items() if i["meta"] == address), None)
+        if name:
+            found = self.reg._metas13(PORT.KEPT_IN.get(name, self.reg.info12[name]["owner"])).get(name)
+            return found and found["meta"]
+        from patches.lib.epitaxy.classes.witness import witness
+        native = witness()
+        return native and (native.across.get(native.pairs.get(address)) or bundle and self.twin(bundle).target(address))
+
     def _everyone(self):
         if self._registered is None:
             self._registered = {b: set(self.reg._metas13(b)) for b in self.k13.kexts if b not in PORT.ORDER}
@@ -850,7 +860,7 @@ def analyze(bundle, ctx=None, inferred=None, flow=False):
     for row in [u for u in out.unknown if u["kind"] == "vcall"] if native else ():
         pc, there = row["address"], ctx.twin(bundle).slot(row["address"])
         word, d = code.word(pc), code.dec(pc)
-        if there is None or d[7] != "uimm" or d[5] % 8:
+        if there is None or d[7] != "uimm" or d[5] % 8 or (row.get("receiver"), d[5] // 8) in PORT.DIRECT:
             continue
         s = d[5] // 8
         j = native.receiver_slot(reg, cands, s, there // 8) or native.receiver_slot(reg, within, s, there // 8)

@@ -12,9 +12,13 @@ from unittest import mock
 os.environ.setdefault("REFRACT_DEVICE", "j81")
 
 from core.flow import ROOTFS_DONE
-from patches.device.t7001.macos12.rootfs import speaker_dsp as dsp
-from patches.device.t7001.macos12.kc.audio_controls import SPEAKER_DSP, missing_tuning
-from patches.device.t7001.macos12.rootfs.speaker_dsp import SpeakerDsp
+from core import target
+from patches.system.macos12.rootfs import speaker_dsp as dsp
+from patches.system.macos12.kc.audio_controls import SPEAKER_DSP, missing_tuning
+from patches.system.macos12.rootfs.speaker_dsp import SpeakerDsp
+
+J81 = target.device("j81")
+KNOWN = {**J81, "speaker_params": (J81["speaker_params"][0], hashlib.sha256(b"known").hexdigest())}
 
 
 def entry(kind, channels=None):
@@ -104,16 +108,15 @@ class ProtectionTests(unittest.TestCase):
         self.assertIn("param mtel 1\nwireGraphParam mtel (SilentTelemetry 1)\n", out)      # 参数 1 是静音
 
     def test_properties_select_open_loop_and_j81_file(self):
-        box, = plistlib.loads(dsp.properties())["Boxes"]
+        box, = plistlib.loads(dsp.properties(dsp.params(J81)))["Boxes"]
         self.assertEqual(box, {"Name": "SpeakerProtect", "Properties": [
             {"Number": 64004, "UInt32": 0},
             {"Number": 64003, "Path": "/System/Library/Audio/Tunings/Generic/DSP/Strips/j81-aufx-spp3-appl.plist"}]})
 
     def test_parameters_must_be_the_checked_file(self):
         with self.assertRaises(ValueError):
-            dsp.parameters(b"other")
-        with mock.patch.object(dsp, "PARAMS_SHA256", hashlib.sha256(b"known").hexdigest()):
-            self.assertEqual(dsp.parameters(b"known"), b"known")
+            dsp.parameters(b"other", J81)
+        self.assertEqual(dsp.parameters(b"known", KNOWN), b"known")
 
     def test_build_follows_the_switch(self):
         with tempfile.TemporaryDirectory() as work:
@@ -123,18 +126,18 @@ class ProtectionTests(unittest.TestCase):
             for rel, data in sources.items():
                 (work / "mac" / rel).parent.mkdir(parents=True, exist_ok=True)
                 (work / "mac" / rel).write_bytes(data)
-            params = work / "ipad" / dsp.IPAD_PARAMS
+            ctx = SimpleNamespace(t={"gpu_source": "j81", "device": J81}, wk=lambda *p: str(work.joinpath("wk", *p)),
+                                  mount_userland=lambda: str(work / "mac"), mount_rootfs=lambda kind: str(work / "ipad"))
+            params = work / "ipad" / dsp.ipad_params(ctx)
             params.parent.mkdir(parents=True)
             params.write_bytes(b"known")
-            ctx = SimpleNamespace(t={"gpu_source": "j81"}, wk=lambda *p: str(work.joinpath("wk", *p)),
-                                  mount_userland=lambda: str(work / "mac"), mount_rootfs=lambda kind: str(work / "ipad"))
             built = lambda: {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
             with self.assertRaises(ValueError):                     # 参数核对不上：停下，不退回没有保护的调音
                 dsp.build(ctx)
-            with mock.patch.object(dsp, "PARAMS_SHA256", hashlib.sha256(b"known").hexdigest()):
-                root = dsp.build(ctx)
-            self.assertEqual(set(built()), {*dsp.FILES, *dsp.PROTECTION_FILES})
-            self.assertEqual(built()[dsp.PARAMS], b"known")
+            ctx.t["device"] = KNOWN
+            root = dsp.build(ctx)
+            self.assertEqual(set(built()), {*dsp.FILES, dsp.params(J81), dsp.PROPERTIES})
+            self.assertEqual(built()[dsp.params(J81)], b"known")
             ctx.t["speaker_protection"] = False
             root = dsp.build(ctx)
             self.assertEqual(built(), {rel: change(sources[rel]) for rel, change in dsp.FILES.items()})
@@ -144,10 +147,10 @@ class ProtectionTests(unittest.TestCase):
         for on in (True, False):
             commands = []
             ssh = SimpleNamespace(deploy_layer=lambda root: None, sh=commands.append, sync=lambda: None)
-            ctx = SimpleNamespace(t={dsp.SETTING: on}, ssh=ssh, installation=SimpleNamespace(mount_system=lambda: None))
+            ctx = SimpleNamespace(t={dsp.SETTING: on, "device": J81}, ssh=ssh, installation=SimpleNamespace(mount_system=lambda: None))
             with mock.patch.object(dsp, "build", return_value="root"):
                 SpeakerDsp().apply(ctx)
-            self.assertEqual(commands, [] if on else ["/bin/rm -f " + " ".join(f"/mnt6/{p}" for p in dsp.PROTECTION_FILES)])
+            self.assertEqual(commands, [] if on else ["/bin/rm -f " + " ".join(f"/mnt6/{p}" for p in (dsp.params(J81), dsp.PROPERTIES))])
 
 
 class KernelWithoutTuningTests(unittest.TestCase):

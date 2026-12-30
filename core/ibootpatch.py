@@ -37,3 +37,44 @@ def set_rootdev(data, part):
     pf.w32(buf, ref - 0x2C, 0x52800000)
     pf.w32(buf, ref - 0xC, 0x52800100 | (ord(part[0]) - ord("0")))
     return bytes(buf)
+
+
+# ---- iBoot64Patcher -n 找错函数时的纠正 ----
+_RET0 = bytes.fromhex("000080d2c0035fd6")            # mov x0, #0; ret
+_NVRAM_NAMES = (b"auto-boot", b"boot-args", b"debug-uarts")
+
+
+def _nvram_whitelist(data):
+    """iBEC 里按白名单放行 setenv 的函数偏移：它引用以 auto-boot、boot-args、debug-uarts 开头的指针表。
+    认不出（别的 iBoot 版本写法不同）返回 None。"""
+    names = [data.find(b"\0" + n + b"\0") + 1 for n in _NVRAM_NAMES]
+    if 0 in names:
+        return None
+    base = int.from_bytes(data[0x300:0x308], "little")          # 加载地址
+    table = data.find(b"".join((base + n).to_bytes(8, "little") for n in names))
+    ref = pf.xref64(data, 0, len(data), table) if table >= 0 else 0
+    return pf.bof64(data, max(ref - 0x40, 0), ref) or None if ref else None
+
+
+def fix_nvram_unlock(original, patched):
+    """iBoot64Patcher -n 应当让三个函数直接返回 0，第一个是 setenv 的白名单。J96 的 15.8.8 iBEC 上它把
+    第一个找成了更靠前的一个加载 Trustcache 的函数：setenv 写不进自定义变量（refract-id），那个函数也被废掉。
+    只在正好是这种情况时纠正（还原错的，补上对的），其余一律原样返回。"""
+    right = _nvram_whitelist(original)
+    if right is None or patched[right:right + 8] == _RET0:
+        return patched
+    done = [o for o in range(0, len(original) - 7, 4)
+            if patched[o:o + 8] == _RET0 and original[o:o + 4] != _RET0[:4] and original[o + 4:o + 8] != _RET0[4:]]
+    if len(done) != 3 or not done[0] < right < done[1]:
+        return patched
+    wrong, buf = done[0], bytearray(patched)
+    buf[wrong:wrong + 8] = original[wrong:wrong + 8]
+    buf[right:right + 8] = _RET0
+    return bytes(buf)
+
+
+if __name__ == "__main__":                           # SSHRD 脚本用：解密的 iBEC、打完补丁的 iBEC（原地改）
+    import sys
+    from pathlib import Path
+    _out = Path(sys.argv[2])
+    _out.write_bytes(fix_nvram_unlock(Path(sys.argv[1]).read_bytes(), _out.read_bytes()))

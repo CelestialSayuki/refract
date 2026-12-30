@@ -31,7 +31,7 @@ from pathlib import Path
 
 from . import decmpfs, img4, log, rootread
 from .tarutil import normalize_args, owner_args
-from .tools import run, wait_mode
+from .tools import run
 from .usbmux import LegacyUsbMuxd
 
 VOLUME_NAMES = {"/mnt6": "System", "/mnt7": "Data"}      # 进度里不写挂载点
@@ -104,17 +104,6 @@ class Ramdisk:
                 return
             time.sleep(1)
 
-    def pwn(self):
-        irecovery = self.ctx.tool("irecovery")
-        gaster = self.ctx.tool("gaster")
-        q = run([irecovery, "-q"], check=False, timeout=10).stdout or b""
-        if b"PWND" not in q:
-            log.log("gaster pwn…")
-            run([gaster, "pwn"], capture=False)
-        log.log("gaster reset…")
-        run([gaster, "reset"], capture=False, check=False)
-        wait_mode(irecovery, "DFU", 10)
-
     # ---- 引导 ramdisk ----
     def missing_images(self):
         names = ("iBSS", "iBEC", "ramdisk", "devicetree", "trustcache", "kernelcache")
@@ -158,10 +147,16 @@ class Ramdisk:
             contents = re.sub(r'\.\./"\$oscheck"/pzb -g (.+) "\$ipswurl"$',
                               lambda m: f"unzip -o -j -q {shlex.quote(local)} {m.group(1)}",
                               contents, flags=re.M)
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        # iBoot64Patcher 之后、签名之前：它找错 NVRAM 白名单时纠正（见 ibootpatch.fix_nvram_unlock）
+        contents = re.sub(r'^(.*iBoot64Patcher work/iBEC\.dec work/iBEC\.patched .*)$',
+                          lambda m: f"{m.group(1)}\ncd {shlex.quote(root)} && {shlex.quote(sys.executable)} -m "
+                                    f"core.ibootpatch {shlex.quote(sshrd)}/work/iBEC.dec "
+                                    f"{shlex.quote(sshrd)}/work/iBEC.patched; cd - >/dev/null",
+                          contents, flags=re.M)
         kernel_patch = self.ctx.t.get("ramdisk_kernel_patch")
         if kernel_patch:
             # KPloosh 之后、kerneldiff 之前给 ramdisk 内核加设备补丁（模块以 __main__ 原地改 raw）
-            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             contents = re.sub(r'^(.*KPlooshFinder work/kcache\.raw work/kcache\.patched)$',
                               lambda m: f"{m.group(1)}\ncd {shlex.quote(root)} && {shlex.quote(sys.executable)} -m "
                                         f"{kernel_patch} {shlex.quote(sshrd)}/work/kcache.patched; cd - >/dev/null",
@@ -210,37 +205,20 @@ class Ramdisk:
         rd = self.ctx.t["ramdisk_dir"]
         self.ensure_images()
         rd_dir = self.ctx.local(rd)
-        irecovery = self.ctx.tool("irecovery")
-
-        trustcache = self._signed_trustcache(os.path.join(rd_dir, "trustcache.img4"))
-
-        def img(name):
-            return trustcache if name == "trustcache" else os.path.join(rd_dir, f"{name}.img4")
-
+        images = {key: os.path.join(rd_dir, f"{name}.img4") for key, name in
+                  (("iBSS", "iBSS"), ("iBEC", "iBEC"), ("logo", "logo"), ("ramdisk", "ramdisk"), ("DT", "devicetree"), ("KC", "kernelcache"))}
+        images["TC"] = self._signed_trustcache(os.path.join(rd_dir, "trustcache.img4"))
         self._kill_stale_proxy()  # 密码在流程最前面一次问完
         self.dfu_ensure()
         self.device_ecid = self.read_ecid_dfu() or self.device_ecid
-        from . import generation
-        for attempt in range(3):
-            try:
-                self._send_chain(irecovery, img)
-            except generation.IBootLost as e:
-                # iBoot panic：设备自己回 DFU，从 pwn 开始重发
-                if attempt == 2 or not wait_mode(irecovery, "DFU", 30):
-                    log.die(f"{e}，设备没回到 DFU")
-                log.log(f"{e}（多为 iBoot panic），设备已回 DFU，从头重发启动链…")
-                continue
-            log.log("ramdisk 启动链已发送，等待 SSH 就绪…")
-            # iBoot panic / 启动链没接上时设备会回到 DFU（LLB=dfu），回到 DFU 就重发
-            if self.wait_ssh(boot=True, back_to_dfu=attempt < 2):
-                if getattr(self.ctx, "generation_switched", False) and only:
-                    log.log("设备代次已切换（另一台设备或刷过机），以前的系统记录不再使用")
-                elif getattr(self.ctx, "generation_switched", False):
-                    # 本进程之前读到的系统/分区记录属于另一代（另一台同型号设备或刷机前），不能接着用
-                    log.die("设备代次已切换（另一台设备或刷过机），本次读到的记录已过时；"
-                            "ramdisk 已就绪，请重新运行同一命令")
-                return
-            log.log("设备回到 DFU（iBoot panic 或启动链未生效），重发启动链…")
+        from . import bootchain
+        bootchain.launch(self.ctx, images, "iOS 12.5.8 SSH ramdisk", lambda last: self.wait_ssh(boot=True, back_to_dfu=not last))
+        if getattr(self.ctx, "generation_switched", False) and only:
+            log.log("设备代次已切换（另一台设备或刷过机），以前的系统记录不再使用")
+        elif getattr(self.ctx, "generation_switched", False):
+            # 本进程之前读到的系统/分区记录属于另一代（另一台同型号设备或刷机前），不能接着用
+            log.die("设备代次已切换（另一台设备或刷过机），本次读到的记录已过时；"
+                    "ramdisk 已就绪，请重新运行同一命令")
 
     def _signed_trustcache(self, path):
         """SSHRD 自带的 A7 票据不含 rtsc，iBEC 会拒收信任缓存，改读 s1 上原机系统的
@@ -255,34 +233,6 @@ class Ramdisk:
         output = self.ctx.wk("ramdisk-trustcache.img4")
         Path(output).write_bytes(img4.personalize(data, ticket))
         return output
-
-    def _send_chain(self, irecovery, img):
-        self.pwn()
-        log.step(1, 6, "发送 iBSS")
-        run([irecovery, "-f", img("iBSS")], capture=False); time.sleep(1); wait_mode(irecovery, "DFU", 10)
-        log.step(2, 6, "发送 iBEC")
-        run([irecovery, "-f", img("iBEC")], capture=False)
-        # iBEC 还没以 Recovery 应答就传 ramdisk 会停在 0.x% 然后 iBoot 复位回 DFU：先等它就绪
-        wait_mode(irecovery, "Recovery", 20)
-        # 设备代次（NVRAM 标记）；ramdisk 不依赖本机 ticket，开了新一代也照常进
-        from . import generation
-        generation.ensure(self.ctx, irecovery)
-        logo = img("logo")
-        if os.path.exists(logo):
-            run([irecovery, "-f", logo], capture=False, check=False)
-            run([irecovery, "-c", "setpicture 0x1"], capture=False, check=False)
-        log.step(3, 6, "发送 Ramdisk")
-        run([irecovery, "-f", img("ramdisk")], capture=False)
-        run([irecovery, "-c", "ramdisk"], capture=False); wait_mode(irecovery, "Recovery", 10)
-        log.step(4, 6, "发送 DeviceTree")
-        run([irecovery, "-f", img("devicetree")], capture=False)
-        run([irecovery, "-c", "devicetree"], capture=False); wait_mode(irecovery, "Recovery", 10)
-        log.step(5, 6, "发送 TrustCache")
-        run([irecovery, "-f", img("trustcache")], capture=False)
-        run([irecovery, "-c", "firmware"], capture=False); wait_mode(irecovery, "Recovery", 10)
-        log.step(6, 6, "发送 KernelCache + bootx")
-        run([irecovery, "-f", img("kernelcache")], capture=False)
-        run([irecovery, "-c", "bootx"], capture=False)
 
     def read_ecid_dfu(self):
         """DFU / 恢复模式下 `irecovery -q` 给出 ECID。读不到返回 None。"""
@@ -1224,7 +1174,12 @@ class Ramdisk:
                 proc = subprocess.Popen(self._ssh_base + [command], stdin=stream, stderr=subprocess.PIPE)
                 _, err = proc.communicate()
             return proc.returncode, err, (proc, err)
-        proc, err = self._login_retry(launch)
+        for attempt in range(1, self.TRIES + 1):                # 整个文件重写，断开（255）可以重来
+            proc, err = self._login_retry(launch)
+            if proc.returncode != 255 or attempt == self.TRIES:
+                break
+            log.warn(f"写入 {dest}：断开，重来 {attempt}/{self.TRIES - 1}")
+            time.sleep(1)
         if proc.returncode:
             log.die(f"文件流式写入失败: {source} → {dest}\n"
                     f"{(err or b'').decode(errors='replace')}")

@@ -6,11 +6,12 @@
 - __DATA_CONST 里只经 `adrp+ldr` 取 8 字节指针值、且是链式指针槽的，是内核指针表（GOT）槽：成员自己放一个槽，值经 remap。
 - 字符串（__TEXT.__cstring 里引用的、以 NUL 结尾的可打印串）按串搬；__TEXT.__const 里的非串对象按块搬（含指针的由 family_build 放进 __DATA_CONST）。
 """
+import struct
 from collections import defaultdict
 
 from patches.lib.epitaxy.classes import port
 from patches.lib.epitaxy.classes.images import K12
-from patches.lib.kernel.merged_kc import Stub
+from patches.lib.kernel.merged_kc import Stub, va_of
 
 PORT = port.current()
 
@@ -117,8 +118,6 @@ def analyze(bundles, k12=None):
                 continue
             if sec == "__DATA_CONST.__const" and a in pointers and a % 8 == 0 and len(outsiders) >= 0 and _only_ldr(k12, stub, a):
                 value = k12.kernel.read(a, 8)
-                from patches.lib.kernel.merged_kc import va_of
-                import struct
                 out["got"][a] = va_of(struct.unpack("<Q", value)[0])
                 continue
             if sec == "__TEXT.__const":                                  # 只读常量：按值复制（范围到下一个被引用地址）
@@ -131,7 +130,7 @@ def analyze(bundles, k12=None):
             if kernel:
                 out["kernel_refs"].append(a)
                 continue
-            if outsiders and len(outsiders) >= 2:
+            if len(outsiders) >= 2 and not (a in vt_end and stub.code <= va_of(struct.unpack("<Q", k12.kernel.read(a + 16 + 7 * 8, 8))[0]) < stub.end):      # getMetaClass 是自己的：自己的类虚表，子类在别的 kext 里
                 out["other_refs"].append(a)                                # 被多个无关 kext 用：多半是别处导出的对象
                 continue
             end = next_ref(a, k12.kexts[bundle]["ModuleIndex"])

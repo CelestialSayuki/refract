@@ -19,7 +19,7 @@ def bind_volumes(ctx, system, data):
     # xnu 22（iOS 16）的 APFS 先合成整盘 AppleAPFSMedia，卷名是 disk1sN 而不是 disk0s1sN
     device = ctx.t.get("root_device", "disk0s1s")
     args = re.sub(r"rd=disk\S+\s*", "", ctx.t["bootargs"]).strip()
-    ctx.t["bootargs"] = f"rd={device}{system} {args}"
+    ctx.t["bootargs"] = f"rd={device}{system} {args}".strip()
 
 
 def restore_layout(ctx):

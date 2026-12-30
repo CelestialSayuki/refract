@@ -85,6 +85,10 @@ class Patch:
         """共享缓存的改动 [(地址, 原字节, 新字节)]，地址按 cache（iPad mini 4 同版本的 CacheIndex）写。"""
         return ()
 
+    def located_edits(self, ctx, cache):
+        """同上，但 cache 是目标自己的缓存，不再换算：给换算不过去的（如选择子，各机型缓存里次序不同）用。13～15 才有区别。"""
+        return ()
+
     def launchd_edit(self, ctx, cache):
         """原地修改 launchd 的任务缓存（plist 字典）。"""
 
@@ -96,10 +100,10 @@ PATCHES = Path(__file__).resolve().parent.parent / "patches"
 
 
 def groups(target):
-    """目标用到的补丁组（patches/ 下的目录），从通用到专门：通用 → 越狱 → 越狱在本系统 → 系统 → 芯片 → 芯片在本系统。"""
+    """目标用到的补丁组（patches/ 下的目录），从通用到专门：通用 → 越狱 → 越狱在本系统 → 苹果 bug → 系统 → 芯片 → 芯片在本系统。"""
     system, soc = target.get("version", "ios13"), target["device"]["soc"]
     jailbreaks = [f"jailbreak/{path.name}" for path in sorted((PATCHES / "jailbreak").iterdir()) if path.is_dir() and path.name != "common"]
-    names = ["shared", *(name for each in jailbreaks for name in (each, f"{each}/{system}")), f"system/{system}", f"device/{soc}", f"device/{soc}/{system}"]
+    names = ["shared", *(name for each in jailbreaks for name in (each, f"{each}/{system}")), "apple_bugs", f"system/{system}", f"device/{soc}", f"device/{soc}/{system}"]
     return [name for name in names if (PATCHES / name).is_dir()]
 
 

@@ -15,6 +15,7 @@ STOCK = firmware.get("j96-19H422/kernel.raw")
 NAME = f"{BOARD}-carry16"
 K12_PATH = native_build.donor(BOARD, 15, "com.apple.driver.AppleCS42L67Audio")
 KEPT_IN = {}
+NATIVE = "d21-20H392/kernel.raw"         # 所装系统自己的内核
 ORDER = [
     "com.apple.driver.AppleLMBacklight",
     "com.apple.driver.AppleIPAppender",

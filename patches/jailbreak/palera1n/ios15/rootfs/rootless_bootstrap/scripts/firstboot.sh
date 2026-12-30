@@ -27,13 +27,11 @@ if [ ! -f "$STATE/configured" ]; then
     /var/jb/usr/bin/dpkg --configure -a || echo 'refract rootless: dpkg --configure failed (continuing)'
     printf '%s\n' "$PACKAGE_ID" > "$STATE/configured"
 fi
-# Register Sileo with LaunchServices until it succeeds once, then never again. Sileo.app and its
-# registration persist on Data across tethered boots; re-running uicache every boot
-# re-registers mid-launch and makes Sileo crash until it settles.
-if [ ! -f "$STATE/sileo-icon-registered" ] && [ -d /var/jb/Applications/Sileo.app ]; then
+# 系统里没登记 Sileo 才登记（升级迁移、重建登记库都会丢）；已登记时重跑会让正在启动的 Sileo 崩
+if [ -d /var/jb/Applications/Sileo.app ] && ! /var/jb/usr/bin/uicache -l 2>/dev/null | /var/jb/usr/bin/grep -q org.coolstar.SileoStore; then
     count=0
     while [ "$count" -lt 5 ]; do
-        /var/jb/usr/bin/uicache -p /var/jb/Applications/Sileo.app && { : > "$STATE/sileo-icon-registered"; break; }
+        /var/jb/usr/bin/uicache -p /var/jb/Applications/Sileo.app && break
         count=$((count + 1))
         sleep 3
     done

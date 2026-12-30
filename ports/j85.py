@@ -36,7 +36,10 @@ PORTS = {
         "derived": {"kernel": "j96-19H422/KernelCache", "fstab_dt": "j97-19H422/DeviceTree.jsonc",
                     "mac_kernel": "j274-21G115/kernel.raw"},
         "xnu_sites": "patches.device.s5l8960x.macos12.kc.xnu_sites",
-        "kc_sites": "patches.device.s5l8960x.macos12.kc.kc_sites",
+        "kc_sites": "patches.system.macos12.kc.kc_sites",
+        # 内核补丁的地址按 iPad Air 2 的内核写，这里换算成 J96 的；A7 的 GPU、显示驱动在 moved 里
+        "kernel_reference": "j81-19H422/kernel.raw",
+        "kernel_moved": "patches.device.s5l8960x.macos12.kc.moved",
         "macos_extras": ["patches.device.s5l8960x.macos12.rootfs.ipados", "patches.device.s5l8960x.macos12.rootfs.gasgauge",
                          # 窗口按钮触摸放大（开关 window_button_targets，默认开）
                          "patches.system.macos12.rootfs.winbuttons"],
@@ -50,6 +53,13 @@ PORTS = {
         ],
         "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],      # 后者：睡眠中断后残留的休眠标志不带进下次开机
         "refract_boot_logo": False,
+        # iPad Air 2、iPad mini 4 用、这台还没试过的步骤；试过一个删一个
+        "exclude": ["ibec.tz0_native", "ibec.video_rotation", "dt.speaker_safety",
+                    "kc.abort_recover", "kc.agx_core_count", "kc.amfi_xml_entitlements", "kc.audio_controls", "kc.nand_format_capacities",
+                    "kc.nand_internal_icon", "kc.precise_cpu_time", "kc.spawn_disable_aslr", "kc.timer_wake_dark", "kc.trackpad_personality",
+                    "kc.vm_all_cpus", "kc.volfs",
+                    "rootfs.autobrightness", "rootfs.hardware_buttons", "rootfs.ios_activation", "rootfs.oscar", "rootfs.settings_app",
+                    "rootfs.speaker_dsp", "rootfs.thermal", "rootfs.trim"],
         "features": ["macos"],
     },
 }

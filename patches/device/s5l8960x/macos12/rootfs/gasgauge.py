@@ -23,7 +23,7 @@ BUNDLE = "System/Library/UserEventPlugins/AppleHDQGasGauge.plugin"
 LIBRARY = f"/{BUNDLE}/AppleHDQGasGauge"
 BINARY = f"{BUNDLE}/Contents/MacOS/AppleHDQGasGauge"
 SHIM = f"{BUNDLE}/Contents/Frameworks/refract-libsystem.dylib"
-SHIM_SOURCE = Path(powerchime.__file__).with_name("gasgauge_compat.c")
+SHIM_SOURCE = Path(powerchime.__file__).with_name("compat") / "gasgauge_compat.c"
 AGENT = "usr/libexec/UserEventAgent"
 ENTITLEMENTS = ["com.apple.gasgauge.user-access-device"]
 A7 = "-mcpu=apple-a7"                              # layer.CLANG 默认按 A8 生成

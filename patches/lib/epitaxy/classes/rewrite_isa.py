@@ -175,6 +175,8 @@ def reencode(x, d, new_off):
         return (x & ~(0xfff << 10)) | ((new_off // size) << 10)
     if form in ("imm9", "pre", "post"):
         if not -256 <= new_off <= 255:
+            if form == "imm9" and not x >> 10 & 3 and new_off >= 0 and new_off % size == 0 and new_off // size < 0x1000:      # ldur/stur 放不下：换成等价的 ldr/str
+                return x & ~(0xfff << 10) | 1 << 24 | new_off // size << 10
             return None
         return (x & ~(0x1ff << 12)) | ((new_off & 0x1ff) << 12)
     if form in ("pair", "pairpre", "pairpost"):

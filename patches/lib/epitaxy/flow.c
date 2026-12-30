@@ -730,11 +730,14 @@ static void step(Engine *e, i64 index, u64 pc) {
         break;
     case ADDR: add_register(e, pc, d); break;
     case BL: call(e, pc, (u64)d->value); break;
-    case BLR:
+    case BLR: {
         pass_stack(e, regs, 8);
         v = call_through(e, pc, d->rn);
+        i64 seed = got(&e->call_seeds, address(e, pc));
+        if (seed >= 0) v = object(e, seed, M);
         clobber(e, v ? v : make(e, K_N, 0, pc, 0, 0));
         break;
+    }
     case OTHER: {
         u32 w = word_of(e, index), kind = w & 0xffe08000;
         int base = w >> 10 & 31;

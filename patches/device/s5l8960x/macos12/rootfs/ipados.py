@@ -16,11 +16,10 @@ from core import log
 from core import target as targets
 from patches.device.s5l8960x.ios14.rootfs import agx as agx14
 from patches.device.s5l8960x.ios15.rootfs import agx as agx15
-from patches.device.s5l8960x.macos12.rootfs import kernelmanagerd
 from patches.device.s5l8960x.rootfs.agx import driver
 from patches.lib.userland import arm64e
-from patches.system.macos12.rootfs import ios_binary, layer, userland
-from patches.system.macos12.rootfs.metal_compiler import MTLCOMPILER_31001, TOOLCHAIN_DIR
+from patches.system.macos12.rootfs import ios_binary, kernelmanagerd, layer, userland
+from patches.system.macos12.rootfs.ipados import MTLCOMPILER_31001, TOOLCHAIN_DIR
 
 HERE = Path(__file__).parent
 TOUCH = Path(ios_binary.__file__).parent / "touch"

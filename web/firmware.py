@@ -55,21 +55,23 @@ def describe(name):
 
 
 def _catalog():
-    """每台设备的原机固件，和每个系统构建时要读的固件（目标的 source_profiles）。"""
+    """每台设备的原机固件，和每个系统构建时要读的固件（目标的 source_profiles）。
+    只差 Wi-Fi / 蜂窝的机型（J71/J72、J81/J82）固件相同，合成一项。"""
     from core import target
-    out = []
+    out = {}
     for dev in target.devices():
         profile = target.device(dev)
-        native = profile["native"].get("ipsw")
-        systems = []
+        name = profile["name"].removesuffix(" Wi-Fi")
+        entry = out.setdefault(name, {"name": name, "native": profile["native"].get("ipsw"), "systems": {}})
         for key, port in target.ports(dev).items():
             sources = [p for p in port.get("source_profiles", {}).values() if p.get("ipsw")]
             names = [p["ipsw"] for p in sources if not p.get("parts")]       # 标了 parts 的没有整包也行，见 ctx.ipsw_open
-            systems.append({"label": system_label(key, target.system(key)["os_version"]),
-                            "experimental": bool(port.get("experimental")), "uses": list(dict.fromkeys(names)),
-                            "parts": {p["ipsw"] for p in sources} - set(names)})
-        out.append({"name": profile["name"], "native": native, "systems": systems})
-    return out
+            system = entry["systems"].setdefault(key, {"label": system_label(key, target.system(key)["os_version"]),
+                                                       "experimental": True, "uses": [], "parts": set()})
+            system["experimental"] &= bool(port.get("experimental"))     # 同组有一个机型不是实验性就不标
+            system["uses"] = list(dict.fromkeys([*system["uses"], *names]))
+            system["parts"] |= {p["ipsw"] for p in sources} - set(names)
+    return [{**entry, "systems": list(entry["systems"].values())} for entry in out.values()]
 
 
 _inside = {}          # IPSW 路径 → (大小, mtime, 里面的 dmg 名)

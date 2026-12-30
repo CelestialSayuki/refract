@@ -4,6 +4,9 @@
 #define UPLINK                  0x38
 #define RESPONSE                0x08
 #define BUFFER                  0x68
+#ifndef CHANNEL
+#define CHANNEL                 0x88            /* BBUpdaterController 里放开通道用的字段 */
+#endif
 
 .macro farcall target
     far     x16, \target
@@ -115,7 +118,7 @@ boot:
 2:  ldr     x0, [x19, #0x40]                    /* 放开通道，12 是析构时放 */
     ldr     x8, [x0]
     ldr     x8, [x8, #0x28]
-    add     x1, x19, #0x88
+    add     x1, x19, #CHANNEL
     blr     x8
     mov     w0, #0
 3:  leave

@@ -164,7 +164,7 @@ def checked(bundle, placed, out):
 
 
 def build(input_path, output_dir, keep_going=False):
-    with show.stage():
+    with show.stage(input_path):
         return _build(input_path, output_dir, keep_going)
 
 
@@ -203,7 +203,7 @@ def _build(input_path, output_dir, keep_going):
 
     def after(bundle, half):
         done = half if half[1] else (checked(bundle, *half[0]), None)                # 复核不过说明搬运本身有错，后面的都建立在它上面：直接停
-        show.event("graft", name=bundle, **(dict(why=done[1]) if done[1] else dict(n=done[0].get("edits", 0))))
+        show.graft(bundle, **(dict(why=done[1]) if done[1] else dict(n=done[0].get("edits", 0))))
         return *done, typing and typing.get(bundle)
     results, (current, _) = relay(PORT.ORDER, lambda b: caught(ready, shared, b, typing), step, after, (Path(input_path), dict(layout=[], addresses={})),
                                   cost=lambda b: sum(len(raw) for _, raw in shared.ctx.k12.code(b)))

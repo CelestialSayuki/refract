@@ -94,19 +94,22 @@ class Motion(SourceOverlay):
     id = "rootfs.motion"
     feature = "core"
     note = "locationd、CoreLocation、CoreMotion 认本机，补回 M8 的 CLOscar"
+    defines = ()                # oscar_cl.c 的编译开关
     items = (SourceItem(source="patch:library", dest=LIBRARY, op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),
              SourceItem(source="patch:locationd", dest=LOCATIOND, op="patch", depends_on_signing=True, mode=0o755, uid=0, gid=0))
 
+    def locationd(self, ctx, original):
+        return patch_locationd(original, for_model(LOCATIOND_EDITS, device_model(ctx)))
+
     def patch(self, ctx, name, item):
-        output = Path(ctx.wk("motion")) / Path(item.dest).name
+        output, version = Path(ctx.wk("motion")) / Path(item.dest).name, ctx.t["version"][3:]
         output.parent.mkdir(parents=True, exist_ok=True)
         if name == "library":
-            build_macho(Path(__file__).with_name("oscar_cl.c"), output, "16.0", "-Os", frameworks=("CoreFoundation", "IOKit"), dylib=f"/{LIBRARY}",
-                        cflags=("-fblocks", "-lc++", *classic_fixups(), "-Wl,-no_warn_inits",
+            build_macho(Path(__file__).with_name("oscar_cl.c"), output, f"{version}.0", "-Os", frameworks=("CoreFoundation", "IOKit"), dylib=f"/{LIBRARY}",
+                        cflags=(f"-DLOCATIOND{version}", *(f"-D{x}" for x in self.defines), "-fblocks", "-lc++", *classic_fixups(), "-Wl,-no_warn_inits",
                                 "-compatibility_version", "1.0", "-current_version", "1.0"))
         else:
-            output.write_bytes(patch_locationd((Path(ctx.mount_userland()) / LOCATIOND).read_bytes(),
-                                               for_model(LOCATIOND_EDITS, device_model(ctx))))
+            output.write_bytes(self.locationd(ctx, (Path(ctx.mount_userland()) / LOCATIOND).read_bytes()))
         macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
         return str(output)
 

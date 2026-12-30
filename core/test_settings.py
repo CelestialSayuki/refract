@@ -109,7 +109,7 @@ class RecordTests(unittest.TestCase):
 
 class LeafDefaultsTests(unittest.TestCase):
     """补丁声明的默认值必须和 enabled() 在清单没写时的行为一致。"""
-    LEAVES = "patches.device.t7001.macos12.rootfs"
+    LEAVES = "patches.system.macos12.rootfs"
 
     def leaf(self, module, cls):
         try:
@@ -135,13 +135,10 @@ class LeafDefaultsTests(unittest.TestCase):
         self.assertEqual(self.leaf("thermal", "IosThermal"), {thermal.SETTING: thermal.enabled(SimpleNamespace(t={}))})
 
     def test_buttons_and_brightness(self):
-        buttons, auto = self.impl("hardware_buttons"), self.impl("autobrightness")
+        buttons, winbuttons, auto = self.impl("hardware_buttons"), self.impl("winbuttons"), self.impl("autobrightness")
         empty = SimpleNamespace(t={})
         self.assertEqual(self.leaf("hardware_buttons", "HardwareButtons"), {buttons.SETTING: buttons.enabled(empty)})
-        winbuttons, error = _try_import("patches.system.macos12.rootfs.winbuttons")
-        if winbuttons is None:
-            self.skipTest(f"本机无法导入 winbuttons：{error}")
-        self.assertEqual(winbuttons.WindowButtons.settings, {winbuttons.SETTING: winbuttons.enabled(empty)})
+        self.assertEqual(self.leaf("winbuttons", "WindowButtons"), {winbuttons.SETTING: winbuttons.enabled(empty)})
         app = self.impl("settings_app")
         self.assertEqual(self.leaf("settings_app", "SettingsApp"), {app.SETTING: app.enabled(empty)})
         floor = self.leaf("autobrightness", "Autobrightness")

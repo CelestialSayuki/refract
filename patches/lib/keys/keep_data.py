@@ -90,6 +90,11 @@ def _writable_locked(ctx):
         return writable(ctx.ssh)
 
 
+def open_root(ctx):
+    """有锁屏密码时 Data 根下新建的东西写不进去：这段里临时放开根目录，里面新建的目录和文件开机就能用。"""
+    return contextlib.nullcontext() if writable(ctx.ssh) else _class_d(ctx, [""])
+
+
 def unlock(ctx):
     """/mnt7 已挂好。写不进去就加载钥匙包再试；还不行就停。"""
     ssh = ctx.ssh

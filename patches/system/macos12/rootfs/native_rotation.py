@@ -13,12 +13,11 @@ macOS 里旋转合成内容的是 SkyLight（显示对象 +0x490 的内部角度
 同样是"面板原生竖放"带来的，这里一并改（见 SKYLIGHT 里的条目）。
 CA 那边：IOMFB 显示构造函数原本问 MobileGestalt main-screen-orientation（DT display-rotation 换算）当原生方向，
 WindowServer 里取值不稳定（实测为 0）；这里固定为 0，API 方向即内部方向，和旧方案一致。
-开机默认角度取这里的 DISPLAY_ROTATION（与 iBEC 写的 DT display-rotation、触摸插件的开机换算同出一处），
+开机默认角度取 ipados.DISPLAY_ROTATION（与 iBEC 写的 DT display-rotation、触摸插件的开机换算同出一处），
 只允许横屏两向：E1/E2 的 ±90 按"横屏为原生"换算，竖屏开机会和对外角度对不上。
 """
+from patches.system.macos12.rootfs.ipados import DISPLAY_ROTATION
 from patches.lib.userland.dyld_cache import patch_words
-
-DISPLAY_ROTATION = 90            # 横屏：90 = 界面顶边在面板左边（Home 键在左）；Home 键在右用 270
 
 if DISPLAY_ROTATION not in (90, 270):
     raise ValueError(f"DISPLAY_ROTATION 只能是 90 或 270，现在是 {DISPLAY_ROTATION}")

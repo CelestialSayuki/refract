@@ -3,7 +3,7 @@
 用法：
   .venv/bin/python tools/debug/lse_check/gen.py <未打跳板的 dyld 目录> [--compare <构建出的 dyld 目录>] [--out <目录>]
 
-未打跳板的缓存：本补丁之前构建的 build/systems/<系统>/macos-userland/System/Library/dyld，或把 lse_tramp 从 ports/j81.py 的
+未打跳板的缓存：本补丁之前构建的 build/systems/<系统>/macos-userland/System/Library/dyld，或把 lse_tramp 从 ports/ipad5.py 的
 dsc_patches 临时去掉后重建。--compare 核对构建出的缓存：代码签名之外，每个不同的字都必须是计划里的跳转或跳板，计划里的字一个不少。
 
 输出（默认 build/lse_tramp/）：lse.S/lse.h、fp16.S/fp16.h。每种形状一组函数，载入全部寄存器、只执行一处、再全部存回：

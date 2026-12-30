@@ -92,11 +92,12 @@ async function send(url, body, id) {
   return ok;
 }
 
+const theme = () => document.documentElement.dataset.theme;       // 开机图跟着当前配色
 export const KEEP_STAGES = ['all', 'volumes'];          // 只有会重建 Data 的步骤要说保不保留
 function payload(stage) {
   return { stage, target: sys.target(), system: stage === 'boot' ? sys.bootChoice() : sys.isDraft() ? '' : S.sys,
     features: sys.chosenFeatures(), jailbreak_mode: sys.jailbreakMode(),
-    noid: S.opt.noid, experimental: S.opt.exp, llb_mode: stage === 'all' ? S.opt.llbMode : '',
+    noid: S.opt.noid, experimental: S.opt.exp, theme: theme(), llb_mode: stage === 'all' ? S.opt.llbMode : '',
     keep_data: KEEP_STAGES.includes(stage) && !!sys.oldData() && S.opt.keep };
 }
 
@@ -170,7 +171,7 @@ function confirmRun(body, stages) {
 export async function deviceAction(body, confirm) {
   if (isBusy()) { notice('busy'); return false; }
   if (confirm && !await ask(confirm)) return false;
-  return send('/api/slots/run', { ...body, target: sys.target(), experimental: S.opt.exp }, 'vol.' + body.action);
+  return send('/api/slots/run', { ...body, target: sys.target(), experimental: S.opt.exp, theme: theme() }, 'vol.' + body.action);
 }
 
 export async function stop() {

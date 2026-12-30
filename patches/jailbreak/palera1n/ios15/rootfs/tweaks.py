@@ -17,4 +17,5 @@ class Tweaks(tweaks.Tweaks):
         ctx.installation.mount_data()
         for jb in ssh.sh("ls -d /mnt7/private/preboot/*/jb-refract-*/procursus 2>/dev/null || true").decode().split():
             tweaks.root_only(ssh, jb, tweaks.FOLDERS)
+            self.register(ssh, jb)
         ssh.sync()
