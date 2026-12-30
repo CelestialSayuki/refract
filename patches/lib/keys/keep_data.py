@@ -21,7 +21,6 @@ from core.iosbuild import build_macho
 from core.slots_device import write_data_marker
 from patches.lib.keys import systembag
 
-PROBE = "/mnt7/.refract-write-test"
 CLASS_D = 4
 # 相对 Data 根：越狱环境（按旧系统装的，包和插件都不通用）、它留下的日志和 SSH 主机密钥（14 及以前的 checkra1n），和“已经初始化过”的标记
 STALE = ("jb", "private/preboot", "lib/dpkg", "lib/apt", "lib/cydia", "cache/apt", "mobile/Library/Cydia",
@@ -40,9 +39,10 @@ def is_mac(version):
     return version.startswith("macos")
 
 
-def writable(ssh):
-    return ssh.sh(f"rm -f {PROBE}; (umask 077; echo ok > {PROBE}) 2>/dev/null && cat {PROBE} 2>/dev/null; rm -f {PROBE}",
-                  check=False).strip() == b"ok"
+def writable(ctx):
+    probe = f"{ctx.data_mount}/.refract-write-test"
+    return ctx.ssh.sh(f"rm -f {probe}; (umask 077; echo ok > {probe}) 2>/dev/null && cat {probe} 2>/dev/null; rm -f {probe}",
+                      check=False).strip() == b"ok"
 
 
 def _build_dprotect(ctx):
@@ -67,7 +67,7 @@ def _class_d(ctx, dirs):
     try:
         ssh.deploy_path(str(tool), remote)
         ssh.sh(f"chmod 755 {remote}")
-        paths = ["/mnt7/" + d if d else "/mnt7" for d in dirs]
+        paths = [f"{ctx.data_mount}/{d}" if d else ctx.data_mount for d in dirs]
         before = dict(zip(paths, map(int, run("get", *paths).split()), strict=True))
         if record.is_file():
             before.update(json.loads(record.read_text()))
@@ -87,22 +87,22 @@ def _class_d(ctx, dirs):
 
 def _writable_locked(ctx):
     with _class_d(ctx, [""]):
-        return writable(ctx.ssh)
+        return writable(ctx)
 
 
 def open_root(ctx):
     """有锁屏密码时 Data 根下新建的东西写不进去：这段里临时放开根目录，里面新建的目录和文件开机就能用。"""
-    return contextlib.nullcontext() if writable(ctx.ssh) else _class_d(ctx, [""])
+    return contextlib.nullcontext() if writable(ctx) else _class_d(ctx, [""])
 
 
 def unlock(ctx):
-    """/mnt7 已挂好。写不进去就加载钥匙包再试；还不行就停。"""
+    """Data 已挂好。写不进去就加载钥匙包再试；还不行就停。"""
     ssh = ctx.ssh
-    if writable(ssh) or _writable_locked(ctx):                   # 后者：这次 ramdisk 里已经加载过，Data 有锁屏密码
+    if writable(ctx) or _writable_locked(ctx):                   # 后者：这次 ramdisk 里已经加载过，Data 有锁屏密码
         return
     log.log("加载 Data 的钥匙包…")
     systembag.load_systembag(ctx)
-    if writable(ssh):
+    if writable(ctx):
         return
     if _writable_locked(ctx):
         log.log("Data 有锁屏密码，补文件时临时放开目录的保护级别")
@@ -123,7 +123,7 @@ def check(ctx, state, encrypted):
     installation = ctx.installation
     try:
         installation.mount_data()
-        if encrypted and ctx.ssh.sh("test -s /mnt7/keybags/systembag.kb && echo yes || true").strip() != b"yes":
+        if encrypted and ctx.ssh.sh(f"test -s {ctx.data_mount}/keybags/systembag.kb && echo yes || true").strip() != b"yes":
             log.die(f"{where} 上没有钥匙包，不能保留数据。设备上还没有改动")
         unlock(ctx)
     finally:
@@ -137,20 +137,20 @@ def clean(ctx):
     """System 已经清空。只删目录项，不用读内容。"""
     try:
         ctx.installation.mount_data()
-        ctx.ssh.sh("cd /mnt7 && rm -rf " + " ".join(STALE))
+        ctx.ssh.sh(f"cd {ctx.data_mount} && rm -rf " + " ".join(STALE))
     finally:
         ctx.installation.close()
 
 
-def _absent(ssh, names):
+def _absent(ctx, names):
     """names（相对路径）里 Data 上还没有的。"""
-    out = ssh.sh('cd /mnt7 && while IFS= read -r p; do { [ -e "$p" ] || [ -L "$p" ]; } || printf "%s\\n" "$p"; done',
+    out = ctx.ssh.sh(f'cd {ctx.data_mount} && while IFS= read -r p; do {{ [ -e "$p" ] || [ -L "$p" ]; }} || printf "%s\\n" "$p"; done',
                  data="".join(name + "\n" for name in names).encode(), timeout=600)
     return out.decode().splitlines()
 
 
 def merge(ctx, template=None):
-    """template：本机上的 private/var；不给就用设备上 System 里那份。/mnt7 已挂好并能写。"""
+    """template：本机上的 private/var；不给就用设备上 System 里那份。Data 已挂好并能写。"""
     ssh = ctx.ssh
     if template:
         names = sorted(posixpath.relpath(os.path.join(here, name), template)
@@ -158,9 +158,9 @@ def merge(ctx, template=None):
     else:
         names = sorted(ssh.sh("cd /mnt6/private/var && find . -mindepth 1", timeout=600).decode().splitlines())
         names = [name.removeprefix("./") for name in names]
-    names = _absent(ssh, [name for name in names if name.split("/")[0] != "keybags"])
+    names = _absent(ctx, [name for name in names if name.split("/")[0] != "keybags"])
     parents = sorted({"", *map(posixpath.dirname, names)} - set(names))
-    with contextlib.nullcontext() if writable(ssh) else _class_d(ctx, parents):
+    with contextlib.nullcontext() if writable(ctx) else _class_d(ctx, parents):
         _add(ctx, names, template)
     log.log(f"Data 补了 {len(names)} 项，原有数据保留")
 
@@ -168,13 +168,13 @@ def merge(ctx, template=None):
 def _add(ctx, names, template):
     ssh = ctx.ssh
     if names and template:
-        ssh._tar_stream(template, names, "/mnt7", None, None, recursive=False)
+        ssh._tar_stream(template, names, ctx.data_mount, None, None, recursive=False)
     elif names:
         listing = "/mnt6/.refract-missing"
         ssh.sh(f"cat > {listing}", data="".join(name + "\n" for name in names).encode())
         ssh.sh(f"set -o pipefail 2>/dev/null; /usr/bin/tar -cpf - -C /mnt6/private/var --no-recursion -T {listing} | "
-               "( umask 022; /usr/bin/tar --numeric-owner -xpf - -C /mnt7 )", timeout=3600)
+               f"( umask 022; /usr/bin/tar --numeric-owner -xpf - -C {ctx.data_mount} )", timeout=3600)
         ssh.sh(f"rm -f {listing}")
-    if left := _absent(ssh, names):
+    if left := _absent(ctx, names):
         log.die(f"有 {len(left)} 项没补进 Data，如 {left[0]}；原有数据没有改动")
-    write_data_marker(ssh, ctx.slot["id"])
+    write_data_marker(ssh, ctx.data_mount, ctx.slot["id"])

@@ -240,4 +240,4 @@ def prepare(ctx, hardware):
 
 def init_data(ctx):
     ctx.installation.mount_data()
-    ctx.ssh.sh(f"touch /mnt7/.refract-{ctx.t['version']}-data")
+    ctx.ssh.sh(f"touch {ctx.data_mount}/.refract-{ctx.t['version']}-data")

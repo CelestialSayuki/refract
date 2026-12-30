@@ -353,7 +353,7 @@ def _clear_staging(ctx, session, identity):
     runtime_root = identity['runtime_root']
     if not runtime_root.startswith('/private/var/private/preboot/') or not runtime_root.endswith('/procursus'):
         raise ValueError('unexpected rootless runtime root: ' + runtime_root)
-    parent = '/mnt7' + posixpath.dirname(runtime_root)[len('/private/var'):]
+    parent = ctx.data_mount + posixpath.dirname(runtime_root)[len('/private/var'):]
     ctx.installation.mount_data()
     def present(path):
         return session.sh(f'test -e {q(path)} -o -L {q(path)} && echo yes || true').strip() == b'yes'

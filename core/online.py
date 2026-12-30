@@ -80,19 +80,19 @@ class Item:
         return f"f {self.mode:o} {self.uid} {self.gid} {self.digest()}"
 
 
-def live(path):
-    """ramdisk 里的挂载路径 → 开机后的路径；不在 System / Data 上的返回 None。"""
-    for mount, root in (("/mnt6", ""), ("/mnt7", DATA)):
-        if path == mount or path.startswith(mount + "/"):
-            return os.path.normpath(root + path[len(mount):] or "/")
-    return None
-
-
 class Recorder:
     """补丁眼里的设备会话：写文件只记下来，只读的提问转给开着的系统，其他命令记指纹。"""
 
-    def __init__(self, ask):
-        self.ask, self.items, self.commands = ask, {}, []
+    def __init__(self, ask, data):
+        """data：补丁里 Data 的挂载点。"""
+        self.ask, self.data, self.items, self.commands = ask, data, {}, []
+
+    def live(self, path):
+        """ramdisk 里的挂载路径 → 开机后的路径；不在 System / Data 上的返回 None。"""
+        for mount, root in (("/mnt6", ""), (self.data, DATA)):
+            if path == mount or path.startswith(mount + "/"):
+                return os.path.normpath(root + path[len(mount):] or "/")
+        return None
 
     # 补丁用到的会话接口
     def ensure(self): pass
@@ -101,7 +101,7 @@ class Recorder:
     def umount(self, *a): pass
 
     def add(self, path, item):
-        where = live(path)
+        where = self.live(path)
         if where is None:
             self.commands.append(f"write {path}")
         else:
@@ -136,22 +136,22 @@ class Recorder:
     def sh(self, command, data=None, check=True, timeout=120):
         text = command.strip()
         if data is None and QUESTION.match(text):
-            return self.ask(text.replace("/mnt6/", "/").replace("/mnt7/", DATA + "/"))
+            return self.ask(text.replace("/mnt6/", "/").replace(self.data + "/", DATA + "/"))
         owner = OWNER.match(text)
-        if owner and live(owner[3]) in self.items:
-            item = self.items[live(owner[3])]
+        if owner and self.live(owner[3]) in self.items:
+            item = self.items[self.live(owner[3])]
             item.uid, item.gid, item.mode = int(owner[1]), int(owner[2]), int(owner[4], 8)
             return b""
         if data is None and re.match(r'^test -[ug] "', text):       # 上一句的核对：换上以后统一核对
             return b"yes"
         written = WRITE.findall(text) if data is not None else []
-        if len(written) == 1 and live(written[0]):
+        if len(written) == 1 and self.live(written[0]):
             mode = MODE.findall(text)
             self.add(written[0], Item(bytes(data), int(mode[-1], 8) if mode else 0o644))
             return b""
         for mode, path in re.findall(r'chmod ([0-7]{3,4}) "?(/mnt[67]/[^\s";&|]+)', text):
-            if live(path) in self.items:                     # 写完再单独改的权限
-                self.items[live(path)].mode = int(mode, 8)
+            if self.live(path) in self.items:                # 写完再单独改的权限
+                self.items[self.live(path)].mode = int(mode, 8)
         self.commands.append(text + "\0" + hashlib.sha256(data).hexdigest() if data is not None else text)
         return b""
 
@@ -237,7 +237,7 @@ def record(ctx, selection, ask):
             if p.id in RAMDISK_ONLY:
                 commands[p.id] = [f"code {code_digest(p)}"]
                 continue
-            ctx._ssh = recorder = Recorder(ask)
+            ctx._ssh = recorder = Recorder(ask, ctx.data_mount)
             p.apply(ctx)
             items.update(recorder.items)
             commands[p.id] = [hashlib.sha256(c.encode()).hexdigest()[:16] + " " + c.split("\0")[0][:160].replace("\n", " ")
@@ -542,10 +542,10 @@ def rollback(ctx, selection, host, port):
 
 
 def remember(ctx, selection, session):
-    """patch-rootfs 做完时（System、Data 还挂在 /mnt6、/mnt7）记下装了什么，以后在线更新拿它比。"""
+    """patch-rootfs 做完时（System、Data 还挂着）记下装了什么，以后在线更新拿它比。"""
     forget(ctx)
     def ask(command):
-        return session.sh(command.replace(DATA + "/", "/mnt7/") if DATA + "/" in command else
+        return session.sh(command.replace(DATA + "/", ctx.data_mount + "/") if DATA + "/" in command else
                           re.sub(r'((?:test -[a-z]|cat) "?)/', r"\1/mnt6/", command))
     items, commands = record(ctx, selection, ask)
     save(ctx, Plan({}, [], [], {path: item.print() for path, item in items.items()}, commands))

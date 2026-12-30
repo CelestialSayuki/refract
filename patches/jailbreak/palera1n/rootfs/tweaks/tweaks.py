@@ -59,7 +59,7 @@ class Tweaks(SourceOverlay):
         if self.mode == "rootful":
             return "/mnt6"
         ctx.installation.mount_data()
-        return "/mnt7/jb"
+        return ctx.data_mount + "/jb"
 
     def register(self, ssh, base):
         script = (f"#!{self.prefix}/bin/sh\n"

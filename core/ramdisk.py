@@ -4,7 +4,7 @@
 
 关键约束（全部踩过坑，务必保留）：
   - 端口 2222→22（iproxy）。密码 alpine。
-  - 挂载点：s1→/mnt1(只读)、s4→/mnt6、s5→/mnt7。
+  - 挂载点：s1→/mnt1(只读)、System→/mnt6、Data→ctx.data_mount。
   - **绝不挂载 s2（iOS12 加密 Data）**：ramdisk 下连只读挂载都会卡死并锁住整个容器，
     之后对 rdisk0s1 的写入全部 Resource busy，只能重启。
   - ramdisk 根只读，无 /tmp、ps、df、shasum、dirname；chown 不在 PATH（用 /usr/sbin/chown）。
@@ -33,8 +33,6 @@ from . import decmpfs, img4, log, rootread
 from .tarutil import normalize_args, owner_args
 from .tools import run
 from .usbmux import LegacyUsbMuxd
-
-VOLUME_NAMES = {"/mnt6": "System", "/mnt7": "Data"}      # 进度里不写挂载点
 
 SEP_FIRMWARE = "/mnt1/usr/standalone/firmware/sep-firmware.img4"
 PREBOOT_MOUNT = "/mnt8"                          # 原机 Preboot 只读挂载点，同 donors._read_preboot
@@ -679,11 +677,11 @@ class Ramdisk:
         return False
 
     def _sep_stage_on_system(self, system):
-        """绑定了系统（install 等）：沿用原做法，暂存在已读写挂载的 /mnt6 或 /mnt7（不能是原机卷），
+        """绑定了系统（install 等）：沿用原做法，暂存在已读写挂载的 System 或 Data（不能是原机卷），
         都没有就把本次的 System 卷临时读写挂到 /mnt6（建加密 Data 前它已建好）。返回 (目录, 收尾函数)。"""
         protected = {f"/dev/disk0s1s{n} " for n in self._native_slices()}
         mounts = self.sh("/sbin/mount", check=False).decode(errors="replace").splitlines()
-        for point in ("/mnt6", "/mnt7"):
+        for point in ("/mnt6", self.ctx.data_mount):
             line = next((m for m in mounts if f" on {point} (" in m), "")
             if line and "read-only" not in line and not any(line.startswith(p) for p in protected):
                 return point, lambda: None
@@ -754,7 +752,7 @@ class Ramdisk:
 
     def _load_sep_from(self, local):
         """ramdisk 的根（含 /tmp）只读，主机上的固件（donor 快照或 IPSW 个性化）要先放到可写的地方才能加载。
-        绑定了系统时暂存在它自己的 System 卷（或已读写挂载的 /mnt6、/mnt7）；没有绑定系统的设备会话
+        绑定了系统时暂存在它自己的 System 卷（或已读写挂载的 Data）；没有绑定系统的设备会话
         （slots identify/delete/format）暂存在 ramdisk 内存盘里。原机的卷（s1 等）一律不读写挂载。"""
         if not os.path.isfile(local):
             log.die(f"donor 快照里没有 SEP 固件: {local}")
@@ -772,6 +770,10 @@ class Ramdisk:
             release()
 
     # ---- tar 落盘 ----
+    def _volume_name(self, dest):
+        """进度里不写挂载点。"""
+        return {"/mnt6": "System", self.ctx.data_mount: "Data"}.get(dest, dest)
+
     def deploy_tar_bytes(self, tar_bytes, dest_mnt):
         """把一段 tar 字节流解包到设备 dest_mnt（保属主）。"""
         self.sh(f"umask 022; COPYFILE_DISABLE=1 /usr/bin/tar --numeric-owner -xpf - -C {dest_mnt}",
@@ -950,7 +952,7 @@ class Ramdisk:
             total += size
         total += sum(st.st_size for _, st in big)
         sent = 0
-        label = "写入 " + VOLUME_NAMES.get(dest, dest)
+        label = "写入 " + self._volume_name(dest)
         for batch in batches:
             closed = {rel for rel in batch if rootread.denied(os.path.join(root, rel))}
             self._tar_batch(root, [rel for rel in batch if rel not in closed], dest, uid, gid, recursive=False, bulk=True)
@@ -1137,7 +1139,7 @@ class Ramdisk:
                     for key, n in zip(("files", "logical", "stored"), numbers):
                         totals[key] += n
                 totals["done"] += sum(sizes[start:start + self.BATCH_FILES])
-                log.progress(f"写入 {VOLUME_NAMES.get(dest, dest)}（压缩文件）", totals["done"], total)
+                log.progress(f"写入 {self._volume_name(dest)}（压缩文件）", totals["done"], total)
 
         self._bulk_argv()                 # 先把快速通道起好，别让几个线程同时去起
         pool = ThreadPoolExecutor(self.DECMPFS_PARALLEL)

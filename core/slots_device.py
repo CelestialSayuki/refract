@@ -188,11 +188,11 @@ def delete_slice(ctx, rd, slice_no):
     return True
 
 
-def write_data_marker(ssh, system_id):
-    """安装收尾时在 Data 卷（/mnt7）写入系统编号，供之后识别。"""
+def write_data_marker(ssh, data, system_id):
+    """安装收尾时在 Data 卷（挂在 data）写入系统编号，供之后识别。"""
     if not ID_RE.fullmatch(str(system_id)):
         raise ValueError(f"系统编号非法: {system_id}")
-    ssh.sh(f"rm -f /mnt7{DATA_MARKER}; echo {system_id} > /mnt7{DATA_MARKER} && sync")          # 有锁屏密码时旧文件改不了，只能删了重建
+    ssh.sh(f"rm -f {data}{DATA_MARKER}; echo {system_id} > {data}{DATA_MARKER} && sync")          # 有锁屏密码时旧文件改不了，只能删了重建
 
 
 def snapshot_device(ctx, rd, dest, device_id, expected_build):

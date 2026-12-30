@@ -90,7 +90,7 @@ class PlanTests(unittest.TestCase):
 class RecorderTests(unittest.TestCase):
     def setUp(self):
         self.asked = []
-        self.session = Recorder(lambda command: self.asked.append(command) or b"yes\n")
+        self.session = Recorder(lambda command: self.asked.append(command) or b"yes\n", "/mnt7")
 
     def test_written_files(self):
         s = self.session

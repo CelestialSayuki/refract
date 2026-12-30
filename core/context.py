@@ -340,6 +340,11 @@ class Context:
         self._source_mounts.clear()
         self._owned_source_mounts.clear()
 
+    @property
+    def data_mount(self):
+        """ramdisk 里 Data 的挂载点。原机有 xART 卷的机型（A9 起）要把 /mnt7 让给它：seputil 只认那里。"""
+        return "/mnt3" if "xart" in self.t["slices"] else "/mnt7"
+
     # ---- SSH（ramdisk 会话注入后可用）----
     @property
     def ssh(self):

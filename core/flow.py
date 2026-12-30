@@ -328,10 +328,10 @@ class Flow:
                 from .slots import DATA_MARKER
                 from .slots_device import write_data_marker
                 self.ctx.installation.mount_data()
-                if self.rd.sh(f"test -e /mnt7{DATA_MARKER} && echo yes || true").strip() == b"yes":
+                if self.rd.sh(f"test -e {self.ctx.data_mount}{DATA_MARKER} && echo yes || true").strip() == b"yes":
                     log.log("Data 上已有系统标记，保留")
                 else:
-                    write_data_marker(self.rd, self.ctx.slot["id"])
+                    write_data_marker(self.rd, self.ctx.data_mount, self.ctx.slot["id"])
                 from patches.lib.keys import bagkey
                 if bagkey.wanted(self.sel):
                     bagkey.adopt(self.ctx, self.rd, self.ctx.slot["data"])

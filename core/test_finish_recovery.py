@@ -32,12 +32,12 @@ class DataBRecoveryTests(unittest.TestCase):
     def test_wipe_records_residual_when_rm_fails(self):
         ssh = StrictRmSsh(leftover=b"/mnt7/MobileAsset\n/mnt7/mobile")
         with self.assertRaises(DataBCleanupError):
-            _wipe_data_b(ssh)
+            _wipe_data_b(ssh, "/mnt7")
 
     def test_finish_cleanup_records_residual_when_rm_fails(self):
         ssh = StrictRmSsh(leftover=b"/mnt7/MobileAsset\n/mnt7/mobile")
         with self.assertRaises(DataBCleanupError):
-            RootfsFinish._clean_data_b(ssh)
+            RootfsFinish._clean_data_b(ssh, "/mnt7")
 
 
 if __name__ == "__main__":

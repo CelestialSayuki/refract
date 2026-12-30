@@ -51,6 +51,7 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
                 installation=types.SimpleNamespace(mount_system=lambda: None,
                                                    mount_data=lambda: None),
                 ssh=session,
+                data_mount="/mnt7",
                 mount_userland=lambda: str(mac),
             )
             with mock.patch("patches.lib.keys.systembag.ensure_systembag"), \

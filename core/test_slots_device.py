@@ -315,12 +315,12 @@ class MarkerTests(unittest.TestCase):
     def test_marker_is_the_system_id(self):
         sent = []
         ssh = SimpleNamespace(sh=lambda cmd, **kw: sent.append(cmd))
-        slots_device.write_data_marker(ssh, "13")
+        slots_device.write_data_marker(ssh, "/mnt7", "13")
         self.assertEqual(sent, ["rm -f /mnt7/.refract-slot; echo 13 > /mnt7/.refract-slot && sync"])
         with self.assertRaises(ValueError):
-            slots_device.write_data_marker(ssh, "x13")
+            slots_device.write_data_marker(ssh, "/mnt7", "x13")
         with self.assertRaises(ValueError):
-            slots_device.write_data_marker(ssh, "13; rm -rf /")
+            slots_device.write_data_marker(ssh, "/mnt7", "13; rm -rf /")
 
 
 class AdoptTests(unittest.TestCase):

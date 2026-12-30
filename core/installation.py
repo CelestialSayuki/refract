@@ -92,7 +92,7 @@ class IndependentInstallation:
     def mount_data(self):
         if self.encrypted_data:
             self.session.require_sep()
-        self.mount(self.ctx.t["mounts"]["data_b"], "/mnt7", protected=self.encrypted_data)
+        self.mount(self.ctx.t["mounts"]["data_b"], self.ctx.data_mount, protected=self.encrypted_data)
 
     def save_layout(self):
         mounts = self.ctx.t["mounts"]

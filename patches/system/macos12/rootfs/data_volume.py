@@ -102,7 +102,7 @@ class DataVolume(Patch):
             if not line.startswith("/") or "\t" not in line:
                 continue
             source, target = line.split("\t", 1)
-            src, dst = f"/mnt6{source}", f"/mnt7/{target.strip()}"
+            src, dst = f"/mnt6{source}", f"{ctx.data_mount}/{target.strip()}"
             # 目标目录不存在时 APFS 缝 firmlink 查不到（vnode_lookupat ENOENT），空的源目录（如 /Volumes）也要建；
             # ramdisk 的 umask 是 0，属主和权限照 macOS 原版的源目录（/Users、/Applications 是 root:admin，/cores 1775）
             origin = os.path.join(ctx.mount_userland(), source.lstrip("/"))

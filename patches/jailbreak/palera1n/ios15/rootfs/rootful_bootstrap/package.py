@@ -250,22 +250,22 @@ def deploy(ctx,package):
     for name in ('system','data'):
         facts=inspect_volume(volumes[identity[name+'_slice']],identity[name+'_slice'],require_live_system=name=='system')
         if str(uuid.UUID(hex=facts['uuid'])).upper()!=identity[name+'_uuid']:raise ValueError('rootful selected UUID changed')
-    ctx.installation.mount_system();ctx.installation.mount_data();session=ctx.ssh
+    ctx.installation.mount_system();ctx.installation.mount_data();session=ctx.ssh;data=ctx.data_mount
     from patches.jailbreak.palera1n.ios15.rootfs.rootless_bootstrap.binding import check_mounts
-    check_mounts(session.sh('/sbin/mount').decode(),identity)
+    check_mounts(session.sh('/sbin/mount').decode(),identity,data)
     version=plistlib.loads(session.sh('cat /mnt6/System/Library/CoreServices/SystemVersion.plist'))
     if version.get('ProductBuildVersion')!='19H422':raise ValueError('foreign rootful System at /mnt6')
-    session.sh('test -f /mnt7/.refract-ios15-data && test ! -L /mnt7/.refract-ios15-data && test ! -e /mnt7/jb && test ! -L /mnt7/jb')
+    session.sh(f'test -f {data}/.refract-ios15-data && test ! -L {data}/.refract-ios15-data && test ! -e {data}/jb && test ! -L {data}/jb')
     q=shlex.quote;pending='/mnt6/.refract-rootful-install.pending'
     session.sh('test ! -e '+pending+' && test ! -L '+pending+
                ' && test ! -e '+pending+'.staged && test ! -L '+pending+'.staged && mkdir -m 700 '+pending)
     # Check EVERY existing destination parent before any overlay write. /private/var
-    # is split to /mnt7; there are no native12 or physical Preboot destinations.
+    # is split to Data; there are no native12 or physical Preboot destinations.
     parents=set();leaves=[]
     for path,row in package['payload_index'].items():
         kind,rel=storage(path)
         if rel is None:continue
-        remote=('/mnt7/' if kind=='data' else '/mnt6/')+rel
+        remote=(data if kind=='data' else '/mnt6')+'/'+rel
         parents.update(str(p) for p in PurePosixPath(remote).parents if str(p) not in ('.','/'))
         if row['type'] in ('0','5'):leaves.append(remote)
     guard='set -eu\n'+''.join('test ! -L '+q(p)+'\n' for p in sorted(parents))+''.join('test ! -L '+q(p)+'\n' for p in leaves)
@@ -275,10 +275,10 @@ def deploy(ctx,package):
         local=output(ctx)/(kind+'.tar');remote=pending+'/'+kind+'.tar';session.put(str(local),remote)
         if hashlib.sha256(session.sh('cat '+q(remote))).hexdigest()!=a.sha(local):raise ValueError('rootful archive transfer changed')
     # Retain pending transaction on any failure; no destructive cleanup/retry.
-    for kind,point in (('system','/mnt6'),('data','/mnt7')):session.sh('tar -xpf '+pending+'/'+kind+'.tar -C '+point)
+    for kind,point in (('system','/mnt6'),('data',data)):session.sh('tar -xpf '+pending+'/'+kind+'.tar -C '+point)
     for path,row in package['payload_index'].items():
         if row['type']!='0':continue
-        kind,rel=storage(path);remote=('/mnt7/' if kind=='data' else '/mnt6/')+rel
+        kind,rel=storage(path);remote=(data if kind=='data' else '/mnt6')+'/'+rel
         if hashlib.sha256(session.sh('cat '+q(remote))).hexdigest()!=row['sha256']:raise ValueError('rootful installed file differs: '+path)
     for name,raw in [('binding.json',json.dumps(identity,indent=2)+'\n'),('package.identity',package['package_identity']+'\n')]:
         local=output(ctx)/name;local.write_text(raw);local.chmod(0o600)

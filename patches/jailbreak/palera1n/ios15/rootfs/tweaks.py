@@ -15,7 +15,7 @@ class Tweaks(tweaks.Tweaks):
         # 以前装的权限已经盖坏了，firstboot 只拷一次，直接改 Data 上的
         ssh = ctx.ssh
         ctx.installation.mount_data()
-        for jb in ssh.sh("ls -d /mnt7/private/preboot/*/jb-refract-*/procursus 2>/dev/null || true").decode().split():
+        for jb in ssh.sh(f"ls -d {ctx.data_mount}/private/preboot/*/jb-refract-*/procursus 2>/dev/null || true").decode().split():
             tweaks.root_only(ssh, jb, tweaks.FOLDERS)
             self.register(ssh, jb)
         ssh.sync()

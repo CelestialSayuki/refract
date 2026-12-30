@@ -52,7 +52,7 @@ class BagKeyTest(unittest.TestCase):
     def adopt(self, device):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(bagkey, "_locker", device.locker), \
                 mock.patch.object(bagkey, "_record"):
-            result = bagkey.adopt(SimpleNamespace(wk=lambda _: f"{tmp}/kb"), device, 4)
+            result = bagkey.adopt(SimpleNamespace(wk=lambda _: f"{tmp}/kb", data_mount="/mnt7"), device, 4)
             self.assertFalse(Path(tmp, "kb").exists())
             return result
 

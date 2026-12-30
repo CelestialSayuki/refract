@@ -24,7 +24,7 @@ from patches.lib.userland import macho_patch
 STOCK = "BAG1"
 TOOL = Path(__file__).with_name("locker.c")
 SOURCE = "usr/libexec/keybagd"
-KEYBAG = "/mnt7/keybags/systembag.kb"
+KEYBAG = "keybags/systembag.kb"
 
 
 def tag(data_slice):
@@ -169,13 +169,13 @@ def reserve(ctx, rd, data_slice):
 
 
 def adopt(ctx, rd, data_slice):
-    """/mnt7 已挂好。顺序：先存好并核对自己的密钥，再改文件标签；中途断掉时文件仍指着原来那把，照常能开机。"""
+    """Data 已挂好。顺序：先存好并核对自己的密钥，再改文件标签；中途断掉时文件仍指着原来那把，照常能开机。"""
     from core import slots
     name = tag(data_slice)
     _record(slots.add_bag_key, name)
-    local = ctx.wk("systembag/systembag.kb")
+    keybag, local = f"{ctx.data_mount}/{KEYBAG}", ctx.wk("systembag/systembag.kb")
     try:
-        raw = Path(rd.pull_file(KEYBAG, local)).read_bytes()
+        raw = Path(rd.pull_file(keybag, local)).read_bytes()
         info = plistlib.loads(raw)
         current = info["_MKBWIPEID"].to_bytes(4, "big").decode("latin1")
         with _locker(ctx, rd) as run:
@@ -188,9 +188,9 @@ def adopt(ctx, rd, data_slice):
             if code or _iv(run, name) != info["_MKBIV"]:
                 log.die(f"存密钥 {name} 失败（{out}）；钥匙包没有改动，仍用 {current}")
         at, value = retag(raw, name)
-        rd.write_range(KEYBAG, at, value)
+        rd.write_range(keybag, at, value)
         rd.sync()
-        if Path(rd.pull_file(KEYBAG, local)).read_bytes() != raw[:at] + value + raw[at + len(value):]:
+        if Path(rd.pull_file(keybag, local)).read_bytes() != raw[:at] + value + raw[at + len(value):]:
             log.die(f"systembag.kb 写回后读出来不一致；{current} 和 {name} 两把密钥都还在，别重启，先排查")
     finally:
         Path(local).unlink(missing_ok=True)

@@ -77,8 +77,8 @@ def check_superblocks(binding, volumes):
                 raise ValueError('System15 has snapshots; rootless adapter never renames/deletes them')
 
 
-def check_mounts(text, binding):
-    for name, point in (('system', '/mnt6'), ('data', '/mnt7')):
+def check_mounts(text, binding, data):
+    for name, point in (('system', '/mnt6'), ('data', data)):
         expected = f'/dev/disk0s1s{binding[name + "_slice"]} on {point} '
         lines = [line for line in text.splitlines() if f' on {point} ' in line]
         if len(lines) != 1 or not lines[0].startswith(expected):

@@ -102,7 +102,7 @@ def make_rd(device, slot=None, system_b=None, donor=None):
     ctx = SimpleNamespace(
         t={"mounts": {"native": 1, "system_b": system_b, "data_b": None},
            "slices": dict(SLICES), "native": {"build": NATIVE_BUILD}},
-        slot=slot, donor_dir=donor)
+        slot=slot, donor_dir=donor, data_mount="/mnt7")
     rd = Ramdisk.__new__(Ramdisk)
     rd.ctx = ctx
     rd.sh = device.sh

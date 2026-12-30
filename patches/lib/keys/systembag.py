@@ -155,14 +155,14 @@ class DataBCleanupError(RuntimeError):
 
 # iOS 在 DataB 顶层会自带这两个目录；流式写入 private/var 时会重新填充它们。
 # 只要它们是空的，留在原地是安全的；非空内容仍然按残留拒绝。
-EMPTY_OK = ("/mnt7/MobileAsset", "/mnt7/mobile")
+EMPTY_OK = ("MobileAsset", "mobile")
 
 
 def filter_residual(ssh, paths):
     """过滤掉已知安全的空目录，返回真正需要人工处理的残留路径（每行一个）。"""
     bad = []
     for path in paths.decode(errors="replace").strip().splitlines():
-        if path in EMPTY_OK:
+        if path.split("/", 2)[2] in EMPTY_OK:
             empty = ssh.sh(f'test -d "{path}" && [ -z "$(/bin/ls -A "{path}" 2>/dev/null)" ] '
                            '&& echo empty || true', check=False).strip()
             if empty == b"empty":
@@ -171,14 +171,14 @@ def filter_residual(ssh, paths):
     return "\n".join(bad)
 
 
-def _wipe_data_b(ssh):
+def _wipe_data_b(ssh, data):
     """普通挂载下清空整个 DataB，包括旧的 keybags/systembag.kb。
 
     aks_load_bag → aks_set_system 这条重载路径在本 ramdisk 上无法把 systembag
     发布给 SEP（aks_get_system 仍为 0，卷映射返回 0xe007c018）。因此只走已知
     可用的 MKBKeyBagCreateSystem 创建路径；它要求卷上没有旧的 systembag 状态。
     """
-    entries = ('for p in /mnt7/.[!.]* /mnt7/..?* /mnt7/*; do '
+    entries = (f'for p in {data}/.[!.]* {data}/..?* {data}/*; do '
                '{ [ -e "$p" ] || [ -L "$p" ]; } || continue; ')
     ssh.sh('if command -v chgflags >/dev/null 2>&1; then '
            + entries + 'chgflags -R nouchg,noschg "$p" 2>/dev/null || true; done; fi')
@@ -190,7 +190,7 @@ def _wipe_data_b(ssh):
         raise DataBCleanupError("DataB 清理后仍有残留，拒绝重建 systembag:\n" + leftover)
 
 def load_systembag(ctx):
-    """/mnt7 已挂好：把它自己的钥匙包加载进 SEP 并重新映射，文件本身不动。工具放内存盘，不往任何卷上写。
+    """Data 已挂好：把它自己的钥匙包加载进 SEP 并重新映射，文件本身不动。工具放内存盘，不往任何卷上写。
 
     开过机的 Data，换一次 ramdisk 会话后卷里存的 cookie 就失效，所以同样要用重写 cookie 的框架。"""
     ssh = ctx.ssh
@@ -205,7 +205,7 @@ def load_systembag(ctx):
             for source, name in ((helper, "create_systembag"), (framework, "MobileKeyBag")):
                 ssh.deploy_path(source, f"{remote}/{name}")
                 ssh.sh(f'/usr/sbin/chown 0:0 {remote}/{name} && chmod 755 {remote}/{name}')
-            code, out, err = _remote(ssh, f"{remote}/create_systembag --load /mnt7 {remote}/MobileKeyBag", check=False)
+            code, out, err = _remote(ssh, f"{remote}/create_systembag --load {ctx.data_mount} {remote}/MobileKeyBag", check=False)
             if code != 137:
                 break
         if code:
@@ -215,32 +215,32 @@ def load_systembag(ctx):
 
 
 def ensure_systembag(ctx, force=False):
-    """需已读写挂载 /mnt6；本函数加载 SEP 并挂载 /mnt7。
+    """需已读写挂载 /mnt6；本函数加载 SEP 并挂载 Data。
 
     iOS13 的失败重试必须 force=True 并清掉整个 DataB：跨 ramdisk 会话残留的
     APFS volume cookie 会令 aks_set_keybag_for_volume_with_cookie 失败（0xe007c018）。
     iOS14/15 的独立 Data 卷初始化保留上游的“已存在则跳过”语义。
     """
-    ssh = ctx.ssh
+    ssh, data = ctx.ssh, ctx.data_mount
     ssh.require_sep()
     device = f'/dev/disk0s1s{ctx.t["mounts"]["data_b"]}'
 
     if force:
         # 回到首次成功创建时的状态：普通读写挂载清空 DataB，再 protect 挂载创建。
-        ssh.sh("/sbin/umount /mnt7", check=False)
-        ssh.sh(f"/sbin/mount_apfs {device} /mnt7")
-        _wipe_data_b(ssh)
-        ssh.sh("/sbin/umount /mnt7")
-        ssh.sh(f"/sbin/mount_apfs -o protect {device} /mnt7")
-        mount_line = ssh.sh('/sbin/mount | grep "on /mnt7 " || true').decode(errors="replace").strip()
+        ssh.sh(f"/sbin/umount {data}", check=False)
+        ssh.sh(f"/sbin/mount_apfs {device} {data}")
+        _wipe_data_b(ssh, data)
+        ssh.sh(f"/sbin/umount {data}")
+        ssh.sh(f"/sbin/mount_apfs -o protect {device} {data}")
+        mount_line = ssh.sh(f'/sbin/mount | grep "on {data} " || true').decode(errors="replace").strip()
         log.log(f"systembag 创建挂载状态: {mount_line}")
-        ssh.sh("test ! -e /mnt7/keybags && test ! -L /mnt7/keybags")
+        ssh.sh(f"test ! -e {data}/keybags && test ! -L {data}/keybags")
     else:
-        mode = ssh.sh(f'/sbin/mount | grep -q "{device} on /mnt7" && echo mounted || '
-                      f'{{ /sbin/mount_apfs -o protect {device} /mnt7 && echo protect || '
-                      f'{{ /sbin/mount_apfs {device} /mnt7 && echo plain; }}; }}').decode().strip()
+        mode = ssh.sh(f'/sbin/mount | grep -q "{device} on {data}" && echo mounted || '
+                      f'{{ /sbin/mount_apfs -o protect {device} {data} && echo protect || '
+                      f'{{ /sbin/mount_apfs {device} {data} && echo plain; }}; }}').decode().strip()
         log.log(f"Data 卷挂载方式: {mode}")
-        if ssh.sh("test -s /mnt7/keybags/systembag.kb && echo yes || true").strip() == b"yes":
+        if ssh.sh(f"test -s {data}/keybags/systembag.kb && echo yes || true").strip() == b"yes":
             if getattr(ctx, "keep_data", False):
                 from patches.lib.keys.keep_data import unlock
                 unlock(ctx)
@@ -257,14 +257,14 @@ def ensure_systembag(ctx, force=False):
     ssh.deploy_path(helper, f"{REMOTE}/create_systembag")
     ssh.deploy_path(framework, f"{REMOTE}/MobileKeyBag.preserve-BAG1")
     _seal_remote_files(ssh, "create_systembag", "MobileKeyBag.preserve-BAG1")
-    ssh.sh('umask 022; mkdir -p /mnt7/keybags && /usr/sbin/chown 0:0 /mnt7/keybags && chmod 700 /mnt7/keybags')
+    ssh.sh(f'umask 022; mkdir -p {data}/keybags && /usr/sbin/chown 0:0 {data}/keybags && chmod 700 {data}/keybags')
     cmd = (f'echo SYSTEMBAG_CREATE_BEGIN; '
-           f'"{REMOTE}/create_systembag" --create /mnt7 '
+           f'"{REMOTE}/create_systembag" --create {data} '
            f'"{REMOTE}/MobileKeyBag.preserve-BAG1"; '
            f'_rc=$?; echo SYSTEMBAG_CREATE_RC=$_rc; exit $_rc')
     _run_helper(ssh, helper, cmd)
-    ssh.sh("echo refract-write-test > /mnt7/.refract-write-test && "
-           "/bin/rm -f /mnt7/.refract-write-test")
+    ssh.sh(f"echo refract-write-test > {data}/.refract-write-test && "
+           f"/bin/rm -f {data}/.refract-write-test")
     log.log("systembag 创建后 DataB 写入预检通过。")
-    ssh.sh(f'rm -rf "{REMOTE}"; test -s /mnt7/keybags/systembag.kb')
+    ssh.sh(f'rm -rf "{REMOTE}"; test -s {data}/keybags/systembag.kb')
     ssh.sync()

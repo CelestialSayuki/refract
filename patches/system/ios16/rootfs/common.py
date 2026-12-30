@@ -132,9 +132,9 @@ def system(ctx):
 
 
 def data(ctx):
-    """Data 挂 /mnt7（加密时 protect 挂载）。"""
+    """挂上 Data（加密时 protect 挂载），返回挂载点。"""
     ctx.installation.mount_data()
-    return "/mnt7"
+    return ctx.data_mount
 
 
 def native(ctx):

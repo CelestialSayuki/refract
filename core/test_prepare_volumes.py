@@ -39,7 +39,8 @@ class Prepare(unittest.TestCase):
         def delete(ctx, rd, n):
             done.append(("delete", n)); del disk[n]
         slot = {"id": "15-1", "system": system, "data": data, "version": "15", "names": {"system": "iOS 15", "data": "iOS 15 Data"}}
-        ctx = SimpleNamespace(slot=slot, t={"data_protection": "encrypted", "volumes": {}}, hook=lambda *a: None, keep_data=keep)
+        ctx = SimpleNamespace(slot=slot, t={"data_protection": "encrypted", "volumes": {}}, hook=lambda *a: None, keep_data=keep,
+                              data_mount="/mnt7")
         fake = SimpleNamespace(ctx=ctx, rd=SimpleNamespace(require_sep=lambda: None), sel={})
         with contextlib.ExitStack() as stack:
             for target in (flow, slots_device):

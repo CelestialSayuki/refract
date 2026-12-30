@@ -44,16 +44,16 @@ class RootfsFinish(Patch):
     note = "var→DataB / SEP固件 / keybags 等收尾"
 
     @staticmethod
-    def _clean_data_b(ssh):
+    def _clean_data_b(ssh, data):
         """清空 DataB 顶层内容，但原地保留 keybags（含 systembag.kb）。
 
         之前失败的写入会在 DataB 留下带保护类/flags 的残留；普通 mount 下
         rm -rf 可能静默跳过它们，后续 tar 再写同名路径就报 EPERM。这里先尽力
         清 flags，再删除，最后核验确实只剩 keybags，避免把残留带进流式写入。
         """
-        entries = ('for p in /mnt7/.[!.]* /mnt7/..?* /mnt7/*; do '
+        entries = (f'for p in {data}/.[!.]* {data}/..?* {data}/*; do '
                    '{ [ -e "$p" ] || [ -L "$p" ]; } || continue; '
-                   '[ "$p" = /mnt7/keybags ] || ')
+                   f'[ "$p" = {data}/keybags ] || ')
         ssh.sh('if command -v chgflags >/dev/null 2>&1; then '
                + entries + 'chgflags -R nouchg,noschg "$p" 2>/dev/null || true; done; fi')
         # rm 遇到受保护残留会非 0 退出，交给 filter_residual 判定
@@ -63,7 +63,7 @@ class RootfsFinish(Patch):
             raise DataBCleanupError("DataB 清理后仍有残留，拒绝继续写入:\n" + leftover)
 
     def apply(self, ctx, art=None):
-        ssh = ctx.ssh
+        ssh, data = ctx.ssh, ctx.data_mount
         encrypted = ctx.t.get("data_protection") == "encrypted"
         keybags = None if encrypted else os.path.join(target.generation_dir(), "keybags.tar")
 
@@ -78,7 +78,7 @@ class RootfsFinish(Patch):
             # 这次挂载的 APFS cookie，重挂后容易回到 EPERM。
             ensure_systembag(ctx, force=True)
             log.log("清理 DataB（保留 keybags）…")
-            self._clean_data_b(ssh)
+            self._clean_data_b(ssh, data)
 
         try:
             if ctx.keep_data:
@@ -88,16 +88,16 @@ class RootfsFinish(Patch):
             elif encrypted:
                 finish_encrypted()
             else:
-                ssh.mount(data_b, "/mnt7")
-                self._clean_data_b(ssh)
+                ssh.mount(data_b, data)
+                self._clean_data_b(ssh, data)
         except DataBCleanupError as exc:
             log.die(f"{exc}\n\n重跑 volumes（建系统卷）会重建 Data，再接着装。")
 
         # 早期失败能立刻定位，而不是在几万个文件后才报 EPERM。
-        mount_line = ssh.sh(f'/sbin/mount | grep "on /mnt7 " || true').decode(errors="replace").strip()
+        mount_line = ssh.sh(f'/sbin/mount | grep "on {data} " || true').decode(errors="replace").strip()
         log.log(f"DataB 写入前挂载状态: {mount_line}")
-        ssh.sh("echo refract-write-test > /mnt7/.refract-write-test && "
-               "/bin/rm -f /mnt7/.refract-write-test")
+        ssh.sh(f"echo refract-write-test > {data}/.refract-write-test && "
+               f"/bin/rm -f {data}/.refract-write-test")
 
         log.log("private/var → DataB…")
         # 设备端 cp -a 会在目的端重放 com.apple.decmpfs / UF_COMPRESSED 这类
@@ -109,7 +109,7 @@ class RootfsFinish(Patch):
         if ctx.keep_data:
             keep_data.merge(ctx, stock_var)
         else:
-            ssh.deploy_path(stock_var, "/mnt7")
+            ssh.deploy_path(stock_var, data)
 
         log.log("xarts / preboot 目录…")
         ssh.sh("mkdir -p /mnt6/private/xarts /mnt6/private/preboot && "
@@ -128,14 +128,14 @@ class RootfsFinish(Patch):
             install_sep_firmware(ssh)
 
         if encrypted or ctx.keep_data:
-            ssh.sh("test -s /mnt7/keybags/systembag.kb")
+            ssh.sh(f"test -s {data}/keybags/systembag.kb")
         else:
             log.log("keybags → DataB…")
             with open(keybags, "rb") as f:
-                ssh.deploy_tar_bytes(f.read(), "/mnt7")
+                ssh.deploy_tar_bytes(f.read(), data)
 
         ssh.sh("ls -ln /mnt6/sbin/fsck /mnt6/usr/standalone/firmware/sep-firmware.img4 "
-               "/mnt7/keybags/systembag.kb")
+               f"{data}/keybags/systembag.kb")
         ssh.sync()
-        ssh.umount("/mnt1", "/mnt7", "/mnt6")
+        ssh.umount("/mnt1", data, "/mnt6")
         log.log("finish 完成，卷已卸载。")

@@ -9,17 +9,17 @@ from patches.lib.keys.systembag import ensure_systembag
 
 
 def populate_data(ctx):
-    """Data 已挂在 /mnt7：补 systembag，首次时从系统卷复制 var。"""
-    session = ctx.ssh
+    """Data 已挂好：补 systembag，首次时从系统卷复制 var。"""
+    session, data = ctx.ssh, ctx.data_mount
     ensure_systembag(ctx)
-    ready = session.sh(f"test -f /mnt7/.refract-{ctx.t['version']}-data && echo yes || true").strip()
+    ready = session.sh(f"test -f {data}/.refract-{ctx.t['version']}-data && echo yes || true").strip()
     if ready != b"yes":
         if ctx.keep_data:
             keep_data.merge(ctx)
         else:
             log.log(f'初始化 Data → s{ctx.t["mounts"]["data_b"]}…')
-            session.copy_tree("/mnt6/private/var", "/mnt7", exclude=("./keybags",))
-        session.sh(f"mkdir -p /mnt7/keybags && touch /mnt7/.refract-{ctx.t['version']}-data")
+            session.copy_tree("/mnt6/private/var", data, exclude=("./keybags",))
+        session.sh(f"mkdir -p {data}/keybags && touch {data}/.refract-{ctx.t['version']}-data")
 
 
 def finish(ctx, sep=None, factory=None):
@@ -49,7 +49,7 @@ def finish(ctx, sep=None, factory=None):
     installation.mount_data()
     populate_data(ctx)                                    # Data 不加密时 keybagd 也不一定能在没有 systembag 的情况下启动，所以都写
     relative = "System/Library/Caches/com.apple.factorydata"
-    factorydata = f"/mnt7/hardware/FactoryData/{relative}"
+    factorydata = f"{ctx.data_mount}/hardware/FactoryData/{relative}"
     # 没有数据也要建：开机的 mount-phase-2 要把前者 bind 到后者上，缺目录就 panic。
     session.sh(f"mkdir -p {factorydata} /mnt6/{relative}")
     if factory:
