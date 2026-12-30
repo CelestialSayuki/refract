@@ -47,6 +47,8 @@
 "Long press = right click" = "Долгое нажатие = правый клик";
 "Window buttons easy to hit" = "Кнопки окон легче нажать";
 "Close, minimise and zoom catch touches that land just beside them." = "Закрыть, свернуть и увеличить срабатывают, даже если палец попал рядом.";
+"Closing the last window quits the app" = "Закрытие последнего окна завершает программу";
+"Except the Finder. Minimised windows still count as open." = "Кроме Finder. Свёрнутые окна считаются открытыми.";
 "Buttons" = "Кнопки";
 "HOME BUTTON" = "КНОПКА «ДОМОЙ»";
 "Desktop" = "Стол";

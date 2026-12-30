@@ -513,6 +513,9 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
     [self toggle:c title:L(@"Window buttons easy to hit")
             note:L(@"Close, minimise and zoom catch touches that land just beside them.")
              key:@"winbuttons.Enabled"];
+    [self toggle:c title:L(@"Closing the last window quits the app")
+            note:L(@"Except the Finder. Minimised windows still count as open.")
+             key:@"quitlast.Enabled"];
 }
 
 - (void)buttons {

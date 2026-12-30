@@ -357,6 +357,7 @@ log show --last 10m --info --predicate 'senderImagePath CONTAINS "AudioDSP" AND 
   | --- | --- |
   | `com.refract.homebutton` | `Enabled`（YES）、`SingleAction`（`showdesktop`）、`DoubleAction`（`missioncontrol`）、`LongAction`（`launchpad`）、`DoubleWindow`（0.3，0.15–1.0）、`LongPress`（0.6，0.3–3.0）、`Debug`（NO，设为 YES 时每次按键记一条日志）。动作可选 `showdesktop`、`missioncontrol`、`appwindows`、`launchpad`、`none`；`DoubleAction` 设为 `none` 时单击松手立即动作 |
   | `com.refract.powerbutton` | `Enabled`（YES）、`ShortAction`（`sleep`，可选 `sleep`、`lock`、`none`）、`LongAction`（`dialog`，可选 `dialog`、`none`）、`LongPress`（2.0，1.0–10.0）、`ShortMax`（1.0，0.2–`LongPress`） |
+  | `com.refract.quitlast` | `Enabled`（NO）、`Exclude`（bundle id 数组）：关掉最后一个窗口就请应用退出（最小化、在别的空间里的窗口算还开着，访达除外），也在 `refract-homed` 里；改完 `notifyutil -p com.refract.quitlast.config` |
 
 - 端口配置里写 `"hardware_buttons": False` 可以不装（重装 rootfs 时删掉旧代理）。
 - 上机核对：

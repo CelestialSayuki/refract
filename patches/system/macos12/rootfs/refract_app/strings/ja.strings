@@ -47,6 +47,8 @@
 "Long press = right click" = "長押し = 右クリック";
 "Window buttons easy to hit" = "ウインドウのボタンを押しやすく";
 "Close, minimise and zoom catch touches that land just beside them." = "閉じる・しまう・拡大の各ボタンは、すぐ横に触れても反応します。";
+"Closing the last window quits the app" = "最後のウインドウを閉じるとアプリを終了";
+"Except the Finder. Minimised windows still count as open." = "Finder は除きます。しまったウインドウは開いているものとして数えます。";
 "Buttons" = "ボタン";
 "HOME BUTTON" = "ホームボタン";
 "Desktop" = "デスクトップ";

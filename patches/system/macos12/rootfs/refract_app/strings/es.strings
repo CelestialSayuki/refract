@@ -47,6 +47,8 @@
 "Long press = right click" = "Pulsación larga = clic derecho";
 "Window buttons easy to hit" = "Botones de ventana fáciles de tocar";
 "Close, minimise and zoom catch touches that land just beside them." = "Cerrar, minimizar y ampliar responden aunque el dedo caiga justo al lado.";
+"Closing the last window quits the app" = "Cerrar la última ventana sale de la app";
+"Except the Finder. Minimised windows still count as open." = "Excepto el Finder. Las ventanas minimizadas cuentan como abiertas.";
 "Buttons" = "Botones";
 "HOME BUTTON" = "BOTÓN DE INICIO";
 "Desktop" = "Escritorio";

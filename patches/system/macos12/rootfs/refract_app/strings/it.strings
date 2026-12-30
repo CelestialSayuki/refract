@@ -47,6 +47,8 @@
 "Long press = right click" = "Pressione lunga = clic destro";
 "Window buttons easy to hit" = "Pulsanti delle finestre facili da toccare";
 "Close, minimise and zoom catch touches that land just beside them." = "Chiudi, riduci e ingrandisci rispondono anche se il dito cade appena accanto.";
+"Closing the last window quits the app" = "Chiudere l’ultima finestra esce dall’app";
+"Except the Finder. Minimised windows still count as open." = "Tranne il Finder. Le finestre ridotte a icona contano come aperte.";
 "Buttons" = "Pulsanti";
 "HOME BUTTON" = "TASTO HOME";
 "Desktop" = "Scrivania";
