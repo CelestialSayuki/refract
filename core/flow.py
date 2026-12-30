@@ -348,6 +348,7 @@ class Flow:
                 if self.ctx.t["version"] == "macos12":
                     from . import online
                     try:
+                        self.ctx.installation.mount_system()     # rootfs.set_roles 已把两个卷都卸了
                         online.remember(self.ctx, self.sel, self.rd)
                     except (Exception, log.Die) as exc:      # 只影响以后的在线更新，不算安装失败
                         log.warn(f"没记下这次装的文件，以后在线更新要 --adopt：{exc}")
