@@ -8,13 +8,16 @@ from .apfs import Apfs
 from .slots_device import validate_slot_volume_names
 
 
-def bind_volumes(ctx, system, data):
+def bind_volumes(ctx, system, data, preboot=None):
     minimum = ctx.t["volumes"].get("min_slice", 1)
     if system is None or data is None:
         log.die("没有绑定系统：用 --system 指定（slots list 查看已有系统）")
     if not minimum <= system <= 100 or not minimum <= data <= 100 or system == data:
         log.die(f"System/Data 需要不同的卷号，范围为 s{minimum}–s100")
     ctx.t["mounts"].update(system_b=system, data_b=data)
+    ctx.t["mounts"].pop("preboot", None)
+    if preboot:
+        ctx.t["mounts"]["preboot"] = preboot
     ctx.t["root_part"] = system
     # xnu 22（iOS 16）的 APFS 先合成整盘 AppleAPFSMedia，卷名是 disk1sN 而不是 disk0s1sN
     device = ctx.t.get("root_device", "disk0s1s")
@@ -80,14 +83,20 @@ class IndependentInstallation:
             encrypted = apfs.enc_state(present[slot["data"]][2]) == "encrypted"
             if encrypted != self.encrypted_data:
                 log.die(f"s{slot['data']} 的保护模式与系统 {slot['id']} 的配置不符")
+        if slot.get("preboot") and slot["preboot"] not in present:
+            log.die(f"s{slot['preboot']} 不存在：{slot['id']} 的 Preboot 卷没了，先跑 volumes（或端到端）")
         validate_slot_volume_names(self.ctx, present.values())
-        bind_volumes(self.ctx, slot["system"], slot["data"])
+        bind_volumes(self.ctx, slot["system"], slot["data"], slot.get("preboot"))
         self.ctx.hook("volumes_selected", present[slot["system"]], present.get(slot["data"]))
         self.save_layout()
         return slot["system"], slot["data"]
 
     def mount_system(self):
+        """系统有自己的 Preboot 卷时一并挂到 private/preboot，写进去的路径和开机后一样。"""
         self.mount(self.ctx.t["mounts"]["system_b"], "/mnt6")
+        if preboot := self.ctx.t["mounts"].get("preboot"):
+            self.session.sh("umask 022; mkdir -p /mnt6/private/preboot")
+            self.mount(preboot, "/mnt6/private/preboot")
 
     def mount_data(self):
         if self.encrypted_data:

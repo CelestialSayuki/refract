@@ -43,7 +43,7 @@ class Flow:
             ctx.t["volumes"] = {**ctx.t.get("volumes", {}), "mode": "independent",
                                 "names": dict(ctx.slot["names"]), "min_slice": 1}
             restore_layout(ctx)
-            bind_volumes(ctx, ctx.slot["system"], ctx.slot["data"])
+            bind_volumes(ctx, ctx.slot["system"], ctx.slot["data"], ctx.slot.get("preboot"))
             ctx.installation = IndependentInstallation(ctx)
 
     def _jailbreak_guard(self, stage):
@@ -166,8 +166,8 @@ class Flow:
         设备上已有的卷，名字必须是这个系统的（s1 原机 System 除外，由 donor 门禁把关），否则一律不碰。
         每清空一个分区就记一次：中途失败时，记录不会再说它还是原内容。
         """
-        from .slots_device import (check_replaceable, delete_slice, ensure_slot_volumes, slot_volume_name,
-                                   volume_name, volume_role, wipe_slice)
+        from .slots_device import (check_replaceable, create_preboot, delete_preboot, delete_slice, ensure_slot_volumes,
+                                   slot_volume_name, volume_name, volume_role, wipe_slice)
         from . import slots
         from .slots_cli import _state, state_path, workdir_of
         slot, state = self.ctx.slot, _state()
@@ -196,6 +196,10 @@ class Flow:
                 keep_data.check(self.ctx, state, Apfs(self.ctx).enc_state(present[slot["data"]][2]) == "encrypted")
             if bagkey.wanted(self.sel):
                 bagkey.reserve(self.ctx, self.rd, slot["data"])      # 删任何卷之前：放不下就在这里停
+        for sid in filter(None, (old, slot["id"])):              # 自己的（重装）和被覆盖的系统的 Preboot，System 清空时一起换掉
+            if index := delete_preboot(self.ctx, self.rd, state["systems"].get(sid, {})):
+                mark(index)
+        if not single:
             if keep:
                 if volume_name(present[slot["data"]]) != slot_volume_name(slot, "Data"):
                     Apfs(self.ctx).update_superblocks({slot["data"]: {"name": slot_volume_name(slot, "Data")}}, write=True)
@@ -213,6 +217,11 @@ class Flow:
         elif current and volume_name(current) != slot_volume_name(slot, "Sys"):
             Apfs(self.ctx).update_superblocks({slot["system"]: {"name": slot_volume_name(slot, "Sys")}}, write=True)
         ensure_slot_volumes(self.ctx, self.rd)
+        if self.ctx.t["volumes"].get("preboot"):                # 分区号记进系统记录，设备树照它写卷表
+            def record(index):
+                slots.mutate(state_path(), lambda s: slots.set_preboot(s, slot["id"], index))
+            record(None)
+            slot["preboot"] = create_preboot(self.ctx, _state(), record)
         if slot["system"] in present:
             wipe_slice(self.ctx, self.rd, slot["system"], encrypted=False,
                        on_deleted=lambda: mark(slot["system"]))
@@ -629,7 +638,8 @@ class Flow:
 
     def _bind_build_volumes(self):
         if self.ctx.installation:
-            bind_volumes(self.ctx, self.ctx.t["mounts"]["system_b"], self.ctx.t["mounts"]["data_b"])
+            mounts = self.ctx.t["mounts"]
+            bind_volumes(self.ctx, mounts["system_b"], mounts["data_b"], mounts.get("preboot"))
 
     def _build_parts(self, names=("iBSS", "iBEC", "DT", "KC", "logo")):
         """不依赖 rootfs 的启动组件。TrustCache 要 patch-rootfs 产出的 cdhash，不在这里。"""

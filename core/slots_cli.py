@@ -505,7 +505,8 @@ def cmd_delete(args):
         ctx, flow = _device_flow("device", writes=True)
         try:
             present = {v[0]: v for v in Apfs(ctx).volumes()}
-            plan = [(index, kind) for index, kind in ((record["data"], "data"), (record["system"], "system"))
+            names = {**record["names"], "preboot": slots.preboot_name(record)}
+            plan = [(index, kind) for index, kind in ((record.get("preboot"), "preboot"), (record["data"], "data"), (record["system"], "system"))
                     if index in present and index in candidates]
             # 先把所有分区的检查做完，任何一个不通过都不清空/删除任何分区
             current = _state()
@@ -515,8 +516,8 @@ def cmd_delete(args):
                     slots.check_format(current, index, ready)
                     continue
                 name = volume_name(present[index])
-                if name != record["names"][kind]:
-                    raise slots.SlotError(f"s{index} 上的卷是 {name}，不是 {record['names'][kind]}；拒绝删除")
+                if name != names[kind]:
+                    raise slots.SlotError(f"s{index} 上的卷是 {name}，不是 {names[kind]}；拒绝删除")
             for index, kind in plan:
                 if index in slots.ORIGINAL_SLICES:
                     # 原机分区不删除，清空并改回原机卷名（覆盖 s1s2 安装时卷名是系统名）

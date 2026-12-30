@@ -1,7 +1,8 @@
 """系统镜像写入 System，SystemOS / AppOS 两个 cryptex 展平进 Preboot 目录。
 
-N56 拿不到 Cryptex1 票据，不走挂载：镜像里 /System/Cryptexes/{OS,App} 指向 ../../private/preboot/Cryptexes/*，
-N56 容器没有 Preboot 卷，/private/preboot 就是 System16 上的普通目录，内容直接放进去。
+拿不到 Cryptex1 票据，不能挂镜像：镜像里 /System/Cryptexes/{OS,App} 指向 ../../private/preboot/Cryptexes/*，内容直接放进去。
+/private/preboot 是系统自己的 Preboot 卷（slots_device.create_preboot）：dyld 开机时先按设备树卷表挂上它，再找共享缓存。
+容器里原来就有 Preboot 卷的机型不建，也不挂原机的，/private/preboot 是 System 上的普通目录；以前装的系统也是这样。
 dyld 在 cryptex 嫁接失败时退回 /System/Library/Caches/com.apple.dyld/，那里建指向展平 cryptex 的链接。
 """
 from core import log, rootread

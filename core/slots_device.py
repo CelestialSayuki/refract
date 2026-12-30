@@ -9,8 +9,8 @@ System/Library/Filesystems/apfs.fs/apfs.util），尚未在真机上执行过。
 """
 
 from . import log
-from .apfs import Apfs, NAME_OFF, ROLE_OFF
-from .slots import DATA_MARKER, ID_RE, NATIVE_NAMES_BY_SLICE, VERSION_BY_BUILD, blocked_volume
+from .apfs import Apfs, NAME_OFF, PREBOOT_ROLE, ROLE_OFF
+from .slots import DATA_MARKER, ID_RE, NATIVE_NAMES_BY_SLICE, VERSION_BY_BUILD, blocked_volume, free_slices, preboot_name
 from .volume_identify import MOUNT, _read_plist
 
 DELETE_TOOL = "/sbin/apfs_deletefs"
@@ -69,8 +69,11 @@ def rename_volumes(ctx, record, names):
     present = {v[0]: v for v in apfs.volumes()}
     others = {volume_name(v).casefold(): n for n, v in present.items()}
     changes = {}
-    for kind in ("system", "data"):
-        index = record[kind]
+    if record.get("preboot"):
+        record = {**record, "names": {**record["names"], "preboot": preboot_name(record)}}
+        names = {**names, "preboot": preboot_name({"names": names})}
+    for kind in ("system", "data", "preboot"):
+        index = record.get(kind)
         if index not in present:
             continue
         name = volume_name(present[index])
@@ -111,6 +114,35 @@ def ensure_slot_volumes(ctx, rd):
             rd.require_sep()
         apfs.append_volume(slot_volume_name(slot, kind), encrypted=encrypted, index=index)
         present.add(index)
+
+
+def delete_preboot(ctx, rd, record):
+    """删掉这条记录自己的 Preboot 卷；卷名对不上的不碰。返回分区号，没有时为 None。"""
+    index = record.get("preboot")
+    if not index:
+        return None
+    volume = next((v for v in Apfs(ctx).volumes() if v[0] == index), None)
+    if volume is None:
+        return None
+    if volume_name(volume) != preboot_name(record):
+        log.die(f"s{index} 的卷名为 {volume_name(volume)}，不是 {preboot_name(record)}；拒绝删除")
+    delete_slice(ctx, rd, index)
+    return index
+
+
+def create_preboot(ctx, state, on_index):
+    """给系统建自己的 Preboot 卷，返回分区号。容器里已有别的 Preboot 时不建，返回 None：
+    dyld 开机时只按角色找这个卷，有两个就可能挂错。on_index(分区号) 在建卷之前调用，用来记账。"""
+    apfs = Apfs(ctx)
+    present = {v[0]: v for v in apfs.volumes()}
+    if other := next((n for n, v in present.items() if volume_role(v) == PREBOOT_ROLE), None):
+        log.log(f"容器里已有 Preboot 卷 s{other}，cryptex 放在 System 的 /private/preboot 目录")
+        return None
+    index, = free_slices(state, present, 1, exclude=(ctx.slot["system"], ctx.slot["data"]))
+    on_index(index)
+    apfs.append_volume(preboot_name(ctx.slot), index=index)
+    apfs.update_superblocks({index: {"role": PREBOOT_ROLE}}, write=True)
+    return index
 
 
 def mounted_points(rd, slice_no):

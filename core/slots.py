@@ -178,6 +178,7 @@ def owner_of(value):
 # 系统名称就是 System 卷名，Data 卷叫「名称 - Data」（照 Mac 的 Macintosh HD / Macintosh HD - Data）。
 # 卷名在容器里按名字找（apfs.append_volume），不能和原机卷或别的系统重名；APFS 卷名上限 255 字节。
 DATA_SUFFIX = " - Data"
+PREBOOT_SUFFIX = " - Preboot"          # 只有 16 起、容器里原来没有 Preboot 卷时才建（slots_device.create_preboot）
 NATIVE_NAMES = {"system", "data", "hardware", "preboot", "update", "xart", "vm", "recovery",
                 "baseband data", "isc preboot"}
 
@@ -189,6 +190,26 @@ def os_label(version):
 
 def volume_names(name):
     return {"system": name, "data": name + DATA_SUFFIX}
+
+
+def preboot_name(record):
+    return record["names"]["system"] + PREBOOT_SUFFIX
+
+
+def record_slices(record):
+    """这条记录占的分区 [(分区号, 用途)]。"""
+    preboot = record.get("preboot")
+    return [(record["system"], "Sys"), (record["data"], "Data"), *([(preboot, "Preboot")] if preboot else [])]
+
+
+def set_preboot(state, system_id, slice_no):
+    """记下（或去掉）这个系统自己的 Preboot 卷。"""
+    new = _copy(state)
+    record = new["systems"][system_id]
+    record.pop("preboot", None)
+    if slice_no:
+        record["preboot"] = slice_no
+    return new
 
 
 def _taken_names(state, exclude_id=None):
@@ -203,8 +224,8 @@ def check_name(state, name, system_id=None):
         raise SlotError("名称不能为空")
     if "/" in name or any(ord(c) < 0x20 or c == "\x7f" for c in name):
         raise SlotError("名称不能含 / 或控制字符")
-    if len((name + DATA_SUFFIX).encode()) > 255:
-        raise SlotError("名称太长（加上「 - Data」不能超过 255 字节）")
+    if len((name + PREBOOT_SUFFIX).encode()) > 255:
+        raise SlotError("名称太长（加上「 - Preboot」不能超过 255 字节）")
     names = volume_names(name)
     if {n.casefold() for n in names.values()} & NATIVE_NAMES:
         raise SlotError(f"名称 {name} 和原机卷名冲突")
@@ -235,7 +256,7 @@ def slices_on_device(state, system_id):
         return []
     known = {int(k) for k in state.get("identified", {})} | {int(k) for k in state.get("content", {})}
     result = []
-    for n in (record["system"], record["data"]):
+    for n, _ in record_slices(record):
         if n in ORIGINAL_SLICES:
             content = content_of(state, n)
             if content != ORIGINAL_CONTENT[str(n)] and owner_of(content) in (None, system_id):
@@ -370,13 +391,12 @@ def replaced_by(state, system_id):
 
 
 def slice_owners(state):
-    """{分区号: (系统编号, 'Sys'/'Data')}，来自系统记录。"""
+    """{分区号: (系统编号, 'Sys'/'Data'/'Preboot')}，来自系统记录。"""
     owners = {}
     for sid, record in state["systems"].items():
         if replaced_by(state, sid):                 # 还没开始清盘，分区仍归旧系统
             continue
-        owners[record["system"]] = (sid, "Sys")
-        owners[record["data"]] = (sid, "Data")
+        owners.update({n: (sid, kind) for n, kind in record_slices(record)})
     return owners
 
 
@@ -426,6 +446,8 @@ def protection(state, slice_no, owner=None):
     info = (state.get("identified") or {}).get(str(slice_no)) or {}
     why = (blocked_volume(info.get("name"), info["role"]) if info.get("role") else
            f"原机 {SYSTEM_SLICES[slice_no]} 卷" if slice_no in SYSTEM_SLICES else None)
+    if why and owner:
+        return {"format": False, "delete": True, "why": f"{owner} 自己的 {why}，随系统一起删除"}
     if why:
         return {"format": False, "delete": False, "why": f"{why}，永不格式化、不删除"}
     if slice_no in ORIGINAL_SLICES:
@@ -565,7 +587,7 @@ def remove_system(state, system_id):
     for other in new["systems"].values():
         if other.get("replaces") == system_id:
             del other["replaces"]
-    for n in (record["system"], record["data"]):
+    for n, _ in record_slices(record):
         if owner_of(content_of(new, n)) == system_id:
             if n in ORIGINAL_SLICES:
                 new["content"][str(n)] = None
@@ -588,7 +610,7 @@ def mark_formatted(state, slice_no):
     for record in new["systems"].values():
         if slice_no == record["data"]:
             record.pop("keep_data", None)
-        if slice_no in (record["system"], record["data"]):
+        if slice_no in [n for n, _ in record_slices(record)]:
             record["installed"] = False
             record["boot"] = None
     return new
@@ -622,8 +644,7 @@ def record_installed(state, system_id):
     new = _copy(state)
     new.pop("identified_usb", None)
     new["systems"][system_id]["installed"] = True
-    new["content"][str(record["system"])] = purpose(system_id, "Sys")
-    new["content"][str(record["data"])] = purpose(system_id, "Data")
+    new["content"].update({str(n): purpose(system_id, kind) for n, kind in record_slices(record)})
     return new
 
 
@@ -683,7 +704,7 @@ def record_identification(state, volumes, usb):
     if VERSION_BY_BUILD.get(volumes.get(native, {}).get("build")) == NATIVE:
         new["content"][native] = ORIGINAL_CONTENT[native]
     for record in new["systems"].values():
-        if str(record["system"]) not in volumes or str(record["data"]) not in volumes:
+        if any(str(n) not in volumes for n, _ in record_slices(record)):
             record.update(installed=False, boot=None, adopted=False)
     return new
 
@@ -712,6 +733,8 @@ def pair_status(state, system_id, identified):
     data_info = identified.get(record["data"]) or {}
     if not sys_info or not data_info:
         return "mismatch", f"{system_id} 的 System 或 Data 卷不存在"
+    if record.get("preboot") and record["preboot"] not in identified:
+        return "mismatch", f"{system_id} 的 Preboot 卷 s{record['preboot']} 不存在"
     for kind, info in (("system", sys_info), ("data", data_info)):
         name = info.get("name")
         if name and name != record["names"][kind]:

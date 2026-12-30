@@ -19,6 +19,7 @@ from . import log
 BS = 4096
 RDEV = "/dev/rdisk0s1"
 ROLE_OFF = 0x3C4
+PREBOOT_ROLE = 0x10
 NAME_OFF = 0x2C0
 FS_FLAGS_OFF = 0x108            # apfs_fs_flags (u64)；bit0=APFS_FS_UNENCRYPTED
 APFS_FS_UNENCRYPTED = 0x1
@@ -251,7 +252,7 @@ class Apfs:
         "volume_group": n 表示卷组 UUID 取 s{n} 的卷 UUID。不查角色唯一性（第二套 System/Data 本来就重复）。"""
         if write:
             mnt = self.ssh.sh("/sbin/mount").decode(errors="replace")
-            for line in mnt.splitlines():
+            for line in reversed(mnt.splitlines()):       # 后挂的先卸：Preboot 挂在 System 里面
                 if line.startswith("/dev/disk0s1s") and " on " in line:
                     self.ssh.sh(f'/sbin/umount "{line.split(" on ", 1)[1].split(" (", 1)[0]}"')
             if "/dev/disk0s1s" in self.ssh.sh("/sbin/mount").decode(errors="replace"):
@@ -309,7 +310,7 @@ class Apfs:
             # 必须先卸载、再读卷超级块：卸载会提交事务，卷超级块写时复制到新的物理块；
             # 卸载前读到的块号已经作废，改了也不生效（第 98 次安装就是这样：读回是 1，开机还是 0）。
             mnt = self.ssh.sh("/sbin/mount").decode(errors="replace")
-            for line in mnt.splitlines():
+            for line in reversed(mnt.splitlines()):       # 后挂的先卸：Preboot 挂在 System 里面
                 if line.startswith("/dev/disk0s1s") and " on " in line:
                     point = line.split(" on ", 1)[1].split(" (", 1)[0]
                     self.ssh.sh(f'/sbin/umount "{point}"')

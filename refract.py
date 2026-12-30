@@ -276,7 +276,7 @@ def make_flow(args):
     if record:
         config = record["config"]
         ctx.slot = {"id": sid, "version": record["version"], "system": record["system"],
-                    "data": record["data"], "names": dict(record["names"])}
+                    "data": record["data"], "names": dict(record["names"]), "preboot": record.get("preboot")}
         ctx.donor_dir, ctx.donor_auto = system_binding(sid, record, state, args.stage)
         ctx.keep_data = bool(getattr(args, "keep_data", False))
         ctx.llb_mode = getattr(args, "llb", None)

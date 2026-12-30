@@ -13,6 +13,7 @@ SYSTEM = {
         "min_slice": 3,
         "allow_duplicate_roles": True,
         "recreate_data": True,
+        "preboot": True,                # cryptex 放进系统自己的 Preboot 卷（容器里已有 Preboot 的机型除外）
     },
     "system_policy": {"jailbreak_layout": "rootless", "bootstrap_storage": "data", "root_readonly": True},
     "jailbreak_mode": "rootless",

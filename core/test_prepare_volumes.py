@@ -18,7 +18,7 @@ def block(name, role):
 
 
 class Prepare(unittest.TestCase):
-    def run_with(self, volumes, system, data, state=None, keep=False, refuse=False):
+    def run_with(self, volumes, system, data, state=None, keep=False, refuse=False, preboot=False):
         """volumes：{分区号: (名字, role, 加密)}。返回 (操作顺序, 结束时的卷)。"""
         disk, done = dict(volumes), []
 
@@ -39,7 +39,7 @@ class Prepare(unittest.TestCase):
         def delete(ctx, rd, n):
             done.append(("delete", n)); del disk[n]
         slot = {"id": "15-1", "system": system, "data": data, "version": "15", "names": {"system": "iOS 15", "data": "iOS 15 Data"}}
-        ctx = SimpleNamespace(slot=slot, t={"data_protection": "encrypted", "volumes": {}}, hook=lambda *a: None, keep_data=keep,
+        ctx = SimpleNamespace(slot=slot, t={"data_protection": "encrypted", "volumes": {"preboot": preboot}}, hook=lambda *a: None, keep_data=keep,
                               data_mount="/mnt7")
         fake = SimpleNamespace(ctx=ctx, rd=SimpleNamespace(require_sep=lambda: None), sel={})
         with contextlib.ExitStack() as stack:
@@ -122,6 +122,25 @@ class Prepare(unittest.TestCase):
         self.assertFalse(slots.keeps_data(slots.mark_not_installed(state, sid)["systems"][sid]))
         state = slots.mark_not_installed(slots.record_installed(state, sid), sid)
         self.assertTrue(slots.keeps_data(state["systems"][sid]))
+
+    def test_system_gets_its_own_preboot_unless_one_exists(self):
+        state, sid = slots.new_system(slots.default_state(), "15", 1, 2, slots.default_config("15"))
+        state = {**state, "systems": {"15-1": state["systems"][sid]}}
+        name = "iOS 15 - Preboot"
+        done, disk = self.run_with(self.NATIVE, 1, 2, state, preboot=True)
+        self.assertEqual((disk[4], self.state["systems"]["15-1"]["preboot"]), ((name, 0x10, False), 4))
+        self.assertEqual(slots.slice_owners(self.state)[4], ("15-1", "Preboot"))
+        # 重装：删掉自己的再建；删系统时一并删，不归它的 Preboot 不能删
+        again, disk = self.run_with(disk, 1, 2, self.state, preboot=True)
+        self.assertLess(again.index(("delete", 4)), again.index(("delete", 2)))
+        self.assertEqual((disk[4], self.state["systems"]["15-1"]["preboot"]), ((name, 0x10, False), 4))
+        self.assertIn(4, slots.slices_on_device(slots.record_installed(self.state, "15-1"), "15-1"))
+        # 容器里已有别的 Preboot：不建，也不碰它
+        volumes = {**self.NATIVE, 4: ("Preboot", 0x10, False)}
+        done, disk = self.run_with(volumes, 1, 2, state, preboot=True)
+        self.assertEqual(disk[4], volumes[4])
+        self.assertNotIn("preboot", self.state["systems"]["15-1"])
+        self.assertEqual([n for n, v in disk.items() if v[1] == 0x10], [4])
 
     def test_other_volumes_are_never_touched(self):
         volumes = {**self.NATIVE, 4: ("Preboot", 0x10, False), 5: ("mystery", 0, False)}

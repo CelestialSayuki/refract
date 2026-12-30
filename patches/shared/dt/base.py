@@ -36,9 +36,10 @@ def shift_phandles(node, by):
             item["value"] += by
 
 
-def port_filesystems(root, donor, baseband_volume):
+def port_filesystems(root, donor, baseband_volume, preboot_volume=False):
     """搬卷表：System / Data 的角色和本机卷对齐，去掉没有的卷。baseband_volume：设备有没有单独的 Baseband-Data
-    （launchd 把它挂到 /private/var/wireless/baseband_data，没有这个卷却留着条目会挂到不存在的卷）。"""
+    （launchd 把它挂到 /private/var/wireless/baseband_data，没有这个卷却留着条目会挂到不存在的卷）。
+    preboot_volume：系统有没有自己的 Preboot 卷（dyld 和 mount 都照这一条把它挂到 /private/preboot）。"""
     taken, ported = [], []
     collect_phandles(root, taken)
     nodes = [find_top_node(donor, name) for name in PORTED]
@@ -51,7 +52,7 @@ def port_filesystems(root, donor, baseband_volume):
             shift_phandles(node, max(taken) + 1 - min(ported))
     root += nodes
     fstab = find_node_by_path(root, ["filesystems", "fstab"])
-    keep = {*ROLES, *(["Baseband-Data"] if baseband_volume else [])}
+    keep = {*ROLES, *(["Baseband-Data"] if baseband_volume else []), *(["Preboot"] if preboot_volume else [])}
     for entry in [e for e in fstab if isinstance(e, list)]:
         name = props(entry).get("vol.fs_name")
         if name not in keep:
@@ -71,6 +72,7 @@ class Base(Patch):
         root = document["device-tree"]
         for prop in CHOSEN:
             add_prop(find_node_by_path(root, ["chosen"]), *prop)
-        port_filesystems(root, load_jsonc(ctx.donor("fstab_dt"))["device-tree"], bool(ctx.t["slices"].get("baseband")))
+        port_filesystems(root, load_jsonc(ctx.donor("fstab_dt"))["device-tree"], bool(ctx.t["slices"].get("baseband")),
+                         "preboot" in ctx.t["mounts"])
         add_prop(find_node_by_path(root, ["arm-io", "sep", "iop-sep-nub"]), "rom-panic-bytes", 0, 4)
         return write(ctx, document, "DeviceTree.raw")
