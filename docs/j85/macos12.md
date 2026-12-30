@@ -37,7 +37,11 @@ System 和 Data 在同一个卷上（`single_volume`）。
 
 ## 和 J81 不同的地方
 
-内核、设备树（`patches/device/s5l8960x/macos12`）：
+补丁和 iPad Air 2、iPad mini 4 共用 `patches/system/macos12`，`patches/device/s5l8960x/macos12` 只放 A7 不同的。
+内核补丁的地址按 Air 2 的内核写，构建时换算；A7 的 GPU、显示驱动在 `kc/moved.py`、`kc/xnu_sites.py`。
+公用的步骤里这台没试过的（睡眠内存、横屏 logo、音频、按键、自动亮度等）列在 `ports/j85.py` 的 `exclude`，试过一个删一个。
+
+内核、设备树：
 
 - `kc.base`：J96 内核一次做完旧 SEP、旧 ANS 兼容和 A7 驱动搬入，后面的步骤按搬完驱动的内核写地址。
 - `kc.art_wait`：12.5.8 的 SEP 启动超过 15 秒，AppleSEPARTStorage 等不到端点会 panic，延长等待。
@@ -52,7 +56,7 @@ System 和 Data 在同一个卷上（`single_volume`）。
   临时关掉：`notifyutil -s com.refract.agx.shadow 1 && notifyutil -p com.refract.agx.shadow`，重启后恢复。
 - `malloc_pages`（共享缓存）：A7 内核页 4 KB、用户页 16 KB，libmalloc 按内核页归还内存会清掉同页里还在用的数据，改成按用户页。
 - `rootfs.gasgauge`：iPadOS 的电量计插件由 UserEventAgent 加载。只报电池温度给温控的 `AppleHDQGasGaugeHID.plugin` 没搬。
-- `rootfs.jetsam`：按 1 GB 内存重排优先级，保住显示、输入和登录。
+- `rootfs.jetsam`：优先级和 Air 2 同一张表，内存上限按 1 GB 收紧（关键进程 768 MB、设置面板 200 MB）。
 
 ## 使用
 
