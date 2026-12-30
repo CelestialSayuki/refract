@@ -60,6 +60,10 @@ def _section(data, name):
     return next((s, x) for s in segments(data) for x in s["sections"] if x["name"] == name)
 
 
+def _find(layout, name):
+    return next((x for s in layout for x in s["sections"] if x["name"] == name), None)
+
+
 def _indirect_names(data, name, size):
     """节内每一项在间接符号表里的符号名（链接时 __stubs[i] / __got[i] 对应的导入）。"""
     from runtime_libraries import commands
@@ -85,19 +89,19 @@ def _ldr_imm(word):
     return ((word >> 10) & 0xfff) * 8
 
 
-def _plan_got(extracted, cache):
+def _plan_got(extracted, cache, same=None):
     """dyld4 cache 把各库的 GOT 合并到镜像外（dylddata 子缓存），跳转岛放在 __TEXT_STUBS 子缓存。
     提取出来的代码里，__text 的 `adrp+ldr`、__stubs、__objc_stubs 里 objc_msgSend 那半段都读合并 GOT，
     __text 里少量 `bl` 直接跳跳转岛。本库自己的 __got 在 cache 里被腾空，但间接符号表还记着每个槽的导入名。
     按名字（或同地址的导出别名）把每处引用对到本库 __got 槽，槽里写入 tvOS cache 里的目标地址，
     runtime.rebuild 会把它们变成 bind；指令在最终库上改（_apply_got）。
-    __objc_stubs 的选择子那半段读本库 __objc_selrefs，compact 不改 __objc_stubs，也记下来一起改。"""
+    __objc_stubs 的选择子那半段读本库 __objc_selrefs，compact 不改 __objc_stubs，也记下来一起改；纯 C 的库没有这一节。
+    same：{缓存里实现的导出名: 本库导入的名字}，跳转岛直接指到实现时用。"""
     from runtime_libraries import segments
     data = bytearray(extracted.read_bytes())
     layout = segments(data)
     text_seg, _ = _section(data, "__text")
     got_seg, got = _section(data, "__got")
-    _, selrefs = _section(data, "__objc_selrefs")
     base = text_seg["vm"]
     names = _indirect_names(data, "__got", 8)
     stub_names = _indirect_names(data, "__stubs", 12)
@@ -125,6 +129,7 @@ def _plan_got(extracted, cache):
 
     def slot_for(value, name=None):
         candidates = ([name] if name else []) + names_at(value)
+        candidates += [same[n] for n in candidates if same and n in same]
         found = next((index[n] for n in candidates if n in index), None)
         if found is None:
             # re-export 出来的名字没有自己的地址（___chkstk_darwin → libsystem_pthread 的 ____chkstk_darwin）
@@ -178,8 +183,9 @@ def _plan_got(extracted, cache):
         index_ = (slot - got["vm"]) // 8 if inside(slot) else slot_for(_pointer(cache, slot), name)
         refs.append(("got", address - base, index_))
     # __objc_stubs：adrp x1 + ldr x1（选择子）+ adrp x16 + ldr x16（objc_msgSend）+ br x16
-    _, objc = _section(data, "__objc_stubs")
-    for address in range(objc["vm"], objc["vm"] + objc["size"], 32):
+    selrefs = _find(layout, "__objc_selrefs")
+    objc = _find(layout, "__objc_stubs")
+    for address in range(objc["vm"], objc["vm"] + objc["size"], 32) if objc else ():
         if word(address) & 0x9f00001f != 0x90000001 or word(address + 16) != 0xd61f0200:
             raise ValueError(f"{address:#x}: __objc_stubs 形式不对")
         selref = isa.adr_target(word(address), address) + _ldr_imm(word(address + 4))
@@ -199,10 +205,11 @@ def _plan_got(extracted, cache):
 
 def _apply_got(path, plan):
     """最终库：按记录把 adrp+ldr 指向本库 __got / __objc_selrefs 槽，跳转岛调用改指本库 __stubs。"""
+    from runtime_libraries import segments
     data = bytearray(path.read_bytes())
     text_seg, _ = _section(data, "__text")
-    _, got = _section(data, "__got")
-    _, selrefs = _section(data, "__objc_selrefs")
+    tables = {"got": _section(data, "__got")[1], "selref": _find(segments(data), "__objc_selrefs")}
+    got = tables["got"]
     _, stubs = _section(data, "__stubs")
 
     def at(address):
@@ -222,7 +229,7 @@ def _apply_got(path, plan):
             target = stubs["vm"] + i * 12
             put(address, isa.encode_pc(word(address), address, target, 26, 0))
             continue
-        slot = (got if kind == "got" else selrefs)["vm"] + i * 8
+        slot = tables[kind]["vm"] + i * 8
         _ldr_imm(word(address + 4))
         put(address, isa.set_adr(word(address), address, slot))
         put(address + 4, (word(address + 4) & 0xffc003ff) | (((slot & 0xfff) // 8) << 10))

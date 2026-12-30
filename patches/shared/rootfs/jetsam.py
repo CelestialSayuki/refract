@@ -31,12 +31,12 @@ NATIVE_VALUES = (
 )
 
 
-def compose(native, base):
-    """base 表为底，套上 NATIVE_VALUES；返回新表。"""
-    if native["Version4"]["PListDevice"]["MemoryCapacity"] != "1024":
-        raise ValueError("原机 jetsam 表不是 1 GB 机型")
+def compose(native, base, values=NATIVE_VALUES, capacity="1024"):
+    """base 表为底，套上本机表里的 values；返回新表。"""
+    if native["Version4"]["PListDevice"]["MemoryCapacity"] != capacity:
+        raise ValueError(f"原机 jetsam 表不是 {capacity} MB 机型")
     out = copy.deepcopy(base)
-    for path in NATIVE_VALUES:
+    for path in values:
         src, dst = native["Version4"], out["Version4"]
         for key in path[:-1]:
             src, dst = src[key], dst.setdefault(key, {})
@@ -52,13 +52,15 @@ class Jetsam(Patch):
     requires = ("rootfs.model_files",)
     after = ("rootfs.model_files",)
     note = "本机 jetsam 表以同版本原厂机型的为底"
+    values, capacity = NATIVE_VALUES, "1024"
 
     def apply(self, ctx, art=None):
         base = PLIST.format(ctx.t.get("jetsam_base", ctx.t["userland"].upper()))
         dest = "/mnt6/" + PLIST.format(device_model(ctx))
         ssh = ctx.ssh
         ssh.mount(ctx.t["mounts"]["system_b"], "/mnt6")
-        table = compose(plistlib.loads(ssh.sh(f'cat "{dest}"')), plistlib.loads((Path(ctx.mount_userland()) / base).read_bytes()))
+        table = compose(plistlib.loads(ssh.sh(f'cat "{dest}"')), plistlib.loads((Path(ctx.mount_userland()) / base).read_bytes()),
+                        self.values, self.capacity)
         output = Path(ctx.wk("jetsam.plist"))
         output.write_bytes(plistlib.dumps(table, fmt=plistlib.FMT_BINARY))
         ssh.deploy_path(str(output), dest)

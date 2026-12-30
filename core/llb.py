@@ -10,7 +10,7 @@ SecureROM 只认 LLB 位置上类型为 illb 的 img4；换成 logo（同一张 
 import os
 import tempfile
 
-from . import img4, log, target
+from . import donors, img4, log, target
 from .context import REPO
 from .iosbuild import build_macho, ios_sdk
 from .tools import run
@@ -97,7 +97,13 @@ class Llb:
         return os.path.join(target.generation_dir(), "llb", ecid, "llb.img4")
 
     def extract_im4m(self):
-        """读 LLB 位置：原版就更新备份；取出 ticket 写到 <这一代>/IM4M.bin。"""
+        """读 LLB 位置：原版就更新备份；取出 ticket 写到 <这一代>/IM4M.bin。
+        机型定义里写了 ticket_in_preboot 的（ramdisk 里没有 LLB 设备）从原机 Preboot 的 SEP 固件里取，是同一张。"""
+        if self.ctx.t["device"].get("ticket_in_preboot"):
+            image = donors._read_preboot(self.rd, self.ctx.t["slices"]["preboot"], donors.SEP_FIRMWARE)
+            if not image:
+                log.die(f"原机 Preboot 里没有 {donors.SEP_FIRMWARE}，取不到 ticket")
+            return self._save(img4.ticket(image))
         kind, image = self.current()
         if kind not in ("illb", "logo"):
             log.die(f"LLB 位置是未知类型 {kind}，不提取")
@@ -110,6 +116,9 @@ class Llb:
             log.log(f"LLB 为原版，已备份 → {path}")
         else:
             log.log("LLB 位置当前是 logo（默认进 DFU），ticket 相同，照常提取")
+        return self._save(im4m)
+
+    def _save(self, im4m):
         out = os.path.join(target.generation_dir(), "IM4M.bin")
         _write_atomic(out, im4m)
         log.log(f"新 IM4M: {out} ({os.path.getsize(out)} 字节)")

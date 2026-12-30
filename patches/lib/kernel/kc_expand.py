@@ -34,7 +34,7 @@ from pathlib import Path
 
 import numpy as np
 
-from patches.lib.kernel.kext_layout import prelink_text_chain
+from patches.lib.kernel.kext_layout import LC_SEGMENT_SPLIT_INFO, prelink_text_chain
 from patches.lib.kernel.image import Kernel, qwords
 
 E_ = 0x100000         # __PLK_TEXT_EXEC 增量
@@ -299,15 +299,18 @@ def build(input_path, output_dir, skip_stub=False, sizes=None, allow_base_move=F
     out[pi_new['fo']:pi_new['fo'] + pi_new['fs']] = fixed
     report['integer_edits'] = integer_edits
 
-    # ---- 7. 头链末尾：最后一个头若是桩（不在 plist），把它的 __TEXT 延到新段尾
+    # ---- 7. 头链末尾的桩（不在 plist 里的头）把 __TEXT 延到新段尾，没有就补一个
     # skip_stub=True 时跳过（用于在原始 stock KC 上做纯尺寸对齐扩容，不需要头链走到新段尾）
     new_end = lo - N + pt_vs + P
     last = heads[-1]
     listed = {i['_PrelinkExecutableLoadAddr'] for i in k.kexts.values() if '_PrelinkExecutableLoadAddr' in i}
     if not skip_stub:
-        if last['address'] in listed:
-            raise ValueError('头链最后一个是真 kext，不是桩；需要另造桩头')
         stub = last['address'] - N
+        if last['address'] in listed:                                              # 没剥过的内核末尾是真 kext：在它后面接一个桩头
+            stub += last['step']
+            struct.pack_into('<32s2I16s4Q4I2I8x', out, new.offset(stub), out[new.offset(last['address'] - N):][:32],
+                             0x19, 72, b'__TEXT', stub, 0, 0, 0, 1, 1, 0, 0, LC_SEGMENT_SPLIT_INFO, 16)
+            struct.pack_into('<2I', out, new.offset(stub) + 16, 2, 88)
         off = new.offset(stub)
         ncmds = struct.unpack_from('<I', out, off + 16)[0]
         p = off + 32
@@ -389,7 +392,7 @@ def verify(old, new, owned, skip_stub=False, sizes=None):
     # 2. 头链：数量 = 旧数量，地址整体 −N，最后一个桩延到段尾
     ho, _ = prelink_text_chain(old)
     hn, tail = prelink_text_chain(new)
-    if [h['address'] - N for h in ho] != [h['address'] for h in hn]:
+    if [h['address'] - N for h in ho] != [h['address'] for h in hn[:len(ho)]] or len(hn) > len(ho) + (not skip_stub):
         raise ValueError('头链地址不是整体 −N')
     if not skip_stub and tail != sn['__PRELINK_TEXT']['vm'] + sn['__PRELINK_TEXT']['vs']:
         raise ValueError(f'头链没走到新段尾: {tail:#x}')
@@ -491,9 +494,9 @@ def verify(old, new, owned, skip_stub=False, sizes=None):
     pt_old = np.frombuffer(old.read(lo, hi - lo), dtype=np.uint8)
     pt_new = np.frombuffer(new.read(lo - N, hi - lo), dtype=np.uint8)
     allowed = []
-    for h in ho:
-        size = 32 + struct.unpack('<I', old.read(h['address'] + 20, 4))[0]
-        allowed.append((h['address'] - lo, h['address'] - lo + size))
+    for h in hn:
+        at = h['address'] + N - lo
+        allowed.append((at, at + 32 + struct.unpack('<I', new.read(h['address'] + 20, 4))[0]))
     for bundle in old.kexts:                               # FIPS HMAC：必须等于新 __text 的 HMAC
         mac, text = (_fips_sections(new, bundle) if '_PrelinkExecutableLoadAddr' in old.kexts[bundle]
                      and '_PrelinkInterfaceUUID' not in old.kexts[bundle] else (None, None))

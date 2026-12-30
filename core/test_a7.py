@@ -89,7 +89,7 @@ class SharedA7Patches(unittest.TestCase):
             self.assertEqual(rd.mock_calls, [])
         for name in target.devices():
             device = target.device(name)
-            self.assertEqual(bool(device.get("llb_dfu_blocked")), device["soc"] == "s5l8960x", name)
+            self.assertEqual(bool(device.get("llb_dfu_blocked")), device["soc"] in ("s5l8960x", "s8000"), name)
 
 
 if __name__ == "__main__":

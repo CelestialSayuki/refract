@@ -194,7 +194,7 @@ def sign(path):
     return found[1]
 
 
-def build_one(library, extracted, output, work, source, target, resolver, nearest_export=False, skip_sections=()):
+def build_one(library, extracted, output, work, source, target, resolver, nearest_export=False, skip_sections=(), numbers=()):
     from compact_libraries import compact
     from runtime_libraries import rebuild, commands, bindings
     import selector_loads
@@ -222,7 +222,7 @@ def build_one(library, extracted, output, work, source, target, resolver, neares
         entry['runtime'] = dict(minimal_facade=True, unresolved=[], rebase_slots=0)
     else:
         entry['runtime'] = rebuild(prepared, destination, source, target, library, skip_sections=skip_sections,
-                                   nearest_export=nearest_export)
+                                   nearest_export=nearest_export, numbers=numbers)
     if entry['runtime']['unresolved']:
         raise ValueError(f"{library}: unresolved cross-cache pointers {entry['runtime']['unresolved'][:3]}")
     check_layout(destination)

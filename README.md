@@ -41,6 +41,7 @@ Refract 把为新机型发布的系统移植到老设备上：iPhone 上的新�
 | --- | --- | --- | --- | --- |
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md) |
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md) |
+| iPhone 6s Plus（`n66`，仅三星 A9） | A9 | iOS 15.8.8 | iOS 16.7.16（实验性） | [docs/n66](docs/n66/README.md) |
 | iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) |
 | iPad Air 2 蜂窝版（`j82`） | A8X | iPadOS 15.8.8 | macOS 12.6（实验性） | [docs/j82](docs/j82/README.md) |
 | iPad mini 4 Wi-Fi（`j96`）、蜂窝版（`j97`） | A8 | iPadOS 15.8.8 | macOS 12.6（实验性；`j96` 已上机，`j97` 未上机） | [docs/j96](docs/j96/README.md) |
