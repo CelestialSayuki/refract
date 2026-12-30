@@ -17,7 +17,7 @@ from .apfs import Apfs
 from .tools import Tools, run
 from . import bootlogo, firmware, img4, kcversion, native
 from .trustcache import TrustCache
-from .installation import IndependentInstallation, bind_volumes, restore_layout
+from .installation import IndependentInstallation, bind_volumes, forget_layout, restore_layout
 from .volume_inventory import inventory, print_inventory
 from .jailbreak_mode import ios_major, selected_mode, manifest_mode, require_backend
 
@@ -268,6 +268,7 @@ class Flow:
         self._jailbreak_guard("volumes")
         self._before_write()
         self._clear_checkpoints()      # System 会被清空，之前的断点全部作废
+        forget_layout(self.ctx)
         try:
             self._slot_prepare_volumes()
             self.ctx.installation.prepare(create=True)
@@ -363,6 +364,7 @@ class Flow:
         self.ctx.hook("before_stage", "install")
         self.volumes()
         self.rootfs()
+        log.log("系统文件已写完。后面的步骤要是中断，不用重装：重跑 patch-rootfs 和 build 就会接着做")
         self.patch_rootfs()
 
     def _checkpoint_dir(self):

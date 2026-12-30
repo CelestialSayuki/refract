@@ -38,6 +38,12 @@ def restore_layout(ctx):
         ctx.hook("restore_layout", layout)
 
 
+def forget_layout(ctx):
+    """卷要重建：上次记下的授权与卷身份跟着旧卷一起作废。"""
+    Path(ctx.wk("layout.json")).unlink(missing_ok=True)
+    ctx.hook("restore_layout", {})
+
+
 class IndependentInstallation:
     def __init__(self, ctx):
         self.ctx = ctx
