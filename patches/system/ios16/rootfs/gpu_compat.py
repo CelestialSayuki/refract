@@ -70,12 +70,16 @@ def _selectors(index, *names):
     return [found[name].pop() for name in names]
 
 
-def cache_edits(index):
-    def word(value):
-        return struct.pack("<I", value)
+def word(value):
+    return struct.pack("<I", value)
 
-    out = [(at, word(old), word(new)) for image, old, new, count, _ in WORDS
-           for at in _words(index, image, old, count)]
+
+def pixel_formats(index, words):
+    return [(at, word(old), word(new)) for image, old, new, count, _ in words for at in _words(index, image, old, count)]
+
+
+def cache_edits(index):
+    out = pixel_formats(index, WORDS)
     threads, groups = _selectors(index, THREADS, GROUPS)
     for at in _words(index, PRIDE, 0x52820000, 2):              # mov w0, #4096：线程数 → 线程组数 128（每组 32 个不变）
         out.append((at, word(0x52820000), word(0x52801000)))

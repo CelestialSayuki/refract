@@ -148,8 +148,8 @@ def _local(src, path):
     return src.out / "camera" / Path(path).name
 
 
-def build_plugin(src, pad):
-    """pad：iPad mini 4 15.8.8 的系统卷。"""
+def build_plugin(src, pad, libraries=LIBRARIES):
+    """pad：iPad mini 4 或 J81 15.8.8 的系统卷（插件相同）。"""
     from patches.lib.userland.dsc_derive.toolchain import setup
     setup()
     from patches.lib.userland.dsc_derive import derive
@@ -161,10 +161,10 @@ def build_plugin(src, pad):
     results = {}
     source_cache = pad / "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
     with CacheIndex(source_cache) as source, CacheIndex(src.shared_cache) as target:
-        for path, skip in LIBRARIES:
+        for path, skip in libraries:
             missing = [l["path"] for l in source.images[path].loads if l["path"] not in target.images]
             if missing:
-                raise ValueError(f"{path}: 16 cache 缺依赖 {missing}")
+                raise ValueError(f"{path}: 目标缓存缺依赖 {missing}")
             extracted = derive.extract(source, path, work / "extracted")
             # 15 → 16 跨版本：非导出指针按最近导出符号绑定（C++ typeinfo 虚表 +0x10 等）
             entry = derive.build_one(path, extracted, work / "libraries", work, source, target, derive.Resolver(source),

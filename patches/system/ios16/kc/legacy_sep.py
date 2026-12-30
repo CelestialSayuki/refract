@@ -1,4 +1,4 @@
-"""tvOS 16.6：原机 12 SEP 的端点登记与凭据通道（SKS 请求与 Data 密钥见 sks_rpc、sks_data）。"""
+"""原机 12 SEP 的端点登记与凭据通道（SKS 请求与 Data 密钥见 sks_rpc、sks_data）。"""
 from patches.shared.kc.sep import REQUEST_1, SIZE_1000, SIZE_4000, Layout, install_endpoints
 from patches.lib.kernel.step import KernelStep
 

@@ -16,7 +16,8 @@ EMPTY = dict(
     NAME="",                    # 派生数据目录名（ipsw/cache/derived/<NAME>/）
     SPLIT_OLD=False,            # 旧内核是分段预链接的（13 及以后），不是 12 那种合并式
     DEEP_NEW=False,             # 新内核里有没优化编译的 kext（14 起的 IOMobileGraphicsFamily）：认类要用更全的那套认法补（SPLIT_OLD 时本来就用）
-    STEPS={},                   # 保留类从旧内核到新内核的槽号和字段差异（steps.load 叠好的）；有它的类不再自己推
+    STEPS={},                   # 保留类从旧内核到新内核的槽号和字段差异（steps.load）；有它的类不再自己推
+    OWN_SHIFT={},               # {基类: 位移}：基类大小变了，搬过来的子类自己的字段挪多少；写了这项，没列的基类缩小时子类留在原位
     SLOT_SHIFT=0,               # 槽 ≥12 的统一位移：12→13 在 OSMetaClassBase 插了 Dispatch，是 1
     SAME_AS={},                 # 旧 kext → 新内核里改了名的同一个 kext（或同族近亲），全内核匹配时当成一个模块
     NATIVE=None,                # 另一份同版本内核，里面有要搬的 kext 的原生版本：拿来对照虚调用，见 witness.py
@@ -76,8 +77,8 @@ class Port:
             if isinstance(value := getattr(self, key), str):
                 setattr(self, key, firmware.get(value))
         self.derived = ROOT / "ipsw/cache/derived" / self.NAME
-        names, self._later = getattr(module, "LATER", ((), None))
-        for name in names:
+        self._names, self._later = getattr(module, "LATER", ((), None))
+        for name in self._names:
             self.__dict__.pop(name, None)
 
     def __getattr__(self, name):
@@ -90,7 +91,10 @@ class Port:
         """LATER 那几项取齐。"""
         if self._later:
             later, self._later = self._later, None
-            self.__dict__.update(later())
+            found = later()
+            if extra := set(found) - set(self._names):
+                raise ValueError(f"LATER 没登记这几项，会盖掉配置里已有的：{sorted(extra)}")
+            self.__dict__.update(found)
 
     @property
     def staged(self):

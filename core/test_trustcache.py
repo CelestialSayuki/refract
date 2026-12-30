@@ -93,6 +93,22 @@ class KeepDeployedTests(unittest.TestCase):
         self.flow._run_patches(["overlay"])                               # 没有改过的补丁：不用重建
         self.assertEqual(self.flow._stale_components(), [])
 
+    def test_build_reuses_components_until_code_changes(self):
+        """patch-rootfs 建好的内核，紧接着 build 不用再建一遍；代码变了才重建。"""
+        current = {n: "same" for n in self.flow.COMPONENTS}
+        for n in current:
+            (self.tmp / f"boot_{n}.img4").write_bytes(b"x")
+            setattr(self.flow, "_build_" + n.lower(), mock.Mock())
+        (self.tmp / "kc.lzss").write_bytes(b"x")
+        self.flow.ctx.t, self.flow.ctx.patch_reports = {"name": "x", "mounts": {}, "bootargs": "", "os_version": "14.8"}, {}
+        self.flow._component_inputs, self.flow._bind_build_volumes = lambda: dict(current), mock.Mock()
+        self.flow._code = "a"
+        self.flow._refresh_components(list(current))
+        self.assertEqual(self.flow._outdated_components(), [])
+        self.flow._code = "b"
+        self.assertEqual(self.flow._outdated_components(), list(self.flow.COMPONENTS))
+        self.assertEqual(self.flow._stale_components(), [])               # boot 不因代码更新换内核
+
 
 class CdhashTests(unittest.TestCase):
     def signed(self, digest):

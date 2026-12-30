@@ -38,6 +38,8 @@ static void (*free_context)(void *);
 static void *(*wrap)(const char *data, size_t size, const char *name, int terminated);
 static void (*free12)(void *);
 static int (*parse)(void *context, void *buffer, void **module, char **message);
+static void *(*named)(void *module, const char *name);
+static void (*rename12)(void *value, const char *name);
 static int ready;
 
 static void load(void) {
@@ -63,7 +65,22 @@ static void load(void) {
     wrap = dlsym(l12, "LLVMCreateMemoryBufferWithMemoryRange");
     free12 = dlsym(l12, "LLVMDisposeMemoryBuffer");
     parse = dlsym(l12, "LLVMParseBitcodeInContext");
-    ready = build && WRITER && new_context && free_context && wrap && free12 && parse;
+    named = dlsym(l12, "LLVMGetNamedFunction");
+    rename12 = dlsym(l12, "LLVMSetValueName");
+    ready = build && WRITER && new_context && free_context && wrap && free12 && parse && named && rename12;
+}
+
+// 每组线程数的内置函数后来改了名，12 的编译器只认旧名，见到新名就 abort（16 的 mediaserverd 用到）。
+static void old_names(void *module) {
+    static const char *const names[][2] = {
+        {"air.get_threads_per_simdgroup.i32", "air.get_thread_execution_width.i32"},
+        {"air.get_threads_per_simdgroup.i16", "air.get_thread_execution_width.i16"},
+    };
+    for (int i = 0; i < 2; i++) {
+        void *function = named(module, names[i][0]);
+        if (function)
+            rename12(function, names[i][1]);
+    }
 }
 
 __attribute__((visibility("default")))
@@ -97,8 +114,10 @@ int MTLCompilerBuildRequestWithOptions(void *compiler, const void *request, uint
         free13(bitcode);
 #endif
         int result = 1;
-        if (!failed)
+        if (!failed) {
+            old_names(copy);
             result = build(compiler, request, length, options, copy, reply, reply_length, a7, s0, s1, s2, message);
+        }
         free_context(context);                                               // 核心没释放的 Module 也在这里释放
         if (!failed)
             return result;

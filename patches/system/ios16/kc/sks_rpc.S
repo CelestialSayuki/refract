@@ -96,6 +96,17 @@ call_backup_rewrap_v2:
     ldp x29, x30, [sp, #0x20]
     add sp, sp, #0x30
     ret
+
+// 请求 0x19（取设备状态）版本 1：比版本 0 多了 persona/卷属性串 x4/w5，有属性就拒绝；标志从 w6 挪到 w4，输出 x7/s0 → x5/x6。
+.global device_state_v1
+device_state_v1:
+    empty_blob x4, w5
+    mov w4, w6
+    mov x5, x7
+    ldr x6, [sp]
+.global call_device_state_v1
+call_device_state_v1:
+    nop
 #endif
 
 sks_reject

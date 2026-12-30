@@ -25,8 +25,8 @@ BUF, MMU = "plain@heap:0x1", "plain@heap:0x2"                                   
 PRIVATE = "plain@0x0"                                                           # 显示驱动自己的非 OSObject 类，槽不移位（近亲同处也不移）；本机工厂返回 NULL
 
 FIELD_SEEDS = {
-    # DP 控制器：命令门、异步事件源、DMA 事件源（IOAVFamily 建的，见 EXT_RET）
-    **_fields("IOAVCommandGate", ("IOAVController", 0xf0)),
+    # DP 控制器的事件日志（16 起日志类和命令门移位不同，标成命令门会把“清空”调成“初始化”，读 ioreg 就 panic）
+    **_fields("IODPEventLog", ("IOAVController", 0xf0)),
     # 显示
     **_fields("IOCommandGate", ("IOMobileFramebuffer", 0xb78)),
     **_fields("IONotifier", ("AppleDisplayPipe", 0xb90), ("AppleDisplayPipe", 0xd220)),
