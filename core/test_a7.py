@@ -10,9 +10,12 @@ from patches.device.s5l8960x.ios14.rootfs import motion as motion14
 from patches.device.s5l8960x.ios15.rootfs import agx as agx15
 from patches.device.s5l8960x.ios15.rootfs import motion as motion15
 from patches.device.s5l8960x.ios15.rootfs.camera import Camera
+from patches.device.s5l8960x.ios15.rootfs import speaker as speaker15
 from patches.device.s5l8960x.ios15.rootfs.photos import Photos
 from patches.device.s5l8960x.ios16.rootfs import agx as agx16
-from patches.lib.userland import bluetoothd
+from patches.device.s5l8960x.ios16.rootfs import speaker as speaker16
+from patches.device.s5l8960x.rootfs import speaker
+from patches.lib.userland import bluetoothd, macho_patch
 
 MODELS = {"j71": 0x25, "j72": 0x26, "j85": 0x2b}        # CoreLocation 的硬件枚举
 
@@ -64,6 +67,19 @@ class SharedA7Patches(unittest.TestCase):
             except (SystemExit, KeyError):
                 continue
             self.assertEqual("rootfs.photos" in [step.id for step in chosen], target.device(model)["soc"] == "s5l8960x", model)
+
+    def test_speaker_only_for_models_without_settings(self):
+        """J71、J72 在 15、16 的 VirtualAudio 里有设置，不能改；J85 的每处改动不重叠，原长度不变。"""
+        for step, product in ((speaker15.Speaker(), 42), (speaker16.Speaker(), 50)):
+            system = step.release.system
+            with self.subTest(system=system):
+                self.assertEqual([model for model in MODELS if step.items_for(Ctx(f"{model}-{system}"))], ["j85"])
+                sites = sorted((offset, macho_patch._bytes(before), macho_patch._bytes(after))
+                               for offset, before, after in speaker.edits(step.release, product))
+                for (offset, before, after), following in zip(sites, [*sites[1:], (1 << 32,)]):
+                    self.assertEqual(len(before), len(after))
+                    self.assertNotEqual(before, after)
+                    self.assertLessEqual(offset + len(before), following[0])
 
     def test_default_dfu_blocked_before_touching_device(self):
         for model in MODELS:
