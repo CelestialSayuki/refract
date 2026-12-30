@@ -12,10 +12,20 @@ SHA256 = original.SHA256
 BINARY = original.BINARY
 
 
+def image_links(image):
+    listing = subprocess.check_output(["7z", "l", "-slt", str(image)]).decode()
+    for entry in listing.split("\n\n"):
+        fields = dict(line.split(" = ", 1) for line in entry.splitlines() if " = " in line)
+        if fields.get("Mode", "").startswith("l"):
+            yield fields["Path"]
+
+
 def extract_image(image, destination):
+    """Put the contents of the image's HFS volume directly in ``destination``."""
     destination.mkdir(parents=True, exist_ok=True)
 
-    # First try 7zip.
+    # First try 7zip.  Exit 2: it refuses links that are absolute or point to a
+    # parent directory (dropbear, scp, most of the binpack), so those are made here.
     try:
         result = subprocess.run(
             ["7z", "x", "-y", f"-o{destination}", str(image)],
@@ -25,11 +35,17 @@ def extract_image(image, destination):
     except FileNotFoundError:
         result = None
 
-    # 7z exits 2 for HFS images containing relative links it refuses to create
-    # (e.g. terminfo/x -> x); the files themselves are extracted correctly and
-    # the callers below verify the payload they need.  Accept that case instead
-    # of requiring sudo to mount the image.
     if result is not None and result.returncode in (0, 2) and any(destination.iterdir()):
+        for name in image_links(image):
+            link = destination / name
+            if not link.is_symlink():
+                link.symlink_to(subprocess.check_output(["7z", "x", "-so", str(image), name]).decode())
+        # 7z wraps the volume in a directory named after it.
+        volume, = destination.iterdir()
+        wrapped = volume.rename(destination.with_name(destination.name + ".volume"))
+        destination.rmdir()
+        wrapped.rename(destination)
+        shutil.rmtree(destination / "[HFS+ Private Data]", ignore_errors=True)
         return
 
     # Fallback: mount a raw HFS/HFSX image read-only.
@@ -74,7 +90,7 @@ def extract_image(image, destination):
 def fetch_linux(dest=original.DEST):
     if all(
         (dest / name).is_dir()
-        for name in ("overlay-files", "ramdisk-files", "loader.app")
+        for name in ("overlay-files/usr", "ramdisk-files", "loader.app")
     ):
         print("checkra1n files already exist.")
         return

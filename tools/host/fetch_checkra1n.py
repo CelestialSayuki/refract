@@ -76,7 +76,7 @@ def ssl_context():
     return ssl._create_unverified_context()
 
 
-def download(url, dest, context):
+def download(url, dest, context, manual="然后把它放到任意路径，设置 CHECKRA1N_DMG=<该文件> 后重跑 tools/setup.py。"):
     """下载到 dest：先 urllib，失败再用系统 curl（它走系统钥匙串，证书链通常正常）。"""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
@@ -93,9 +93,9 @@ def download(url, dest, context):
                            "-o", str(dest), url]).returncode == 0:
             return
     raise SystemExit(
-        f"下载 checkra1n 失败：{first_error}\n"
+        f"下载失败：{first_error}\n"
         f"可手动下载：{url}\n"
-        f"然后把它放到任意路径，设置 CHECKRA1N_DMG=<该文件> 后重跑 tools/setup.py。")
+        f"{manual}")
 
 
 @contextlib.contextmanager

@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import urllib.request
@@ -190,6 +191,13 @@ def binpack_volume(out):
     image = DOWNLOADS / 'binpack.dmg'
     if sha(image) != profile()['artifacts']['binpack']['sha256']:
         raise ValueError('untrusted binpack image')
+    if sys.platform != 'darwin':
+        sys.path.insert(0, str(REPO / 'tools/host'))
+        from fetch_checkra1n_linux import extract_image
+        with tempfile.TemporaryDirectory() as directory:
+            extract_image(image, Path(directory) / 'volume')
+            yield Path(directory) / 'volume'
+        return
     point = out / 'mount-binpack'
     point.mkdir(exist_ok=True)
     if os.path.ismount(point):

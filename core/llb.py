@@ -12,7 +12,7 @@ import tempfile
 
 from . import img4, log, target
 from .context import REPO
-from .iosbuild import build_macho, macos_sdk
+from .iosbuild import build_macho, ios_sdk
 from .tools import run
 
 LLB_CLASS = "IOLLBFirmwareDevice"
@@ -59,7 +59,7 @@ class Llb:
         output = self.ctx.wk("refract-llb")
         with tempfile.TemporaryDirectory() as tmp:
             build_macho(self.ctx.local("core/device/refract-llb.c"), output, optimize="-Os", frameworks=("IOKit", "CoreFoundation"),
-                        cflags=("-Wall", "-Werror", *iokit_headers(macos_sdk(), tmp)))
+                        cflags=("-Wall", "-Werror", *iokit_headers(ios_sdk(), tmp)))
         run(["codesign", "-s", "-", "-f", "--generate-entitlement-der", "--entitlements", self.ctx.local("core/device/refract-llb.entitlements"), output])
         return output
 

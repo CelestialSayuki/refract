@@ -15,6 +15,9 @@ import subprocess
 import sys
 
 LC_SEGMENT_64 = 0x19
+DARWIN = sys.platform == 'darwin'
+ASSEMBLE = ['clang', '-arch', 'arm64'] if DARWIN else ['clang', '-target', 'arm64-apple-macos11']
+NM = ['nm', '-arch', 'arm64'] if DARWIN else ['llvm-nm']
 
 
 def sections(obj):
@@ -42,7 +45,7 @@ def sections(obj):
 
 def symbols(obj, base, size):
     """节内符号：[(offset_in_section, name)]，按偏移排序。"""
-    out = subprocess.run(['nm', '-n', '-arch', 'arm64', obj],
+    out = subprocess.run([*NM, '-n', obj],
                          check=True, capture_output=True, text=True).stdout
     found = []
     for line in out.splitlines():
@@ -63,7 +66,7 @@ def main():
     includes = [a for a in sys.argv[4:] if a.startswith('-I')]
     work.mkdir(parents=True, exist_ok=True)
     obj = work / (Path(source).stem + '.arm64.o')
-    subprocess.run(['clang', '-arch', 'arm64', '-c', source, '-o', str(obj), *includes],
+    subprocess.run([*ASSEMBLE, '-c', source, '-o', str(obj), *includes],
                    check=True)
     section, _ = sections(obj)
     addr, size, offset = section['__text']
@@ -92,11 +95,14 @@ def main():
 
     lines = [f'# 由 tools/palera1n-kpf/scripts/gen_blob.py 从 {Path(source).name} 生成，请勿手改。',
              '# arm64 指令流以字节数据嵌入，符号偏移与原汇编一致。',
-             '.section __TEXT,__const',
+             '.section __TEXT,__const' if DARWIN else '.section .rodata',
              '.p2align 4']
     for i, (value, name) in enumerate(items):
         end = items[i + 1][0] if i + 1 < len(items) else size
-        lines.append(f'.globl {name}')
+        if not DARWIN:      # ELF 的 C 符号不带下划线；没有下划线的是汇编内部标签，不导出，免得和 libc 撞名
+            name = name[1:] if name.startswith('_') else '.L' + name
+        if not name.startswith('.L'):
+            lines.append(f'.globl {name}')
         lines.append(f'{name}:')
         if end > value:
             lines.append(f'.incbin "{blob}", {value}, {end - value}')

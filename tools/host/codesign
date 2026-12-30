@@ -12,6 +12,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import shutil
 import struct
@@ -63,7 +64,7 @@ def die(message):
 def parse_args(argv):
     opt = {
         "sign": None, "force": False, "preserve": set(), "entitlements": None,
-        "digests": None, "pagesize": 4096, "detached": None, "verify": False,
+        "identifier": None, "digests": None, "pagesize": 4096, "detached": None, "verify": False,
         "strict": False, "remove": False, "display": False, "verbose": 0,
         "paths": [],
     }
@@ -91,6 +92,10 @@ def parse_args(argv):
             opt["entitlements"] = next_value(arg)
         elif arg.startswith("--entitlements="):
             opt["entitlements"] = arg.split("=", 1)[1]
+        elif arg in ("-i", "--identifier"):
+            opt["identifier"] = next_value(arg)
+        elif arg.startswith("--identifier="):
+            opt["identifier"] = arg.split("=", 1)[1]
         elif arg in ("--digest-algorithm",):
             opt["digests"] = [part.strip().lower() for part in next_value(arg).split(",")
                               if part.strip()]
@@ -180,12 +185,22 @@ def run_ldid(args, check=True):
     return result
 
 
-def ldid_info(path):
+def ldid_info(path, missing=None):
     result = run_ldid(["-h", path], check=False)
     if result.returncode:
+        if missing is not None:
+            return missing
         die(f"cannot read signature from {path}: "
             f"{result.stderr.decode(errors='replace').strip()}")
     return result.stdout.decode(errors="replace")
+
+
+def executable(path):
+    """App 目录的签名在主程序里。"""
+    if not os.path.isdir(path):
+        return path
+    info = plistlib.loads(Path(path, "Info.plist").read_bytes())
+    return os.path.join(path, info["CFBundleExecutable"])
 
 
 def dyld_directories(path):
@@ -253,9 +268,11 @@ def info_flags(info):
 
 
 def sign_macho(path, opt):
+    bundle, path = (path if os.path.isdir(path) else None), executable(path)
     preserve = opt["preserve"]
-    info = ldid_info(path) if preserve & {"identifier", "flags"} else ""
-    identifier = info_value(info, "Identifier") if "identifier" in preserve else None
+    # 刚链接好的文件还没有签名，没有可沿用的标识和标志
+    info = ldid_info(path, missing="") if preserve & {"identifier", "flags"} else ""
+    identifier = opt["identifier"] or (info_value(info, "Identifier") if "identifier" in preserve else None)
     flags = info_flags(info) if "flags" in preserve else set()
     entitlements = ldid_entitlements(path) if "entitlements" in preserve else None
     requirements = ldid_requirements(path) if "requirements" in preserve else None
@@ -286,6 +303,10 @@ def sign_macho(path, opt):
         entitlements_file = directory / "entitlements"
         entitlements_file.write_bytes(entitlements or EMPTY_ENTITLEMENTS)
         args.append(f"-S{entitlements_file}")
+        if bundle:
+            # 先让 ldid 生成资源清单（-w：不动里面已签好的其他程序），再把 Info.plist 与清单绑进主程序的签名
+            run_ldid(["-w", f"-S{entitlements_file}", bundle])
+            args += [f"-E1:{bundle}/Info.plist", f"-E3:{bundle}/_CodeSignature/CodeResources"]
         args.append(path)
         run_ldid(args)
 
@@ -332,7 +353,7 @@ def code_directory(data, algorithm, identifier, page_size):
 
 
 def build_detached_signature(data, source, opt):
-    identifier = (Path(source).stem + "-" + hashlib.sha1(data).hexdigest()).encode()
+    identifier = (opt["identifier"] or Path(source).stem + "-" + hashlib.sha1(data).hexdigest()).encode()
     algorithms = opt["digests"] or ["sha1", "sha256"]
     directories = [code_directory(data, algorithm, identifier, opt["pagesize"])
                    for algorithm in algorithms]
@@ -505,7 +526,7 @@ def main(argv):
         return 0
 
     if opt["verify"] or opt["display"] or opt["remove"]:
-        for path in opt["paths"]:
+        for path in map(executable, opt["paths"]):
             if opt["verify"]:
                 verify_macho(path, opt["strict"])
             if opt["display"]:

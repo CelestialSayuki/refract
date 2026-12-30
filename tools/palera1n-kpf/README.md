@@ -2,7 +2,7 @@
 
 Native C matcher + ARM data blobs, pinned to PongoOS `e98323f8`; no USB/SSH/JIT,
 no ARM execution and no runtime dependency download. Requires macOS Command Line
-Tools (`clang`, `nm`, `make`) and Python 3.9+; no iPhone SDK/full Xcode/Swift/Go.
+Tools (`clang`, `nm`, `make`) or, on Linux, `clang`, `llvm` and `make`, and Python 3.9+; no iPhone SDK/full Xcode/Swift/Go.
 
 构建流程由 `patches/jailbreak/palera1n/kc/palera1n.py` 调用（`make` + 运行 + 三方合并）：在原版内核上匹配，
 代码洞放在原版与当前内核都没用的可执行零区，改动逐字节并到当前内核；同一字节两边改得不一样、必需补丁没匹配到、

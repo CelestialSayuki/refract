@@ -10,6 +10,7 @@ import subprocess
 import shutil
 import tarfile
 
+from core.iosbuild import install_name_tool
 from patches.jailbreak.common import ssh_access
 from patches.jailbreak.palera1n.rootfs import openssh
 from patches.jailbreak.palera1n.upstream import artifacts as a
@@ -167,7 +168,7 @@ def _stage_tools(root, records):
         destination = stage / name
         shutil.copyfile(source['path'], destination)
         if '/var/jb/usr/lib' in source.get('rpaths', []):
-            subprocess.run(['xcrun', 'install_name_tool', '-rpath', '/var/jb/usr/lib',
+            subprocess.run([*install_name_tool(), '-rpath', '/var/jb/usr/lib',
                             '@loader_path', str(destination)], check=True, capture_output=True)
         subprocess.run(['codesign', '-s', '-', '-f', '--timestamp=none', '--identifier',
                         'com.refract.ios15.rootless-stage.' + name.replace('.', '-'),

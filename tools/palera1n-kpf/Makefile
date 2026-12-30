@@ -1,13 +1,19 @@
-# Native Intel/macOS host only. CLT clang assembles ARM blobs as data; never runs ARM.
+# Native host only (macOS or Linux). clang assembles ARM blobs as data; never runs ARM.
 PYTHON ?= python3
 HOST_ARCH ?= $(shell uname -m)
+ifeq ($(shell uname -s),Linux)
+CC = clang -I../checkra1n-kpf/compat/linux/include -ffunction-sections -fdata-sections
+HOST_FLAGS = -Wno-format -Wl,--gc-sections
+else
 CC = clang -arch $(HOST_ARCH)
+HOST_FLAGS = -Wl,-dead_strip
+endif
 V = vendor
 KPF = $(V)/checkra1n/kpf
 INC = -I$(V)/include -I$(V)/src/kernel -I$(V)/src/drivers -I$(KPF) -Ihost
 MODULES = developer_mode dyld launch_constraints mach_port nvram persona trustcache vfs vm_prot
 SOURCES = host/main.c .build/kpf-main.c .build/xnu.c $(addprefix $(KPF)/,$(addsuffix .c,$(MODULES))) .build/shellcode.host.S .build/xnu.host.S
-FLAGS = -std=gnu17 -O2 -Wall -Werror=incompatible-function-pointer-types -Wno-unused-function -Wno-unused-but-set-variable -D_GNU_SOURCE -DKPF_TEST -DDEV_BUILD -Diprintf=printf -Dpanic=realpanic -DOVERRIDE_CACHEABLE_VIEW=0x800000000ULL -DCHECKRA1N_VERSION='"e98323f8-offline"' -Wl,-dead_strip
+FLAGS = -std=gnu17 -O2 -Wall -Werror=incompatible-function-pointer-types -Wno-unused-function -Wno-unused-but-set-variable -D_GNU_SOURCE -DKPF_TEST -DDEV_BUILD -Diprintf=printf -Dpanic=realpanic -DOVERRIDE_CACHEABLE_VIEW=0x800000000ULL -DCHECKRA1N_VERSION='"e98323f8-offline"' $(HOST_FLAGS)
 HEADERS = $(shell find vendor host -name '*.h')
 
 .PHONY: all clean

@@ -2,8 +2,10 @@
 from pathlib import Path
 import struct
 import subprocess
+import sys
 
 from core.context import REPO
+from core.iosbuild import ios_sdk
 
 ENTITLEMENTS = Path(REPO) / "patches/jailbreak/palera1n/runtime/runtime.entitlements"
 LIBSYSTEM = Path(REPO) / "patches/jailbreak/palera1n/runtime/libSystem.tbd"            # 几个小程序共用的最小存根
@@ -58,12 +60,17 @@ def build(source, stub, output, identifier, *options):
     """source 编成 output。stub：libSystem 的 .tbd；options：另加的编译参数。返回 inspect 的结果。"""
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
-    clang = ["xcrun", "--sdk", "macosx", "clang", "-target", "arm64-apple-ios12.0", "-Wno-incompatible-sysroot"]
+    if sys.platform == "darwin":
+        sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
+        clang = ["xcrun", "--sdk", "macosx", "clang", "-target", "arm64-apple-ios12.0", "-Wno-incompatible-sysroot"]
+        linker = []
+    else:
+        sdk, clang = ios_sdk(), ["clang", "-target", "arm64-apple-ios12.0"]
+        linker = ["-fuse-ld=lld"]
     obj = output.with_suffix(".o")
     subprocess.run([*clang, "-isysroot", sdk, "-Wno-deprecated-declarations", "-march=armv8-a",
                     "-O2", "-Wall", "-Wextra", "-Werror", *options, "-c", str(source), "-o", str(obj)], check=True)
-    subprocess.run([*clang, "-nostdlib", str(obj), str(stub), "-Wl,-e,_main", "-Wl,-platform_version,ios,12.0,12.0",
+    subprocess.run([*clang, *linker, "-nostdlib", str(obj), str(stub), "-Wl,-e,_main", "-Wl,-platform_version,ios,12.0,12.0",
                     "-o", str(output)], check=True)
     facts = inspect(output)
     subprocess.run(["codesign", "-s", "-", "-f", "--timestamp=none", "--digest-algorithm=sha256", "--identifier", identifier,

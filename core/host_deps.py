@@ -19,7 +19,10 @@ COMMANDS = [
     ("cc", "build-essential", "C 编译器"),
     ("clang", "clang", "Linux 上编 ARM64 汇编与内核补丁"),
     ("ld64.lld", "lld", "clang 交叉链接 Mach-O"),
+    ("llvm-install-name-tool", "llvm", "改越狱工具里的库路径"),
     ("7z", "p7zip-full", "解 checkra1n DMG"),
+    ("bsdtar", "libarchive-tools", "解 Cydia 底包"),
+    ("zstd", "zstd", "解越狱底包"),
     ("curl", "curl", "下载 IPSW 与 checkra1n"),
     ("ssh", "openssh-client", "SSH ramdisk 生成与取 SHSH"),
     ("lsusb", "usbutils", "SSHRD 等待设备进入 DFU"),
@@ -29,6 +32,12 @@ COMMANDS = [
 # 只在仓库自带的预编译二进制不可信（架构不同或被改）时才需要现场编译。
 APFS_FUSE = REPO / "tools/host/vendor/linux" / platform.machine() / "apfs-fuse"
 LDID = REPO / "tools/host/vendor/linux" / platform.machine() / "ldid"
+
+
+def find(command):
+    """PATH 里没有时再看 clang 自己的目录：Debian / Ubuntu 的 ld64.lld、llvm-install-name-tool 只放在 /usr/lib/llvm-*/bin。"""
+    clang = shutil.which("clang")
+    return shutil.which(command) or (clang and shutil.which(command, path=str(Path(clang).resolve().parent)))
 
 
 def _pkg_config(name):
@@ -42,7 +51,7 @@ def missing():
     """返回 [(缺的东西, apt 包, 用途)]，按 apt 包去重前的顺序排列。"""
     out = []
     for cmd, pkg, why in COMMANDS:
-        if shutil.which(cmd) is None:
+        if find(cmd) is None:
             out.append((cmd, pkg, why))
     if not vendor.trusted(str(APFS_FUSE)) and shutil.which("cmake") is None:
         out.append(("cmake", "cmake", "现场编译 apfs-fuse"))

@@ -14,6 +14,7 @@ sys.path[:0] = [str(REPO), str(REPO / "tools/host")]
 
 import refract_deps
 from fetch_checkra1n import fetch as fetch_checkra1n
+from fetch_ios_sdk import fetch as fetch_ios_sdk
 
 
 def run(*args, cwd=REPO):
@@ -122,6 +123,7 @@ def setup(checkra1n=True):
         build_apfs_fuse()
         build_ldid()
         ensure_linux_gaster()
+        fetch_ios_sdk()
 
     elif not target.exists():
         run("make", "-C", str(gaster), "macos")

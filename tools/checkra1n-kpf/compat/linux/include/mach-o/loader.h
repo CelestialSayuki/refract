@@ -7,6 +7,7 @@
 #define MH_MAGIC 0xfeedface
 #define MH_CIGAM 0xcefaedfe
 #define MH_MAGIC_64 0xfeedfacf
+#define MH_EXECUTE 0x2
 #define MH_CIGAM_64 0xcffaedfe
 
 #define CPU_ARCH_ABI64 0x01000000
@@ -18,6 +19,11 @@
 #define LC_UNIXTHREAD 0x5
 #define LC_SEGMENT_64 0x19
 #define LC_UUID 0x1b
+#define LC_BUILD_VERSION 0x32
+
+#define PLATFORM_IOS 2
+#define PLATFORM_TVOS 3
+#define PLATFORM_BRIDGEOS 5
 
 #define VM_PROT_NONE 0
 #define VM_PROT_READ 1
@@ -45,6 +51,15 @@ struct mach_header_64 {
     uint32_t sizeofcmds;
     uint32_t flags;
     uint32_t reserved;
+};
+
+struct build_version_command {
+    uint32_t cmd;
+    uint32_t cmdsize;
+    uint32_t platform;
+    uint32_t minos;
+    uint32_t sdk;
+    uint32_t ntools;
 };
 
 struct segment_command_64 {

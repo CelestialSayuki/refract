@@ -63,7 +63,7 @@ def install(ctx):
     for url, digest in ARCHIVES:
         archive = fetch(url, digest)
         log.log(f"解包 {archive.name} → SystemB…")
-        lzma = subprocess.Popen(["/usr/bin/bsdtar", "-cf", "-", f"@{archive}"], stdout=subprocess.PIPE)
+        lzma = subprocess.Popen(["bsdtar", "-cf", "-", f"@{archive}"], stdout=subprocess.PIPE)
         consumer = subprocess.Popen(ssh.ssh_argv() + ["/usr/bin/tar --numeric-owner -xpf - -C /mnt6"],
                                     stdin=lzma.stdout, stderr=subprocess.PIPE)
         lzma.stdout.close()
@@ -105,7 +105,7 @@ def machos(ctx):
             shutil.rmtree(root)
         root.mkdir(parents=True)
         for url, digest in ARCHIVES:
-            subprocess.run(["/usr/bin/bsdtar", "-xf", str(fetch(url, digest)), "-C", str(root)],
+            subprocess.run(["bsdtar", "-xf", str(fetch(url, digest)), "-C", str(root)],
                            check=True, capture_output=True)
         stamp.write_text(expected)
     found = []

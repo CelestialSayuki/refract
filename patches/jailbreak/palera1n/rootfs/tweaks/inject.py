@@ -19,7 +19,7 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-from core.iosbuild import build_macho
+from core.iosbuild import build_macho, install_name_tool
 
 SRC = Path(__file__).with_name("systemhook.c")
 SYSTEMHOOK_SYS = "usr/lib/refract-systemhook.dylib"       # System 卷路径（= 注入路径）
@@ -58,7 +58,7 @@ def stage_ellekit(work, jb_prefix, sign):
             local.parent.mkdir(parents=True, exist_ok=True)
             local.write_bytes((volume / src_rel).read_bytes())
             if id_rel is not None:
-                subprocess.run(["install_name_tool", "-id", f"{jb_prefix}/{id_rel}", str(local)],
+                subprocess.run([*install_name_tool(), "-id", f"{jb_prefix}/{id_rel}", str(local)],
                                check=True, capture_output=True)
                 sign(local)
             staged.append((local, dst_rel))

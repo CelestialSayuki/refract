@@ -1,6 +1,6 @@
 # 工具
 
-macOS 安装完整 Xcode（`create_systembag` 使用 iPhoneOS SDK）；Linux 改用 clang/ld64.lld 与 `tools/host/ios-minimal-sdk/include` 交叉编译，不需要 Xcode。然后在仓库根目录运行：
+macOS 安装完整 Xcode（`create_systembag` 使用 iPhoneOS SDK）；Linux 改用 clang/ld64.lld 交叉编译，头文件和链接桩来自 [theos/sdks](https://github.com/theos/sdks) 的 iPhoneOS 16.5 SDK，由 `tools/host/fetch_ios_sdk.py` 下载、核对 SHA-256 后放进 `tools/bin/`（也可用 `REFRACT_IOS_SDK` 指定别的 SDK 目录），不需要 Xcode。然后在仓库根目录运行：
 
 ```sh
 python3 -m pip install -r requirements.txt
