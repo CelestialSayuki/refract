@@ -132,16 +132,30 @@ class Apfs:
                      if struct.unpack_from("<H", sb, ROLE_OFF)[0] == role), None)
 
     def volumes(self, nx=None):
-        """[(sN, paddr, superblock)]，按 fs 槽位顺序。nx 为已读到的最新容器超级块（省一次扫描）。"""
-        nx = nx or self._latest_nxsb()
+        """[(sN, paddr, superblock)]，按 fs 槽位顺序。nx 为已读到的最新容器超级块（省一次扫描）。
+
+        在线更新时系统开着，容器一直在写：读到一半，旧的块可能已挪作他用。读到的块不对就从最新的超级块重新读。"""
+        for attempt in range(1, self.READ_TRIES + 1):
+            found = self._read_volumes(nx or self._latest_nxsb())
+            if isinstance(found, list):
+                return found
+            nx = None
+            if attempt < self.READ_TRIES:
+                log.warn(f"{found}（可能刚好被改写），重读 {attempt}/{self.READ_TRIES - 1}…")
+        log.die(found)
+
+    def _read_volumes(self, nx):
+        """按 nx 找到各卷的超级块；块的内容对不上时返回说明（字符串）。"""
         omap_oid = struct.unpack_from("<Q", nx, 0xA0)[0]
         max_fs = struct.unpack_from("<I", nx, 0xB4)[0]
         fs_oids = struct.unpack_from(f"<{max_fs}Q", nx, 0xB8)
         om = self.read_block(omap_oid)
         tree = self.read_block(struct.unpack_from("<Q", om, 0x30)[0])
+        if not (self.checksum_ok(om) and self.checksum_ok(tree)):
+            return "omap 的校验和不对"
         flags, level, nkeys = struct.unpack_from("<HHI", tree, 32)
         if level != 0:
-            log.die("omap 树不是单叶，解析器需扩展")
+            return "omap 树不是单叶，解析器需扩展"
         toff, tlen = struct.unpack_from("<HH", tree, 40)
         keystart = 56 + toff + tlen
         valend = BS - (40 if flags & 1 else 0)
@@ -152,12 +166,14 @@ class Apfs:
             _, _, paddr = struct.unpack_from("<IIQ", tree, valend - vo)
             if oid not in m or xid > m[oid][0]:
                 m[oid] = (xid, paddr)
+        if any(oid and oid not in m for oid in fs_oids):
+            return "omap 里缺卷"
         slots = [(idx, m[oid][1]) for idx, oid in enumerate(fs_oids, 1) if oid]
         blocks = self.read_blocks([paddr for _, paddr in slots])
         out = []
         for (idx, paddr), sb in zip(slots, blocks):
-            if sb[32:36] != b"APSB":
-                log.die(f"s{idx}: 块 {paddr} 不是卷超级块")
+            if sb[32:36] != b"APSB" or not self.checksum_ok(sb):
+                return f"s{idx}: 块 {paddr} 不是卷超级块"
             out.append((idx, paddr, sb))
         return out
 
