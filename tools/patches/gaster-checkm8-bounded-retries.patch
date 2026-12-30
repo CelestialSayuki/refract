@@ -1,0 +1,79 @@
+diff --git a/gaster.c b/gaster.c
+index 7698e17..c6a79ec 100644
+--- a/gaster.c
++++ b/gaster.c
+@@ -49,6 +49,10 @@
+ #define DONE_MAGIC (0x646F6E65646F6E65ULL)
+ #define EXEC_MAGIC (0x6578656365786563ULL)
+ #define MEMC_MAGIC (0x6D656D636D656D63ULL)
++
++/* bounded retries for checkm8 stages that otherwise spin forever (see stage code) */
++#define CHECKM8_SPRAY_MAX_TRIES (1000)
++#define CHECKM8_SETUP_MAX_TRIES (1000)
+ #define USB_MAX_STRING_DESCRIPTOR_IDX (10)
+ 
+ #define LZSS_F (18)
+@@ -847,13 +851,19 @@ checkm8_stage_reset(const usb_handle_t *handle) {
+ 
+ static bool
+ checkm8_stage_setup(const usb_handle_t *handle) {
+-	unsigned usb_abort_timeout = usb_timeout - 1;
++	unsigned usb_abort_timeout = usb_timeout - 1, tries = 0;
+ 	transfer_ret_t transfer_ret;
+ 
+ 	for(;;) {
+ 		if(send_usb_control_request_async_no_data(handle, 0x21, DFU_DNLOAD, 0, 0, DFU_MAX_TRANSFER_SZ, usb_abort_timeout, &transfer_ret) && transfer_ret.sz < config_overwrite_pad && send_usb_control_request_no_data(handle, 0, 0, 0, 0, config_overwrite_pad - transfer_ret.sz, &transfer_ret) && transfer_ret.ret == USB_TRANSFER_STALL) {
+ 			return true;
+ 		}
++		/* bounded: an endless retry here pegs the CPU when the stall never comes;
++		 * fail the stage so the stage machine restarts from RESET */
++		if(++tries > CHECKM8_SETUP_MAX_TRIES) {
++			puts("SETUP: stall never came, restarting from RESET");
++			return false;
++		}
+ 		send_usb_control_request_no_data(handle, 0x21, DFU_DNLOAD, 0, 0, EP0_MAX_PACKET_SZ, NULL);
+ 		usb_abort_timeout = (usb_abort_timeout + 1) % (usb_timeout - usb_abort_timeout_min + 1) + usb_abort_timeout_min;
+ 	}
+@@ -911,7 +921,15 @@ checkm8_stage_spray(const usb_handle_t *handle) {
+ 		send_usb_control_request_no_data(handle, 0x21, DFU_CLR_STATUS, 0, 0, 3 * EP0_MAX_PACKET_SZ + 1, NULL);
+ 	} else {
+ 		for(i = 0; i < config_large_leak; ++i) {
+-			while(!checkm8_usb_request_stall(handle)) {}
++			/* bounded: an unconditional spin here pegs the CPU forever when the stall never comes;
++			 * fail the stage instead so the stage machine restarts from RESET */
++			unsigned tries = 0;
++			while(!checkm8_usb_request_stall(handle)) {
++				if(++tries > CHECKM8_SPRAY_MAX_TRIES) {
++					puts("SPRAY: stall never came, restarting from RESET");
++					return false;
++				}
++			}
+ 		}
+ 		send_usb_control_request_no_data(handle, 0x21, DFU_CLR_STATUS, 0, 0, 0, NULL);
+ 	}
+@@ -1283,10 +1301,12 @@ gaster_checkm8(usb_handle_t *handle) {
+ 		STAGE_PWNED
+ 	} stage = STAGE_RESET;
+ 	bool ret, pwned;
++	/* GASTER_FORCE_STAGES=1: run one full stage cycle even if already pwned (debug); afterwards the normal PWND check decides. */
++	bool force_stages = getenv("GASTER_FORCE_STAGES") != NULL;
+ 
+ 	init_usb_handle(handle, APPLE_VID, DFU_MODE_PID);
+ 	while(stage != STAGE_PWNED && wait_usb_handle(handle, checkm8_check_usb_device, &pwned)) {
+-		if(!pwned) {
++		if(!pwned || force_stages) {
+ 			if(stage == STAGE_RESET) {
+ 				puts("Stage: RESET");
+ 				ret = checkm8_stage_reset(handle);
+@@ -1311,6 +1331,11 @@ gaster_checkm8(usb_handle_t *handle) {
+ 			}
+ 			if(ret) {
+ 				puts("ret: true");
++				/* forced run: one full stage cycle is done. Drop the force now and let the
++				 * normal PWND check decide: the device must re-enumerate with PWND before we stop. */
++				if(force_stages && stage == STAGE_RESET) {
++					force_stages = false;
++				}
+ 			} else {
+ 				puts("ret: false");
+ 				stage = STAGE_RESET;

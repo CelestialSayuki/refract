@@ -14,7 +14,7 @@ python3 tools/setup.py
 | [dualra1n](https://github.com/dualra1n/dualra1n) | Linux irecovery / iproxy（回退来源） | `tools/dualra1n/binaries/Linux/` |
 | [gaster](https://github.com/verygenericname/gaster) | DFU 利用与 iBoot 解密，从源码构建 | `tools/SSHRD_Script/Darwin/gaster`、`tools/SSHRD_Script/Linux/gaster` |
 
-gaster 另打 `tools/patches/gaster-a7-cache-flush.patch`：A7 的 payload 写完 SecureROM 和自己的副本后刷 D-cache、失效 I-cache，否则可能执行到旧指令。setup 自动打上并重编，submodule 仍指向上游提交（`.gitmodules` 里 `ignore = dirty`）。
+gaster 另打 `tools/patches/gaster-a7-cache-flush.patch`：A7 的 payload 写完 SecureROM 和自己的副本后刷 D-cache、失效 I-cache，否则可能执行到旧指令。setup 自动打上并重编，submodule 仍指向上游提交（`.gitmodules` 里 `ignore = dirty`）。另打 `tools/patches/gaster-checkm8-bounded-retries.patch`：给主机端 checkm8 的 setup / spray 两个自旋循环加重试上限，DFU stall 迟迟不来时不再把 CPU 占满，失败后从 RESET 重来（另带 `GASTER_FORCE_STAGES` 调试开关）。`tools/patches/gaster-*.patch` 都会被 setup 按文件名顺序打上。
 
 版本固定在 submodule gitlink，可用 `git submodule status` 查看。setup 只拉取所需工具。dualra1n 使用稀疏检出，仅展开 Darwin、Linux 工具和许可证。
 
