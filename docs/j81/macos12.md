@@ -36,7 +36,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 | 功能 | 现状 |
 | --- | --- |
 | FileVault | 不可用。A8X 的 sepOS 不提供 macOS 的卷密钥绑定与启动前解锁；`kc.securetoken` 只是软件 SecureToken（解锁记录存 Data 卷），不是真 FileVault。 |
-| 查找我的 Mac | 开不了。它的令牌 `fmm-mobileme-token-FMM` 要存进 NVRAM，common 分区太小，`hk_nvram_perm` 拦了所有 `fmm-*`（见"Wi-Fi 与蓝牙"的 NVRAM 一条）。 |
+| 查找我的 Mac | 能开，能向苹果注册并应答定位请求。令牌 `fmm-mobileme-token-FMM` 写不进 NVRAM（`hk_nvram_perm` 拦了 `fmm-*`，见"Wi-Fi 与蓝牙"的 NVRAM 一条），不影响这两项；重启后是否保持、远程锁定/抹盘未验证。 |
 
 ## Touch ID 与设备钥匙包
 
@@ -107,7 +107,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
   | `IASInstallPhaseList`、`IASCurrentInstallPhase` | macOS 安装器 | |
   | `SystemAudioVolume`、`SystemAudioVolumeDB` | 音频系统 | Mac 固件的开机音量 |
 
-  - **“查找我的 Mac”开不了**：它的令牌要写进 NVRAM，被拦后开启应当失败（未上机验证具体表现）。这是有意的取舍：令牌一项就能占掉 common 分区的一大块。
+  - **“查找我的 Mac”的令牌存不进 NVRAM**：这是有意的取舍，令牌一项就能占掉 common 分区的一大块。注册和定位不受影响（已上机确认），远程锁定/抹盘未验证。
   - 名单只放 j81 的 iBoot 不读（iBEC 字符串里没有）、内核权限表也没有专门条目的 Mac 变量。iBoot 读的 `auto-boot`、`boot-args`、`backlight-level`、`battery-health`、`ota-*`、`com.apple.System.boot-nonce` 等不拦。`IONVRAM-SYNCNOW-PROPERTY` / `IONVRAM-FORCESYNCNOW-PROPERTY` 不是存储的变量，只是让内核立即写回，拦了不省空间，也不拦。`boot-image`、`StartupMute`、`SystemAudioVolumeExtension`、`SystemAudioVolumeSaved` 在内核的系统变量表里，体积很小，暂不拦；Apple 芯片 Mac 的 bless 写的 `boot-volume` 也很小，暂不拦。
   - **删掉早先留下的变量**：装这版内核之前（钩子还没有或还拦着删除时）写进去的 Mac 变量会一直占着空间，现在可以删：
 
@@ -157,7 +157,7 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
   - "Siri"选"以后/不启用"，"屏幕使用时间"选"以后设置"；选了启用也不会崩，只是服务停着不起作用；首次登录代理会在设置助理结束后把 Siri 设回关；
   - "Apple ID"建议选"以后设置"，进了桌面再到系统偏好设置里登录。打开过 `trim_find_my`、又要在设置助理里登录 Apple ID 的，先把它关掉（登录流程会去开"查找我的 Mac"，`findmydeviced` 停着时可能报错或停在那一页；未上机验证）。
   - 设置助理卡在某一页超过几分钟：长按电源键 2 秒出关机对话框重启（refract-homed），重启要连线引导；回到 Mac 上把对应的开关关掉，重跑 patch-rootfs + build 再启动。
-- 登录 iCloud 时，"查找我的 Mac"会开不了或报错（本来就开不了），登录本身应不受影响；Game Center 会登录失败，游戏里的 Game Center 功能不可用。
+- Game Center 会登录失败，游戏里的 Game Center 功能不可用。
 - 系统偏好设置的"屏幕使用时间""课堂"面板可能空白或打不开；"软件更新"面板仍能手动检查。
 - `com.apple.universalaccess` 在 Mac 内核上受 TCC 保护；这里的内核是 iOS 的，预计能写，写不进时日志里有"写不进 com.apple.universalaccess"，可以在系统偏好设置的辅助功能里手动打开。减少透明度在首次登录时写入，下次登录才完全生效。
 - 本项目自己的组件（kbtoken、`refract-osk` 的解锁通知、激活栈、apsd 身份）都不依赖这些服务。

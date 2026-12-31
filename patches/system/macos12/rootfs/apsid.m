@@ -24,7 +24,8 @@ static void build_identity(void) {
     if (SecKeychainCreate(path.fileSystemRepresentation, 4, "refr", false, NULL, &kc)) return;
     // 新建钥匙串默认空闲约 5 分钟、睡眠时自动上锁；文件随后被 unlink，上锁后无法重新解锁，
     // apsd 取私钥报 CSSMERR_CSP_NO_USER_INTERACTION，身份被当成坏的、反复删除重连。关掉自动上锁。
-    SecKeychainSettings settings = {SEC_KEYCHAIN_SETTINGS_VERS1, false, false, UINT32_MAX};
+    // 间隔用 INT_MAX（系统自己表示"不上锁"的值）；UINT32_MAX 会让 securityd 当场上锁，后面导入私钥全失败。
+    SecKeychainSettings settings = {SEC_KEYCHAIN_SETTINGS_VERS1, false, false, INT_MAX};
     SecKeychainSetSettings(kc, &settings);
     SecExternalFormat kf = kSecFormatOpenSSL, cf = kSecFormatX509Cert;
     SecExternalItemType kt = kSecItemTypePrivateKey, ct = kSecItemTypeCertificate;
