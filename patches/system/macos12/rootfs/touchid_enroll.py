@@ -5,7 +5,7 @@ A8X 的 iOS sepOS 录指纹（内圈 EnrollMode、外圈 match）不收 macOS �
 
 做法（都在用户态，不碰 DSC/内核）：
   1. enrolltoken.dylib 注入 biometrickitd（见 biometrickit.py），解析录入授权时把 CredentialSet 换成设备包的令牌。
-     系统偏好设置和设置助理都走这里。bkenrollfix.dylib 注入 TouchID.prefPane（双系统没开 kbtoken 时弹说明）
+     系统偏好设置和设置助理都走这里。同一个 dylib 里的 multiuser.m 让 uid 501 以外的账户也能录、能匹配。bkenrollfix.dylib 注入 TouchID.prefPane（双系统没开 kbtoken 时弹说明）
      和 mbuseragent（设置助理里 iCloud 的静默重登）。
   2. refract-kbtoken + LaunchDaemon com.refract.kbtoken：开机后给设备钥匙包（systembag）设随机口令，之后常驻
      看门狗。SEP 至少录过一个指纹才发解锁令牌：还没录指纹时（首次开机）kbtoken 不设口令、常驻等录入
@@ -22,7 +22,7 @@ A8X 的 iOS sepOS 录指纹（内圈 EnrollMode、外圈 match）不收 macOS �
      绝不改口令（设备包无口令时把旧口令文件改名为 .stale、删掉旧任务；设备包还带旧口令时只在上锁时用旧口令解开）。
      清回无口令是手动命令 `refract-kbtoken --clear-passcode --confirm`（同样有 issue #34 风险），见 kbtoken.c。
      配套：biometrickit.py 给 GetSKSLockState 补上位 9（0x200，其余如实上报）、touchid_unlock.py 让
-     锁屏不锁用户钥匙包（匹配成功后 pam_aks 的 lastatus 要求包是解开的；A8X 的 SEP 解不开 macOS 的用户包）。
+     锁屏和切换用户时不锁用户钥匙包（匹配成功后 pam_aks 的 lastatus 要求包是解开的；A8X 的 SEP 解不开 macOS 的用户包）。
   3. 给宿主的 arm64e 切片各插一条弱依赖 LC_LOAD_WEAK_DYLIB 指向 dylib（弱：dylib
      缺失时宿主照常打开，只是不改写）。这步是 userland 的 FIXUP。
 
@@ -77,16 +77,16 @@ def insert_load_dylib(data):
 FIXUPS = dict.fromkeys((PREFPANE_REL, SETUP + "Resources/mbuseragent"), insert_load_dylib)
 
 
-def _dylib(root, source, relative, *frameworks):
-    return layer.compile(SRC_DIR / source, root / relative, "-O1", "-fobjc-arc", "-dynamiclib", "-install_name", f"/{relative}", frameworks=frameworks)
+def _dylib(root, sources, relative, *frameworks):
+    return layer.compile([SRC_DIR / s for s in sources.split()], root / relative, "-O1", "-fobjc-arc", "-dynamiclib", "-install_name", f"/{relative}", frameworks=frameworks)
 
 
 @layer.overlay("macos-touchid", *sorted([*SRC_DIR.glob("*.c"), *SRC_DIR.glob("*.m")]))
 def build(ctx, root):
     enroll = _dylib(root, "bkenrollfix.m", DYLIB_REL, "Foundation", "AppKit")
-    token = _dylib(root, "enrolltoken.m", ENROLLTOKEN_REL, "Foundation", "IOKit")
+    token = _dylib(root, "enrolltoken.m multiuser.m", ENROLLTOKEN_REL, "Foundation", "IOKit")
     unlock = _dylib(root, "unlockfix.m", UNLOCKFIX_REL, "Foundation", "LocalAuthentication")
-    retry = _dylib(root, "retryfix.m", RETRYFIX_REL, "Foundation")
+    retry = _dylib(root, "retryfix.m lateauth.m", RETRYFIX_REL, "Foundation")
     kbtoken = layer.compile(SRC_DIR / "kbtoken.c", root / KBTOKEN_REL, "-O1", frameworks=("IOKit", "CoreFoundation"))
     return [ios_binary.sign(enroll, identifier="com.refract.bkenrollfix"),
             ios_binary.sign(token, identifier="com.refract.enrolltoken"),
