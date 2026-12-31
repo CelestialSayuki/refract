@@ -28,13 +28,12 @@ D’où le nom Refract.
 
 ---
 
-Refract permet d’utiliser des versions plus récentes d’iOS sur d’anciens iPhone et de faire fonctionner macOS sur iPad. À partir du programme interne d’appareils dont la puce est de la même génération, il reconstruit le noyau, le DeviceTree, le TrustCache et les fichiers de démarrage. Il ajoute les pilotes et composants nécessaires, puis démarre le système depuis le mode DFU. Plusieurs systèmes peuvent cohabiter sur des volumes distincts.
+Refract adapte à des appareils anciens des systèmes prévus pour des modèles plus récents : des versions plus récentes d’iOS sur iPhone, et macOS sur un iPad. À partir des fichiers système d’appareils dont la puce est de la même génération, il reconstruit le noyau, le DeviceTree, le TrustCache et les fichiers de démarrage, ajoute les pilotes et composants manquants, installe le système sur ses propres volumes à côté de celui d’origine, puis le démarre depuis le mode DFU. Le système d’origine reste utilisable, et plusieurs systèmes peuvent cohabiter.
 
 Chaque cible associe un appareil et un système, par exemple `n56-ios16` ou `j81-macos12`. Les appareils, les systèmes et les réglages de portage sont décrits séparément : ajouter un appareil ne demande que sa propre configuration et ses correctifs. Voir [l’organisation du code et l’ajout d’un appareil](docs/patch-layout.md) (en chinois).
 
 > [!WARNING]
 > Cet outil crée des volumes et écrit des fichiers système sur votre appareil : faites d’abord une sauvegarde. Ce projet n’est pas lié à Apple. Il est fourni tel quel, et vous l’utilisez à vos risques.
-> **La procédure décrite pour le J86 remplace iOS.**
 
 ## Appareils pris en charge
 

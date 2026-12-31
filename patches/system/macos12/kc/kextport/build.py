@@ -4,7 +4,7 @@
 iOS 内核缺的接口走 shims。
 - IOHIDSystem（子集）：macOS 上 IOHIDSystem.kext 是无代码的 personality，类在 IOHIDFamily 里；iOS 的
   IOHIDFamily 是 macOS 版去掉这 22 个类。拆出来做成带代码的 IOHIDSystem kext，共有类链到宿主 IOHIDFamily。
-- WHOLE 和机型清单里的 macos_extra_kexts：整 kext 照搬。iOS 已有同名的（Sandbox、AppleMatch）替换掉，iOS 条目改名停用。
+- WHOLE：整 kext 照搬。iOS 已有同名的（Sandbox、AppleMatch）替换掉：iOS 条目改名停用。
 不移植：Mac 硬件驱动；依赖 corecrypto/SRP C 接口的（smbfs、afpfs、AppleEncryptedArchive）；依赖内核未编入
 功能的（kext.triggers/autofs 要 vnode trigger，BootCache 要 mountroot 钩子）；acfs（OSMalloc）、pppoe（nke.ppp C 接口）；
 AppleSystemPolicy（MAC 策略带 NOTLATE，iOS 上它按 IOBSD 匹配启动时 mac_late 已置位，注册被拒）；
@@ -33,7 +33,7 @@ IOHIDSYSTEM = dict(
     helpers=["IOHIDSystemCursorHelper", "IOFixedPoint64", "IOFixed64"],   # 非 OSObject 的辅助类
     personalities={"com.apple.iokit.IOHIDFamily": ["IOHIDSystem"]},       # macOS 写在 IOHIDFamily 的 plist 里
 )
-WHOLE = (
+WHOLE = [
     # 安全：Sandbox（换掉 iOS 版，平台策略不再要求 iokit-user-client-class）及其规则引擎、隔离、ES、系统策略
     "com.apple.kext.AppleMatch", "com.apple.security.sandbox", "com.apple.security.quarantine",
     "com.apple.iokit.EndpointSecurity",
@@ -44,10 +44,13 @@ WHOLE = (
     "com.apple.filesystems.webdav", "com.apple.driver.AppleFileSystemDriver",
     # 蓝牙：IOBluetoothFamily 在 IOResources 上建 IOBluetoothHCIController，macOS bluetoothd 等它出现才起协议栈
     "com.apple.iokit.IOBluetoothFamily",
+    # 经典蓝牙键盘、鼠标：bluetoothd 让内核建设备，由它接 HID 通道，缺了显示已连接但不能输入。
+    # 妙控键盘专用的 AppleHSBluetoothDriver 没搬：#196 在 J86 上试过，连接时内核崩溃
+    "com.apple.driver.IOBluetoothHIDDriver",
     # 其它
     "com.apple.nke.applicationfirewall", "com.apple.kext.mcx.alr",
     "com.apple.driver.mDNSOffloadUserClient", "com.apple.iokit.IOGraphicsFamily",
-)
+]
 
 
 HOST_STORAGE = ("com.apple.iokit.IOStorageFamily", "com.apple.filesystems.apfs", "com.apple.iokit.EncryptedBlockStorage")
@@ -172,14 +175,14 @@ def _order(bundles, fs):
     return out
 
 
-def build(input_path, output_dir, mac_kernel, *, extra_kexts=()):
+def build(input_path, output_dir, mac_kernel):
     fs = Fileset(mac_kernel)
     host = Kernel(input_path)
     ksyms = host.symbols()
-    order = _order((*WHOLE, *extra_kexts), fs)
-    ported = {b: _Ported(fs, b) for b in order}
+    ported = {b: _Ported(fs, b) for b in WHOLE}
     deps = _Deps(fs, host, ksyms, ported)
     items, errors = [], {}
+    order = _order(WHOLE, fs)
     ports = {b: Port(fs, ksyms, b, deps=deps) for b in order}
     funcs = [(port, o) for port in ports.values() for o in port.objs if o.kind == "func"]
     for (port, o), refs in zip(funcs, by_size(lambda part: [port.code_refs(o) for port, o in part], funcs, lambda x: x[1].end - x[1].start)):
@@ -225,7 +228,7 @@ def build(input_path, output_dir, mac_kernel, *, extra_kexts=()):
     plist = 0x10000 + sum(len(str(i)) * 2 + 6 * sum(p.segs[s]["vs"] for s in ("__DATA", "__DATA_CONST")
                                                     if s in p.segs) // 8 for p, _, i in items)
     sizes = (_align(code), _align(text), _align(data), _align(plist))
-    replaced = [b for b in order if b in host.kexts]
+    replaced = [b for b in WHOLE if b in host.kexts]
     report = insert(input_path, output_dir, items, sizes, replaced=replaced)
     report["ported"] = [b for _, b, _ in items]
     report["host_vtables"] = vt_report

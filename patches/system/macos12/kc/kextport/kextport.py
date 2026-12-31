@@ -10,5 +10,4 @@ class Kextport(KernelStep):
 
     def build(self, ctx, source, work):
         from patches.system.macos12.kc.kextport.build import build
-        return build(source, work, ctx.derived("mac_kernel"),
-                     extra_kexts=ctx.t.get("macos_extra_kexts", ()))
+        return build(source, work, ctx.derived("mac_kernel"))
