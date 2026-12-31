@@ -4,6 +4,9 @@
 //   AuthToken(16B) → 改成 setProperty:token forKey:@"authtoken"，跳过 credset。
 // A8X 的 SEP 拒 CredentialSet(0x101)，只认 AuthToken(type1)。bktok 在 GUI 会话里跑，继承 asid。
 //
+// 设置助理里明文和会话不在同一个进程：设置助理以 _mbsetupuser 运行，新用户的会话里是 mbuseragent。
+// 所以同一个 dylib 也注入这两个：mbuseragent 收到明文后算令牌，加上标记当 credset 送回；设置助理认出标记，改发 authtoken。
+//
 // 另外：安装时没开 kbtoken（双系统默认不开，见 touchid_enroll.py）时，设备包没有口令，SEP 不发解锁令牌，
 // 指纹能录入但锁屏/登录窗口只会提示输入密码。面板本身看不出这一点，所以第一次打开面板时弹一个说明
 // （可勾"不再提示"）：交换面板主类的 -didSelect。
@@ -25,13 +28,15 @@ static NSString *const kNoticeSuppressed = @"UnlockUnavailableNoticeSuppressed";
 // 日志：/private/var/tmp 是全局可写的粘滞目录，别人可以预先放一个同名符号链接/文件。
 // 所以用 O_NOFOLLOW 打开（不带 O_TRUNC），确认是属于当前用户、无硬链接的普通文件后才截断/写入；
 // 不对就只打 stderr。
-static const char *const kLogPath = "/private/var/tmp/bkenrollfix.log";
+// 按用户分文件：设置助理（_mbsetupuser）先建的文件，后面登录的用户写不了。
 
 static void bkfix_write(NSString *s, BOOL truncate) {
     NSString *line = [NSString stringWithFormat:@"[bkenrollfix] %@\n", s];
     const char *bytes = line.UTF8String;
     fputs(bytes, stderr);
-    int fd = open(kLogPath, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600);
+    char path[64];
+    snprintf(path, sizeof path, "/private/var/tmp/bkenrollfix.%u.log", getuid());
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600);
     if (fd < 0) return;
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != getuid() || st.st_nlink != 1) {
@@ -117,20 +122,30 @@ static NSString *fetch_plaintext(id enrollVC) {
     return nil;
 }
 
+// mbuseragent 送回的令牌 = 标记 + AuthToken。原来的 credset 也可能是 16 字节，不能靠长度分。
+static const char kTokenMark[8] = {'R', 'F', 'A', 'U', 'T', 'H', 'T', 'K'};
+
+static NSData *marked_token(id value) {
+    if (![value isKindOfClass:[NSData class]] || [value length] <= sizeof kTokenMark ||
+        memcmp([value bytes], kTokenMark, sizeof kTokenMark) != 0) return nil;
+    return [value subdataWithRange:NSMakeRange(sizeof kTokenMark, [value length] - sizeof kTokenMark)];
+}
+
 static IMP orig_setProperty = NULL;
 
 static void hook_setProperty(id self, SEL _cmd, id value, id key) {
     @try {
         if ([key isKindOfClass:[NSString class]] && [(NSString *)key isEqualToString:@"credset"]) {
             bkfix_append(@"拦到 setProperty:forKey:@\"credset\"");
-            NSString *pt = fetch_plaintext(self);
-            if (pt) {
-                NSData *tok = mint_token(pt);
-                if (tok) {
-                    bkfix_append(@"改发 authtoken，跳过 credset");
-                    ((void(*)(id,SEL,id,id))orig_setProperty)(self, _cmd, tok, @"authtoken");
-                    return;
-                }
+            NSData *tok = marked_token(value);
+            if (!tok) {
+                NSString *pt = fetch_plaintext(self);
+                if (pt) tok = mint_token(pt);
+            }
+            if (tok) {
+                bkfix_append(@"改发 authtoken，跳过 credset");
+                ((void(*)(id,SEL,id,id))orig_setProperty)(self, _cmd, tok, @"authtoken");
+                return;
             }
             bkfix_append(@"取令牌失败，回退原 credset");
         }
@@ -168,6 +183,40 @@ static id hook_getEnrollVC(id self, SEL _cmd, int a, id bundleName) {
         bkfix_append([NSString stringWithFormat:@"swizzle 异常 %@", e.reason]);
     }
     return vc;
+}
+
+// ---- 设置助理 ----
+
+static IMP orig_enrollViewController = NULL;
+
+// 设置助理用到时才 dlopen BiometricKitUI，加载本 dylib 时还没有那个类，所以从它自己的取值方法拿 enrollVC
+static id hook_enrollViewController(id self, SEL _cmd) {
+    id vc = ((id(*)(id,SEL))orig_enrollViewController)(self, _cmd);
+    if (vc) swizzle_setProperty_on(object_getClass(vc));
+    return vc;
+}
+
+static IMP orig_getCredSet = NULL;
+
+static void hook_getCredSet(id self, SEL _cmd, NSString *credential, void (^reply)(NSData *)) {
+    NSData *tok = [credential isKindOfClass:[NSString class]] ? mint_token(credential) : nil;
+    if (tok) {
+        NSMutableData *marked = [NSMutableData dataWithBytes:kTokenMark length:sizeof kTokenMark];
+        [marked appendData:tok];
+        reply(marked);
+        return;
+    }
+    bkfix_append(@"取令牌失败，回退原 credset");
+    ((void(*)(id,SEL,id,id))orig_getCredSet)(self, _cmd, credential, reply);
+}
+
+// 类在本进程里就交换，返回是否找到
+static BOOL hook_method(const char *cls, NSString *name, IMP hook, IMP *orig) {
+    Method m = class_getInstanceMethod(objc_getClass(cls), NSSelectorFromString(name));
+    if (!m) return NO;
+    *orig = method_setImplementation(m, hook);
+    bkfix_append([NSString stringWithFormat:@"已交换 -[%s %@]", cls, name]);
+    return YES;
 }
 
 // ---- 面板说明：kbtoken 没开时 Touch ID 解锁不可用 ----
@@ -258,6 +307,10 @@ static void hook_pane_didSelect(void) {
 __attribute__((constructor))
 static void bkenrollfix_init(void) {
     bkfix_log(@"已加载");
+    if (hook_method("TouchIDEnrollmentViewController", @"enrollViewController",
+                    (IMP)hook_enrollViewController, &orig_enrollViewController) ||
+        hook_method("MBUserConfigurator", @"getCredSetForCredential:withCompletionBlock:",
+                    (IMP)hook_getCredSet, &orig_getCredSet)) return;
     @try {
         hook_pane_didSelect();
     } @catch (NSException *e) {

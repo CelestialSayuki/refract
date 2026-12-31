@@ -11,6 +11,7 @@ GUI 会话里的进程(面板本身、它 spawn 的子进程)才算得出，全�
      setProperty:forKey:：见 key==@"credset" 时从 enrollVC.delegate(=持明文 ctp 的 controller)
      取登录明文，spawn refract-bktok 生成 16 字节 AuthToken，改成 setProperty:token forKey:@"authtoken"。
      BKUI 的 _startEnroll 见 credset 空、authtoken 有值 → 走 BKOptionEnrollWithAuthToken。
+     设置助理的录入页同理，但明文要送到新用户会话里的 mbuseragent 去算：同一个 dylib 注入设置助理和 mbuseragent。
   2. refract-bktok：已签 keystore.auth-token 的小工具，stdin 读明文、stdout 出令牌；
      面板在 GUI 会话里 spawn 它，继承正确的 asid。
   3. refract-kbtoken + LaunchDaemon com.refract.kbtoken：开机后给设备钥匙包（systembag）设随机口令，之后常驻
@@ -48,6 +49,7 @@ UNLOCKFIX_REL = touchid_unlock.UNLOCKFIX_PATH[1:]      # loginwindow 弱依赖�
 RETRYFIX_REL = touchid_unlock.RETRYFIX_PATH[1:]        # MechTouchId.bundle 弱依赖它（同上）
 BKTOK_REL = "usr/libexec/refract-bktok"
 PREFPANE_REL = ("System/Library/PreferencePanes/TouchID.prefPane/Contents/MacOS/TouchID")
+SETUP = "System/Library/CoreServices/Setup Assistant.app/Contents/"
 
 BKTOK_ENT = (b'<?xml version="1.0" encoding="UTF-8"?>\n'
              b'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
@@ -88,11 +90,11 @@ KBTOKEN_ALLOW = "/mnt6/usr/libexec/refract-kbtoken.allow"   # 与 kbtoken.c 的 
 KBTOKEN_OPT_IN = "REFRACT_KBTOKEN_DUALBOOT"
 
 def insert_load_dylib(data):
-    """FIXUP：给（已取 arm64e 薄切片的）TouchID 插一条弱依赖，指向 bkenrollfix.dylib。"""
-    ios_binary.insert_weak_dylib(data, DYLIB_PATH, "TouchID")
+    """FIXUP：给（已取 arm64e 薄切片的）宿主插一条弱依赖，指向 bkenrollfix.dylib。"""
+    ios_binary.insert_weak_dylib(data, DYLIB_PATH, "Touch ID 录入宿主")
 
 
-FIXUPS = {PREFPANE_REL: insert_load_dylib}
+FIXUPS = dict.fromkeys((PREFPANE_REL, SETUP + "MacOS/Setup Assistant", SETUP + "Resources/mbuseragent"), insert_load_dylib)
 
 
 def _dylib(root, source, relative, *frameworks):

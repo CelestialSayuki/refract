@@ -14,7 +14,9 @@ catacomb（指纹模板存档）：macOS 子类的 loadCatacomb / saveCatacomb /
 （GetCatacombState 60、61–64、80），A8X 的 iOS sepOS 不实现 MU catacomb（回 22 / 0x101，录入失败）。
 原机 iPadOS 15 实测全程走 SU（PrepareSaveCatacombSU 6 → CompleteSaveCatacombSU 7 → ConfirmSaveCatacombSU 28），
 macOS 的 biometrickitd 里有 SU 方法（restoreTemplateListSU / saveTemplateListSU:）但没被引用，这里把三处改成调它们。
-代价：SU 只存 uid 501 的身份（TemplateList.cat，root home 的 Library/Catacomb），其他账户的指纹不可靠。
+SU 只有一个存档（TemplateList.cat，root home 的 Library/Catacomb），SEP 给的模板数据是整块的，每条自带 uid；但旁边的
+身份列表写死只存 uid 501 的（iOS 只有一个用户），重启后 syncTemplateListForUser: 就把其他账户的模板当成没登记的从 SEP 删掉。
+这里改成存全部身份。
 
 录入命令（EnrollMode 3，版本 2，68 字节）：macOS 在末尾 20 字节填 [op deviceGroup]（配件组，上面本地造的那项），
 iOS 的 libBKDM1 这 20 字节恒为 0（内置传感器）。SEP 见到非 0 的组回 0x101，这里同样清零。
@@ -47,6 +49,8 @@ SITES = (
     (0x10004E310, 0x52800014, 0x94008C9E),
     (0x10004E314, 0x1400000A, 0x52800014),
     (0x10004E318, 0xD503201F, 0x14000009),
+    # saveTemplateListSU:：[self identitiesOfUser:501] → [self identities]
+    (0x10004BA10, 0x58306BC1, 0x58303981),
     # saveCatacomb → [self saveTemplateListSU:0]
     (0x10004DEB8, 0x582F9D88, 0xAA1303E0),
     (0x10004DEBC, 0xA90023F3, 0x52800002),
