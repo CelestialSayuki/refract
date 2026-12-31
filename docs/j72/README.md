@@ -4,6 +4,8 @@
 
 **状态：iPadOS 13.7、14.8、15.8.8、16.7.16 已上机验证。** 详见 [13.md](13.md)、[14.md](14.md)、[15.md](15.md)、[16.md](16.md)。
 
+iPadOS 17 和 18 目前只能[离线准备机型配置](../air1-prepare.md)。用 `python3 refract.py prepare --target j72-ios17` 查看所需文件，18 改用 `j72-ios18`。两版分别使用 J72b、J172 的机型表，均不能安装或启动。此步骤不处理基带。
+
 `ipsw/` 里需要：
 
 ```text

@@ -4,6 +4,8 @@
 
 **状态：iPadOS 13.7、14.8、15.8.8 由用户上机确认能用（[#164](https://github.com/CelestialSayuki/refract/issues/164)），没有逐项功能清单。16.7.16 和 J72 同一套，没有单独上机。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[16.md](../j72/16.md)、[15-17.md](../j72/15-17.md)。
 
+iPadOS 17 和 18 目前只能[离线准备机型配置](../air1-prepare.md)。用 `python3 refract.py prepare --target j71-ios17` 查看所需文件，18 改用 `j71-ios18`。两版分别使用 J71b、J171 的机型表，均不能安装或启动。
+
     python3 refract.py all --target j71-ios15 --system new:15      # 13、14 换掉两处数字；16 也一样
 
 `ipsw/` 里需要的和 [J85](../j85/README.md) 相同，原机那份 IPSW 三台共用；16 用的见 [J72 的 16.md](../j72/16.md)。

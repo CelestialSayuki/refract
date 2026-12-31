@@ -35,6 +35,10 @@ Each target is a device × system pair such as `n56-ios16` or `j81-macos12`. Dev
 > [!WARNING]
 > This tool creates volumes and writes system files on your device, so back up first. This project is not affiliated with Apple. It is provided as is, and you use it at your own risk.
 
+## iPad Air 1 offline work
+
+Run `python3 refract.py prepare` to list the J71 and J72 profiles for iPadOS 17 and 18. These profiles prepare local configuration files only. Installation and boot are unavailable. See [input files, commands and limitations](docs/air1-prepare.md).
+
 ## Supported devices
 
 | Device | Chip | Original system | Ported systems | Docs |

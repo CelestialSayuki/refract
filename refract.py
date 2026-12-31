@@ -3,6 +3,7 @@
 """构建与安装入口。--device <设备> 选择设备（devices/ 下只有一台时可省略）。
 
 阶段：
+  prepare       离线准备机型配置（不连接设备，不安装；见 prepare --help）
   init          补齐 donor 与 IPSW 派生输入（已有则跳过；all 会自动先跑）
   ramdisk       引导 SSH ramdisk（已在运行时直接沿用）
   extract-im4m  从 LLB 位置重提本机 IM4M，顺带备份原版 LLB（刷机后必做）
@@ -47,6 +48,11 @@ import json
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
+# 离线入口不探测 USB，不记住设备，不载入安装流程和本地二进制依赖。
+if __name__ == "__main__" and sys.argv[1:2] == ["prepare"]:
+    from core.prepare import main as prepare_main
+    sys.exit(prepare_main(sys.argv[2:]))
+
 import refract_deps
 
 refract_deps.prepend_sys_path()

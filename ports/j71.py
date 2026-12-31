@@ -2,3 +2,9 @@
 from ports.s5l8960x import ports
 
 PORTS = ports(baseband=False, tested=("ios13", "ios14", "ios15", "ios16"))       # 13～15 有用户上机反馈（#164），16 同 J72
+
+# 仅离线准备机型数据。J71b 是第六代 iPad，不是 J71。
+PREPARE = {
+    "ios17": {"model": "J71b", "product": "iPad7,5"},
+    "ios18": {"model": "J171", "product": "iPad7,11"},
+}
