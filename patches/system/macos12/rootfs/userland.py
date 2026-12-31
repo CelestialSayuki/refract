@@ -24,7 +24,7 @@ from struct import error as struct_error
 from core import decmpfs, log, rootread
 from core.patch import Patch, files_under
 from patches.lib.userland import arm64e
-from patches.system.macos12.rootfs import akd_identity, apsd, biometrickit, ble_hid, coremedia, diskarbitration, fips, hid_activity, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock, universal_control
+from patches.system.macos12.rootfs import akd_identity, apsd, biometrickit, ble_hid, coremedia, diskarbitration, fips, hid_activity, icloud_web, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock, universal_control
 
 DYLD = "System/Library/dyld"
 DSC = "dyld_shared_cache_arm64e"
@@ -128,7 +128,7 @@ def _dsc(src, out, extra=()):
 def _dsc_modules(extra):
     """DSC 补丁模块：系统层的，加设备层的（ports 的 dsc_patches）。每次都在刚从原版拷来、改写过的缓存上按顺序打
     （补丁变了整套重做，见 _refresh），不依赖"已打过的跳过"。"""
-    return [skylight, metal, coremedia, universal_control, *(importlib.import_module(m) for m in extra)]
+    return [skylight, metal, coremedia, universal_control, icloud_web, *(importlib.import_module(m) for m in extra)]
 
 
 def _dsc_names(src):
