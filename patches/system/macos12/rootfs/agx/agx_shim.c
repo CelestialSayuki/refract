@@ -736,6 +736,10 @@ static const char *const UNSUPPORTED[] = {
     "isBCTextureCompressionSupported", "supports3DBCTextures",
     "supportsPlacementHeaps", "isPlacementHeapSupported",  /* Metal 校验照样拒绝 MTLHeapTypePlacement（"not supported"），MoltenVK 却按家族去建 */
     "supportsMemorylessRenderTargets",                    /* 有帧缓冲读取后不需要；A8X 驱动按普通纹理取 memoryless 地址（0）会缺页卡死 */
+    /* iPadOS 自己对 A8X 都答 NO；系统里只有 SceneKit 问，答 YES 它就不走自带的替代做法。实测：写立方体纹理、曲面细分建不出管线
+     * （SceneKit 照样派发，驱动读空管线崩溃，“Hello”屏保就是），采样立方体纹理数组让编译器死循环 */
+    "supportsReadWriteTextureCubeArguments", "supportsTextureCubeArray", "supportsTessellation",
+    "supportsMSAADepthResolve", "supportsMSAAStencilResolve",
 };
 static const struct { const char *sel; IMP imp; } LIMITS[] = {
     {"maxTotalComputeThreadsPerThreadgroup", (IMP)compute_threads},   /* 管线实际上限 512 */
