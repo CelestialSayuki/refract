@@ -19,6 +19,7 @@ import shlex
 import shutil
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -29,7 +30,8 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import decmpfs, img4, log, rootread
+from . import apfs_image, decmpfs, img4, log, rootread
+from .apfs import Apfs, BS
 from .context import REPO
 from .tarutil import normalize_args, owner_args
 from .tools import run
@@ -1150,6 +1152,78 @@ class Ramdisk:
             self.sh(f'rm -f "{tool}"', check=False)
         log.log(f"  refract-decmpfs: {totals['files']} files, logical {totals['logical']} bytes, "
                 f"stored {totals['stored']} bytes")
+
+    INVERT = "/System/Library/Filesystems/apfs.fs/apfs_invert"
+    IMAGE_BATCH = 64 << 20       # 一条连接发多少（解压后）
+    IMAGE_PARALLEL = 3           # 同时几路：设备端解压占 CPU，A8 / A8X 有 2–3 核
+
+    def write_system_image(self, root, paths, layer=None):
+        """把 root 下的 paths（目录连同里面的东西）整个写成空的 System 卷：排成一个 APFS 镜像发过去，再用苹果的 apfs_invert 翻成卷
+        （见 core/apfs_image）。layer：一并写进去的覆盖层，同 deploy_layer。不具备条件时返回 False，由调用方逐个文件写。"""
+        if not decmpfs.enabled():
+            return False
+        mounts = [m.groups() for m in re.finditer(r"^(/dev/disk0s1s\d+) on (\S+) \((.*)\)$", self.sh("/sbin/mount").decode(), re.M)]
+        device = next((dev for dev, point, _ in mounts if point == "/mnt6"), None)
+        image = "/mnt6/.refract-image"
+        rest = self.sh(f'test -x {self.INVERT} || echo no; ls -A /mnt6; ls -A /mnt6/private 2>/dev/null', check=False).decode().split()
+        if device is None or set(rest) - {".refract-image", ".refract-image-tool", ".fseventsd", "private", "preboot"} \
+                or {point for _, point, _ in mounts} - {"/mnt1", "/mnt6", "/mnt6/private/preboot"}:
+            log.log("System 卷不是空的，或还有别的卷挂着：逐个文件写")
+            return False
+        index = int(device.rsplit("s", 1)[1])
+        self.sh("sync")
+        volume = next(v for v in Apfs(self.ctx).volumes() if v[0] == index)[2]
+        built = apfs_image.Image(volume)
+        tool = "/mnt6/.refract-image-tool"
+        self._deploy_file(apfs_image.helper(self.ctx), tool)
+        self.sh(f'rm -f {image}; chmod 755 {tool}')
+        lock, sent, label = threading.Lock(), [0], "写入 System"
+
+        log.log("扫描系统文件，边扫边写…")
+
+        def scan():
+            built.tree(root, apfs_image.expand(root, paths), layer)
+            built.finish()
+
+        def one(offset, size):
+            self._send(f"{tool} {image}", lambda stdin: built.send(stdin, offset, size), label)
+            with lock:
+                sent[0] += size
+                log.progress(label, sent[0], built.size or max(built.expected, built.ready, sent[0]))
+
+        self._bulk_argv()                 # 先把快速通道起好，别让几个线程同时去起
+        pool, scanner = ThreadPoolExecutor(self.IMAGE_PARALLEL), ThreadPoolExecutor(1)
+        try:
+            scanning, jobs, offset = scanner.submit(scan), [], built.base * BS
+            while not scanning.done():    # 边扫边发
+                if built.ready - offset < self.IMAGE_BATCH or any(job.done() and job.exception() for job in jobs):
+                    time.sleep(0.05)
+                    continue
+                jobs.append(pool.submit(one, offset, self.IMAGE_BATCH))
+                offset += self.IMAGE_BATCH
+            scanning.result()
+            pieces = [*range(offset, built.size, self.IMAGE_BATCH), built.size]
+            jobs += [pool.submit(one, at, end - at) for at, end in zip(pieces, pieces[1:])]
+            jobs.append(pool.submit(one, 0, built.base * BS))
+            for job in jobs:
+                job.result()
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+            scanner.shutdown(wait=True)
+        have = int(self.sh(f"ls -ln {image}").split()[4])
+        if have != built.size:
+            log.die(f"镜像没写全：{have} / {built.size} 字节")
+        self.sh(f"rm -f {tool}; sync")
+        # apfs_invert 要独占容器：卷全卸下，翻完按原样挂回
+        for _, point, _ in reversed(mounts):
+            self.sh(f"/sbin/umount {point}")
+        log.log("把镜像翻成 System 卷…")
+        out = self.sh(f"{self.INVERT} -d /dev/disk0s1 -s {index} -n .refract-image 2>&1; echo exit $?", timeout=1800).decode(errors="replace")
+        for dev, point, options in mounts:
+            self.sh(f'mkdir -p {point}; /sbin/mount_apfs {"-o ro " if "read-only" in options else ""}{dev} {point}')
+        if not out.rstrip().endswith("exit 0"):
+            log.die(f"apfs_invert 失败，System 卷没有写成；重跑本阶段会重写\n{out[-2000:]}")
+        return True
 
     def pull_file(self, source, dest):
         os.makedirs(os.path.dirname(dest), exist_ok=True)

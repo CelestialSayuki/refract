@@ -137,3 +137,16 @@
 "Cancel" = "取消";
 "Switch to “%@”?" = "换成“%@”？";
 "Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "你自己调过的悬浮按钮、滚动、旋转和窗口按钮会被替换。";
+"Services" = "后台服务";
+"Block macOS updates" = "屏蔽 macOS 更新";
+"After an update this iPad may not start. App Store updates still work." = "更新后这台 iPad 可能无法启动。App Store 更新照常可用。";
+"MACOS SERVICES" = "MACOS 服务";
+"Find My Mac" = "查找我的 Mac";
+"When off, this iPad cannot be located, whatever iCloud says." = "关掉后就找不到这台 iPad，不管 iCloud 里怎么显示。";
+"Siri and suggestions" = "Siri 与建议";
+"Dictation works either way." = "开关都不影响听写。";
+"Screen Time and Classroom" = "屏幕使用时间与课堂";
+"Tips and Game Center" = "提示与 Game Center";
+"Photo analysis" = "照片分析";
+"Finds people and scenes in Photos. It can freeze the screen of this iPad." = "识别照片里的人物和场景。可能让这台 iPad 的画面卡死。";
+"Turning services off saves memory. Restart to apply everything." = "关掉服务可以省内存。重启后全部生效。";

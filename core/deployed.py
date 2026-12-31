@@ -54,6 +54,12 @@ class Deployed:
         path = Path(directory) / (patch + SUFFIX)
         return json.loads(path.read_text()) if path.is_file() else None
 
+    @classmethod
+    def in_image(cls, directory, patch, root):
+        """root 这一层已随系统镜像写进去：替补丁记下，轮到它时只写之后变了的。"""
+        cls._save(Path(directory) / (patch + SUFFIX), scan(root))
+        (Path(directory) / patch).write_text("in-image")
+
     @staticmethod
     def _save(path, files):
         temporary = path.with_name(path.name + ".tmp")

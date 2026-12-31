@@ -8,8 +8,7 @@
 com.apple.private.tcc.allow，tccd 直接放行（同 ipados.TRACKPAD_ENTITLEMENTS 的 kTCCServiceListenEvent），
 不必像 refract-osk 那样开机由 root 守护进程写 TCC 库。
 
-端口配置开关（ctx.t，写在 ports/ipad5.py 的 macos12 项里）："window_button_targets"（默认 True）。关掉时这一层为空，
-安装时删掉旧的代理；运行时另有偏好 com.refract.winbuttons Enabled（默认 YES），见 winbuttons.m。
+在 Refract.app 的“触摸”页开关：偏好 com.refract.winbuttons Enabled（默认 YES），见 winbuttons.m。
 """
 import plistlib
 from pathlib import Path
@@ -20,7 +19,6 @@ SRC = Path(__file__).with_name("winbuttons.m")
 AGENT_BINARY = "usr/libexec/refract-winbuttons"
 PLIST = "System/Library/LaunchAgents/com.refract.winbuttons.plist"
 LABEL = "com.refract.winbuttons"
-SETTING = "window_button_targets"
 # 辅助功能授权：平台二进制带这个 entitlement，tccd 对 AXIsProcessTrusted 和目标应用的 AX 客户端检查都直接放行
 ENTITLEMENTS = {"com.apple.private.tcc.allow": ["kTCCServiceAccessibility"]}
 # 只在 Aqua 会话：登录窗口没有可用的标准窗口按钮。正常退出（Enabled = NO）不再拉起，崩溃时 10 秒后重来
@@ -28,14 +26,8 @@ AGENT = dict(Label=LABEL, ProgramArguments=["/" + AGENT_BINARY], RunAtLoad=True,
              ThrottleInterval=10, ProcessType="Adaptive", LimitLoadToSessionType=["Aqua"])
 
 
-def enabled(ctx):
-    return bool(ctx.t.get(SETTING, True))
-
-
 @layer.overlay("macos-winbuttons")
 def build(ctx, root):
-    if not enabled(ctx):
-        return []
     binary = layer.compile(SRC, root / AGENT_BINARY, "-fobjc-arc", frameworks=("AppKit", "ApplicationServices", "CoreGraphics"))
     (root / PLIST).parent.mkdir(parents=True)
     (root / PLIST).write_bytes(plistlib.dumps(AGENT))
@@ -44,13 +36,6 @@ def build(ctx, root):
 
 class WindowButtons(layer.Layer):
     id = "rootfs.winbuttons"
-    settings = {"window_button_targets": True}
     note = "refract-winbuttons：发布前台窗口三个标准按钮的位置（com.refract.winbuttons），触摸插件把附近的点按吸上去"
 
     build = staticmethod(build)
-
-    def report(self, ctx):
-        return dict(installed=enabled(ctx))
-
-    def remove(self, ctx):
-        return () if enabled(ctx) else (AGENT_BINARY, PLIST)

@@ -76,7 +76,7 @@ def macos12():
         "kernel_reference": "j81-19H422/kernel.raw",
         "kernel_moved": "patches.device.s5l8960x.macos12.kc.moved",
         "macos_extras": ["patches.device.s5l8960x.macos12.rootfs.ipados", "patches.device.s5l8960x.macos12.rootfs.gasgauge",
-                         # 窗口按钮触摸放大（开关 window_button_targets，默认开）
+                         # 窗口按钮触摸放大
                          "patches.system.macos12.rootfs.winbuttons"],
         "dsc_patches": [
             "patches.system.macos12.rootfs.metal_compiler",
@@ -93,7 +93,7 @@ def macos12():
                     "kc.abort_recover", "kc.agx_core_count", "kc.amfi_xml_entitlements", "kc.audio_controls", "kc.nand_format_capacities",
                     "kc.nand_internal_icon", "kc.nullfs", "kc.precise_cpu_time", "kc.spawn_disable_aslr", "kc.timer_wake_dark", "kc.trackpad_personality",
                     "kc.vm_all_cpus", "kc.volfs",
-                    "rootfs.autobrightness", "rootfs.hardware_buttons", "rootfs.ios_activation", "rootfs.oscar", "rootfs.settings_app",
-                    "rootfs.speaker_dsp", "rootfs.trim"],
+                    "rootfs.autobrightness", "rootfs.first_login", "rootfs.hardware_buttons", "rootfs.ios_activation", "rootfs.oscar", "rootfs.settings_app",
+                    "rootfs.speaker_dsp"],
         "features": ["macos"],
     }

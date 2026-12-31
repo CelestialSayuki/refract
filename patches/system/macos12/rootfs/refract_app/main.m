@@ -574,6 +574,22 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
     [_pane foot:L(@"On a public network, choose Cable only or Off. The Mac that starts the iPad uses the cable.")];
 }
 
+- (void)services {
+    [_pane head:L(@"Services")];
+    Card *c = [_pane card];
+    [self toggle:c title:L(@"Block macOS updates")
+            note:L(@"After an update this iPad may not start. App Store updates still work.") key:@"services.NoUpdates"];
+    [_pane section:L(@"MACOS SERVICES")];
+    c = [_pane card];
+    [self toggle:c title:L(@"Find My Mac") note:L(@"When off, this iPad cannot be located, whatever iCloud says.") key:@"services.FindMy"];
+    [self toggle:c title:L(@"Siri and suggestions") note:L(@"Dictation works either way.") key:@"services.Siri"];
+    [self toggle:c title:L(@"Screen Time and Classroom") note:nil key:@"services.ScreenTime"];
+    [self toggle:c title:L(@"Tips and Game Center") note:nil key:@"services.Tips"];
+    [self toggle:c title:L(@"Photo analysis")
+            note:L(@"Finds people and scenes in Photos. It can freeze the screen of this iPad.") key:@"services.PhotoAnalysis"];
+    [_pane foot:L(@"Turning services off saves memory. Restart to apply everything.")];
+}
+
 - (void)status {
     [_pane head:L(@"Status")];
     [_pane add:[StatusGrid new]];
@@ -637,6 +653,7 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
         @{@"id": @"buttons", @"t": L(@"Buttons"), @"s": @"power", @"c": NSColor.systemOrangeColor, @"b": ^{ [self buttons]; }},
         @{@"id": @"screen", @"t": L(@"Screen & Sleep"), @"s": @"moon.fill", @"c": NSColor.systemPurpleColor, @"b": ^{ [self screen]; }},
         @{@"id": @"access", @"t": L(@"Remote Access"), @"s": @"lock.fill", @"c": NSColor.systemGreenColor, @"b": ^{ [self access]; }},
+        @{@"id": @"services", @"t": L(@"Services"), @"s": @"gearshape.2.fill", @"c": NSColor.systemTealColor, @"b": ^{ [self services]; }},
         @{@"id": @"status", @"t": L(@"Status"), @"s": @"waveform.path.ecg", @"c": NSColor.systemPinkColor, @"b": ^{ [self status]; }},
         @{@"id": @"about", @"t": L(@"About"), @"s": @"info", @"c": NSColor.systemGrayColor, @"b": ^{ [self about]; }}];
     NSRect vf = NSScreen.mainScreen.visibleFrame;
@@ -647,7 +664,7 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
     _window.title = @"Refract";
     _window.titlebarAppearsTransparent = YES;
     _window.titleVisibility = NSWindowTitleHidden;
-    _window.minSize = NSMakeSize(640, 440);
+    _window.minSize = NSMakeSize(640, 528);       // 侧栏九项放得下
     _window.delegate = self;
     _window.releasedWhenClosed = NO;
     _window.backgroundColor = CBack();

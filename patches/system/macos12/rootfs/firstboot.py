@@ -188,14 +188,14 @@ def ssh_host_key():
 def prepare(ctx, hardware):
     ctx.installation.mount_system()
     session = ctx.ssh
-    # macOS 的 /private、/Library、/Users 等经 firmlink 指向 Data 卷：先把模板铺到系统卷根（不覆盖已有文件），
-    # 收尾时 rootfs.data_volume 连同下面写的文件一起搬进 Data。必须在下面 mkdir 之前，目录才拿到模板权限。
+    # macOS 的 /private、/Library、/Users 等经 firmlink 指向 Data 卷：先照模板在系统卷根建好目录（带权限），下面写的文件
+    # 收尾时由 rootfs.data_volume 搬进 Data，模板里的文件也由它直接拷过去。必须在下面 mkdir 之前，目录才拿到模板权限。
     # ramdisk 写不了 SIP 属性（com.apple.rootless 扩展属性、restricted 目录上的 chmod），cp 会报错返回非零；
     # 这些按 rootless.conf 由开机任务 rootless-init 补上
-    if ctx.keep_data:                            # 沿用原来的 Data：只要目录（带权限），模板里的文件不能盖掉用户改过的
+    if not (ctx.t.get("volumes") or {}).get("single_volume"):
         session.sh("cd /mnt6/System/Library/Templates/Data && find . -type d | /usr/bin/tar -cpf - --no-recursion -T - | "
                    "/usr/bin/tar --numeric-owner -xpf - -C /mnt6 2>/dev/null; true")
-    else:
+    else:                                        # 没有 Data 卷，不会再搬
         session.sh("cp -Rpn /mnt6/System/Library/Templates/Data/. /mnt6/ 2>/dev/null; true")
     # ramdisk 的 umask 是 0：不显式设 umask，mkdir/cat 建出的是 0777 目录、0666 文件。下面凡是 root 会执行
     # 或信任的内容（launchd 的 disabled.plist、LaunchDaemons、sshd.sh、主机密钥）都显式 umask 022 并逐个设
@@ -233,7 +233,7 @@ def prepare(ctx, hardware):
                "/usr/sbin/chown -R 0:0 /mnt6/private/var/root/.ssh && chmod 700 /mnt6/private/var/root/.ssh && "
                "chmod 600 /mnt6/private/var/root/.ssh/authorized_keys")
     oobe_keyboard.install(ctx)                   # 没有实体键盘：屏幕键盘（设置助理、登录窗口和正常桌面）
-    touchid_enroll.install(ctx)                  # Touch ID 录入用的 bktok + 注入 dylib
+    touchid_enroll.install(ctx)                  # Touch ID 录入用的注入 dylib
     ble_hid.install(ctx)                         # 蓝牙键盘、触控板重连时重新读报告描述的 dylib
     akd_identity.install(ctx)                    # akd 对 Apple ID 服务器报 J81AP 的 dylib + 配置
 

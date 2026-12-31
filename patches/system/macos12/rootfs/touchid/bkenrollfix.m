@@ -1,15 +1,8 @@
-// bkenrollfix.dylib：注入 TouchID.prefPane 宿主（系统偏好设置），用方法交换拦截
-//   -[BKUIFingerprintEnrollViewController setProperty:forKey:]
-// 当 key==@"credset" 时：从 enrollVC.delegate 的 ctp 取登录明文 → spawn bktok 生成
-//   AuthToken(16B) → 改成 setProperty:token forKey:@"authtoken"，跳过 credset。
-// A8X 的 SEP 拒 CredentialSet(0x101)，只认 AuthToken(type1)。bktok 在 GUI 会话里跑，继承 asid。
-//
-// 设置助理里明文和会话不在同一个进程：设置助理以 _mbsetupuser 运行，新用户的会话里是 mbuseragent。
-// 所以同一个 dylib 也注入这两个：mbuseragent 收到明文后算令牌，加上标记当 credset 送回；设置助理认出标记，改发 authtoken。
-//
-// 另外：安装时没开 kbtoken（双系统默认不开，见 touchid_enroll.py）时，设备包没有口令，SEP 不发解锁令牌，
-// 指纹能录入但锁屏/登录窗口只会提示输入密码。面板本身看不出这一点，所以第一次打开面板时弹一个说明
-// （可勾"不再提示"）：交换面板主类的 -didSelect。
+// bkenrollfix.dylib：注入 TouchID.prefPane 和设置助理的 mbuseragent。录入时的凭证由 enrolltoken.m 在 biometrickitd 里换。
+//   mbuseragent：iCloud 静默重登时留住第一次登录的凭证（见 hook_silentReauth）。
+//   TouchID.prefPane：安装时没开 kbtoken（双系统默认不开，见 touchid_enroll.py）时，设备包没有口令，SEP 不发解锁令牌，
+//   指纹能录入但锁屏/登录窗口只会提示输入密码。面板本身看不出这一点，所以第一次打开面板时弹一个说明
+//   （可勾"不再提示"）：交换面板主类的 -didSelect。
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -20,7 +13,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static NSString *const kBktokPath = @"/usr/libexec/refract-bktok";
 static const char *const kKbtokenAllow = "/usr/libexec/refract-kbtoken.allow";   // 与 kbtoken.c 的 ALLOW_FILE 一致
 static NSString *const kNoticeDomain = @"com.refract.touchid";
 static NSString *const kNoticeSuppressed = @"UnlockUnavailableNoticeSuppressed";
@@ -59,32 +51,6 @@ static void bkfix_write(NSString *s, BOOL truncate) {
 static void bkfix_log(NSString *s) { bkfix_write(s, YES); }
 static void bkfix_append(NSString *s) { bkfix_write(s, NO); }
 
-// 用登录明文 spawn bktok 生成 AuthToken，返回 16 字节 NSData（失败返回 nil）
-static NSData *mint_token(NSString *plaintext) {
-    @try {
-        NSTask *t = [NSTask new];
-        t.launchPath = kBktokPath;
-        NSPipe *inp = [NSPipe pipe], *outp = [NSPipe pipe];
-        t.standardInput = inp; t.standardOutput = outp;
-        t.standardError = [NSPipe pipe];
-        // bktok 没读 stdin 就退出（如启动时被杀）时，写管道会收到 SIGPIPE，默认处置会直接杀掉系统偏好设置；
-        // 关掉 SIGPIPE，让写失败变成 NSFileHandle 异常，由下面的 @catch 接住
-        fcntl(inp.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1);
-        [t launch];
-        NSData *pw = [plaintext dataUsingEncoding:NSUTF8StringEncoding];
-        [inp.fileHandleForWriting writeData:pw];
-        [inp.fileHandleForWriting closeFile];
-        NSData *tok = [outp.fileHandleForReading readDataToEndOfFile];
-        [t waitUntilExit];
-        bkfix_append([NSString stringWithFormat:@"bktok 退出码 %d，令牌 %lu 字节",
-                      t.terminationStatus, (unsigned long)tok.length]);
-        if (t.terminationStatus == 0 && tok.length >= 16 && tok.length <= 32) return tok;
-    } @catch (NSException *e) {
-        bkfix_append([NSString stringWithFormat:@"spawn bktok 异常 %@", e.reason]);
-    }
-    return nil;
-}
-
 // 安全调 [obj sel]（无参、返回 id），不响应则 nil
 static id msg0(id obj, SEL sel) {
     if (obj && [obj respondsToSelector:sel])
@@ -92,122 +58,22 @@ static id msg0(id obj, SEL sel) {
     return nil;
 }
 
-// 在 obj 上取 ctp 明文（非空 NSString 才算）
-static NSString *ctp_of(id obj) {
-    id v = msg0(obj, NSSelectorFromString(@"ctp"));
-    if ([v isKindOfClass:[NSString class]] && [(NSString *)v length]) return v;
-    return nil;
-}
+static IMP orig_silentReauth = NULL;
 
-// 从 enrollVC 找持有 ctp 明文的对象。实测 ctp 在 enrollVC.delegate.parentController 上
-// （prefPane 0x10c88：setCtp: 的接收者是 [controller parentController]，controller 即 enrollVC 的 delegate）。
-static NSString *fetch_plaintext(id enrollVC) {
-    id delegate = msg0(enrollVC, NSSelectorFromString(@"delegate"));
-    bkfix_append([NSString stringWithFormat:@"enrollVC=%@ delegate=%@",
-                  NSStringFromClass([enrollVC class]),
-                  delegate ? NSStringFromClass([delegate class]) : @"(nil)"]);
-    SEL selParent = NSSelectorFromString(@"parentController");
-    id cands[4] = {msg0(delegate, selParent), delegate,
-                   msg0(enrollVC, selParent), enrollVC};
-    for (int i = 0; i < 4; i++) {
-        NSString *p = ctp_of(cands[i]);
-        if (p) {
-            bkfix_append([NSString stringWithFormat:@"从 %@ 取到 ctp 明文",
-                          NSStringFromClass([cands[i] class])]);
-            return p;
-        }
+// 设置助理替新用户再登一次 iCloud 前，mbuseragent 会用密码静默重登。这样换来的凭证（AKPassword）没有经过验证码，
+// 登 iCloud 时服务器回 401；第一次登录输过验证码的那份还在 authResults 里，换回那一份。其余结果用新的。
+static BOOL hook_silentReauth(id self, SEL _cmd, id username, id password, NSDictionary *authResults,
+                              NSDictionary *__autoreleasing *updated) {
+    BOOL ok = ((BOOL(*)(id,SEL,id,id,id,NSDictionary *__autoreleasing *))orig_silentReauth)(
+        self, _cmd, username, password, authResults, updated);
+    id first = authResults[@"AKPassword"];
+    bkfix_append([NSString stringWithFormat:@"静默重登%@，第一次的凭证%@", ok ? @"成功" : @"失败", first ? @"在" : @"不在"]);
+    if (ok && first && updated && *updated) {
+        NSMutableDictionary *merged = [*updated mutableCopy];
+        merged[@"AKPassword"] = first;
+        *updated = merged;
     }
-    bkfix_append([NSString stringWithFormat:@"未找到 ctp 明文（delegate.parentController=%@）",
-                  NSStringFromClass([msg0(delegate, selParent) class])]);
-    return nil;
-}
-
-// mbuseragent 送回的令牌 = 标记 + AuthToken。原来的 credset 也可能是 16 字节，不能靠长度分。
-static const char kTokenMark[8] = {'R', 'F', 'A', 'U', 'T', 'H', 'T', 'K'};
-
-static NSData *marked_token(id value) {
-    if (![value isKindOfClass:[NSData class]] || [value length] <= sizeof kTokenMark ||
-        memcmp([value bytes], kTokenMark, sizeof kTokenMark) != 0) return nil;
-    return [value subdataWithRange:NSMakeRange(sizeof kTokenMark, [value length] - sizeof kTokenMark)];
-}
-
-static IMP orig_setProperty = NULL;
-
-static void hook_setProperty(id self, SEL _cmd, id value, id key) {
-    @try {
-        if ([key isKindOfClass:[NSString class]] && [(NSString *)key isEqualToString:@"credset"]) {
-            bkfix_append(@"拦到 setProperty:forKey:@\"credset\"");
-            NSData *tok = marked_token(value);
-            if (!tok) {
-                NSString *pt = fetch_plaintext(self);
-                if (pt) tok = mint_token(pt);
-            }
-            if (tok) {
-                bkfix_append(@"改发 authtoken，跳过 credset");
-                ((void(*)(id,SEL,id,id))orig_setProperty)(self, _cmd, tok, @"authtoken");
-                return;
-            }
-            bkfix_append(@"取令牌失败，回退原 credset");
-        }
-    } @catch (NSException *e) {
-        bkfix_append([NSString stringWithFormat:@"hook 异常 %@，回退", e.reason]);
-    }
-    ((void(*)(id,SEL,id,id))orig_setProperty)(self, _cmd, value, key);
-}
-
-// 对 enrollVC 的真实类动态交换 setProperty:forKey:（整个进程只交换一次）。
-// 不能对第二个类再换：KVO 子类（NSKVONotifying_*）或子类继承来的方法已经是 hook，再换会让
-// orig_setProperty 指向 hook 自己，调用时无限递归把系统偏好设置弄崩。
-static void swizzle_setProperty_on(Class cls) {
-    if (!cls || orig_setProperty) return;
-    SEL sel = NSSelectorFromString(@"setProperty:forKey:");
-    Method m = class_getInstanceMethod(cls, sel);
-    if (!m) { bkfix_append([NSString stringWithFormat:@"%@ 无 setProperty:forKey:",
-                            NSStringFromClass(cls)]); return; }
-    IMP cur = method_getImplementation(m);
-    if (cur == (IMP)hook_setProperty) return;
-    orig_setProperty = cur;
-    method_setImplementation(m, (IMP)hook_setProperty);
-    bkfix_append([NSString stringWithFormat:@"已交换 -[%@ setProperty:forKey:]",
-                  NSStringFromClass(cls)]);
-}
-
-static IMP orig_getEnrollVC = NULL;
-
-// hook -[BiometricKitUI getEnrollUIViewController:bundleName:]：拿到真实 enrollVC 类并 swizzle
-static id hook_getEnrollVC(id self, SEL _cmd, int a, id bundleName) {
-    id vc = ((id(*)(id,SEL,int,id))orig_getEnrollVC)(self, _cmd, a, bundleName);
-    @try {
-        if (vc) swizzle_setProperty_on(object_getClass(vc));
-    } @catch (NSException *e) {
-        bkfix_append([NSString stringWithFormat:@"swizzle 异常 %@", e.reason]);
-    }
-    return vc;
-}
-
-// ---- 设置助理 ----
-
-static IMP orig_enrollViewController = NULL;
-
-// 设置助理用到时才 dlopen BiometricKitUI，加载本 dylib 时还没有那个类，所以从它自己的取值方法拿 enrollVC
-static id hook_enrollViewController(id self, SEL _cmd) {
-    id vc = ((id(*)(id,SEL))orig_enrollViewController)(self, _cmd);
-    if (vc) swizzle_setProperty_on(object_getClass(vc));
-    return vc;
-}
-
-static IMP orig_getCredSet = NULL;
-
-static void hook_getCredSet(id self, SEL _cmd, NSString *credential, void (^reply)(NSData *)) {
-    NSData *tok = [credential isKindOfClass:[NSString class]] ? mint_token(credential) : nil;
-    if (tok) {
-        NSMutableData *marked = [NSMutableData dataWithBytes:kTokenMark length:sizeof kTokenMark];
-        [marked appendData:tok];
-        reply(marked);
-        return;
-    }
-    bkfix_append(@"取令牌失败，回退原 credset");
-    ((void(*)(id,SEL,id,id))orig_getCredSet)(self, _cmd, credential, reply);
+    return ok;
 }
 
 // 类在本进程里就交换，返回是否找到
@@ -307,21 +173,11 @@ static void hook_pane_didSelect(void) {
 __attribute__((constructor))
 static void bkenrollfix_init(void) {
     bkfix_log(@"已加载");
-    if (hook_method("TouchIDEnrollmentViewController", @"enrollViewController",
-                    (IMP)hook_enrollViewController, &orig_enrollViewController) ||
-        hook_method("MBUserConfigurator", @"getCredSetForCredential:withCompletionBlock:",
-                    (IMP)hook_getCredSet, &orig_getCredSet)) return;
+    if (hook_method("AppleIDSignInController", @"performSilentReauthWithUsername:password:authResults:updatedAuthResults:",
+                    (IMP)hook_silentReauth, &orig_silentReauth)) return;     // mbuseragent
     @try {
         hook_pane_didSelect();
     } @catch (NSException *e) {
         bkfix_append([NSString stringWithFormat:@"交换 didSelect 异常 %@", e.reason]);
     }
-    Class f = objc_getClass("BiometricKitUI");
-    if (!f) { bkfix_append(@"找不到 BiometricKitUI 类"); return; }
-    SEL sel = NSSelectorFromString(@"getEnrollUIViewController:bundleName:");
-    Method m = class_getInstanceMethod(f, sel);
-    if (!m) { bkfix_append(@"找不到 getEnrollUIViewController:bundleName:"); return; }
-    orig_getEnrollVC = method_getImplementation(m);
-    method_setImplementation(m, (IMP)hook_getEnrollVC);
-    bkfix_append(@"已交换 getEnrollUIViewController:bundleName:");
 }

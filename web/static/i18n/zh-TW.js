@@ -356,20 +356,5 @@ export default {
 
   // 系统设置：[名称, 说明]，键同各补丁声明的 settings
   "set.ssh_usb_only": ["SSH 僅限 USB", ""],
-  "set.trim_software_update": ["禁止系統更新", "關閉自動更新並封鎖更新伺服器。本移植只支援 12.6，更新後可能無法開機，建議開啟"],
-  "set.trim_find_my": ["停用尋找我的 Mac", "停止相關背景服務，尋找功能無法使用"],
-  "set.trim_classroom_screentime": ["停用課堂與螢幕使用時間", ""],
-  "set.trim_tips_gamecenter": ["停用提示與 Game Center", ""],
-  "set.trim_spotlight_content": ["Spotlight 不索引個人檔案", "搜尋不到使用者檔案夾裡的內容，App 與系統設定照常可搜尋"],
-  "set.trim_siri_suggestions": ["停用 Siri 與建議", "停止 Siri 與建議類背景服務，聽寫不受影響"],
-  "set.trim_analytics_submission": ["不提交診斷資料", ""],
-  "set.visual_defaults": ["新使用者使用純色背景圖片", ""],
-  "set.reduce_transparency": ["新使用者減少透明度", ""],
-  "set.brightness_floor": ["保留最低亮度", ""],
-  "set.hardware_buttons": ["主畫面按鈕與電源按鈕", "主畫面按鈕：顯示桌面、指揮中心、啟動台；電源按鈕：鎖定並睡眠，長按關機"],
-  "set.window_button_targets": ["放大視窗按鈕觸控範圍", ""],
-  "set.settings_app": ["安裝 Refract 設定 App", ""],
   "set.refract_boot_logo": ["Refract 開機圖", ""],
-  "set.disable_background_gpu_analysis": ["停用照片背景分析", "避免背景分析造成 GPU 當機；照片的人物、場景辨識無法使用"],
-  "set.speaker_protection": ["揚聲器保護", ""],
 };

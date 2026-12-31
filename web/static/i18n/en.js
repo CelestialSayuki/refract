@@ -357,20 +357,5 @@ export default {
 
   // 系统设置：[名称, 说明]，键同各补丁声明的 settings
   "set.ssh_usb_only": ["SSH over USB only", ""],
-  "set.trim_software_update": ["Block software updates", "Turns off automatic updates and blocks the update servers. Only 12.6 is supported and updating may leave the system unbootable, so turning this on is recommended"],
-  "set.trim_find_my": ["Disable Find My Mac", "Stops its background services; Find My Mac will not work"],
-  "set.trim_classroom_screentime": ["Disable Classroom and Screen Time", ""],
-  "set.trim_tips_gamecenter": ["Disable Tips and Game Center", ""],
-  "set.trim_spotlight_content": ["Keep personal files out of Spotlight", "User folders are not searchable; apps and settings still are"],
-  "set.trim_siri_suggestions": ["Disable Siri and suggestions", "Stops Siri and suggestion services; dictation still works"],
-  "set.trim_analytics_submission": ["Do not send analytics", ""],
-  "set.visual_defaults": ["Plain wallpaper for new users", ""],
-  "set.reduce_transparency": ["Reduce transparency for new users", ""],
-  "set.brightness_floor": ["Keep a minimum brightness", ""],
-  "set.hardware_buttons": ["Home and power buttons", "Home: desktop, Mission Control, Launchpad. Power: lock and sleep, hold to shut down"],
-  "set.window_button_targets": ["Larger touch targets for window buttons", ""],
-  "set.settings_app": ["Install the Refract settings app", ""],
   "set.refract_boot_logo": ["Refract boot logo", ""],
-  "set.disable_background_gpu_analysis": ["Disable background photo analysis", "Avoids GPU hangs; people and scene recognition in Photos will not work"],
-  "set.speaker_protection": ["Speaker protection", ""],
 };

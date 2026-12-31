@@ -1,5 +1,5 @@
 """系统记录的开关覆盖（slots set --setting / slots settings）：解析与校验、记录合并与过期标记、
-合到目标清单、补丁声明的默认值与实现一致、断点与 TrustCache 指纹带上开关。不需要设备。
+合到目标清单、断点与 TrustCache 指纹带上开关。不需要设备。
 core.slots 依赖 fcntl、core.flow 与大部分 impl 依赖 libc（decmpfs），只能在 Mac/Linux 上导入：导入失败的用例跳过。"""
 import importlib
 import json
@@ -26,7 +26,7 @@ slots_cli, CLI_ERROR = _try_import("core.slots_cli")
 flow, FLOW_ERROR = _try_import("core.flow")
 
 CONFIG = {"features": ["macos"], "jailbreak_mode": None, "data_protection": "encrypted", "bootargs": ""}
-TABLE = {"trim_find_my": (True, ["rootfs.trim"]), "brightness_floor": (True, ["rootfs.autobrightness"]),
+TABLE = {"ssh_usb_only": (True, ["rootfs.ssh_access"]), "some_flag": (True, ["x"]),
          "some_level": (3, ["x"]), "some_name": ("a", ["x"])}
 
 
@@ -37,12 +37,12 @@ class FakePatch(patchmod.Patch):
 
 class TargetSettingsTests(unittest.TestCase):
     def test_apply_settings_overrides_port_values_and_records_them(self):
-        t = {"trim_find_my": True, "other": 1}
-        overrides = target.apply_settings(t, {"trim_find_my": False})
-        self.assertEqual(overrides, {"trim_find_my": False})
-        self.assertIs(t["trim_find_my"], False)
+        t = {"ssh_usb_only": True, "other": 1}
+        overrides = target.apply_settings(t, {"ssh_usb_only": False})
+        self.assertEqual(overrides, {"ssh_usb_only": False})
+        self.assertIs(t["ssh_usb_only"], False)
         self.assertEqual(t["other"], 1)
-        self.assertEqual(t["setting_overrides"], {"trim_find_my": False})
+        self.assertEqual(t["setting_overrides"], {"ssh_usb_only": False})
         target.apply_settings(t, None)
         self.assertEqual(t["setting_overrides"], {})
 
@@ -78,10 +78,10 @@ class ParseTests(unittest.TestCase):
 
     def test_changes_are_validated_against_declared_keys(self):
         parse = slots_cli.parse_setting_changes
-        self.assertEqual(parse(["trim_find_my=false", "brightness_floor="], TABLE),
-                         {"trim_find_my": False, "brightness_floor": None})
+        self.assertEqual(parse(["ssh_usb_only=false", "some_flag="], TABLE),
+                         {"ssh_usb_only": False, "some_flag": None})
         self.assertEqual(parse(["some_level=5", "some_name=b"], TABLE), {"some_level": 5, "some_name": "b"})
-        for bad in (["trim_fnd_my=false"], ["trim_find_my=flase"], ["trim_find_my"], ["=1"],
+        for bad in (["ssh_usb_onyl=false"], ["ssh_usb_only=flase"], ["ssh_usb_only"], ["=1"],
                     ["some_level=yes"], ["some_level=abc"]):
             with self.assertRaises(slots.SlotError, msg=bad):
                 parse(bad, TABLE)
@@ -98,17 +98,17 @@ class RecordTests(unittest.TestCase):
         self.state, self.sid = slots.new_system(slots.default_state(), "macos12", 6, 7, dict(CONFIG))
 
     def test_merge_remove_and_noop(self):
-        state = slots.set_settings(self.state, self.sid, {"trim_find_my": False, "visual_defaults": True})
+        state = slots.set_settings(self.state, self.sid, {"ssh_usb_only": False, "other_flag": True})
         self.assertEqual(state["systems"][self.sid]["config"]["settings"],
-                         {"trim_find_my": False, "visual_defaults": True})
-        same = slots.set_settings(state, self.sid, {"trim_find_my": False})
+                         {"ssh_usb_only": False, "other_flag": True})
+        same = slots.set_settings(state, self.sid, {"ssh_usb_only": False})
         self.assertIs(same, state)
-        state = slots.set_settings(state, self.sid, {"trim_find_my": None, "visual_defaults": None})
+        state = slots.set_settings(state, self.sid, {"ssh_usb_only": None, "other_flag": None})
         self.assertNotIn("settings", state["systems"][self.sid]["config"])
 
     def test_change_marks_boot_stale_and_installed_system_pending(self):
         state = slots.record_boot(slots.record_installed(self.state, self.sid), self.sid, "abc")
-        state = slots.set_settings(state, self.sid, {"trim_find_my": False})
+        state = slots.set_settings(state, self.sid, {"ssh_usb_only": False})
         record = state["systems"][self.sid]
         self.assertTrue(record["boot"]["stale"])
         self.assertTrue(record["settings_pending_rootfs"])
@@ -116,49 +116,8 @@ class RecordTests(unittest.TestCase):
         self.assertNotIn("settings_pending_rootfs", state["systems"][self.sid])
 
     def test_planned_system_is_not_pending(self):
-        state = slots.set_settings(self.state, self.sid, {"trim_find_my": False})
+        state = slots.set_settings(self.state, self.sid, {"ssh_usb_only": False})
         self.assertNotIn("settings_pending_rootfs", state["systems"][self.sid])
-
-
-class LeafDefaultsTests(unittest.TestCase):
-    """补丁声明的默认值必须和 enabled() 在清单没写时的行为一致。"""
-    LEAVES = "patches.system.macos12.rootfs"
-
-    def leaf(self, module, cls):
-        try:
-            leaf = importlib.import_module(f"{self.LEAVES}.{module}")
-        except ModuleNotFoundError:
-            self.skipTest(f"没有 {module} 补丁（对应功能还没合入）")
-        return getattr(leaf, cls).settings
-
-    def impl(self, module):
-        mod, error = _try_import(f"{self.LEAVES}.{module}")
-        if mod is None:
-            self.skipTest(f"本机无法导入 {module}：{error}")
-        return mod
-
-    def test_trim(self):
-        trim = self.impl("trim")
-        settings = self.leaf("trim", "Trim")
-        self.assertEqual(tuple(settings), trim.SETTINGS)
-        self.assertEqual(settings, trim.enabled(SimpleNamespace(t={})))
-
-    def test_buttons_and_brightness(self):
-        buttons, winbuttons, auto = self.impl("hardware_buttons"), self.impl("winbuttons"), self.impl("autobrightness")
-        empty = SimpleNamespace(t={})
-        self.assertEqual(self.leaf("hardware_buttons", "HardwareButtons"), {buttons.SETTING: buttons.enabled(empty)})
-        self.assertEqual(self.leaf("winbuttons", "WindowButtons"), {winbuttons.SETTING: winbuttons.enabled(empty)})
-        app = self.impl("settings_app")
-        self.assertEqual(self.leaf("settings_app", "SettingsApp"), {app.SETTING: app.enabled(empty)})
-        floor = self.leaf("autobrightness", "Autobrightness")
-        self.assertEqual(floor, {auto.SETTING: auto.enabled(empty)})
-
-    def test_ipados(self):
-        ipados = self.impl("ipados")
-        if not hasattr(ipados, "GPU_ANALYSIS_SETTING"):
-            self.skipTest("ipados 还没有后台 GPU 分析开关（对应功能还没合入）")
-        self.assertEqual(self.leaf("ipados", "Ipados"),
-                         {ipados.GPU_ANALYSIS_SETTING: ipados._gpu_analysis_off(SimpleNamespace(t={}))})
 
 
 @unittest.skipIf(FLOW_ERROR is not None, f"本机无法导入 core.flow：{FLOW_ERROR}")

@@ -26,13 +26,13 @@ def ports(board, **differences):
                              "patches.system.macos12.rootfs.ios_activation",
                              # 低电量开机后放开 CPU 降频（否则一直 396 MHz）
                              "patches.system.macos12.rootfs.cpu_limit",
-                             # 亮度下限（开关 brightness_floor，默认开）
+                             # 亮度下限
                              "patches.system.macos12.rootfs.autobrightness",
-                             # Home 键与电源键代理（开关 hardware_buttons 默认开）
+                             # Home 键与电源键代理
                              "patches.system.macos12.rootfs.hardware_buttons",
-                             # 窗口按钮触摸放大：前台窗口关闭/最小化/缩放按钮位置发给触摸插件（开关 window_button_targets，默认开）
+                             # 窗口按钮触摸放大：前台窗口关闭/最小化/缩放按钮位置发给触摸插件
                              "patches.system.macos12.rootfs.winbuttons",
-                             # Refract.app：在 iPad 上改上面这些代理的偏好（开关 settings_app，默认开）
+                             # Refract.app：在 iPad 上改上面这些代理的偏好，停用后台服务
                              "patches.system.macos12.rootfs.settings_app"],
             "dsc_patches": ["patches.system.macos12.rootfs.metal_compiler",
                             "patches.system.macos12.rootfs.native_rotation",
@@ -45,17 +45,6 @@ def ports(board, **differences):
                             # 放最后：在其他补丁打完的缓存上找 LSE/CAS/FP16 指令并换成原生跳板
                             "patches.system.macos12.rootfs.lse_tramp"],
             "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag", "ibec.logo_size"],
-            # 可选的精简后台服务与外观默认值（rootfs.trim）：默认全关，保留完整系统。按系统打开：网页「系统设置」或
-            # slots set <编号> --setting trim_find_my=true；关回去时原版配置与偏好会恢复（见 docs/j81/macos12.md"精简后台服务"）
-            "trim_software_update": False,          # 关自动检查/下载/安装更新（只支持 21G115），停更新通知代理
-            "trim_find_my": False,                  # 停查找我的 Mac（findmydeviced、FindMyMacd 及其用户代理）
-            "trim_classroom_screentime": False,     # 停 studentd、ScreenTimeAgent、UsageTrackingAgent
-            "trim_tips_gamecenter": False,          # 停 tipsd、gamed
-            "trim_spotlight_content": False,        # Spotlight 不索引 /Users（隐私排除），App 照常能搜
-            "trim_siri_suggestions": False,         # 停 Siri 代理与建议/知识类后台服务，新用户 Siri 默认关
-            "trim_analytics_submission": False,     # 不自动提交诊断与分析数据
-            "visual_defaults": False,              # 不换墙纸：保留系统默认的动态墙纸
-            "reduce_transparency": False,          # 不开"减少透明度"：保留 Dock/菜单栏毛玻璃
             "features": ["macos"],
             **differences,
         },

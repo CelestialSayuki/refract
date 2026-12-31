@@ -25,8 +25,10 @@ def main(system, parameters, out, target=None):
     old = plistlib.loads(params)
     old["Version"] = 6
     graph = (system / dsp.GRAPH).read_bytes()
-    protected = dsp.graph(graph, True)
-    files = {"plain.dspg": dsp.graph(graph), "protected.dspg": protected, "no_plugin.dspg": protected.replace(b"(aufx spp3)", b"(aufx zzz9)"),
+    protected = dsp.graph(graph)
+    plain = protected.replace(dsp.PROTECTION_LINES.encode(), b"wire NBandEQ out ([fs] [numChansOut])\n")
+    plain = plain.replace(dsp.PROTECTION_PARAMETERS.encode(), b"")
+    files = {"plain.dspg": plain, "protected.dspg": protected, "no_plugin.dspg": protected.replace(b"(aufx spp3)", b"(aufx zzz9)"),
              Path(dsp.STRIP).name: dsp.strip((system / dsp.STRIP).read_bytes()), "good.plist": params, "version.plist": plistlib.dumps(old)}
     for name in ("good", "version", "missing"):
         strip = plistlib.loads(dsp.properties("good.plist"))

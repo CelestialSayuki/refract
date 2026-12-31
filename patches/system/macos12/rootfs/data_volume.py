@@ -2,8 +2,8 @@
 
 macOS 12 开机时 launchd 的 mount-phase-2 调 `apfs_boot_util 2`，在根卷所在卷组里找 Data 挂到
 /System/Volumes/Data，firmlink 随之生效：系统卷上 /private、/Library、/Users、/usr/local… 这些目录
-（清单在 usr/share/firmlinks）只是落点，内容在 Data 卷对应位置。之前各补丁（firstboot 铺的模板、
-SSH、LaunchDaemons…）都写在系统卷这些目录里，这里整体搬过去，系统卷上只留空目录，不必逐个改补丁。
+（清单在 usr/share/firmlinks）只是落点，内容在 Data 卷对应位置。之前各补丁（SSH、
+LaunchDaemons…）都写在系统卷这些目录里，这里整体搬过去，系统卷上只留空目录，不必逐个改补丁；再把系统自带的模板拷进 Data。
 
 顺序和 iOS 一样：加密 Data 先建 systembag（保留 BAG1，不重置 effaceable 区，见 patches/lib/keys/systembag），
 再写文件。firmlink 的 fsctl 要求系统卷 role 已是 System，建卷时就设了（flow._slot_prepare_volumes）；
@@ -34,6 +34,7 @@ LOADER = "usr/libexec/refract-systembag"
 # 不能写 Data：加载前类密钥还没有，在 Data 上建文件 AKS new_key 失败（e00002e2），重定向失败 sh 就不执行加载器
 LOG = "/dev/console"
 FIRMLINKS = "/mnt6/usr/share/firmlinks"
+TEMPLATE = "/mnt6/System/Library/Templates/Data"
 TOOL = "/mnt6/.refract-firmlinks"
 KEYS = Path(REPO) / "patches/lib/keys"
 FIRMLINKS_SRC = Path(__file__).with_name("refract-firmlinks.c")
@@ -122,16 +123,20 @@ class DataVolume(Patch):
                 continue
             if where != b"different":
                 log.die(f"确认不了 {source} 是不是已经在 Data 上，停止，没有搬也没有删")
-            if session.sh(f'test -d "{src}" && [ -n "$(/bin/ls -A "{src}" 2>/dev/null)" ] && echo yes || true',
-                          check=False).strip() != b"yes":
+            # 先搬我们写的，再用模板补上没有的（-n）：中断后重跑也不会盖掉前者。沿用原来的 Data 时不拷模板，用户改过、删掉的不动
+            origins = [(src, "-Rp")] + ([] if ctx.keep_data else [(TEMPLATE + source, "-Rpn")])
+            origins = [(path, how) for path, how in origins if session.sh(
+                f'test -d "{path}" && [ -n "$(/bin/ls -A "{path}" 2>/dev/null)" ] && echo yes || true', check=False).strip() == b"yes"]
+            if not origins:
                 continue
-            # cp -Rp 保留属主与权限；ramdisk 写不了 SIP 属性会让 cp 返回非零（由开机时 rootless-init 补），不当失败
-            session.sh(f'mkdir -p "{dst}" && /bin/cp -Rp "{src}/." "{dst}/" 2>/dev/null; true', timeout=3600)
-            missing = session.sh(f'cd "{src}" && for p in * .[!.]* ..?*; do '
-                                 f'{{ [ -e "$p" ] || [ -L "$p" ]; }} || continue; '
-                                 f'[ -e "{dst}/$p" ] || [ -L "{dst}/$p" ] || echo "$p"; done', check=False).strip()
-            if missing:
-                log.die(f"{source} 有条目没搬进 Data：\n{missing.decode(errors='replace')}")
+            for path, how in origins:
+                # cp -Rp 保留属主与权限；ramdisk 写不了 SIP 属性会让 cp 返回非零（由开机时 rootless-init 补），不当失败
+                session.sh(f'mkdir -p "{dst}" && /bin/cp {how} "{path}/." "{dst}/" 2>/dev/null; true', timeout=3600)
+                missing = session.sh(f'cd "{path}" && for p in * .[!.]* ..?*; do '
+                                     f'{{ [ -e "$p" ] || [ -L "$p" ]; }} || continue; '
+                                     f'[ -e "{dst}/$p" ] || [ -L "{dst}/$p" ] || echo "$p"; done', check=False).strip()
+                if missing:
+                    log.die(f"{source} 有条目没搬进 Data：\n{missing.decode(errors='replace')}")
             # cp -Rp 也会把源目录自己的属主/权限套到 dst 上。源目录（如 /Applications）不一定和原版
             # 的属性相同，会把上面的 chown/chmod 覆盖掉：权限变成 root:wheel 755，管理员在 Finder
             # 里拖不进 App。复制内容后再照原版设一次目录本身的属主和权限。

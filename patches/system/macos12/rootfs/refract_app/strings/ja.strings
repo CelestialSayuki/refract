@@ -137,3 +137,16 @@
 "Cancel" = "キャンセル";
 "Switch to “%@”?" = "「%@」に切り替えますか？";
 "Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "フローティングボタン、スクロール、回転、ウインドウのボタンの設定が置き換わります。";
+"Services" = "バックグラウンド";
+"Block macOS updates" = "macOS アップデートを遮断";
+"After an update this iPad may not start. App Store updates still work." = "アップデートすると起動しなくなることがあります。App Store の更新は使えます。";
+"MACOS SERVICES" = "MACOS のサービス";
+"Find My Mac" = "Mac を探す";
+"When off, this iPad cannot be located, whatever iCloud says." = "オフにすると、iCloud の表示に関係なくこの iPad を探せません。";
+"Siri and suggestions" = "Siri と提案";
+"Dictation works either way." = "音声入力はどちらでも使えます。";
+"Screen Time and Classroom" = "スクリーンタイムとクラスルーム";
+"Tips and Game Center" = "ヒントと Game Center";
+"Photo analysis" = "写真の解析";
+"Finds people and scenes in Photos. It can freeze the screen of this iPad." = "写真の人物やシーンを認識します。この iPad の画面が固まることがあります。";
+"Turning services off saves memory. Restart to apply everything." = "サービスをオフにするとメモリを節約できます。再起動ですべて反映されます。";
