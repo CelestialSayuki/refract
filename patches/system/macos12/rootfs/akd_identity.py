@@ -9,6 +9,8 @@ AuthKit 构造设备串（X-MMe-Client-Info）用 +[AKDevice _hardwareModel] 等
      /private/var/db/refract-akd-identity.plist，文件不存在就什么都不改；
   2. akd 的 arm64e 切片插一条弱依赖指向 /usr/libexec/refract-akid.dylib（FIXUP，dylib 缺失时 akd 照常起）；
   3. dylib 并入 TrustCache、随收尾装到系统卷 /usr/libexec；配置文件写系统卷 /private/var/db（随 firmlink 搬进 Data）。
+另写偏好 AKDisablePiggy（苹果自己的开关）：推送通着时 akd 会改用推送在设备间交换验证码，凭证照发，但 iCloud 登录回 401；
+推送不通时走网页输码就是 200（J81 实测）。固定走网页输码，推送照常用。
 纯 arm64 的 dylib（akd 经 as_arm64_process 按 arm64 进程跑）。相关：[[macos12-appleid-baa-mobileactivationd]]。
 """
 import plistlib
@@ -21,6 +23,7 @@ DYLIB_PATH = "/usr/libexec/refract-akid.dylib"
 DYLIB_REL = "usr/libexec/refract-akid.dylib"
 AKD_REL = "System/Library/PrivateFrameworks/AuthKit.framework/Versions/A/Support/akd"
 CONFIG = "/mnt6/private/var/db/refract-akd-identity.plist"
+PREFERENCES = "/mnt6/Library/Preferences/com.apple.akd.plist"
 
 
 def identity(ctx):
@@ -43,5 +46,6 @@ def build(ctx, root):
 
 def install(ctx):
     ctx.ssh.deploy_path(str(build(ctx)[0]), "/mnt6", uid=0, gid=0)
-    ctx.ssh.sh(f"mkdir -p /mnt6/private/var/db && cat > {CONFIG} && /usr/sbin/chown 0:0 {CONFIG} && chmod 644 {CONFIG}",
-               data=plistlib.dumps(identity(ctx)))
+    for path, value in ((CONFIG, identity(ctx)), (PREFERENCES, {"AKDisablePiggy": 1})):
+        ctx.ssh.sh(f"mkdir -p {path.rpartition('/')[0]} && cat > {path} && /usr/sbin/chown 0:0 {path} && chmod 644 {path}",
+                   data=plistlib.dumps(value))
