@@ -227,12 +227,25 @@ static uint32_t jack_state(void *controls)
  */
 #define SOURCE_CONTROL_ID 369
 
-static void select_source(void *device, uint32_t jack)
+static void set_control(void *device, uint32_t id, uint32_t value)
 {
-	uint32_t in[2] = { SOURCE_CONTROL_ID, jack == 1 ? FOURCC('e', 'm', 'i', 'c') : FOURCC('i', 'm', 'i', 'c') };
+	uint32_t in[2] = { id, value };
 	uint64_t none = 0;
 
 	SET_CONTROL_VALUES(device, in, 0, sizeof(in), &none);
+}
+
+static void select_source(void *device, uint32_t jack)
+{
+	set_control(device, SOURCE_CONTROL_ID, jack == 1 ? FOURCC('e', 'm', 'i', 'c') : FOURCC('i', 'm', 'i', 'c'));
+}
+
+/* 输入音量（368）开机是 0 dB，范围收窄后正好是滑块的 0%：改成正中间（+16 dB）。起始整数两支不同，见 audio_controls.py */
+#define INPUT_VOLUME_CONTROL_ID 368
+
+static void default_input_volume(void *device, uint32_t jack)
+{
+	set_control(device, INPUT_VOLUME_CONTROL_ID, (jack == 1 ? 0 : 96) + 16);
 }
 
 static uint32_t saved_jack(void *device)
@@ -363,10 +376,11 @@ void refract_streams(void *device, void *inputs)
 /* AppleEmbeddedAudioDevice::setControlValue(this, controlID, value, *outValue) */
 uint64_t refract_spk_set(void *device, uint32_t id, uint32_t value, uint32_t *out)
 {
-	/* 驱动起来后 HAL 第一次给 Codec 设控件（恢复音量等）时补选开机输入源 */
+	/* 驱动起来后 HAL 第一次给 Codec 设控件（恢复音量等）时补选开机输入源、设默认输入音量；HAL 要设的值随后才生效，盖得过默认值 */
 	if (uid_is(device, "Codec") && ZNK15IORegistryEntry11getPropertyEPKc(device, "refract source") == 0) {
 		ZN15IORegistryEntry11setPropertyEPKcyj(device, "refract source", 1, 32);
 		select_source(device, saved_jack(device));
+		default_input_volume(device, saved_jack(device));
 	}
 	return PASS;
 }
