@@ -1,4 +1,4 @@
-"""A7 各机型（J71、J72、J85）共用同一套补丁时，机型相关的值各取各的。不需要设备和固件。"""
+"""A7 各机型（J71、J72、J85、J86）共用同一套补丁时，机型相关的值各取各的。不需要设备和固件。"""
 import struct
 import unittest
 from unittest import mock
@@ -17,7 +17,7 @@ from patches.device.s5l8960x.ios16.rootfs import speaker as speaker16
 from patches.device.s5l8960x.rootfs import speaker
 from patches.lib.userland import bluetoothd, macho_patch
 
-MODELS = {"j71": 0x25, "j72": 0x26, "j85": 0x2b}        # CoreLocation 的硬件枚举
+MODELS = {"j71": 0x25, "j72": 0x26, "j85": 0x2b, "j86": 0x2d}        # CoreLocation 的硬件枚举
 
 
 class Ctx:
@@ -55,7 +55,7 @@ class SharedA7Patches(unittest.TestCase):
                 self.assertIn(f"/{model.upper()}/", item.dest)
 
     def test_only_cellular_has_baseband(self):
-        self.assertEqual([model for model in MODELS if "baseband" in Ctx(f"{model}-ios15").t["features"]], ["j72"])
+        self.assertEqual([model for model in MODELS if "baseband" in Ctx(f"{model}-ios15").t["features"]], ["j72", "j86"])
 
     def test_photos_skips_astc_thumbnails(self):
         ((address, before, after),) = Photos().cache_edits(None, None)

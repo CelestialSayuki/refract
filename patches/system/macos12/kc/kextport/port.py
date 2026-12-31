@@ -31,6 +31,7 @@ NOP, RET = 0xd503201f, 0xd65f03c0
 COPIED = ("__TEXT", "__DATA_CONST", "__DATA")
 PAC_NOP = {"autda", "autdb", "autia", "autib", "autdza", "autdzb", "autiza", "autizb",
            "pacda", "pacdb", "pacia", "pacib", "pacdza", "pacdzb", "paciza", "pacizb", "xpaci", "xpacd"}
+SAVED = {f"x{n}" for n in range(19, 31)} | {"fp", "lr"}     # 尾声从栈恢复的寄存器
 PAC_BR = {"blraa": "blr", "blrab": "blr", "blraaz": "blr", "blrabz": "blr",
           "braa": "br", "brab": "br", "braaz": "br", "brabz": "br"}
 UNSUPPORTED = ("cas", "ldadd", "ldclr", "ldeor", "ldset", "ldsmax", "ldsmin", "ldumax", "ldumin", "swp",
@@ -91,6 +92,7 @@ class Port:
         self._anon_vtables()
         self._objects()
         self.inc, self.ext, self.errors, self.dead_calls = set(), {}, [], []
+        self._written = {}                          # 指令地址 → 它写的寄存器
         self.refs = {}                              # 提前并行算好的函数引用 {函数起点: code_refs}
         self.apart = False                          # 正在子进程里分头改写：不能往代码后面接东西
 
@@ -272,14 +274,24 @@ class Port:
     def _writes(self, x):
         if x.mnemonic in NO_DEST:                   # capstone 把比较别名的第一个源当目的寄存器
             return []
-        try:
-            _, w = x.regs_access()
-        except Exception:
-            return []
+        w = self._written.get(x.address)            # 同一条指令在多条路径里反复问
+        if w is None:
+            try:
+                _, w = x.regs_access()
+            except Exception:
+                w = []
+            self._written[x.address] = w
         return w
 
     def is_vtable(self, o):
         return o.kind == "data" and any(n.startswith("__ZTV") for n in self.names.get(o.start, ()))
+
+    def _vtable_end(self, o):
+        """vtable 槽到哪为止（不是 vtable 就是对象开头）。被剥名的静态表（如 IOBluetoothHCIRequest 的
+        字符串表）没有符号，会并进前面 vtable 的对象尾巴：那里的指针要照搬，不能跟填充槽一起清零。"""
+        if not self.is_vtable(o):
+            return o.start
+        return o.start + 16 + 8 * len(abi.mac_vtable(self.fs, o.start + 16))
 
     def data_refs(self, o):
         vt = self.is_vtable(o)
@@ -561,9 +573,14 @@ class Port:
         word = lambda pc: struct.unpack_from("<I", raw, pc - o.start)[0]
         edits = {}
         # 虚调用偏移
+        jumps = self._jumps(ins)
         for i, x in enumerate(ins):
-            if x.mnemonic in PAC_BR and len(x.operands) == 2:
-                self._vcall(ins, i, edits)
+            # autia：OSMemberFunctionCast 把虚函数取出来存着（如 UART 传输的接收回调），不当场调用
+            if x.mnemonic in (*PAC_BR, "autia") and len(x.operands) == 2:
+                paths = self._joins(i, ins, jumps)
+                for path in paths:
+                    self._vcall(path, len(path) - 1, edits, shared=len(paths) > 1)
+        self._check_slots(o, ins, edits)
         dead = {d[0] for d in self.dead_calls}
         for pc, w in edits.items():
             put(pc, w)
@@ -699,20 +716,76 @@ class Port:
             out[apc] = (npage.pop(), lows)
         return out
 
-    def _def(self, ins, i, reg, limit=24, skip_restore=False):
+    def _def(self, ins, i, reg, limit=64, skip_restore=False):
         """ins[i] 之前最近一次写 reg 的指令下标（线性往回找）。skip_restore：跳过从栈恢复的写
         （别的出口块里的尾声 ldp，线性顺序上会挡在真正的定义前面）。"""
         for j in range(i - 1, max(-1, i - limit), -1):
             if reg in self._writes(ins[j]):
                 x = ins[j]
-                if skip_restore and x.mnemonic == "ldp" and any(
+                if skip_restore and x.mnemonic == "ldp" and x.reg_name(reg) in SAVED and any(
                         op.type == ARM64_OP_MEM and op.mem.base == ARM64_REG_SP for op in x.operands):
                     continue
                 return j
         return None
 
-    def _vcall(self, ins, i, edits):
+    @staticmethod
+    def _jumps(ins):
+        """目标地址 → 跳到它的指令下标（函数内）。"""
+        out = defaultdict(list)
+        for p, x in enumerate(ins):
+            if x.mnemonic in ("b", "cbz", "cbnz", "tbz", "tbnz") or x.mnemonic.startswith("b."):
+                out[x.operands[-1].imm & M64].append(p)
+        return out
+
+    def _joins(self, i, ins, jumps):
+        """几条路径共用一条 blraa（尾部合并，如 IOBluetoothFamily 0xaa504）：槽的 ldr 在跳过来的那一块里，
+        线性往回找只能看到其中一条。返回到 blraa 为止的全部路径（指令序列），第一条是线性的。"""
+        paths, seen = [ins[:i + 1]], set()
+        for path in paths:                          # 边遍历边追加：广度优先
+            end, call = len(path) - 1, path[-1]
+            defs = [self._def(path, end, call.operands[1].reg), self._def(path, end, call.operands[0].reg)]
+            floor = max(0, end - 64)
+            first = floor if None in defs else min(defs)
+            # vtable 基址可能也在跳过来的那一块里：往前延到上一条无条件跳转为止（校验失败的 brk 不算）
+            while first > floor and (path[first - 1].mnemonic == "brk"
+                                     or path[first - 1].mnemonic not in self.TERMINATORS):
+                first -= 1
+            for q in range(first, end + 1):
+                for p in jumps.get(path[q].address, ()):
+                    key = (p, end - q, path[q].address)     # 循环里同一地址会出现两次，按离 blraa 的距离区分
+                    if key not in seen:
+                        seen.add(key)
+                        paths.append(ins[:p] + path[q:])
+        return paths
+
+    def _check_slots(self, o, ins, edits):
+        """核对没漏改：编译器固定写法 add xM, xV, #off / ldr xT, [xV, #off] / movk xM, #disc, lsl #48。"""
+        for i, x in enumerate(ins):
+            if x.mnemonic != "movk" or x.operands[1].shift.value != 48:
+                continue
+            a = self._def(ins, i, x.operands[0].reg, limit=8)
+            if a is None or ins[a].mnemonic != "add" or ins[a].operands[2].type != ARM64_OP_IMM:
+                continue
+            base, off = ins[a].operands[1].reg, ins[a].operands[2].imm
+            for y in ins[max(0, a - 4):i + 5]:
+                slot = self._slot_ldr(y) if y.mnemonic == "ldr" else None
+                if slot != (base, off, False) or y.address in edits:
+                    continue
+                k = self._def(ins, a, base)
+                if k is None or self._vtable_base(ins, k) != 0:
+                    continue
+                try:
+                    new = self.disc(off, x.operands[1].imm)
+                except KeyError:
+                    continue
+                if new != off:
+                    self.errors.append((o.name, f"{y.address:#x} 虚调用槽 {off:#x} 没改成 {new:#x}"))
+
+    def _vcall(self, ins, i, edits, shared=False):
         """blraa/braa Xt, X17：判别值来自 movk x17；Xt = ldr [Xa, #imm]；Xa = vtable 基址(+偏移)。"""
+        def put(at, word):
+            if edits.setdefault(at, word) != word:
+                raise PortError(f"{at:#x} 两条路径要求不同的改写")
         x = ins[i]
         rt, rk = x.operands[0].reg, x.operands[1].reg
         j = self._def(ins, i, rk)
@@ -742,16 +815,24 @@ class Port:
                 else:
                     return
             kb = self._def(ins, k, base_reg)
-        adj = None if kb is None else self._vtable_base(ins, kb)
+        unsure = []
+        adj = None if kb is None else self._vtable_base(ins, kb, unsure)
         if adj is None:
             return
         off = off1 + off2 + adj                 # 相对地址点的槽偏移
         try:
             new = self.disc(off, disc)
         except KeyError:
+            if unsure or x.mnemonic == "autia":  # 修饰值没追到、槽也对不上：不是 C++ vtable，原样留着
+                self.unsure = getattr(self, "unsure", []) + [(x.address, off, disc)]
+                return
             # macOS KC 里没有任何类在这个槽用这个判别值：调用对象的类不在 ARM 上（如 x86 的 ACPI 设备，
             # 前面 metaCast 必然失败），这条路径走不到。换成 brk，真走到就明确 panic。
-            self.dead_calls.append((x.address, off, disc))
+            # 别的路径还要用这条 blraa 时只断这条路径（换 ldr）。
+            if shared:
+                put(ldr.address, 0xd4200000 | (0xdead << 5))
+            else:
+                self.dead_calls.append((x.address, off, disc))
             return
         if new == off:
             return
@@ -768,32 +849,35 @@ class Port:
             if pre:                                 # ldr xt, [xn, #imm]!：imm9 有符号
                 if not -256 <= imm <= 255:
                     raise PortError(f"{x.address:#x} 新槽偏移 {imm:#x} 放不进前变址 ldr")
-                edits[ldr.address] = (w & 0xffe00fff) | ((imm & 0x1ff) << 12)
+                put(ldr.address, (w & 0xffe00fff) | ((imm & 0x1ff) << 12))
                 return
             if imm < 0 or imm % 8 or imm // 8 > 0xfff:
                 raise PortError(f"{x.address:#x} 新槽偏移 {imm:#x} 放不进 ldr")
-            edits[ldr.address] = (w & 0xffc003ff) | ((imm // 8) << 10)
+            put(ldr.address, (w & 0xffc003ff) | ((imm // 8) << 10))
             return
         kind, ci = contrib
         w = struct.unpack("<I", ci.bytes)[0]
         if kind == "add":
             if not 0 <= imm <= 0xfff or ci.operands[2].shift.value:
                 raise PortError(f"{ci.address:#x} 新槽偏移 {imm:#x} 放不进 add")
-            edits[ci.address] = (w & 0xffc003ff) | (imm << 10)
+            put(ci.address, (w & 0xffc003ff) | (imm << 10))
         else:
             if w & 0x7f800000 != 0x52800000 or (w >> 21) & 3 or not 0 <= imm <= 0xffff:
                 raise PortError(f"{ci.address:#x} 偏移不是 movz #imm16")
-            edits[ci.address] = (w & 0xffe0001f) | (imm << 5)
+            put(ci.address, (w & 0xffe0001f) | (imm << 5))
 
-    def _vtable_base(self, ins, k):
+    def _vtable_base(self, ins, k, sure=None):
         """ins[k] 写的寄存器若是 vtable 基址，返回它相对地址点（__ZTV+16）的字节差，否则 None。
-        autda（0xcda1）认证的对象 vtable 指针就是地址点；GOT 取 / adrp+add 得到的是 __ZTV 符号 + 常量。"""
+        autda（0xcda1）认证的对象 vtable 指针就是地址点；
+        修饰值线性上追不到（循环外算好、中间被别的出口块覆盖）时也返回 0 并记进 sure：
+        （槽偏移, 判别值）在 vtable 表里查得到才算数。GOT 取 / adrp+add 得到的是 __ZTV 符号 + 常量。"""
         y = ins[k]
         if y.mnemonic == "autda":                   # 修饰寄存器可能在函数开头就算好（this|0xcda1 提到循环外）
             j = self._def(ins, k, y.operands[1].reg, limit=k + 2, skip_restore=True)
             j = self._unspill(ins, j)
-            ok = j is not None and ins[j].mnemonic == "movk" and ins[j].operands[1].imm == VTABLE_PTR_DISC
-            return 0 if ok else None
+            if j is not None and ins[j].mnemonic in ("movk", "mov", "movz") and ins[j].operands[1].type == ARM64_OP_IMM:
+                return 0 if ins[j].operands[1].imm == VTABLE_PTR_DISC else None
+            return 0 if sure is None else sure.append(y.address) or 0
         lo = self._lo12(y)
         if lo is None:
             return None
@@ -820,7 +904,7 @@ class Port:
         i0, i1 = bisect.bisect_left(self._fx_sorted, lo), bisect.bisect_left(self._fx_sorted, hi)
         for a in self._fx_sorted[i0:i1]:            # 含 4 字节对齐的槽（kmod_info 是 pack(4)）
             o = self.obj_at(a)
-            if o is not None and o in self.inc and o.kind in ("data", "got") and not self.is_vtable(o):
+            if o is not None and o in self.inc and o.kind in ("data", "got") and a >= self._vtable_end(o):
                 put(a, self.final(self.fx[a].target))
                 self.slots.append(a + d)
             else:

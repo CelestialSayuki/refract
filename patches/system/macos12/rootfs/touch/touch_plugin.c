@@ -274,12 +274,21 @@ typedef struct { double x, y; } Spot;
 #define ROTATION_BUSY (1ULL << 17)
 // 本插件发布的 WindowServer 实际方向（给 refract-rotate）：低 9 位 = R，位 16 = 有效，高 32 位 = 本插件的发布序号。
 // 读不到时发布 0（无效），代理退回用 CGDisplayRotation
+#ifdef REFRACT_MACOS11
+#define SCREEN_OFF_NOTE "com.refract.screen-off"         // refract-homed：1 = 电源键关了屏幕，触摸一律作废
+#endif
 #define ACTUAL_NOTE "com.refract.display-rotation.actual"
 #define ACTUAL_VALID (1ULL << 16)
 enum { ROTATION_STABLE, ROTATION_CHANGED, ROTATION_SUSPENDED };
 
 // PRESS：屏幕键盘区域内按住左键；ONE_SCROLL：单指滚动
+#ifdef REFRACT_MACOS11
+// ONE_LEFT：双指手势结束、还剩一根手指在屏上，再落下一根就接着算双指
+enum { IDLE, PENDING, DRAG, TWO_PENDING, SCROLL, PINCH, ROTATE, PRESS, ONE_SCROLL, ONE_LEFT };
+#define LOST_GRACE 0.2          // 秒：双指手势中一根手指短暂没读数（J86 静止的手指会断续 10–150 ms），这么久之内算还在
+#else
 enum { IDLE, PENDING, DRAG, TWO_PENDING, SCROLL, PINCH, ROTATE, PRESS, ONE_SCROLL };
+#endif
 enum { CONTACT_EDGE = 1, CONTACT_PALM = 2, CONTACT_CANCELLED = 4, CONTACT_RETIRED = 8 };
 
 typedef struct {
@@ -287,7 +296,11 @@ typedef struct {
     uint8_t flags;
     uint32_t id;
     CFIndex identity;
+#ifdef REFRACT_MACOS11
+    uint64_t t0, lost;          // lost：从哪一帧起没读数，0 = 有读数
+#else
     uint64_t t0;
+#endif
     Spot start, pos;            // 屏幕像素（当前方向）
     double edge0, radius;       // 起点到最近屏幕边的距离；最大 MajorRadius
 } Contact;
@@ -311,8 +324,13 @@ typedef struct {
     bool verifying;                             // 代理这次发布是转屏：等后台队列重读方向（最多 VERIFY_TIMEOUT）
     uint64_t busy_since, verify_since;
     // 屏幕键盘区域、窗口按钮框、自然滚动偏好（都是 notify_check 有变化才取状态）
+#ifdef REFRACT_MACOS11
+    int region_token[REGION_COUNT], winbuttons_token, scrolldir_token, screen_off_token;
+    uint64_t region_state[REGION_COUNT], winbuttons_state, scrolldir_state, screen_off_state;
+#else
     int region_token[REGION_COUNT], winbuttons_token, scrolldir_token;
     uint64_t region_state[REGION_COUNT], winbuttons_state, scrolldir_state;
+#endif
     // 手势（只在 HID 队列上访问）
     int mode, buttons, primary;
     uint32_t primary_id;
@@ -1026,7 +1044,13 @@ static int free_slot(const Proxy *p) {
 static void update_contacts(Proxy *p, CFArrayRef children, uint64_t ts) {
     const Config *c = &p->cfg;
     double slop = c->tap_slop * PX_PER_PT;
+#ifdef REFRACT_MACOS11
+    bool seen[MAX_CONTACTS] = {false}, two = p->mode == TWO_PENDING || p->mode == SCROLL || p->mode == PINCH || p->mode == ROTATE;
+    int live = 0;                                       // 这一帧仍有读数的老触点，及它们的位移之和
+    Spot shift = {0, 0};
+#else
     bool seen[MAX_CONTACTS] = {false};
+#endif
     for (CFIndex i = 0, n = children ? CFArrayGetCount(children) : 0; i < n; i++) {
         IOHIDEventRef finger = (IOHIDEventRef)CFArrayGetValueAtIndex(children, i);
         if (!finger || hid.get_type(finger) != TYPE_DIGITIZER || !hid.get_integer(finger, DIGITIZER_TOUCH))
@@ -1049,7 +1073,12 @@ static void update_contacts(Proxy *p, CFArrayRef children, uint64_t ts) {
             if (t->edge0 < c->edge_band * PX_PER_PT && !in_osk_region(p, at)) t->flags |= CONTACT_EDGE;
         }
         Contact *t = &p->contacts[k];
+#ifdef REFRACT_MACOS11
+        seen[k] = true, live++, shift.x += at.x - t->pos.x, shift.y += at.y - t->pos.y;
+        if (t->lost) t->lost = 0, live--, shift.x -= at.x - t->pos.x, shift.y -= at.y - t->pos.y, p->set_signature = 0;  // 读数回来：重设基准，不跳
+#else
         seen[k] = true;
+#endif
         t->pos = at;
         double radius = hid.get_float(finger, DIGITIZER_MAJOR_RADIUS);
         if (isfinite(radius) && radius > t->radius) t->radius = radius;
@@ -1064,6 +1093,15 @@ static void update_contacts(Proxy *p, CFArrayRef children, uint64_t ts) {
     for (int k = 0; k < MAX_CONTACTS; k++) {
         Contact *t = &p->contacts[k];
         if (!t->used || seen[k]) continue;
+#ifdef REFRACT_MACOS11
+        if (two && live && !t->flags) {                 // 断续的手指跟着其余手指平移，质心不减速、间距不变；全抬起时 live = 0，立即结束
+            if (!t->lost) t->lost = ts;
+            if (elapsed(t->lost, ts) <= LOST_GRACE) {
+                t->pos.x += shift.x / live, t->pos.y += shift.y / live;
+                continue;
+            }
+        }
+#endif
         if (c->debug)
             LOG("触点 %u：%.0f ms，位移 %.1f px，起点距边 %.1f px，MajorRadius %.2f，identity %ld，标志 %#x",
                 t->id, elapsed(t->t0, ts) * 1000, dist(t->start, t->pos), t->edge0, t->radius, (long)t->identity, t->flags);
@@ -1506,8 +1544,22 @@ static void step(Proxy *p, int *v, int n, uint64_t ts) {
     case TWO_PENDING: case SCROLL: case PINCH: case ROTATE:
         if (n >= 2) { two_update(p, v, n, ts); return; }
         end_two(p, ts);
+#ifdef REFRACT_MACOS11
+        p->mode = n ? ONE_LEFT : IDLE;
+        if (!n) retire_all(p);
+        return;
+    case ONE_LEFT:                              // 剩下的一根手指自己什么都不做
+        if (n >= 2) {
+            momentum_stop(p);
+            begin_two(p, v, n, ts, ts);
+        } else if (!n) {
+            p->mode = IDLE;
+            retire_all(p);
+        }
+#else
         p->mode = IDLE;
         retire_all(p);
+#endif
         return;
     }
 }
@@ -1517,6 +1569,9 @@ static void touches(Proxy *p, IOHIDEventRef event) {
     if (ts < p->last_ts) ts = p->last_ts;       // 时间戳不倒退
     if (p->mode == IDLE) config_sync(p);        // 参数只在两次手势之间换
     int orientation = rotation_sync(p, ts);
+#ifdef REFRACT_MACOS11
+    if (poll_state(p->screen_off_token, &p->screen_off_state) == 1) orientation = ROTATION_SUSPENDED;
+#endif
     if (orientation != ROTATION_STABLE) {
         momentum_stop(p);
         if (p->mode != IDLE) cancel(p, ts);
@@ -1547,6 +1602,9 @@ static ULONG release(void *self) {
         if (p->region_token[i] >= 0) notify_cancel(p->region_token[i]);
     if (p->winbuttons_token >= 0) notify_cancel(p->winbuttons_token);
     if (p->scrolldir_token >= 0) notify_cancel(p->scrolldir_token);
+#ifdef REFRACT_MACOS11
+    if (p->screen_off_token >= 0) notify_cancel(p->screen_off_token);
+#endif
     if (p->real_service) (*p->real_service)->Release(p->real_service);
     (*p->real)->Release(p->real);
     free(p);
@@ -1604,6 +1662,10 @@ static IOReturn start(void *self, CFDictionaryRef table, io_service_t service) {
         p->winbuttons_token = -1;
         LOG("注册 %{public}s 失败，轻点不吸附窗口按钮", WINBUTTONS_NOTE);
     }
+#ifdef REFRACT_MACOS11
+    if (p->screen_off_token < 0 && notify_register_check(SCREEN_OFF_NOTE, &p->screen_off_token) != NOTIFY_STATUS_OK)
+        p->screen_off_token = -1;
+#endif
     if (p->scrolldir_token < 0 && notify_register_check(SCROLLDIR_NOTE, &p->scrolldir_token) != NOTIFY_STATUS_OK) {
         p->scrolldir_token = -1;
         LOG("注册 %{public}s 失败，滚动方向不按\"自然滚动\"偏好补偿", SCROLLDIR_NOTE);
@@ -1747,7 +1809,11 @@ void *IOHIDPlugInFactory(CFAllocatorRef allocator, CFUUIDRef type) {
     Proxy *p = calloc(1, sizeof *p);
     if (!p) { (*real)->Release(real); return NULL; }
     p->plugin_vtbl = &plugin_table, p->service_vtbl = &service_table, p->real = real, p->refs = 1;
+#ifdef REFRACT_MACOS11
+    p->rotation_token = p->winbuttons_token = p->scrolldir_token = p->screen_off_token = -1;
+#else
     p->rotation_token = p->winbuttons_token = p->scrolldir_token = -1;
+#endif
     for (int i = 0; i < REGION_COUNT; i++) p->region_token[i] = -1;
     p->scroll_sign = 1;
     config_defaults(&p->cfg);

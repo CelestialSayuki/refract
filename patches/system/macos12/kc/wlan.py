@@ -52,7 +52,7 @@ ENT_TEXT = b"com.apple.wlan.authentication\0"
 # 所以不能按固定地址读，改为从 CHECK 里的 adrp+add 解码出实际引用的地址再核对内容。
 ENT_SCAN_WORDS = 32                                 # 在 CHECK 开头这么多条指令里找 adrp+add
 FALLBACK = 0xfffffff00620b0dc                       # bl proc_pid 桩；后两条 cmp w0, #0; cset w8, eq
-FALLBACK_WORDS = (0x9403221B, 0x7100001F, 0x1A9F17E8)
+FALLBACK_TAIL = (0x7100001F, 0x1A9F17E8)
 PROC_PID_GOT = 0xfffffff006e8b778                   # 那个桩取的 GOT 项，应当是 _proc_pid
 # (调用点, 命令字寄存器, 是否按 64 位看, (相对调用点的偏移, 原指令) 用来核对命令字确实在那个寄存器)
 SITES = (
@@ -130,12 +130,13 @@ def _stub(pc, reg, wide, check):
 class Wlan(KernelStep):
     id = "kc.wlan"
     feature = "macos"
+    # 别的内核版本填自己的（macos11）；最后一项是 None 时不改缓存更新通知
+    layout = (CHECK, FALLBACK, PROC_PID_GOT, SITES, SCAN_SITES, SCAN_DONE_SITE)
     note = "macOS 的 Wi-Fi 程序：读状态不要授权（写要 root 或授权），扫描不降级成只读缓存、结束码和缓存更新通知按 macOS 的约定"
 
     def edit(self, ctx, ed):
         kernel, data = ed.kernel, ed.data
-        check, fallback, proc_pid_got, sites, scan_sites, scan_done = _sites.at(
-            ctx, (CHECK, FALLBACK, PROC_PID_GOT, SITES, SCAN_SITES, SCAN_DONE_SITE))
+        check, fallback, proc_pid_got, sites, scan_sites, scan_done = _sites.at(ctx, self.layout)
         word = lambda va: struct.unpack_from("<I", data, kernel.offset(va, 4))[0]
         if tuple(word(check + 4 * i) for i in range(2)) != CHECK_HEAD:
             raise ValueError("IO80211 ioctl 权限检查函数变化")
@@ -148,7 +149,7 @@ class Wlan(KernelStep):
                 pass
         if len(ents) != 1:
             raise ValueError(f"IO80211 ioctl 权限检查查的 entitlement 变化（CHECK 里指向 {ENT_TEXT[:-1].decode()} 的引用有 {len(ents)} 处）")
-        if tuple(word(fallback + 4 * i) for i in range(3)) != FALLBACK_WORDS:
+        if word(fallback) >> 26 != 0x25 or tuple(word(fallback + 4 + 4 * i) for i in range(2)) != FALLBACK_TAIL:      # 0x25：bl
             raise ValueError("IO80211 ioctl 权限检查的兜底判断变化")
         symbols = kernel.symbols()
         if "_proc_pid" not in symbols or "_proc_suser" not in symbols:
@@ -176,6 +177,8 @@ class Wlan(KernelStep):
                 raise ValueError(f"IO80211 扫描补丁位置 {site:#x} 变化")
             struct.pack_into(f"<{len(new)}I", data, off, *new)
 
+        if scan_done is None:
+            return
         if tuple(word(scan_done + 4 * i) for i in range(len(SCAN_DONE_WORDS))) != SCAN_DONE_WORDS:
             raise ValueError(f"IO80211 scanDone {scan_done:#x} 变化")
         cave = allocate_prelink(kernel, 4 * (len(SCAN_DONE_CACHED) + 1), near=scan_done, reach=1 << 27)

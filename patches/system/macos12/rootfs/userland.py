@@ -128,7 +128,8 @@ def _dsc(src, out, extra=()):
 def _dsc_modules(extra):
     """DSC 补丁模块：系统层的，加设备层的（ports 的 dsc_patches）。每次都在刚从原版拷来、改写过的缓存上按顺序打
     （补丁变了整套重做，见 _refresh），不依赖"已打过的跳过"。"""
-    return [skylight, metal, coremedia, universal_control, icloud_web, *(importlib.import_module(m) for m in extra)]
+    own = _TABLE.DSC_MODULES if _TABLE else (skylight, metal, coremedia, universal_control, icloud_web)
+    return [*own, *(importlib.import_module(m) for m in extra)]
 
 
 def _dsc_names(src):
@@ -162,9 +163,12 @@ FIXUPS = {**akd_identity.FIXUPS, **apsd.FIXUPS, **ios_storage.FIXUPS, **fips.FIX
 # single_volume 时排除的定点修补（如 sbin/mount 走原生单卷可写根）；默认空集，不影响卷组目标
 _EXCLUDE = set()
 
+# 别的 macOS 版本自带的修补表（清单的 userland_fixups 模块：FIXUPS、DSC_MODULES），代替上面 21G115 的
+_TABLE = None
+
 
 def _fixups():
-    return {k: v for k, v in FIXUPS.items() if k not in _EXCLUDE}
+    return {k: v for k, v in (_TABLE.FIXUPS if _TABLE else FIXUPS).items() if k not in _EXCLUDE}
 
 
 def _machos(src):
@@ -187,12 +191,13 @@ def _machos(src):
 
 def _one(src, out, rel, st):
     data = arm64e.thin_arm64e(Path(rootread.readable(src / rel)).read_bytes())
-    if data is None:
+    # 静态库、目标文件（MH_OBJECT）只给开发用，没有签名可重算（11.6 的 Python 2.7 带着）：当没有 arm64e
+    if data is None or data[:4] != MAGICS[0] or data[12] == 1:
         return rel, None, None, True
     fixup = _fixups().get(rel)
     if fixup:
         fixup(data)
-    stats, hashes = arm64e.macho_rewrite(data, IOS_ENTITLEMENTS)
+    stats, hashes = arm64e.macho_rewrite(data, IOS_ENTITLEMENTS, empty_exports=bool(_TABLE and _TABLE.EMPTY_EXPORTS))
     target = out / rel
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
@@ -381,7 +386,8 @@ def _refresh(src, out, report, extra):
 
 def build(ctx):
     """返回改写层目录；已生成则复用（修补变了只重写被修补的文件）。"""
-    global _EXCLUDE
+    global _EXCLUDE, _TABLE
+    _TABLE = importlib.import_module(ctx.t["userland_fixups"]) if ctx.t.get("userland_fixups") else None
     _EXCLUDE = {"sbin/mount"} if ctx.t["volumes"].get("single_volume") else set()
     out = out_dir(ctx)
     report = out.parent / "macos-userland.json"

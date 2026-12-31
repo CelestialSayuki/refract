@@ -24,7 +24,12 @@ static CMTime last;                             // 这段影片最近交出的�
 // 照片亭把采集时间以 {TimeValue, TimeScale} 附在像素缓冲上
 static CMTime frameTime(CVPixelBufferRef pb)
 {
+#ifdef REFRACT_MACOS11                          // CVBufferCopyAttachment 要 macOS 12
+    CFTypeRef d = pb ? CVBufferGetAttachment(pb, CFSTR("kFZFramePresentationTimeAttachmentName"), 0) : 0;
+    if (d) CFRetain(d);
+#else
     CFTypeRef d = pb ? CVBufferCopyAttachment(pb, CFSTR("kFZFramePresentationTimeAttachmentName"), 0) : 0;
+#endif
     int64_t value = 0;
     int32_t scale = 0;
     if (d && CFGetTypeID(d) == CFDictionaryGetTypeID()) {

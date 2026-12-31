@@ -41,8 +41,10 @@ typedef _Bool bool;
 #define CRED_SIZE       0x90
 #define CRED_AUDIT      0x80
 #define PROC_TASK       0x10
+#ifndef TASK_ITK_SPACE                 /* 其他宿主（macos11 的 14.8）由编译参数给 */
 #define TASK_ITK_SPACE  0x308
 #define PORT_KOBJECT    0x48
+#endif
 #define IO_BITS_ACTIVE  0x80000000u
 #define IO_BITS_KOTYPE  0x000003ffu
 #define IKOT_AU_SESSIONPORT 33
@@ -572,7 +574,10 @@ static auditinfo_addr_t *audit_session_porttoaia(ipc_port_t port)
 	return IP_VALID(port) ? ipc_kobject_get_stable(port, IKOT_AU_SESSIONPORT) : NULL;
 }
 
-static void audit_session_no_senders(ipc_port_t port, uint32_t mscount)
+#ifndef REFRACT_AUDIT_ONLY
+static
+#endif
+void audit_session_no_senders(ipc_port_t port, uint32_t mscount)
 {
 	(void)mscount;
 	audit_session_aiaunref(ipc_kobject_get_stable(port, IKOT_AU_SESSIONPORT));
@@ -1538,6 +1543,7 @@ static void audit_session_event(int event, auditinfo_addr_t *aia_p)
 	audit_sdev_submit(aia_p->ai_auid, aia_p->ai_asid, rec, len);
 }
 
+#ifndef REFRACT_AUDIT_ONLY
 /* ---- 启动：ipc_kobject_register_startup 首次被调时清空状态、登记会话端口类型；顺带注册补的 sysctl ---- */
 extern void refract_sysctl_startup(void);
 extern void refract_sysv_startup(void);
@@ -1567,3 +1573,4 @@ void refract_audit_startup(void)
 	refract_sysv_startup();
 	refract_iogpu_startup();
 }
+#endif

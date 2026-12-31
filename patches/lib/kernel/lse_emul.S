@@ -5,6 +5,10 @@
 // 给 arm64e 改写后剩下的指令（macOS 用户态用）。FP16_EMU：其余未认出的指令交给 fp16_emul.c 试标量半精度。
 // 内存访问用 LDAXR/STLXR 直接作用于用户地址；缺页由 copyio 恢复表里登记的区间交给 vm_fault，
 // 解决不了就跳 _lse_recover，回到原来的 SIGILL 路径。
+// iOS 14 的内核没有 copyio 恢复表，用 thread->recover：定义 TH_RECOVER 时进来就登记，离开前清掉。
+#ifndef INSN_SP
+#define INSN_SP 0x44
+#endif
 #ifndef CMP_W
 #define CMP_W w21
 #endif
@@ -39,7 +43,12 @@ _lse_entry:
     ldr w10, [x19]
     cmp w10, #0x15                  // 只处理 64 位线程
     b.ne .Lfail
-    ldr w0, [sp, #0x44]             // 指令
+#ifdef TH_RECOVER
+    adr x9, _lse_recover
+    mrs x10, tpidr_el1
+    str x9, [x10, #TH_RECOVER]
+#endif
+    ldr w0, [sp, #INSN_SP]             // 指令
     ubfx x1, x0, #30, #2            // size
     ubfx x2, x0, #16, #5            // Rs
     ubfx x3, x0, #5, #5             // Rn
@@ -474,13 +483,23 @@ _lse_ll_end:
     add sp, sp, #0x20
 .globl _lse_done
 _lse_done:
+#ifdef TH_RECOVER
+    mrs x10, tpidr_el1
+    str xzr, [x10, #TH_RECOVER]
+#endif
+.globl _lse_exit
+_lse_exit:
     nop                             // b handle_uncategorized 尾声（栈保护检查 + ret）
 
 #ifdef FP16_EMU
 .Lfail:                             // 标量半精度（fp16_emul.c）：处理了就 PC+4 返回
     str x30, [sp, #0x10]
+#ifdef TH_RECOVER
+    mrs x10, tpidr_el1
+    str xzr, [x10, #TH_RECOVER]     // C 代码里出错不能跳回来
+#endif
     mov x0, x19
-    ldr w1, [sp, #0x44]
+    ldr w1, [sp, #INSN_SP]
     bl refract_fp16                 // ELF 符号无前导下划线
     ldr x30, [sp, #0x10]
     cbnz w0, .Lskip
@@ -490,6 +509,10 @@ _lse_recover:                       // LL/SC 区间缺页恢复：直接回 SIGI
 .Lrecover:                          // 地址检查不过（CHECK_USER）也走这里，不试 FP16
 #ifndef FP16_EMU
 .Lfail:
+#endif
+#ifdef TH_RECOVER
+    mrs x10, tpidr_el1
+    str xzr, [x10, #TH_RECOVER]
 #endif
     ldp x8, x9, [sp], #0x20
     cmp w9, CMP_W

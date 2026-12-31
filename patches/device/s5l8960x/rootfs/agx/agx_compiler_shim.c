@@ -10,7 +10,9 @@
 #include <stdlib.h>
 
 #define CORE "/System/Library/PrivateFrameworks/AGXCompilerCo12.framework/AGXCompilerReal"
+#ifndef LLVM13                                                               // macOS 的路径由编译参数给
 #define LLVM13 "/usr/lib/libLLVM.dylib"
+#endif
 #define LLVM12 "/usr/lib/libLL12.dylib"
 
 typedef int (*build_fn)(void *compiler, const void *request, uint64_t length, uint64_t options, void *module,
@@ -18,7 +20,9 @@ typedef int (*build_fn)(void *compiler, const void *request, uint64_t length, ui
 
 static build_fn build;
 #ifdef IOS14
+#ifndef GPUCOMPILER
 #define GPUCOMPILER "/System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries/libGPUCompilerImpl.dylib"
+#endif
 // llvm::raw_string_ostream 和 libc++ std::string 的布局，与 14 的 LLVMWriteBitcodeToMemoryBuffer 里现搭的一致
 struct string { char *data; size_t size, capacity; };
 struct stream { void **vtable; char *start, *end, *current; int mode; struct string *output; };

@@ -49,6 +49,11 @@ WHOLE = [
     "com.apple.driver.mDNSOffloadUserClient", "com.apple.iokit.IOGraphicsFamily",
 ]
 
+UART_BLUETOOTH = "com.apple.iokit.IOBluetoothHostControllerUARTTransport"
+# 开机不匹配、等 provider 有了这个属性再匹配的 kext（macos11 的 kc.bluetooth 在固件就绪后加上）；
+# 单独的分类：默认分类已被 IOSerialBSDClient 占着
+LATE = {UART_BLUETOOTH: "refract-bluetooth-ready"}
+
 
 HOST_STORAGE = ("com.apple.iokit.IOStorageFamily", "com.apple.filesystems.apfs", "com.apple.iokit.EncryptedBlockStorage")
 
@@ -172,14 +177,15 @@ def _order(bundles, fs):
     return out
 
 
-def build(input_path, output_dir, mac_kernel):
+def build(input_path, output_dir, mac_kernel, skip=(), extra=()):
+    whole = [b for b in (*WHOLE, *extra) if b not in skip]
     fs = Fileset(mac_kernel)
     host = Kernel(input_path)
     ksyms = host.symbols()
-    ported = {b: _Ported(fs, b) for b in WHOLE}
+    ported = {b: _Ported(fs, b) for b in whole}
     deps = _Deps(fs, host, ksyms, ported)
     items, errors = [], {}
-    order = _order(WHOLE, fs)
+    order = _order(whole, fs)
     ports = {b: Port(fs, ksyms, b, deps=deps) for b in order}
     funcs = [(port, o) for port in ports.values() for o in port.objs if o.kind == "func"]
     for (port, o), refs in zip(funcs, by_size(lambda part: [port.code_refs(o) for port, o in part], funcs, lambda x: x[1].end - x[1].start)):
@@ -193,13 +199,17 @@ def build(input_path, output_dir, mac_kernel):
         info = _libs(_base_info(fs, b), fs, host, ported)
         if info.pop("_missing", None):
             errors.setdefault(b, []).append(("依赖", f"宿主没有 {fs.kinfo[b]['OSBundleLibraries']}"))
+        for p in info.get("IOKitPersonalities", {}).values() if b in LATE else ():
+            p.update(IOMatchCategory=b, IOPropertyMatch={LATE[b]: True})
         info["_PrelinkBundlePath"] = fs.kinfo[b].get("_PrelinkBundlePath", f"/System/Library/Extensions/{b}.kext")
         items.append((port, b, info))
     spec = IOHIDSYSTEM
     src = spec["source"]
-    hid = Port(fs, ksyms, src, keep=_keep(spec["classes"] + spec["helpers"]),
-               deps={src: IOSMap(fs, host, src, ksyms)})
-    hid.plan(hid.init_funcs(spec["classes"]))
+    hidmap = IOSMap(fs, host, src, ksyms)
+    # 宿主已有的类不再带（iOS 14 有 IOHIDAction 等三个）：同名类注册两次，内核装载时 panic
+    classes = [c for c in spec["classes"] if c not in hidmap.classes]
+    hid = Port(fs, ksyms, src, keep=_keep(classes + spec["helpers"]), deps={src: hidmap})
+    hid.plan(hid.init_funcs(classes))
     if hid.errors:
         errors[spec["bundle"]] = hid.errors[:6]
     if errors:
@@ -225,7 +235,7 @@ def build(input_path, output_dir, mac_kernel):
     plist = 0x10000 + sum(len(str(i)) * 2 + 6 * sum(p.segs[s]["vs"] for s in ("__DATA", "__DATA_CONST")
                                                     if s in p.segs) // 8 for p, _, i in items)
     sizes = (_align(code), _align(text), _align(data), _align(plist))
-    replaced = [b for b in WHOLE if b in host.kexts]
+    replaced = [b for b in whole if b in host.kexts]
     report = insert(input_path, output_dir, items, sizes, replaced=replaced)
     report["ported"] = [b for _, b, _ in items]
     report["host_vtables"] = vt_report

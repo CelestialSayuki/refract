@@ -46,6 +46,8 @@ _FILES = (
      "bf9b558a13c77f0a9ff27198b5b2af5b9a39aed92149458bb1b712ccefd4593c", 5586732779),
     ("2025SpringFCS/fullrestores/142-81490/56AE3A7E-FF33-449E-A895-28A179483909/iPad_64bit_TouchID_ASTC_17.7.12_21H472_Restore.ipsw",
      "9fe2adcca605cebca352a469e6a29027329caa8a77f3c47064df5f6f6e333534", 6850502398),
+    ("2021FallFCS/fullrestores/071-97388/C361BF5E-0E01-47E5-8D30-5990BC3C9E29/UniversalMac_11.6_20G165_Restore.ipsw",
+     "9bc6b9e0d42bb892ee139a8d88fc5e8ce2931d57743d8e3ed1ce45aa5da8add6", 13957005940),
     # 以下三个的 sha256 只有 ipsw.me 登记的值
     ("2020SummerFCS/fullrestores/001-42162/0ACFD374-5041-458F-843F-1D07FEA9170D/iPhone_5.5_13.7_17H35_Restore.ipsw",
      "6e01a87a88559ca4858e36b63befb677d4d6a7286ce6133bfd6a112deee16016", 3978714893),
@@ -60,7 +62,7 @@ SOURCES = {path.rsplit("/", 1)[1]: {"url": _BASE + path, "sha256": sha256, "size
 
 # 机型 → 所在 IPSW 的文件名前缀（mac 的各机型共用一份，随便取一台 M1 的）
 FAMILY = {"n56": "iPhone_5.5", "n66": "iPhone_5.5", "n61": "iPhone_4.7", "n71": "iPhone_4.7", "d21": "iPhone_5.5_P3",
-          **dict.fromkeys(("j71", "j72", "j85"), "iPad_64bit"),
+          **dict.fromkeys(("j71", "j72", "j85", "j86"), "iPad_64bit"),
           **dict.fromkeys(("j81", "j82", "j96", "j97"), "iPad_64bit_TouchID"),
           **dict.fromkeys(("j71s", "j71b"), "iPad_64bit_TouchID_ASTC"), "j42d": "AppleTV5,3", "j274": "UniversalMac"}
 

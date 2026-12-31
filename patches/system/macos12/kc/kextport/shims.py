@@ -36,14 +36,29 @@ SHIMS = {
     "__ZN24AppleMobileFileIntegrity29isCodeDirectoryHashInJitCacheEP4procPKh": [0x52800000, RET],
 }
 
+# iOS 14 的内核没有 IOTaskHasEntitlement：copyClientEntitlement(task, key) == kOSBooleanTrue，再虚调用 release
+GET_BOOL = "__ZN24AppleMobileFileIntegrity22AMFIEntitlementGetBoolEP4procPKcPb"
+GET_BOOL_14 = PROLOGUE + [
+    0xaa0103f3, 0xaa0203f4, ("bl", "_proc_task"), 0xaa1303e1,
+    ("bl", "__ZN12IOUserClient21copyClientEntitlementEP4taskPKc"),
+    ("ldr8", "_kOSBooleanTrue"), 0xf9400108,                        # x8 = 引用 → 变量；ldr x8, [x8]
+    0xeb08001f, 0x1a9f17e8, 0x39000288,                             # cmp x0, x8; cset w8, eq; strb w8, [x20]
+    0xb4000080, 0xf9400008, 0xf9401508, 0xd63f0100,                 # cbz x0, +16; x0->release()
+    0x52800000] + EPILOGUE
+
 
 def assemble(name, at, ksyms):
     out = b""
-    for item in SHIMS[name]:
+    code = GET_BOOL_14 if name == GET_BOOL and "_IOTaskHasEntitlement" not in ksyms else SHIMS[name]
+    for item in code:
         pc = at + len(out)
         if isinstance(item, int):
             out += struct.pack("<I", item)
             continue
         op, sym = item
+        if op == "ldr8":
+            va = ksyms[sym]
+            out += struct.pack("<II", isa.adrp(pc, va, 8), 0xf9400108 | (va & 0xfff) // 8 << 10)
+            continue
         out += struct.pack("<I", (isa.bl if op == "bl" else isa.b)(pc, ksyms[sym]))
     return out

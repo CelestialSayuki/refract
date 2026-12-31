@@ -36,15 +36,15 @@ def _color(ident, score):
             + _i("Score", score) + "</dict>")
 
 
-def elements():
+def elements(color_id=DIGITAL_COLOR_ID, timing_id=DIGITAL_TIMING_ID):
     v_rate = HZ << 16
     h_rate = round(HEIGHT * HZ / 1000 * 65536)
     horizontal = "<dict>" + _i("Active", WIDTH) + _i("PreciseSyncRate", h_rate) + _i("SyncRate", h_rate) + _i("PixelRepetition", 0) + "</dict>"
     vertical = "<dict>" + _i("Active", HEIGHT) + _i("PreciseSyncRate", v_rate) + _i("SyncRate", v_rate) + _i("PixelRepetition", 0) + "</dict>"
-    timing = ("<dict>" + _i("ID", DIGITAL_TIMING_ID) + _i("ElementType", 0) + "<key>HorizontalAttributes</key>" + horizontal
+    timing = ("<dict>" + _i("ID", timing_id) + _i("ElementType", 0) + "<key>HorizontalAttributes</key>" + horizontal
               + "<key>VerticalAttributes</key>" + vertical + _b("IsVirtual", False) + _b("IsPreferred", True)
               + _b("IsOverscanned", False) + _i("Score", 1000) + "</dict>")
-    colors = _color(DIGITAL_COLOR_ID, 2) + _color(DIGITAL_COLOR_ID + 1, 1)
+    colors = _color(color_id, 2) + _color(color_id + 1, 1)
     return f"<key>TimingElements</key><array>{timing}</array><key>ColorElements</key><array>{colors}</array>".encode()
 
 

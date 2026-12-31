@@ -1,7 +1,7 @@
-"""A7 iPad（S5L8960X）机型共用的部分；各机型只写自己的差别（devices/j71.py、j72.py、j85.py）。
+"""A7 iPad（S5L8960X）机型共用的部分；各机型只写自己的差别（devices/j71.py、j72.py、j85.py、j86.py）。
 
 native  原机最后一个官方系统 iOS 12.5.8（16H88）。s1/s2 上的就是它；iBSS/iBEC、SEP 固件、开机 logo 与 donor 快照都从这里取。
-        各机型同一份 IPSW、同一个系统镜像。内核文件 J71、J72 是 ipad4，J85 是 ipad4b。
+        各机型同一份 IPSW、同一个系统镜像。内核文件 J71、J72 是 ipad4，J85、J86 是 ipad4b。
 slices  原机分区：系统、数据。12.5.8 没有单独的基带数据卷（J72、J85 实机核对过，J71 照写）。
 """
 

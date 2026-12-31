@@ -92,11 +92,15 @@ enum { EDGE_LEFT, EDGE_RIGHT, EDGE_BOTTOM, EDGE_TOP };
     [super viewDidMoveToWindow];
     CGFloat scale = self.window.backingScaleFactor ?: 2;
     // 图标同菜单栏按钮：SF Symbol "keyboard"，白色
+#ifdef REFRACT_MACOS11
+    NSImage *icon = OSKSymbol(@"keyboard", 20, [NSColor colorWithWhite:0.96 alpha:1]);
+#else
     NSImageSymbolConfiguration *c = [[NSImageSymbolConfiguration configurationWithPointSize:20 weight:NSFontWeightRegular]
         configurationByApplyingConfiguration:[NSImageSymbolConfiguration
             configurationWithPaletteColors:@[[NSColor colorWithWhite:0.96 alpha:1]]]];
     NSImage *icon = [[NSImage imageWithSystemSymbolName:@"keyboard" accessibilityDescription:nil]
         imageWithSymbolConfiguration:c];
+#endif
     NSSize z = icon.size;
     _disc.borderWidth = 1 / scale;
     _glyph.contentsScale = [icon recommendedLayerContentsScale:scale];

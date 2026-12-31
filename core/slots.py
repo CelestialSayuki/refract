@@ -159,7 +159,7 @@ VERSION_BY_BUILD = {**{b: NATIVE for b in (_DEVICE["native"]["build"], *_DEVICE[
 # 安装时写入 Data 卷的标记文件（内容为系统编号），用于识别 Data 卷属于哪个系统
 DATA_MARKER = "/.refract-slot"
 
-ID_RE = re.compile(r"(1[3-9]|macos1[2-9])(-[1-9][0-9]{0,2})?")      # 早先第一份也带 -1，照样认
+ID_RE = re.compile(r"(1[3-9]|macos1[1-9])(-[1-9][0-9]{0,2})?")      # 早先第一份也带 -1，照样认
 
 
 class SlotError(ValueError):
