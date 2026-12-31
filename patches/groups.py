@@ -29,7 +29,7 @@ IOS = {
     "rootfs.wifi": ("Wi-Fi/蓝牙固件", "wifi_firmware"),
     "rootfs.bluetooth": ("蓝牙", "bluetooth"),
     "rootfs.baseband": ("基带", "baseband_firmware baseband_product factorydata"),
-    "rootfs.motion": ("运动数据", "motion oscar"),
+    "rootfs.motion": ("运动数据", "motion oscar aop_firmware"),
     "rootfs.camera": ("相机", "camera"),
     "rootfs.photos": ("照片", "photos"),
     "rootfs.speaker": ("扬声器和马达", "speaker actuator"),
