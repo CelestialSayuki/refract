@@ -365,10 +365,7 @@ CLANG_A8 = [*layer.CLANG, "-O2"]
 # 后台 GPU 分析：A8X 遇到 MMU 缺页（驱动按伪装的 A12 上限走到它不支持的路径时）会整块 GPU 卡死，没有恢复手段，
 # WindowServer 跟着冻住。mediaanalysisd（照片/视频的 Vision、Espresso、MPS 计算）与 photoanalysisd 在空闲时
 # 长时间跑 compute，是首次开机最可能撞上的（实测 mediaanalysisd 有 gpuEvent）。默认在系统卷上把它们的 launchd
-# 配置标成 Disabled（只是默认值：用户可 launchctl enable 打开）。代价：照片的场景/人物识别、实况文本等后台分析不可用。
-# 端口配置里写 "disable_background_gpu_analysis": False 可关掉这一项：重新构建、再装一次 rootfs 补丁，层里放的是
-# 系统盘上的原版 plist，安装时把之前写上去的 Disabled 副本覆盖回原样（见 _gpu_analysis；光从层里删掉是撤不掉的）。
-GPU_ANALYSIS_SETTING = "disable_background_gpu_analysis"
+# 配置标成 Disabled；这只是默认值，在 Refract.app 的“后台服务”页能打开。代价：照片的场景/人物识别、实况文本等后台分析不可用。
 GPU_ANALYSIS_JOBS = (
     "System/Library/LaunchAgents/com.apple.mediaanalysisd.plist",
     "System/Library/LaunchDaemons/com.apple.mediaanalysisd.plist",
@@ -689,42 +686,22 @@ def _add_userland(ctx, work, info):
     return info
 
 
-def _gpu_analysis_off(ctx):
-    return bool(ctx.t.get(GPU_ANALYSIS_SETTING, True))
-
-
-def _gpu_analysis(ctx, root, mac):
-    """按 GPU_ANALYSIS_SETTING 往层里写后台 GPU 分析的 launchd 配置（不是 Mach-O，不进信任缓存）：
-    关闭时写标成 Disabled 的副本；打开时写系统盘上的原版（逐字节拷贝）。层只会往系统卷上加/覆盖文件，
-    光从层里删掉 Disabled 副本，已装系统上的那几份不会消失；放原版进去，安装时就把它们覆盖回原样（干净安装时与原文件相同）。"""
-    off, done = _gpu_analysis_off(ctx), []
+def _gpu_analysis(root, mac):
+    """往层里写标成 Disabled 的后台 GPU 分析任务（不是 Mach-O，不进信任缓存）。"""
     for rel in GPU_ANALYSIS_JOBS:
-        (root / rel).unlink(missing_ok=True)
         if not (mac / rel).exists():
             continue
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        if off:
-            job = plistlib.loads((mac / rel).read_bytes())
-            job["Disabled"] = True
-            (root / rel).write_bytes(plistlib.dumps(job))
-        else:
-            (root / rel).write_bytes((mac / rel).read_bytes())
-        done.append(rel.rsplit("/", 1)[1])
-    if off:
-        log.log(f"ipados 层：后台 GPU 分析默认关闭（{', '.join(done) or '系统盘上没有对应的 launchd 配置'}）")
-    else:
-        log.log(f"ipados 层：后台 GPU 分析保持开启，放入原版 launchd 配置以覆盖之前装过的 Disabled 副本"
-                f"（{', '.join(done) or '系统盘上没有对应的 launchd 配置'}）")
+        (root / rel).write_bytes(plistlib.dumps({**plistlib.loads((mac / rel).read_bytes()), "Disabled": True}))
 
 
-def _gpu_analysis_digest(ctx):
-    """开关值加写法：开关翻转、或写法变了（如改成"打开时放原版"）都要重做这一步。"""
-    return _digest(_gpu_analysis_off(ctx), GPU_ANALYSIS_JOBS, *_source(_gpu_analysis))
+def _gpu_analysis_digest():
+    return _digest(GPU_ANALYSIS_JOBS, *_source(_gpu_analysis))
 
 
 def _add_gpu_analysis(ctx, work, info):
-    _gpu_analysis(ctx, work / "root", Path(ctx.mount_userland()))
-    info = {**info, "gpu_analysis_off": _gpu_analysis_off(ctx), "gpu_analysis": _gpu_analysis_digest(ctx)}
+    _gpu_analysis(work / "root", Path(ctx.mount_userland()))
+    info = {**info, "gpu_analysis": _gpu_analysis_digest()}
     (work / "ipados.json").write_text(json.dumps(info, indent=1) + "\n")
     return info
 
@@ -1045,7 +1022,7 @@ def build(ctx):
             info = _add_metal_headers(ctx, work, info)
         if info.get("gl_window") != _gl_window_digest(ctx):   # 没有窗口垫片，或垫片/编译参数/改写层里的渲染器有变
             info = _add_gl_window(ctx, work, info)
-        if info.get("gpu_analysis") != _gpu_analysis_digest(ctx):   # 开关翻转或写法有变（旧层只有 gpu_analysis_off）
+        if info.get("gpu_analysis") != _gpu_analysis_digest():
             info = _add_gpu_analysis(ctx, work, info)
         if info.get("bt") != _bt_digest():       # bluetoothd 启动包装或其参数有变（旧层没有这个标记）
             info = _add_bluetooth(ctx, work, info)
@@ -1086,7 +1063,7 @@ def build(ctx):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(plistlib.dumps(table, fmt=plistlib.FMT_BINARY))
     entitled_hashes = _patch_userland(ctx, root, mac)     # 含 kernelmanagerd 的 launchd 配置
-    _gpu_analysis(ctx, root, mac)
+    _gpu_analysis(root, mac)
     for bundle in (GG_PLUGIN, GG_UEA):
         (root / bundle / "Contents").mkdir(parents=True)
         shutil.copyfile(ipad / bundle / "Info.plist", root / bundle / "Contents/Info.plist")
@@ -1177,7 +1154,7 @@ def build(ctx):
                                   "helpers": _helpers_digest(), "camera": _camera_digest(),
                                   "userland": _userland_digest(ctx), "gl": _gl_digest(),
                                   "metal_rt": True, "gl_window": _gl_window_digest(ctx),
-                                  "gpu_analysis_off": _gpu_analysis_off(ctx), "gpu_analysis": _gpu_analysis_digest(ctx),
+                                  "gpu_analysis": _gpu_analysis_digest(),
                                   "bt": _bt_digest(), "ws_sandbox": _ws_sandbox_digest(),
                                   "h264_sandbox": _h264_sandbox_digest()},
                                  indent=1) + "\n")
@@ -1186,7 +1163,6 @@ def build(ctx):
 
 class Ipados(layer.Layer):
     id = "rootfs.ipados"
-    settings = {"disable_background_gpu_analysis": True}
     note = "iPadOS 15.8.8 的 Metal 驱动/编译器、BlueTool、触摸屏插件，改成 macOS 平台、4K 重签"
 
     build = staticmethod(build)

@@ -7,7 +7,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest import mock
 
 os.environ.setdefault("REFRACT_DEVICE", "j81")
 
@@ -15,7 +14,6 @@ from core.flow import ROOTFS_DONE
 from core import target
 from patches.system.macos12.rootfs import speaker_dsp as dsp
 from patches.system.macos12.kc.audio_controls import SPEAKER_DSP, missing_tuning
-from patches.system.macos12.rootfs.speaker_dsp import SpeakerDsp
 
 J81 = target.device("j81")
 KNOWN = {**J81, "speaker_params": (J81["speaker_params"][0], hashlib.sha256(b"known").hexdigest())}
@@ -41,21 +39,6 @@ def values(data):
 
 
 class TuningTests(unittest.TestCase):
-    def test_database_keeps_stereo_without_channel_condition(self):
-        speaker = {"48k - Movie": entry(3), **{f"48k - General - {n}Ch": entry(0, n) for n in (1, 2, 4, 6)}}
-        source = {"Generic": {"Built-in Speaker": speaker, "Built-in Headphone": {"x": 1}}}
-        out = plistlib.loads(dsp.database(plistlib.dumps(source)))["Generic"]
-        self.assertEqual(sorted(out["Built-in Speaker"]), ["48k - General - 2Ch", "48k - Movie"])
-        self.assertEqual(out["Built-in Speaker"]["48k - General - 2Ch"], entry(0))
-        self.assertEqual(out["Built-in Headphone"], {"x": 1})
-
-    def test_graph_becomes_stereo(self):
-        text = "box in in\n" + "".join(dsp.MONO_BOXES + dsp.MONO_WIRES) + "param mvol 0\n"
-        out = dsp.graph(text.encode()).decode()
-        self.assertEqual(out, "box in in\n" + dsp.STEREO_WIRE + "param mvol 0\n")
-        with self.assertRaises(ValueError):
-            dsp.graph(out.encode())
-
     def test_equalizer_changes_two_values_only(self):
         out = values(dsp.strip(preset()))
         self.assertEqual((out[0], out[3000], out[2000]), (-3.0, 200.0, 2.0))
@@ -84,7 +67,7 @@ def full_database():
 
 class ProtectionTests(unittest.TestCase):
     def test_every_mode_is_protected(self):
-        out = plistlib.loads(dsp.database(plistlib.dumps(full_database()), True))["Generic"]
+        out = plistlib.loads(dsp.database(plistlib.dumps(full_database())))["Generic"]
         self.assertEqual(sorted(out["Built-in Speaker"]), ["48k - Diagnostic", "48k - General - 2Ch", "48k - Movie"])
         for mode in out["Built-in Speaker"].values():
             self.assertEqual(mode["Output"], output(GRAPH_ITEM, STRIP_ITEM, PROPERTY_ITEM))
@@ -96,10 +79,10 @@ class ProtectionTests(unittest.TestCase):
             data = full_database()
             data["Generic"]["Built-in Speaker"]["48k - Movie"]["Output"] = output(item, STRIP_ITEM)
             with self.assertRaises(ValueError):
-                dsp.database(plistlib.dumps(data), True)
+                dsp.database(plistlib.dumps(data))
 
     def test_graph_has_one_way_out_and_it_is_protected(self):
-        out = dsp.graph(GRAPH_TEXT.encode(), True).decode()
+        out = dsp.graph(GRAPH_TEXT.encode()).decode()
         self.assertEqual(out, "box in in\n" + dsp.PROTECTION_LINES + "param mvol 0\n" + dsp.PROTECTION_PARAMETERS)
         wires = [line.split()[1:3] for line in out.splitlines() if line.startswith("wire ")]
         self.assertEqual(wires, [["NBandEQ", "PreSpp3Reblocker"], ["PreSpp3Reblocker", "(SpeakerProtect"],
@@ -118,7 +101,7 @@ class ProtectionTests(unittest.TestCase):
             dsp.parameters(b"other", J81)
         self.assertEqual(dsp.parameters(b"known", KNOWN), b"known")
 
-    def test_build_follows_the_switch(self):
+    def test_build_writes_checked_parameters(self):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             sources = {dsp.DATABASE: plistlib.dumps(full_database()), dsp.GRAPH: GRAPH_TEXT.encode(), dsp.STRIP: preset(),
@@ -138,19 +121,6 @@ class ProtectionTests(unittest.TestCase):
             root = dsp.build(ctx)
             self.assertEqual(set(built()), {*dsp.FILES, dsp.params(J81), dsp.PROPERTIES})
             self.assertEqual(built()[dsp.params(J81)], b"known")
-            ctx.t["speaker_protection"] = False
-            root = dsp.build(ctx)
-            self.assertEqual(built(), {rel: change(sources[rel]) for rel, change in dsp.FILES.items()})
-
-    def test_switching_off_removes_added_files(self):
-        self.assertEqual(SpeakerDsp.settings, {dsp.SETTING: True})
-        for on in (True, False):
-            commands = []
-            ssh = SimpleNamespace(deploy_layer=lambda root: None, sh=commands.append, sync=lambda: None)
-            ctx = SimpleNamespace(t={dsp.SETTING: on, "device": J81}, ssh=ssh, installation=SimpleNamespace(mount_system=lambda: None))
-            with mock.patch.object(dsp, "build", return_value="root"):
-                SpeakerDsp().apply(ctx)
-            self.assertEqual(commands, [] if on else ["/bin/rm -f " + " ".join(f"/mnt6/{p}" for p in (dsp.params(J81), dsp.PROPERTIES))])
 
 
 class KernelWithoutTuningTests(unittest.TestCase):

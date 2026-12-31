@@ -357,20 +357,5 @@ export default {
 
   // 系统设置：[名称, 说明]，键同各补丁声明的 settings
   "set.ssh_usb_only": ["SSH を USB のみに制限", ""],
-  "set.trim_software_update": ["ソフトウェアアップデートを禁止", "自動アップデートをオフにし、アップデートサーバーを遮断します。対応は 12.6 のみで、更新すると起動できなくなる恐れがあるため、オンを推奨します"],
-  "set.trim_find_my": ["「Mac を探す」を無効化", "関連サービスを停止します。「Mac を探す」は使えなくなります"],
-  "set.trim_classroom_screentime": ["クラスルームとスクリーンタイムを無効化", ""],
-  "set.trim_tips_gamecenter": ["ヒントと Game Center を無効化", ""],
-  "set.trim_spotlight_content": ["個人ファイルを Spotlight の対象外にする", "ユーザフォルダは検索できなくなります。アプリと設定は検索できます"],
-  "set.trim_siri_suggestions": ["Siri と提案を無効化", "Siri と提案のサービスを停止します。音声入力は使えます"],
-  "set.trim_analytics_submission": ["解析データを送信しない", ""],
-  "set.visual_defaults": ["新規ユーザの壁紙を単色にする", ""],
-  "set.reduce_transparency": ["新規ユーザの透明度を下げる", ""],
-  "set.brightness_floor": ["最低輝度を確保", ""],
-  "set.hardware_buttons": ["ホームボタンと電源ボタン", "ホーム：デスクトップ、Mission Control、Launchpad。電源：ロックとスリープ、長押しでシステム終了"],
-  "set.window_button_targets": ["ウインドウボタンのタッチ範囲を拡大", ""],
-  "set.settings_app": ["Refract 設定 App をインストール", ""],
   "set.refract_boot_logo": ["Refract 起動ロゴ", ""],
-  "set.disable_background_gpu_analysis": ["写真のバックグラウンド解析を無効化", "GPU の停止を防ぎます。写真の人物・シーン認識は使えません"],
-  "set.speaker_protection": ["スピーカー保護", ""],
 };

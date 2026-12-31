@@ -137,3 +137,16 @@
 "Cancel" = "취소";
 "Switch to “%@”?" = "‘%@’(으)로 바꿀까요?";
 "Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "플로팅 버튼, 스크롤, 회전, 윈도우 버튼에 대한 사용자 설정이 바뀝니다.";
+"Services" = "백그라운드 서비스";
+"Block macOS updates" = "macOS 업데이트 차단";
+"After an update this iPad may not start. App Store updates still work." = "업데이트하면 이 iPad가 시동되지 않을 수 있습니다. App Store 업데이트는 그대로 됩니다.";
+"MACOS SERVICES" = "MACOS 서비스";
+"Find My Mac" = "나의 Mac 찾기";
+"When off, this iPad cannot be located, whatever iCloud says." = "끄면 iCloud 표시와 관계없이 이 iPad를 찾을 수 없습니다.";
+"Siri and suggestions" = "Siri 및 제안";
+"Dictation works either way." = "받아쓰기는 어느 쪽이든 됩니다.";
+"Screen Time and Classroom" = "스크린 타임 및 클래스룸";
+"Tips and Game Center" = "팁 및 Game Center";
+"Photo analysis" = "사진 분석";
+"Finds people and scenes in Photos. It can freeze the screen of this iPad." = "사진 속 인물과 장면을 인식합니다. 이 iPad의 화면이 멈출 수 있습니다.";
+"Turning services off saves memory. Restart to apply everything." = "서비스를 끄면 메모리가 절약됩니다. 재시동하면 모두 적용됩니다.";

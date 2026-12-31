@@ -137,3 +137,16 @@
 "Cancel" = "Abbrechen";
 "Switch to “%@”?" = "Zu „%@“ wechseln?";
 "Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "Deine eigenen Einstellungen für schwebende Taste, Scrollen, Drehung und Fenstertasten werden ersetzt.";
+"Services" = "Dienste";
+"Block macOS updates" = "macOS-Updates blockieren";
+"After an update this iPad may not start. App Store updates still work." = "Nach einem Update startet dieses iPad eventuell nicht mehr. App-Store-Updates gehen weiter.";
+"MACOS SERVICES" = "MACOS-DIENSTE";
+"Find My Mac" = "Meinen Mac suchen";
+"When off, this iPad cannot be located, whatever iCloud says." = "Ausgeschaltet ist dieses iPad nicht auffindbar, egal was iCloud anzeigt.";
+"Siri and suggestions" = "Siri und Vorschläge";
+"Dictation works either way." = "Die Diktierfunktion geht in beiden Fällen.";
+"Screen Time and Classroom" = "Bildschirmzeit und Classroom";
+"Tips and Game Center" = "Tipps und Game Center";
+"Photo analysis" = "Fotoanalyse";
+"Finds people and scenes in Photos. It can freeze the screen of this iPad." = "Erkennt Personen und Szenen in Fotos. Kann den Bildschirm dieses iPad einfrieren.";
+"Turning services off saves memory. Restart to apply everything." = "Ausgeschaltete Dienste sparen Speicher. Erst ein Neustart wendet alles an.";

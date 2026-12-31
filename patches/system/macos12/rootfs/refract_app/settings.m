@@ -21,14 +21,32 @@ static NSDictionary *defaults(void) {
         @"rotate.AllowPortrait": @NO, @"rotate.FadeEnabled": @YES,
         @"homebutton.SingleAction": @"showdesktop", @"homebutton.DoubleAction": @"missioncontrol",
         @"homebutton.LongAction": @"launchpad", @"homebutton.ComboScreenshot": @YES, @"powerbutton.ShortAction": @"sleep",
-        @"power.batt": @2, @"power.ac": @10, @"power.awake": @NO, @"ssh.mode": @"all"};
+        @"power.batt": @2, @"power.ac": @10, @"power.awake": @NO, @"ssh.mode": @"all",
+        @"services.NoUpdates": @NO, @"services.FindMy": @YES, @"services.ScreenTime": @YES, @"services.Tips": @YES,
+        @"services.Siri": @YES, @"services.PhotoAnalysis": @NO};
     return d;
 }
 NSArray<NSString *> *RKeys(void) { return [defaults().allKeys sortedArrayUsingSelector:@selector(compare:)]; }
 
-static NSDictionary *gTouch, *gPower;
+static NSDictionary *gTouch, *gPower, *gServices;
 static NSString *gSSH;
+// 每组看第一个任务：launchd 记的 enable/disable 优先，没有就看配置里的 Disabled
+static NSDictionary *services(void) {
+    NSMutableDictionary *s = [NSMutableDictionary new];
+    NSString *db = @"/private/var/db/com.apple.xpc.launchd/";
+    NSDictionary *system = [NSDictionary dictionaryWithContentsOfFile:[db stringByAppendingString:@"disabled.plist"]];
+    NSDictionary *user = [NSDictionary dictionaryWithContentsOfFile:[db stringByAppendingFormat:@"disabled.%u.plist", getuid()]];
+    [RServices() enumerateKeysAndObjectsUsingBlock:^(NSString *name, NSArray<NSString *> *jobs, BOOL *stop) {
+        NSDictionary *job = [NSDictionary dictionaryWithContentsOfFile:RServicePlist(jobs[0])];
+        id off = job[@"Label"] ? ([jobs[0] hasPrefix:@"LaunchDaemons/"] ? system : user)[job[@"Label"]] : nil;
+        s[name] = @(![off ?: job[@"Disabled"] boolValue]);
+    }];
+    NSString *hosts = [NSString stringWithContentsOfFile:HOSTS_FILE usedEncoding:NULL error:NULL];
+    s[@"NoUpdates"] = @([hosts containsString:HOSTS_BEGIN]);
+    return s;
+}
 void RRefresh(void) {
+    gServices = services();
     gTouch = [NSDictionary dictionaryWithContentsOfFile:TOUCH_PLIST] ?: @{};
     NSDictionary *pm = CFBridgingRelease(IOPMCopyPMPreferences()), *b = pm[@"Battery Power"], *a = pm[@"AC Power"];
     NSMutableDictionary *p = [NSMutableDictionary new];
@@ -54,6 +72,7 @@ static id rawGet(NSString *key) {               // 没设过 = nil
     if ([d isEqual:@"touch"]) return gTouch[n];
     if ([d isEqual:@"power"]) return gPower[n];
     if ([d isEqual:@"ssh"]) return gSSH.length ? gSSH : nil;
+    if ([d isEqual:@"services"]) return gServices[n];
     return CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)n,
                                                        (__bridge CFStringRef)[@"com.refract." stringByAppendingString:d]));
 }
@@ -139,6 +158,14 @@ static void rawSet(NSString *key, id v) {       // v 为 nil：删掉，回到�
         helper(^(id<RefractHelper> a, HelperReply r) { [a setPower:n minutes:minutes reply:r]; });
         return;
     }
+    if ([d isEqual:@"services"]) {
+        NSMutableDictionary *s = [gServices mutableCopy];
+        s[n] = v ?: defaults()[key];
+        gServices = s;
+        BOOL on = [s[n] boolValue];
+        helper(^(id<RefractHelper> a, HelperReply r) { [a setService:n on:on reply:r]; });
+        return;
+    }
     if ([d isEqual:@"ssh"]) {
         NSData *form = askAdmin();
         if (!form) {
@@ -212,8 +239,8 @@ void RRestoreOriginal(void) {
     if (!o) return;
     for (NSString *k in RKeys()) {
         if ([k hasPrefix:@"ssh."]) continue;            // 要管理员密码，不夹在一键恢复里
-        id now = rawGet(k), was = o[k];
-        if (now != was && ![now isEqual:was]) rawSet(k, was);
+        id now = rawGet(k), was = o[k] ?: defaults()[k];
+        if (now && ![now isEqual:was]) rawSet(k, o[k]);
     }
     [NSNotificationCenter.defaultCenter postNotificationName:RChanged object:nil];
 }

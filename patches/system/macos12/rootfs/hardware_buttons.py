@@ -6,8 +6,7 @@ hold（电源键）= 0x0C/0x30，menu（Home 键）= 0x0C/0x40，音量 = 0x0C/0
 照常收到，但 Menu 在 macOS 上没有动作，Power 上机也不睡眠。代理以监听方式（不拦截）收这两个键，自己做动作：
 Home 单击显示桌面、双击调度中心、长按启动台（只在桌面）；电源键短按锁屏并睡眠、长按弹关机对话框（登录窗口、锁屏也管）。
 
-端口配置开关（ctx.t，写在 ports/ipad5.py 的 macos12 项里）："hardware_buttons"（默认 True）。关掉时这一层为空，
-补丁会删掉之前装过的代理。运行时开关在偏好域 com.refract.homebutton / com.refract.powerbutton（见 homed.m 文件头）。
+每个动作在 Refract.app 里选，偏好域 com.refract.homebutton / com.refract.powerbutton（见 homed.m 文件头）。
 
 授权（平台二进制，进信任缓存）：
 - com.apple.private.hid.client.event-monitor：以监听类型连 HID 事件系统（WindowServer 自己也带这一条）；
@@ -25,7 +24,6 @@ SRC = [Path(__file__).with_name(name) for name in ("homed.m", "quitlast.m")]
 DAEMON = "usr/libexec/refract-homed"
 PLIST = "System/Library/LaunchAgents/com.refract.homed.plist"
 LABEL = "com.refract.homed"
-SETTING = "hardware_buttons"
 ENTITLEMENTS = {
     "com.apple.private.hid.client.event-monitor": True,
     "com.apple.private.tcc.allow": ["kTCCServiceListenEvent", "kTCCServicePostEvent", "kTCCServiceAppleEvents",
@@ -38,14 +36,8 @@ AGENT = dict(Label=LABEL, ProgramArguments=["/" + DAEMON], RunAtLoad=True, KeepA
              ThrottleInterval=10, ProcessType="Interactive", LimitLoadToSessionType=["Aqua", "LoginWindow"])
 
 
-def enabled(ctx):
-    return bool(ctx.t.get(SETTING, True))
-
-
 @layer.overlay("macos-homed")
 def build(ctx, root):
-    if not enabled(ctx):
-        return []
     binary = layer.compile(SRC, root / DAEMON, "-fobjc-arc", layer.PRE_LOGIN, frameworks=("AppKit", "ApplicationServices", "CoreServices", "CoreGraphics", "IOKit"))
     (root / PLIST).parent.mkdir(parents=True)
     (root / PLIST).write_bytes(plistlib.dumps(AGENT))
@@ -54,13 +46,6 @@ def build(ctx, root):
 
 class HardwareButtons(layer.Layer):
     id = "rootfs.hardware_buttons"
-    settings = {"hardware_buttons": True}
     note = "refract-homed：旁听 AppleM68Buttons 的 Home（0x0C/0x40）与电源键（0x0C/0x30），不拦截事件"
 
     build = staticmethod(build)
-
-    def report(self, ctx):
-        return dict(installed=enabled(ctx))
-
-    def remove(self, ctx):
-        return () if enabled(ctx) else (DAEMON, PLIST)

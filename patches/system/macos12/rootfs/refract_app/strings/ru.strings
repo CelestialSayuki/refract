@@ -137,3 +137,16 @@
 "Cancel" = "Отменить";
 "Switch to “%@”?" = "Переключить на «%@»?";
 "Your own choices for the floating button, scrolling, rotation and window buttons will be replaced." = "Ваши настройки плавающей кнопки, прокрутки, поворота и кнопок окон будут заменены.";
+"Services" = "Службы";
+"Block macOS updates" = "Блокировать обновления macOS";
+"After an update this iPad may not start. App Store updates still work." = "После обновления iPad может не запуститься. Обновления App Store работают.";
+"MACOS SERVICES" = "СЛУЖБЫ MACOS";
+"Find My Mac" = "Найти Mac";
+"When off, this iPad cannot be located, whatever iCloud says." = "Если выключено, этот iPad не найти, что бы ни показывал iCloud.";
+"Siri and suggestions" = "Siri и предложения";
+"Dictation works either way." = "Диктовка работает в любом случае.";
+"Screen Time and Classroom" = "Экранное время и «Класс»";
+"Tips and Game Center" = "Советы и Game Center";
+"Photo analysis" = "Анализ фото";
+"Finds people and scenes in Photos. It can freeze the screen of this iPad." = "Распознаёт людей и сцены в «Фото». Может подвесить экран этого iPad.";
+"Turning services off saves memory. Restart to apply everything." = "Отключение служб экономит память. Перезагрузите, чтобы применить всё.";

@@ -357,20 +357,5 @@ export default {
 
   // 系统设置：[名称, 说明]，键同各补丁声明的 settings
   "set.ssh_usb_only": ["SSH par USB seulement", ""],
-  "set.trim_software_update": ["Bloquer les mises à jour du système", "Coupe les mises à jour automatiques et bloque leurs serveurs. Seul macOS 12.6 est pris en charge, et une mise à jour peut empêcher le système de démarrer : mieux vaut activer ce réglage"],
-  "set.trim_find_my": ["Désactiver Localiser mon Mac", "Arrête ses services en arrière-plan ; Localiser mon Mac ne marchera pas"],
-  "set.trim_classroom_screentime": ["Désactiver En classe et Temps d’écran", ""],
-  "set.trim_tips_gamecenter": ["Désactiver Astuces et Game Center", ""],
-  "set.trim_spotlight_content": ["Garder les fichiers personnels hors de Spotlight", "Les dossiers de l’utilisateur n’apparaissent pas dans la recherche ; les applis et les réglages, si"],
-  "set.trim_siri_suggestions": ["Désactiver Siri et ses suggestions", "Arrête Siri et les services de suggestions ; la dictée fonctionne toujours"],
-  "set.trim_analytics_submission": ["Ne pas envoyer de données d’analyse", ""],
-  "set.visual_defaults": ["Fond d’écran uni pour les nouveaux utilisateurs", ""],
-  "set.reduce_transparency": ["Moins de transparence pour les nouveaux utilisateurs", ""],
-  "set.brightness_floor": ["Garder une luminosité minimale", ""],
-  "set.hardware_buttons": ["Bouton Home et bouton de mise en marche", "Home : bureau, Mission Control, Launchpad. Mise en marche : verrouillage et veille, appui long pour éteindre"],
-  "set.window_button_targets": ["Boutons des fenêtres plus faciles à toucher", ""],
-  "set.settings_app": ["Installer l’appli de réglages Refract", ""],
   "set.refract_boot_logo": ["Logo Refract au démarrage", ""],
-  "set.disable_background_gpu_analysis": ["Désactiver l’analyse des photos en arrière-plan", "Évite des blocages de la puce graphique ; la reconnaissance des personnes et des scènes dans Photos ne marchera pas"],
-  "set.speaker_protection": ["Protection du haut-parleur", ""],
 };
