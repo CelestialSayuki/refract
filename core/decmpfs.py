@@ -10,6 +10,7 @@ IPSW 的系统镜像里 95% 的文件是透明压缩的：数据分支为空，�
 仍走 tar。设置环境变量 REFRACT_DECMPFS=0 可整体退回纯 tar。
 """
 import ctypes
+import io
 import os
 import stat
 import struct
@@ -65,10 +66,10 @@ def kind(path):
     return struct.unpack_from("<I", header, 4)[0] if header and header[:4] == b"fpmc" else 0
 
 
-def raw_compressed(path, st=None):
-    """返回 (decmpfs 头, 资源分支)；不是可原样搬运的压缩文件时返回 None。"""
+def raw_info(path, st=None):
+    """返回 (decmpfs 头, 资源分支字节数)；不是可原样搬运的压缩文件时返回 None。"""
     st = st or rootread.lstat(path)
-    if not stat.S_ISREG(st.st_mode) or not st.st_flags & UF_COMPRESSED or st.st_nlink != 1:
+    if not stat.S_ISREG(st.st_mode) or not st.st_flags & UF_COMPRESSED:
         return None
     path = rootread.readable(path)
     header = _xattr(path, DECMPFS)
@@ -77,8 +78,23 @@ def raw_compressed(path, st=None):
     kind, size = struct.unpack_from("<IQ", header, 4)
     if kind not in VERIFIED_TYPES or size != st.st_size:
         return None
-    fork = _xattr(path, RESOURCE_FORK) or b""
-    return header, fork
+    fork = _libc.getxattr(os.fsencode(path), RESOURCE_FORK, None, 0, 0, XATTR_NOFOLLOW | XATTR_SHOWCOMPRESSION)
+    return header, max(fork, 0)
+
+
+def read_fork(path, size):
+    """资源分支内容；大小和扫描时不一样就报错。"""
+    fork = _xattr(rootread.readable(path), RESOURCE_FORK)
+    if fork is None or len(fork) != size:
+        raise OSError(f"{path}：资源分支和扫描时不一样")
+    return io.BytesIO(fork)
+
+
+def raw_compressed(path, st=None):
+    """返回 (decmpfs 头, 资源分支)；不是可原样搬运的压缩文件时返回 None。硬链接交给 tar，这里不管。"""
+    st = st or rootread.lstat(path)
+    info = raw_info(path, st) if st.st_nlink == 1 else None
+    return info and (info[0], _xattr(rootread.readable(path), RESOURCE_FORK) or b"")
 
 
 def split_tree(root):

@@ -8,7 +8,7 @@ from unittest import mock
 
 from core import log
 from patches.system.macos12.rootfs import data_volume
-from patches.system.macos12.rootfs.data_volume import DataVolume, FIRMLINKS, TOOL
+from patches.system.macos12.rootfs.data_volume import DataVolume, FIRMLINKS, TEMPLATE, TOOL
 
 
 class Session:
@@ -23,7 +23,7 @@ class Session:
             return b"/Applications\tApplications\n"
         if command.startswith('touch "'):
             return self.where
-        if command.startswith('test -d "/mnt6/Applications"'):
+        if command.startswith(('test -d "/mnt6/Applications"', f'test -d "{TEMPLATE}/Applications"')):
             return b"yes\n"
         if command.startswith(f"chmod 755 {TOOL}"):
             return b"firmlinks: 1 set, 0 failed\n"
@@ -39,7 +39,7 @@ class Session:
 
 
 class DataVolumeDirectoryPermissions(unittest.TestCase):
-    def apply(self, session):
+    def apply(self, session, keep_data=False):
         with tempfile.TemporaryDirectory() as tmp:
             mac = Path(tmp) / "macos"
             origin = mac / "Applications"
@@ -53,6 +53,7 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
                                                    mount_data=lambda: None),
                 ssh=session,
                 data_mount="/mnt7",
+                keep_data=keep_data,
                 mount_userland=lambda: str(mac),
             )
             with mock.patch("patches.lib.keys.systembag.ensure_systembag"), \
@@ -69,6 +70,15 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
                    f'/bin/chmod 775 "/mnt7/Applications"'
         after = [c for c in session.commands[copied + 1:] if "Applications" in c]
         self.assertIn(restored, after)
+
+    def test_template_only_fills_gaps_in_new_data(self):
+        for keep in (False, True):
+            session = Session()
+            self.apply(session, keep)
+            copies = [c.split("/bin/cp ")[1].split(" 2>")[0] for c in session.commands if "/bin/cp " in c]
+            template = [] if keep else [f'-Rpn "{TEMPLATE}/Applications/." "/mnt7/Applications/"']
+            self.assertEqual(copies, ['-Rp "/mnt6/Applications/." "/mnt7/Applications/"', *template])
+            self.assertFalse([c for c in session.commands if "rm -rf" in c and TEMPLATE in c])
 
     def test_nothing_moved_unless_known_to_be_another_directory(self):
         for where in (b"same\n", b""):

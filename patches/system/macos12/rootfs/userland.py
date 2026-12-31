@@ -467,8 +467,9 @@ def _files_except(src, rel, skip):
     return out
 
 
-def deploy_base(ctx, session, src, dest, skip=()):
-    """按 excluded() 与 skip（逐个文件）写入系统卷：含排除项的目录逐层展开，其余条目收齐后一次流式写入。"""
+def deploy_base(ctx, session, src, dest, skip=(), layer=None):
+    """按 excluded() 与 skip（逐个文件）写入系统卷：含排除项的目录逐层展开，其余条目收齐后一次流式写入。
+    返回 layer（改写层）是否一起写进去了。"""
     skip = set(skip)
     expand = set()
     for e in (*EXCLUDE, *skip):
@@ -495,7 +496,10 @@ def deploy_base(ctx, session, src, dest, skip=()):
             else:
                 paths.append(child)
     walk("")
+    if dest == "/mnt6" and session.write_system_image(src, paths, layer):
+        return bool(layer)
     session.deploy_relative_paths(src, paths, dest)
+    return False
 
 
 class Userland(Patch):

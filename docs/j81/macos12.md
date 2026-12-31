@@ -399,6 +399,8 @@ python3 refract.py --device j81 boot --system macos12-1
 
 补丁在 `patches/system/macos12`，通用的在 `patches/shared`。
 
+系统卷是空的时候，整个系统排成一个 APFS 镜像发过去，再用苹果的 `apfs_invert` 翻成卷（`core/apfs_image.py`）；其余覆盖层仍逐个文件写。Linux 上或卷不是空的时候，全部逐个文件写。
+
 需要的 IPSW 放在 `ipsw/`：
 
 ```text
