@@ -198,7 +198,8 @@ def describe(sid, record):
     extra = f"  开关覆盖 {len(overrides)} 项" if overrides else ""
     if record.get("settings_pending_rootfs"):
         extra += "（待 patch-rootfs）"
-    return (f"{sid:<9} {record['names']['system']}  s{record['system']}/s{record['data']}  {state}  "
+    volumes = f"s{record['system']}" + ("（单卷）" if slots.single_volume(record) else f"/s{record['data']}")
+    return (f"{sid:<9} {record['names']['system']}  {volumes}  {state}  "
             f"Data {config['data_protection']}{'  ' + mode if mode else ''}  启动包 {boot_text}{extra}")
 
 
@@ -359,9 +360,9 @@ def cmd_set(args):
 
 
 def cmd_settings(args):
-    """列出能改的开关。参数是系统编号时带上记录里的覆盖；是版本（如 macos12）时只列端口默认值。"""
+    """列出能改的开关。同名时优先显示系统记录的覆盖；没有记录的版本只列端口默认值。"""
     state = _state()
-    if args.id in slots.VERSION_TARGETS:
+    if args.id in slots.VERSION_TARGETS and args.id not in state["systems"]:
         version, overrides, sid = args.id, {}, None
     else:
         record = slots.get_system(state, args.id)

@@ -47,6 +47,7 @@ Each target is a device × system pair such as `n56-ios16` or `j81-macos12`. Dev
 | iPad Air Cellular (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/j72](docs/j72/README.md) (Chinese) |
 | iPad Air Wi-Fi (`j71`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/j71](docs/j71/README.md) (Chinese) |
 | iPad mini 2 Wi-Fi (`j85`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16; macOS 12.6 (experimental) | [docs/j85](docs/j85/README.md) (Chinese) |
+| iPad mini 2 Wi-Fi + Cellular (`j86`) | A7 | iOS 12.5.8 | macOS 12.6 (experimental, desktop and internet over Wi-Fi verified on one device) | [docs/j86](docs/j86/README.md) (Chinese) |
 
 Only iPadOS 13.7, 14.8, 15.8.8 and 16.7.16 on J71, J72 and J85 are not marked experimental. Every other target is experimental: all stages except `list` need `--allow-experimental`. See each device's documentation for what works and what doesn't.
 

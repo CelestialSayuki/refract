@@ -37,12 +37,13 @@ def compile(sources, output, *options, frameworks=()):
 
 def overlay(name, *sources):
     """装饰 fill(ctx, root) → [cdhash]，得到 build(ctx) → (root, [cdhash])；没有程序的层 fill 可以返回别的。同一次运行里只做一次；
+    依赖机型的层可用 name(ctx) 分开缓存，避免同一工作目录换设备后沿用上台设备的文件。
     给了 sources 就留到下次：这些文件和 fill 所在的 .py 都没变时直接用上回的。"""
     def wrap(fill):
         files = [*map(Path, sources), Path(inspect.getfile(fill)), Path(__file__)]
 
-        def make(ctx):
-            work = Path(ctx.wk(name))
+        def make(ctx, key):
+            work = Path(ctx.wk(key))
             root, report = work / "layer", work / "layer.json"
             digest = hashlib.sha256(b"".join(p.name.encode() + b"\0" + p.read_bytes() for p in files)).hexdigest() if sources else None
             if digest and root.exists() and report.exists():
@@ -61,9 +62,10 @@ def overlay(name, *sources):
         @functools.wraps(fill)
         def build(ctx):
             built = vars(ctx).setdefault("macos_layers", {})
-            if name not in built:
-                built[name] = make(ctx)
-            return built[name]
+            key = name(ctx) if callable(name) else name
+            if key not in built:
+                built[key] = make(ctx, key)
+            return built[key]
         return build
     return wrap
 

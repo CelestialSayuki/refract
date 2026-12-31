@@ -74,7 +74,7 @@ def _edited(ctx, root, rel, edit):
     return [digest.hex() for digest, _ in arm64e.rehash_macho(data)]
 
 
-@layer.overlay("macos-j85-gasgauge", SHIM_SOURCE, powerchime.__file__, ios_binary.__file__)
+@layer.overlay(lambda ctx: f"macos-{ctx.native}-gasgauge", SHIM_SOURCE, powerchime.__file__, ios_binary.__file__)
 def build(ctx, root):
     hashes = _plugin(ctx, root, root.parent)
     hashes += _edited(ctx, root, AGENT, lambda data: arm64e.add_entitlements(data, ENTITLEMENTS))

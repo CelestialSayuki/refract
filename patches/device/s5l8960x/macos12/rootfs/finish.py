@@ -1,4 +1,4 @@
-"""J85 装 macOS 12 的收尾：原机固件、SEP 固件与票据、WindowServer 沙盒、CoreAnimation ICC、首次启动设置。"""
+"""A7 iPad 装 macOS 12 的收尾：原机固件、SEP 固件与票据、WindowServer 沙盒、CoreAnimation ICC、首次启动设置。"""
 import os
 import plistlib
 
@@ -50,7 +50,9 @@ class Finish(Patch):
 
         # A7 不支持 IOSurface/帧缓冲压缩（&BGA），QuartzCore 从 kCFPreferencesCurrentApplication（GlobalPreferences）读这两项
         global_prefs = "/mnt6/Library/Preferences/.GlobalPreferences.plist"
-        existing = session.read_file(global_prefs) if session.test(f'-f "{global_prefs}"') else b""
+        # 在线更新的 Recorder 也能识别这两条读取命令，保留设备上其他全局偏好。
+        present = session.sh(f'test -f "{global_prefs}" && echo yes || true').strip() == b"yes"
+        existing = session.sh(f'cat "{global_prefs}"') if present else b""
         gp = plistlib.loads(existing) if existing else {}
         gp["CAEnableIOSurfaceCompression"] = False
         gp["CAEnableFramebufferCompression"] = False

@@ -44,6 +44,9 @@ WHOLE = [
     "com.apple.filesystems.webdav", "com.apple.driver.AppleFileSystemDriver",
     # 蓝牙：IOBluetoothFamily 在 IOResources 上建 IOBluetoothHCIController，macOS bluetoothd 等它出现才起协议栈
     "com.apple.iokit.IOBluetoothFamily",
+    # 经典蓝牙键盘、鼠标：bluetoothd 让内核建设备，由它接 HID 通道，缺了显示已连接但不能输入。
+    # 妙控键盘专用的 AppleHSBluetoothDriver 没搬：#196 在 J86 上试过，连接时内核崩溃
+    "com.apple.driver.IOBluetoothHIDDriver",
     # 其它
     "com.apple.nke.applicationfirewall", "com.apple.kext.mcx.alr",
     "com.apple.driver.mDNSOffloadUserClient", "com.apple.iokit.IOGraphicsFamily",

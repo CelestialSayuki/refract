@@ -54,6 +54,19 @@ class TargetSettingsTests(unittest.TestCase):
 
 @unittest.skipIf(CLI_ERROR is not None, f"本机无法导入 core.slots_cli：{CLI_ERROR}")
 class ParseTests(unittest.TestCase):
+    def test_settings_system_named_like_version(self):
+        args = SimpleNamespace(id="macos12", json=True)
+        record = {"version": args.id, "config": {"settings": {"ssh_usb_only": True}}}
+        table = {"ssh_usb_only": (False, ["rootfs.ssh_access"])}
+        for systems in ({}, {args.id: record}):
+            with self.subTest(systems=systems), mock.patch.dict(slots.VERSION_TARGETS, {"macos12": "j86-macos12"}), \
+                    mock.patch.object(slots_cli, "_state", return_value={"systems": systems}), \
+                    mock.patch.object(slots_cli, "setting_table", return_value=table), mock.patch("builtins.print") as output:
+                slots_cli.cmd_settings(args)
+                result = json.loads(output.call_args.args[0])
+                self.assertEqual(result["system"], args.id if systems else None)
+                self.assertIs(result["settings"]["ssh_usb_only"]["value"], bool(systems))
+
     def test_values(self):
         parse = slots_cli.parse_setting_value
         self.assertIs(parse("true"), True)

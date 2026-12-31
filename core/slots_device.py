@@ -10,7 +10,8 @@ System/Library/Filesystems/apfs.fs/apfs.util），尚未在真机上执行过。
 
 from . import log
 from .apfs import Apfs, NAME_OFF, PREBOOT_ROLE, ROLE_OFF
-from .slots import DATA_MARKER, ID_RE, NATIVE_NAMES_BY_SLICE, VERSION_BY_BUILD, blocked_volume, free_slices, preboot_name
+from .slots import (DATA_MARKER, ID_RE, NATIVE_NAMES_BY_SLICE, VERSION_BY_BUILD, blocked_volume, free_slices,
+                    preboot_name, single_volume)
 from .volume_identify import MOUNT, _read_plist
 
 DELETE_TOOL = "/sbin/apfs_deletefs"
@@ -73,6 +74,8 @@ def rename_volumes(ctx, record, names):
         record = {**record, "names": {**record["names"], "preboot": preboot_name(record)}}
         names = {**names, "preboot": preboot_name({"names": names})}
     for kind in ("system", "data", "preboot"):
+        if kind == "data" and single_volume(record):
+            continue
         index = record.get(kind)
         if index not in present:
             continue

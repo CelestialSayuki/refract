@@ -175,6 +175,31 @@ class PairStatusTests(unittest.TestCase):
         state, sid = self.installed()
         self.assertEqual(slots.pair_status(state, sid, self.identity())[0], "ok")
 
+    @mock.patch.object(slots, "SINGLE_VOLUME_VERSIONS", {"13"})
+    def test_single_volume_leaves_original_data_out_of_install_and_delete(self):
+        state, sid = with_system(version="13", system=1, data=2)
+        original = slots.content_of(state, 2)
+        state = slots.record_installed(state, sid)
+        self.assertEqual(slots.content_of(state, 2), original)
+        self.assertEqual(slots.slices_on_device(state, sid), [1])
+        self.assertEqual(slots.slice_owners(state)[2], (sid, "Data"))  # 仍占号
+        self.assertFalse(slots.keeps_data(state["systems"][sid]))
+        interrupted = slots.mark_not_installed(state, sid)
+        self.assertEqual(slots.content_of(interrupted, 2), original)
+        self.assertEqual(slots.content_of(slots.remove_system(state, sid), 2), original)
+
+    @mock.patch.object(slots, "SINGLE_VOLUME_VERSIONS", {"13"})
+    def test_single_volume_identification_checks_system_only(self):
+        state, sid = self.installed()
+        only_system = {4: self.identity()[4]}
+        state = slots.record_identification(state, {"4": only_system[4]}, ["usb"])
+        self.assertTrue(state["systems"][sid]["installed"])
+        self.assertEqual(slots.pair_status(state, sid, only_system)[0], "ok")
+        observed = {**only_system, 5: {"kind": "Data", "name": "Data", "encrypted": True}}
+        self.assertEqual(slots.pair_status(state, sid, observed)[0], "ok")
+        self.assertEqual(slots.pair_status(state, sid, {})[0], "mismatch")
+        self.assertEqual(slots.pair_status(state, sid, {4: {"kind": "System", "build": "16H88"}})[0], "mismatch")
+
     def test_encrypted_unmounted_data_is_unknown(self):
         state, sid = self.installed()
         identity = self.identity()

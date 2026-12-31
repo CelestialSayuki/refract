@@ -151,6 +151,8 @@ def default_slices(state, version):
 
 # 可安装版本 → 目标名（ports/<设备>.py 里列出的系统）
 VERSION_TARGETS = target.versions()
+SINGLE_VOLUME_VERSIONS = {version for version, name in VERSION_TARGETS.items()
+                          if target.load(name).get("volumes", {}).get("single_volume")}
 
 # 系统 build 到版本号的对应（用于按 SystemVersion 识别 System 卷）
 VERSION_BY_BUILD = {**{b: NATIVE for b in (_DEVICE["native"]["build"], *_DEVICE["native"].get("accept_builds", ()))},
@@ -196,10 +198,18 @@ def preboot_name(record):
     return record["names"]["system"] + PREBOOT_SUFFIX
 
 
-def record_slices(record):
-    """这条记录占的分区 [(分区号, 用途)]。"""
-    preboot = record.get("preboot")
-    return [(record["system"], "Sys"), (record["data"], "Data"), *([(preboot, "Preboot")] if preboot else [])]
+def single_volume(record):
+    return record.get("version") in SINGLE_VOLUME_VERSIONS
+
+
+def record_slices(record, *, reserve_data=False):
+    """实际使用的卷。分配时仍为单卷系统预留第二个号，不能把它算作已写入或待删除的卷。"""
+    result = [(record["system"], "Sys")]
+    if reserve_data or not single_volume(record):
+        result.append((record["data"], "Data"))
+    if record.get("preboot"):
+        result.append((record["preboot"], "Preboot"))
+    return result
 
 
 def set_preboot(state, system_id, slice_no):
@@ -396,7 +406,7 @@ def slice_owners(state):
     for sid, record in state["systems"].items():
         if replaced_by(state, sid):                 # 还没开始清盘，分区仍归旧系统
             continue
-        owners.update({n: (sid, kind) for n, kind in record_slices(record)})
+        owners.update({n: (sid, kind) for n, kind in record_slices(record, reserve_data=True)})
     return owners
 
 
@@ -407,7 +417,9 @@ def slice_table(state, identified=None):
     rows = []
     for n in sorted(numbers):
         sid, kind = owners.get(n, (None, None))
-        if sid:
+        if sid and kind == "Data" and single_volume(state["systems"][sid]):
+            belongs = f"{sid} 预留"
+        elif sid:
             belongs = purpose(sid, kind)
         else:
             belongs = original.get(str(n))
@@ -618,13 +630,15 @@ def mark_formatted(state, slice_no):
 
 def keeps_data(record):
     """这个系统的 Data 上有用户数据：装好了，或者正在保留数据重装。重跑任何步骤都不能清它，只有 volumes 重建 Data 才行。"""
-    return record["installed"] or record.get("keep_data", False)
+    return not single_volume(record) and (record["installed"] or record.get("keep_data", False))
 
 
 def keep_data(state, system_id):
     """Data 沿用下来，从此算这个系统的。"""
     new = _copy(state)
     record = new["systems"][system_id]
+    if single_volume(record):
+        return new
     record["keep_data"] = True
     new["content"][str(record["data"])] = purpose(system_id, "Data")
     return new
@@ -639,7 +653,7 @@ def mark_not_installed(state, system_id):
 
 
 def record_installed(state, system_id):
-    """rootfs 与补丁都写完：两个分区的内容记为这个系统，系统记为已装。"""
+    """rootfs 与补丁都写完：实际写入的卷记为这个系统，系统记为已装。"""
     record = get_system(state, system_id)
     new = _copy(state)
     new.pop("identified_usb", None)
@@ -731,11 +745,14 @@ def pair_status(state, system_id, identified):
         return "unknown", f"{system_id} 未装"
     sys_info = identified.get(record["system"]) or {}
     data_info = identified.get(record["data"]) or {}
-    if not sys_info or not data_info:
+    single = single_volume(record)
+    if not sys_info or (not single and not data_info):
         return "mismatch", f"{system_id} 的 System 或 Data 卷不存在"
     if record.get("preboot") and record["preboot"] not in identified:
         return "mismatch", f"{system_id} 的 Preboot 卷 s{record['preboot']} 不存在"
     for kind, info in (("system", sys_info), ("data", data_info)):
+        if single and kind == "data":
+            continue
         name = info.get("name")
         if name and name != record["names"][kind]:
             return "mismatch", f"{kind} 卷名为 {name}，与记录不符"
@@ -745,6 +762,8 @@ def pair_status(state, system_id, identified):
         return "mismatch", f"s{record['system']} 不是 System 卷（识别为 {sys_info.get('kind') or '未知'}）"
     if VERSION_BY_BUILD.get(sys_info.get("build")) != record["version"]:
         return "mismatch", f"s{record['system']} 的 build 为 {sys_info.get('build')}，不是 iOS {record['version']}"
+    if single:
+        return "ok", f"{system_id}：单卷 s{record['system']} 与记录一致"
     if data_info.get("kind") is None and data_info.get("encrypted"):
         return "unknown", f"s{record['data']} 为加密卷且未能挂载，无法确认归属"
     if data_info.get("marker_locked"):                       # 读不出编号，靠上面核对过的卷名与卷号认
