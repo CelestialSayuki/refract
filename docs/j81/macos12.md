@@ -308,6 +308,7 @@ iPadOS 和 macOS 的内核是同一份源码，内存不够时的做法不同。
 ## 温控
 
 - 现状：macOS 12 的 thermalmonitord 只有 Mac 机型的模型（"no thermal model for device"），J81 上没有持续温控；兜底只有 SoC 自己的 dietempctl（设备树 `loop-release-temp` 80 ℃）和 tempsensor 的 `alarm-temp` 100 ℃。长时间高负载会一直跑满，直到硬件保护。
+- **CPU 一直 396 MHz**（`cpu_limit.py`）：剩余电量不足 1000 mAh 或低于 5% 时开机，iBoot 会把 CPU 限在最低档，iPadOS 由 thermalmonitord 放开，macOS 没人放开。现在开机后写一次。已在 J81 上验证：系数写成 0 掉到约 360 MHz，跑一次开机任务回到约 1480 MHz；重启后自动跑也正常，五个系数都是满值。核对：`ioreg -rn pmgr -l -d 2 | grep DVDFactor1`，五个都应是 65536。
 - 电量计插件要的 `OSThermalNotificationCurrentLevel`（`gasgauge_compat.c`）不再恒报 Normal：先读 iOS 的 `com.apple.system.thermalstatus`，没人写时按 macOS 的 `com.apple.system.thermalpressurelevel` 换算，都没人写时仍是 Normal。上机核对：`notifyutil -g com.apple.system.thermalpressurelevel`（空闲时应为 0）。
 - **j81 已开启，但目前实际什么都不装**（补丁本身默认关）：`ports/ipad5.py` 写了 `"ios_thermalmonitord": True`，`rootfs.thermal` 想把 iPadOS 15.8.8 自带 J81 温控模型的 thermalmonitord 整个搬来顶替 macOS 版（模型与标定都在 Apple 的二进制里）。构建时逐条检查它的依赖在 macOS 上是否存在，缺就不装。21G115 上它依赖的 `Celestial`、`MobileWiFi`、`AppleBasebandManager` 三个框架都没有，所以一次真实构建的日志里是"ios_thermalmonitord：macOS 缺 …"，设备上仍是 macOS 版，**J81 现在仍然没有持续温控**。要让它真正生效，得先补上这三个依赖（移植或桩库），或者改掉 thermalmonitord 对它们的依赖，这一步还没做。下面的观察项和风险是给依赖补齐以后用的：它会直接控制 CPU/GPU 性能上限和背光上限，读不到传感器时可能保守降频。
 - **开机后要看的**：
