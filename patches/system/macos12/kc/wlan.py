@@ -23,7 +23,7 @@ SET 在 macOS 上只有 root 的 airportd 发，普通进程发了内核回 EPER
 entitlement 或 root。
 
 == 扫描 ==
-Wi-Fi 扫描按 macOS 的约定工作（iOS IO80211ScanManager 和 macOS airportd 的两处差异）。
+Wi-Fi 扫描按 macOS 的约定工作（iOS IO80211ScanManager 和 macOS airportd 的三处差异）。
 
 1. startScan 调 isScanDisallowedByAwdl：AWDL 活动且请求 flags（scan_data+0x648）不带 0x20（SCAN_LOW_LATENCY）
    时把 scan_type 改成 FAST_SCAN（只读缓存）。macOS airportd 开机就拉起 awdl0，请求从不带 0x20，
@@ -34,6 +34,9 @@ Wi-Fi 扫描按 macOS 的约定工作（iOS IO80211ScanManager 和 macOS airport
    改的这条 orr 前面紧挨着 mov w8, #0x444; movk w8, #0xe082, lsl #16，三条连着只产出 0xe0820446 这一个值，
    而且是 w19（返回值）在这条路径上唯一的赋值：只有"取完"这条出口受影响，其它返回值原样。三条一起核对，
    前两条原样写回，常量的来源变了就拒绝打补丁。
+3. 只读缓存的请求（FAST_SCAN）完成时不发 SCAN_CACHE_UPDATED(15)。iOS 的 scanDone 把驱动里的旧结果重读一遍就发 15；
+   macOS airportd 收到 15 会在 5 秒后用 FAST_SCAN 读缓存（__update80211dCountryCodes），于是每 5 秒自己触发一圈。
+   locationd 每次都当成刚扫过，把 60 秒重扫的计时重置，热点过期后一直没有位置。真正的扫描照常发 15。
 """
 import struct
 
@@ -66,6 +69,19 @@ SCAN_SITES = (
     (0xfffffff0062649e8, (0xD10343FF, 0xA9076FFC), (0x52800000, 0xD65F03C0)),   # isScanDisallowedByAwdl → mov w0,#0; ret
     (0xfffffff006266948, (0x52808888, 0x72BC1048, 0x321F0113),                 # mov w8,#0x444; movk w8,#0xe082,lsl#16;
      (0x52808888, 0x72BC1048, 0x528000B3)),                                    # orr w19,w8,#2 → mov w19,#5
+)
+# scanDone 里发 SCAN_DONE(10) 之前（x20 = 完成的请求，非空；w22 = 有结果，后面 cbz w22 跳过发 15）。
+# 请求 +0x10 是单个扫描的参数、+0x898 是多 SSID 扫描的参数，没用到的那份是 0；scan_type 各在 +0x34、+0x200。
+SCAN_DONE_SITE = 0xfffffff006266d68
+SCAN_DONE_WORDS = (0x52821908, 0x38286A9F, 0xF9400A68, 0xF9401D00, 0x52800141, 0x52800002)   # mov w8, #0x10c8; strb wzr, [x20, x8]; …; mov w1, #10
+SCAN_DONE_CACHED = (
+    0x340000D6,                                     # cbz w22, 1f
+    0xB9404688,                                     # ldr w8, [x20, #0x44]
+    0xB94A9A89,                                     # ldr w9, [x20, #0xa98]
+    0x71000D1F,                                     # cmp w8, #3（FAST_SCAN）
+    0x7A431924,                                     # ccmp w9, #3, #4, ne
+    0x1A9603F6,                                     # csel w22, wzr, w22, eq
+    SCAN_DONE_WORDS[0],                             # 1: 被换掉的那条
 )
 STUB_WORDS = 10                                     # 64 位版的长度；32 位版少两条，按 10 条分配
 
@@ -114,11 +130,12 @@ def _stub(pc, reg, wide, check):
 class Wlan(KernelStep):
     id = "kc.wlan"
     feature = "macos"
-    note = "macOS 的 Wi-Fi 程序：读状态不要授权（写要 root 或授权），扫描不降级成只读缓存、结束码按 macOS 的约定"
+    note = "macOS 的 Wi-Fi 程序：读状态不要授权（写要 root 或授权），扫描不降级成只读缓存、结束码和缓存更新通知按 macOS 的约定"
 
     def edit(self, ctx, ed):
         kernel, data = ed.kernel, ed.data
-        check, fallback, proc_pid_got, sites, scan_sites = _sites.at(ctx, (CHECK, FALLBACK, PROC_PID_GOT, SITES, SCAN_SITES))
+        check, fallback, proc_pid_got, sites, scan_sites, scan_done = _sites.at(
+            ctx, (CHECK, FALLBACK, PROC_PID_GOT, SITES, SCAN_SITES, SCAN_DONE_SITE))
         word = lambda va: struct.unpack_from("<I", data, kernel.offset(va, 4))[0]
         if tuple(word(check + 4 * i) for i in range(2)) != CHECK_HEAD:
             raise ValueError("IO80211 ioctl 权限检查函数变化")
@@ -158,3 +175,10 @@ class Wlan(KernelStep):
             if struct.unpack_from(f"<{len(old)}I", data, off) != old:
                 raise ValueError(f"IO80211 扫描补丁位置 {site:#x} 变化")
             struct.pack_into(f"<{len(new)}I", data, off, *new)
+
+        if tuple(word(scan_done + 4 * i) for i in range(len(SCAN_DONE_WORDS))) != SCAN_DONE_WORDS:
+            raise ValueError(f"IO80211 scanDone {scan_done:#x} 变化")
+        cave = allocate_prelink(kernel, 4 * (len(SCAN_DONE_CACHED) + 1), near=scan_done, reach=1 << 27)
+        stub = (*SCAN_DONE_CACHED, isa.b(cave + 4 * len(SCAN_DONE_CACHED), scan_done + 4))
+        struct.pack_into(f"<{len(stub)}I", data, kernel.offset(cave, 4 * len(stub)), *stub)
+        struct.pack_into("<I", data, kernel.offset(scan_done, 4), isa.b(scan_done, cave))
