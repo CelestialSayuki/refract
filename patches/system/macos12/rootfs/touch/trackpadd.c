@@ -461,8 +461,16 @@ static void removed(void *ctx, IOReturn result, void *sender, IOHIDDeviceRef dev
     os_log(logger, "源触控板移除");
 }
 
+#ifdef REFRACT_TRACKPAD_BT
+void trackpad_events(os_log_t log, dispatch_block_t start_bridge, bool (^check_bridge)(void));
+#endif
+
 int main(void) {
     logger = os_log_create("com.refract.trackpadd", "default");
+#ifdef REFRACT_TRACKPAD_BT
+    // Start the IOHIDManager bridge only when a third-party trackpad connects.
+    trackpad_events(logger, ^{
+#endif
     IOHIDManagerRef manager = IOHIDManagerCreate(NULL, 0);
     CFMutableDictionaryRef match = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
                                                              &kCFTypeDictionaryValueCallBacks);
@@ -475,10 +483,17 @@ int main(void) {
     IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
     IOReturn r = IOHIDManagerOpen(manager, 0);
     os_log(logger, "启动 open=%#x", r);
+#ifdef REFRACT_TRACKPAD_BT
+    }, ^bool{
+        watchdog();
+        return source != NULL;
+    });
+#else
     dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), 5 * NSEC_PER_SEC, NSEC_PER_SEC);
     dispatch_source_set_event_handler(timer, ^{ watchdog(); });
     dispatch_resume(timer);
+#endif
     CFRunLoopRun();
     return 0;
 }

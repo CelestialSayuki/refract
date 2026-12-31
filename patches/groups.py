@@ -49,7 +49,7 @@ MACOS = {
                 "apfs_vm_role mount_policy nand_format_capacities amfi_map_jit multiple_jit jit_sharing amfi_trustcache_query "
                 "usb_unrestricted precise_cpu_time anon_exec art_wait"),
     "kc.drivers": ("驱动：搬入 macOS 的 HID、Sandbox 等，IOSurface 改名，显示模式表，Wi-Fi",
-                   "kextport iosurface adbe_digital_modes wlan"),
+                   "kextport iosurface adbe_digital_modes wlan trackpad_bt"),
     "kc.emul": ("补指令：LSE、CAS、RCPC2、PAC、FP16 等由内核模拟", "lse_emul"),
     "kc.audio": ("音频：音量控制，隐藏通话通路", "audio_controls audio_private"),
     "kc.mac_identity": ("Mac 样式的机型和图标",

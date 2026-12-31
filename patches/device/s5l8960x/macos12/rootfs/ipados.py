@@ -87,6 +87,16 @@ TRACKPAD_DAEMON = "usr/libexec/refract-trackpadd"
 TRACKPAD_PLIST = "System/Library/LaunchDaemons/com.refract.trackpadd.plist"
 TRACKPAD_PLIST_DATA = dict(Label="com.refract.trackpadd", RunAtLoad=True, KeepAlive=True,
                            ProgramArguments=[f"/{TRACKPAD_DAEMON}"])
+# Magic Trackpad 2 needs one request per connection. Let launchd watch for it.
+TRACKPAD_ON_DEMAND = dict(
+    Label="com.refract.trackpadd", ProgramArguments=[f"/{TRACKPAD_DAEMON}"], ThrottleInterval=2,
+    LaunchEvents={"com.apple.iokit.matching": {
+        "MagicTrackpad2": dict(IOProviderClass="AppleMultitouchDevice", IOMatchLaunchStream=True,
+                               IOPropertyMatch=dict(Transport="Bluetooth", VendorID=0x4c, ProductID=0x265)),
+        # Match the IOHIDManager criteria in trackpadd.c for third-party trackpads.
+        "TouchPad": dict(IOProviderClass="IOHIDDevice", IOMatchLaunchStream=True, DeviceUsagePage=13, DeviceUsage=5),
+    }},
+)
 TRACKPAD_ENTITLEMENTS = {
     "com.apple.developer.hid.virtual.device": True,
     "com.apple.hid.manager.user-access-device": True,
@@ -176,11 +186,12 @@ def _touch_plugin(root, mac):
     return [ios_binary.sign(root / MT_PLUGIN)]
 
 
-def _trackpadd(daemon):
+def _trackpadd(daemon, *, bluetooth):
     daemon.parent.mkdir(parents=True, exist_ok=True)
     daemon.unlink(missing_ok=True)
+    extra = ["-DREFRACT_TRACKPAD_BT", str(HERE / "trackpad_bt.c")] if bluetooth else []
     subprocess.run([*CLANG_A7, "-framework", "CoreFoundation", "-framework", "IOKit",
-                    str(TOUCH / "trackpadd.c"), "-o", str(daemon)], check=True)
+                    str(TOUCH / "trackpadd.c"), *extra, "-o", str(daemon)], check=True)
     return ios_binary.sign(daemon, plistlib.dumps(TRACKPAD_ENTITLEMENTS))
 
 
@@ -233,7 +244,8 @@ def _bluetooth(root, mac):
 
 
 # 源码、驱动改法变了就整层重做
-SOURCES = (*sorted(HERE.glob("agx/*.c")), *sorted(TOUCH.glob("*.c")), Path(kernelmanagerd.__file__), Path(ios_binary.__file__),
+SOURCES = (*sorted(HERE.glob("agx/*.c")), *sorted(TOUCH.glob("*.c")), HERE / "trackpad_bt.c",
+           Path(kernelmanagerd.__file__), Path(ios_binary.__file__),
            Path(driver.__file__), Path(agx14.__file__), agx14.ARGS_SOURCE, Path(agx15.__file__))
 
 
@@ -244,6 +256,10 @@ def _board_files(ctx, ios12, root):
     props = Path(MT_FIRMWARE) / f"{device_model(ctx)}.mtprops"
     (root / props).parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ios12 / props, root / props)
+
+
+def _trackpad_bt(ctx):
+    return "kc.trackpad_bt" in ctx.t["patches"]
 
 
 @layer.overlay(lambda ctx: f"macos-{ctx.native}-ipados", *SOURCES)
@@ -331,11 +347,12 @@ def build(ctx, root):
         hashes.append(_compiler_service(ctx, root, mac))
         hashes.append(_agx_shim(root))
         hashes += _touch_plugin(root, mac)
-        hashes.append(_trackpadd(root / TRACKPAD_DAEMON))
+        bluetooth = _trackpad_bt(ctx)
+        hashes.append(_trackpadd(root / TRACKPAD_DAEMON, bluetooth=bluetooth))
         (root / HIDLIB_LINK[0]).parent.mkdir(parents=True, exist_ok=True)
         (root / HIDLIB_LINK[0]).symlink_to(HIDLIB_LINK[1])
         (root / TRACKPAD_PLIST).parent.mkdir(parents=True, exist_ok=True)
-        (root / TRACKPAD_PLIST).write_bytes(plistlib.dumps(TRACKPAD_PLIST_DATA))
+        (root / TRACKPAD_PLIST).write_bytes(plistlib.dumps(TRACKPAD_ON_DEMAND if bluetooth else TRACKPAD_PLIST_DATA))
 
         for lib in IOS15_TOOLCHAIN:
             extracted = derive.extract(src15, lib, work / "extracted15")
