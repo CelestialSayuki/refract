@@ -18,7 +18,7 @@ NAMES = {
     0x7ab4b7c: "_proc_name", 0x7ab4f80: "_proc_selfname", 0x7ad5388: "_sysctl_register_oid", 0x7ad54c8: "_sysctl_unregister_oid", 0x7ad5cb8: "_sysctl_handle_int",
     0x7ad5e78: "_sysctl_handle_quad", 0x7ad5ff8: "_sysctl_handle_string", 0x7ae6a88: "_mbuf_leadingspace", 0x7ae6b54: "_mbuf_prepend", 0x7ae6c58: "_mbuf_pullup", 0x7ae6cdc: "_mbuf_adj",
     0x7ae6ce0: "_mbuf_adjustlen", 0x7ae6dc4: "_mbuf_copydata", 0x7ae7140: "_mbuf_pkthdr_rcvif", 0x7ae7d6c: "_mbuf_allocpacket", 0x7ae7f78: "_mbuf_copyback",
-    0x7ae8364: ("_mbuf_is_service_class_privileged", "_mbuf_is_traffic_class_privileged"), 0x7ae8a4c: "_mbuf_get_driver_scratch", 0x7ae8bec: "_mbuf_set_timestamp",
+    0x7ae8364: "_mbuf_get_priority", 0x7ae8a4c: "_mbuf_get_driver_scratch", 0x7ae8bec: "_mbuf_set_timestamp",
     0x7ae8c38: "_mbuf_get_status", 0x7ae8c78: "_mbuf_set_status", 0x7b19c40: "_pffinddomain", 0x7b6b700: "_proc_pidbackgrounded", 0x7bdbe3c: "_OSTestAndSet", 0x7bdbe98: "_OSTestAndClear",
     0x7bdbf68: "_OSIncrementAtomic16", 0x7bdbf80: "_OSDecrementAtomic16", 0x7bdcc2c: "__ZN15OSMetaClassBase9_ptmf2ptfEPKS_MS_FvvEm", 0x7bdfe1c: "__ZN8OSObject4initEv",
     0x7bdfe24: "__ZN8OSObject4freeEv", 0x7be07a4: "__ZN8OSObjectD2Ev", 0x7be07b0: "__ZN8OSObjectdlEPvm", 0x7be08a0: "__ZN8OSObjectnwEm", 0x7be6758: "__ZN6OSDataC2EPK11OSMetaClass",
