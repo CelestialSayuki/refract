@@ -1,20 +1,13 @@
-"""Touch ID 录入：让 TouchID.prefPane 用 AuthToken 替 CredentialSet（路线④）。
+"""Touch ID 录入。
 
-A8X 的 iOS sepOS 录入命令 EnrollMode(3) 的 authData 只认 type 1(AuthToken)，拒 type 0
-(CredentialSet，macOS 面板默认走的 LAContext externalizedContext → 0x101)。AuthToken 得由
-AKS 用登录明文现算（AppleKeyStore selector 0x26），且内核按 audit session(asid) 校验——只有
-GUI 会话里的进程(面板本身、它 spawn 的子进程)才算得出，全局守护进程 biometrickitd 的 asid 不对。
+A8X 的 iOS sepOS 录指纹（内圈 EnrollMode、外圈 match）不收 macOS 带的 CredentialSet（回 0x101 / 0x105），只认设备包
+（AKS 句柄 0）：没口令时收空令牌，有口令时要用口令换来的 AuthToken，空的回 -1，外圈还得是内圈那同一个（否则回 22）；按登录用户的包算的 AuthToken 回 -2。
 
 做法（都在用户态，不碰 DSC/内核）：
-  1. bkenrollfix.dylib 注入面板宿主(系统偏好设置)，方法交换
-     -[BiometricKitUI getEnrollUIViewController:bundleName:] 拿到真实 enrollVC 类，再交换它的
-     setProperty:forKey:：见 key==@"credset" 时从 enrollVC.delegate(=持明文 ctp 的 controller)
-     取登录明文，spawn refract-bktok 生成 16 字节 AuthToken，改成 setProperty:token forKey:@"authtoken"。
-     BKUI 的 _startEnroll 见 credset 空、authtoken 有值 → 走 BKOptionEnrollWithAuthToken。
-     设置助理的录入页同理，但明文要送到新用户会话里的 mbuseragent 去算：同一个 dylib 注入设置助理和 mbuseragent。
-  2. refract-bktok：已签 keystore.auth-token 的小工具，stdin 读明文、stdout 出令牌；
-     面板在 GUI 会话里 spawn 它，继承正确的 asid。
-  3. refract-kbtoken + LaunchDaemon com.refract.kbtoken：开机后给设备钥匙包（systembag）设随机口令，之后常驻
+  1. enrolltoken.dylib 注入 biometrickitd（见 biometrickit.py），解析录入授权时把 CredentialSet 换成设备包的令牌。
+     系统偏好设置和设置助理都走这里。bkenrollfix.dylib 注入 TouchID.prefPane（双系统没开 kbtoken 时弹说明）
+     和 mbuseragent（设置助理里 iCloud 的静默重登）。
+  2. refract-kbtoken + LaunchDaemon com.refract.kbtoken：开机后给设备钥匙包（systembag）设随机口令，之后常驻
      看门狗。SEP 至少录过一个指纹才发解锁令牌：还没录指纹时（首次开机）kbtoken 不设口令、常驻等录入
      （bioutil -c -s 每分钟数一次），录入后自动设，不用手动重启任务。看门狗：令牌用掉/丢了就"锁上设备包再用口令解开"重发（不改口令），不行才清口令重设（每次开机限次）；
      锁定在用户用密码解锁后复位（限速）。A8X 的 iOS sepOS 只有设备包有口令才发 Touch ID 解锁令牌，
@@ -30,39 +23,26 @@ GUI 会话里的进程(面板本身、它 spawn 的子进程)才算得出，全�
      清回无口令是手动命令 `refract-kbtoken --clear-passcode --confirm`（同样有 issue #34 风险），见 kbtoken.c。
      配套：biometrickit.py 给 GetSKSLockState 补上位 9（0x200，其余如实上报）、touchid_unlock.py 让
      锁屏不锁用户钥匙包（匹配成功后 pam_aks 的 lastatus 要求包是解开的；A8X 的 SEP 解不开 macOS 的用户包）。
-  4. 给 TouchID.prefPane 的 arm64e 切片插一条弱依赖 LC_LOAD_WEAK_DYLIB 指向该 dylib（弱：dylib
-     缺失时面板照常打开，只是不改写，不至于打不开面板）。这步是 userland 的 FIXUP。
+  3. 给宿主的 arm64e 切片各插一条弱依赖 LC_LOAD_WEAK_DYLIB 指向 dylib（弱：dylib
+     缺失时宿主照常打开，只是不改写）。这步是 userland 的 FIXUP。
 
-两个新二进制编纯 arm64（宿主经 as_arm64_process 实际按 arm64 进程跑，纯 arm64 无 PAC 指令、架构精确
+新二进制编纯 arm64（宿主经 as_arm64_process 实际按 arm64 进程跑，纯 arm64 无 PAC 指令、架构精确
 匹配，免去 arm64e.rewrite）；并入 TrustCache、装到系统卷 /usr/libexec，随收尾部署。
 相关：[[macos12-touchid]]、biometrickit.py（EnrollMode/SU 那层）。
 """
 from pathlib import Path
 
 from core.context import REPO
-from patches.system.macos12.rootfs import ios_binary, layer, touchid_unlock
+from patches.system.macos12.rootfs import biometrickit, ios_binary, layer, touchid_unlock
 
 SRC_DIR = Path(REPO) / "patches/system/macos12/rootfs/touchid"
 DYLIB_PATH = "/usr/libexec/bkenrollfix.dylib"          # 面板弱依赖指向这里，dylib 的 install_name 也用它
 DYLIB_REL = "usr/libexec/bkenrollfix.dylib"
+ENROLLTOKEN_REL = biometrickit.ENROLLTOKEN_PATH[1:]    # biometrickitd 弱依赖它（见 biometrickit.py）
 UNLOCKFIX_REL = touchid_unlock.UNLOCKFIX_PATH[1:]      # loginwindow 弱依赖它（见 touchid_unlock.py）
 RETRYFIX_REL = touchid_unlock.RETRYFIX_PATH[1:]        # MechTouchId.bundle 弱依赖它（同上）
-BKTOK_REL = "usr/libexec/refract-bktok"
 PREFPANE_REL = ("System/Library/PreferencePanes/TouchID.prefPane/Contents/MacOS/TouchID")
 SETUP = "System/Library/CoreServices/Setup Assistant.app/Contents/"
-
-BKTOK_ENT = (b'<?xml version="1.0" encoding="UTF-8"?>\n'
-             b'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-             b'"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-             b'<plist version="1.0"><dict>'
-             b'<key>com.apple.keystore.auth-token</key><true/>'
-             # keystore.device：bktok 只调 selector 0x26（句柄 -3），离线确认不了 AppleSEPKeyStore 是否也查这一项；
-             # 上游实测可用的配置带着它。amfi_get_out_of_my_way=1 下 entitlement 拦不住本地用户（可自签），
-             # 去掉没有实际安全收益，先保留，上机确认录入不需要后再去
-             b'<key>com.apple.keystore.device</key><true/>'
-             b'<key>com.apple.security.iokit-user-client-class</key>'
-             b'<array><string>AppleKeyStoreUserClient</string></array>'
-             b'</dict></plist>\n')
 
 KBTOKEN_REL = "usr/libexec/refract-kbtoken"
 KBTOKEN_ENT = (b'<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -94,7 +74,7 @@ def insert_load_dylib(data):
     ios_binary.insert_weak_dylib(data, DYLIB_PATH, "Touch ID 录入宿主")
 
 
-FIXUPS = dict.fromkeys((PREFPANE_REL, SETUP + "MacOS/Setup Assistant", SETUP + "Resources/mbuseragent"), insert_load_dylib)
+FIXUPS = dict.fromkeys((PREFPANE_REL, SETUP + "Resources/mbuseragent"), insert_load_dylib)
 
 
 def _dylib(root, source, relative, *frameworks):
@@ -103,12 +83,13 @@ def _dylib(root, source, relative, *frameworks):
 
 @layer.overlay("macos-touchid", *sorted([*SRC_DIR.glob("*.c"), *SRC_DIR.glob("*.m")]))
 def build(ctx, root):
-    bktok = layer.compile(SRC_DIR / "bktok.c", root / BKTOK_REL, "-O1", frameworks=("IOKit",))
     enroll = _dylib(root, "bkenrollfix.m", DYLIB_REL, "Foundation", "AppKit")
+    token = _dylib(root, "enrolltoken.m", ENROLLTOKEN_REL, "Foundation", "IOKit")
     unlock = _dylib(root, "unlockfix.m", UNLOCKFIX_REL, "Foundation", "LocalAuthentication")
     retry = _dylib(root, "retryfix.m", RETRYFIX_REL, "Foundation")
     kbtoken = layer.compile(SRC_DIR / "kbtoken.c", root / KBTOKEN_REL, "-O1", frameworks=("IOKit", "CoreFoundation"))
-    return [ios_binary.sign(bktok, BKTOK_ENT, "com.refract.bktok"), ios_binary.sign(enroll, identifier="com.refract.bkenrollfix"),
+    return [ios_binary.sign(enroll, identifier="com.refract.bkenrollfix"),
+            ios_binary.sign(token, identifier="com.refract.enrolltoken"),
             ios_binary.sign(unlock, identifier="com.refract.unlockfix"), ios_binary.sign(retry, identifier="com.refract.retryfix"),
             ios_binary.sign(kbtoken, KBTOKEN_ENT, "com.refract.kbtoken")]
 

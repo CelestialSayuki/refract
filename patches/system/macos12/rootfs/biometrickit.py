@@ -29,9 +29,16 @@ loginwindow 提示"需要密码以启用 Touch ID"。iOS 的 sepOS 只在设备�
 loginwindow 就会显示"您必须输入密码才能启用触控ID"并停止重试，而不是静默地一直失败。令牌由 kbtoken 看门狗补发、锁定在密码解锁后复位。
 kbtoken 没开（双系统默认）时设备包无口令，位 3 永远缺：同一条路径让 Touch ID 解锁干净地退回密码，不会反复报错。
 固定成常量时这些信息全被盖掉，界面没有任何提示。
+
+录入授权：插一条弱依赖 enrolltoken.dylib（touchid/enrolltoken.m，由 touchid_enroll 构建安装），把 SEP 不收的 CredentialSet
+换成设备包的 AuthToken；向 AppleKeyStore 要令牌需要 keystore.auth-token 权限，一并补上。
 """
 import struct
 
+from patches.lib.userland import arm64e
+from patches.system.macos12.rootfs import ios_binary
+
+ENROLLTOKEN_PATH = "/usr/libexec/enrolltoken.dylib"
 BASE = 0x100000000
 SITES = (
     (0x10004F730, 0x54000328, 0xD503201F),   # b.hi 发 SEP 命令那支 → nop
@@ -83,6 +90,8 @@ def biometrickitd(data):
         if struct.unpack_from("<I", data, at)[0] != old:
             raise ValueError("biometrickitd 不是 21G115 版本")
         struct.pack_into("<I", data, at, new)
+    ios_binary.insert_weak_dylib(data, ENROLLTOKEN_PATH, "biometrickitd")
+    arm64e.add_entitlements(data, ["com.apple.keystore.auth-token"])
 
 
 FIXUPS = {"usr/libexec/biometrickitd": biometrickitd}

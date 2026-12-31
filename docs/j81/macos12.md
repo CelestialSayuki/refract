@@ -42,8 +42,8 @@ iPad Air 2（J81 / A8X）上的 macOS 12.6（21G115），系统装在独立的 `
 
 ### 链路
 
-- **录入**：`TouchID.prefPane` 带一条弱依赖 `bkenrollfix.dylib`。面板要发 CredentialSet（A8X 的 sepOS 回 0x101）时，dylib 取面板里的登录明文，在 GUI 会话里 spawn `refract-bktok`；bktok 用 AppleKeyStore selector 0x26 对会话包 -3（`kc.aks_session` 解析成登录用户的包）算出 AuthToken，面板改用 `authtoken` 录入。`biometrickitd`（`biometrickit.py`）把 catacomb 改走 SU 命令、录入命令的设备组清零，模板存在 root 的 `Library/Catacomb`，各账户的指纹存在同一个文件里、按 uid 区分（多账户未上机确认）。录入不依赖设备包口令。
-- **设置助理里录入**：设置助理以 `_mbsetupuser` 运行，算不出新用户的令牌；明文本来就会送到新用户会话里的 `mbuseragent`，所以同一个 dylib 也注入这两个程序：`mbuseragent` 算好 AuthToken 加标记送回，设置助理认出标记后改发 `authtoken`。
+- **录入**：系统偏好设置和设置助理都用密码换来的 CredentialSet 授权录入，A8X 的 sepOS 不收（内圈回 0x101，外圈走 `match`、回 0x105）。它只认设备钥匙包（AKS handle 0）：没口令时收空令牌；有口令时空令牌回 -1，要用设备包口令换来的 AuthToken（AppleKeyStore selector 0x26），外圈必须用内圈的同一个，另取的回 22；按登录用户的包（-3）算的回 -2。所以 `biometrickitd` 带一条弱依赖 `enrolltoken.dylib`，解析授权时读 kbtoken 的口令换令牌，不改口令。`biometrickitd`（`biometrickit.py`）把 catacomb 改走 SU 命令、录入命令的设备组清零，模板存在 root 的 `Library/Catacomb`，各账户的指纹存在同一个文件里、按 uid 区分（多账户未上机确认）。
+- **设置助理里登 iCloud**：用户建好后 `mbuseragent` 会用密码静默重登一次，换来的凭证没经过验证码，登 iCloud 时服务器回 401（“未能设置 iCloud”）。同一个 dylib 在重登后把凭证换回第一次输过验证码的那份；它约 5 分钟过期，输完验证码到建好用户别拖太久。
 - **解锁**：锁屏/登录窗口经 LocalAuthentication（coreauthd）问 biometrickitd，后者读 SEP 的 SKS 状态（Mesa 命令 39）。位 3（0x8）是解锁令牌，`biometrickit.py` 只补位 9（0x200），其余如实上报；令牌在且没有锁定位时才去匹配。匹配成功后 loginwindow 走 PAM，pam_aks 要求用户钥匙包是解开的，`touchid_unlock.py` 让锁屏不锁用户包（A8X 的 sepOS 解不开 macOS 的用户包）。
 - **为什么要设备包口令**：A8X 的 iOS sepOS 只在设备钥匙包（systembag，AKS handle 0）有口令、并用口令解开过时才发解锁令牌，否则匹配报 FingerOnTokenExpired。`refract-kbtoken`（LaunchDaemon `com.refract.kbtoken`）在 biometrickitd 起来后给设备包设随机口令；令牌每用一次就没了，看门狗"锁上设备包再用口令解开"重发（不改口令），不行才清口令重设（改口令，每次开机限 64 轮）。
 - **先录指纹，后发令牌**：SEP 至少录过一个指纹才发解锁令牌（上机实测：首次开机还在设置助理、没录指纹时，旧版连试 60 轮全部落空，用掉 60 次预算后退出；录好指纹再重启任务立即成功）。现在 kbtoken 设口令前先用 `bioutil -c -s` 数已录入的指纹：一个都没有就常驻等待（设备包保持无口令、不扣预算，每分钟数一次），录入后马上设；数不出来时照常试。每批最多 6 轮，落空后清回无口令继续等，指纹数增加或解锁/登录通知时再试一批（两批之间至少隔 5 分钟，逐次翻倍到 1 小时）；首次设口令最多用到预算只剩 16 次，余下留给看门狗。所以首次开机后只要在"系统偏好设置 → 触控 ID"里录好指纹，不用手动重启任务。看门狗补发失败后若发现指纹已被删光，也会先停下等录入。`--status` 会显示已录入的指纹数和本次开机剩余的改口令次数。
