@@ -1,4 +1,4 @@
-"""ARTStorage 等 SEP 加载不超时（J85 单卷安装时实测会超过 15 秒）。"""
+"""ARTStorage 等 SEP 加载不超时（J85 上实测会超过 15 秒）。"""
 from patches.shared.kc import art_wait
 
 

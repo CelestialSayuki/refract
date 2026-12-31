@@ -20,10 +20,6 @@ class RootfsSetRoles(Patch):
     note = "只给原机那一对卷写 System/Data role，其余写 0"
 
     def apply(self, ctx, art=None):
-        if ctx.t["volumes"].get("single_volume"):
-            from core import log
-            log.log("single_volume：跳过 set_roles（单卷不写 System/Data role）")
-            return
         ctx.installation.close()
         mounts = ctx.t["mounts"]
         system, data = mounts["system_b"], mounts["data_b"]

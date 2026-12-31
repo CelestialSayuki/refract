@@ -19,7 +19,13 @@ A7 驱动从 12.5.8 搬（和 [iPadOS 15](../j72/15.md) 同一套），用户态
 **没试过**：蓝牙、扬声器、麦克风、摄像头、自动旋转、充电提示音（崩溃已修，没有插拔核对）。
 
 **全新安装没有用当前代码走过。** 这台是用改到新目录结构之前的代码装的，之后逐个更新文件；内核和设备树由当前代码构建并启动过。
-System 和 Data 在同一个卷上（`single_volume`）。
+
+**上面的结果都是 System 和 Data 同一个卷时的。** 现在只装双卷，和 J81 一样：System 只读，Data 单独一卷、加密。双卷在 A7 上还没有上过机，只离线建过。
+以前装的单卷要重新安装，Data 不能保留，先备份。装好后先看：
+
+- 开机能不能挂上 Data（要等 SEP 启动，这台上超过 15 秒）；
+- `mobileactivationd` 有没有反复崩溃，聚焦搜索能不能用；
+- 和原机 12.5.8 并存时，原机还能不能直接开机（System、Data 带 role，见 [volumes.md](../volumes.md)）。
 
 ## 已知问题
 
@@ -45,10 +51,10 @@ System 和 Data 在同一个卷上（`single_volume`）。
 
 - `kc.base`：J96 内核一次做完旧 SEP、旧 ANS 兼容和 A7 驱动搬入，后面的步骤按搬完驱动的内核写地址。
 - `kc.art_wait`：12.5.8 的 SEP 启动超过 15 秒，AppleSEPARTStorage 等不到端点会 panic，延长等待。
-- `dt.boot_volumes`：单卷安装时只写 System 的卷号。
 
 用户态：
 
+- `rootfs.finish`：A7 没有 Hardware 卷，加一条 firmlink 把 `/System/Volumes/Hardware` 放到 Data 上。
 - `rootfs.ipados`：显卡驱动用 12.5.8 的 AGXMetalA7 和它的编译器，Metal 前端用 iPadOS 15.8.8 的。`agx/agx_shim.c` 补 macOS 要而 A7 驱动没有的接口。
 - 圆角：A7 支持帧缓冲读取，要如实上报，否则圆角和遮罩画错。
 - 阴影：WindowServer 的阴影着色器用 `clamp_to_zero` 采样 IOSurface，A7 上会读无效地址，GPU 每 3.2 秒挂起一次。换成自己判断边界的着色器。

@@ -184,29 +184,26 @@ class Flow:
             if old:
                 shutil.rmtree(workdir_of(old), ignore_errors=True)       # 旧系统的启动包没用了
 
-        single = self.ctx.t["volumes"].get("single_volume")
         present = {v[0]: v for v in Apfs(self.ctx).volumes()}
         self.ctx.slice_kinds = {int(n): info.get("kind") for n, info in (state.get("identified") or {}).items()}
         check_replaceable(self.ctx, present.values())
         from patches.lib.keys import bagkey, keep_data
-        if not single:
-            if keep:
-                if slot["data"] not in present:
-                    log.die(f"s{slot['data']} 不存在，没有数据可保留")
-                keep_data.check(self.ctx, state, Apfs(self.ctx).enc_state(present[slot["data"]][2]) == "encrypted")
-            if bagkey.wanted(self.sel):
-                bagkey.reserve(self.ctx, self.rd, slot["data"])      # 删任何卷之前：放不下就在这里停
+        if keep:
+            if slot["data"] not in present:
+                log.die(f"s{slot['data']} 不存在，没有数据可保留")
+            keep_data.check(self.ctx, state, Apfs(self.ctx).enc_state(present[slot["data"]][2]) == "encrypted")
+        if bagkey.wanted(self.sel):
+            bagkey.reserve(self.ctx, self.rd, slot["data"])      # 删任何卷之前：放不下就在这里停
         for sid in filter(None, (old, slot["id"])):              # 自己的（重装）和被覆盖的系统的 Preboot，System 清空时一起换掉
             if index := delete_preboot(self.ctx, self.rd, state["systems"].get(sid, {})):
                 mark(index)
-        if not single:
-            if keep:
-                if volume_name(present[slot["data"]]) != slot_volume_name(slot, "Data"):
-                    Apfs(self.ctx).update_superblocks({slot["data"]: {"name": slot_volume_name(slot, "Data")}}, write=True)
-            elif slot["data"] in present:
-                delete_slice(self.ctx, self.rd, slot["data"])
-            if not keep:
-                mark(slot["data"])
+        if keep:
+            if volume_name(present[slot["data"]]) != slot_volume_name(slot, "Data"):
+                Apfs(self.ctx).update_superblocks({slot["data"]: {"name": slot_volume_name(slot, "Data")}}, write=True)
+        elif slot["data"] in present:
+            delete_slice(self.ctx, self.rd, slot["data"])
+        if not keep:
+            mark(slot["data"])
         current = present.get(slot["system"])
         if current and volume_name(current) != slot_volume_name(slot, "Sys") and (
                 volume_role(current) not in (0, 1) or Apfs(self.ctx).enc_state(current[2]) == "encrypted"):
@@ -331,7 +328,7 @@ class Flow:
                 self._clear_checkpoints(only=[p.id for p in self.sel["rootfs"] if p.role == "finalize"])
             roles = ["finalize"] if finalize_only else ["overlay", "finalize"]
             self._run_patches(roles)
-            if self.ctx.slot and not self.ctx.t["volumes"].get("single_volume"):
+            if self.ctx.slot:
                 # Data 根目录写系统编号，之后识别分区时据此认出它属于哪个系统。
                 # 已有标记就不动：系统开过机后加密 Data 上的文件在 ramdisk 里读写都是 EPERM（没有解锁的类密钥），
                 # 标记只在 volumes 重建 Data 后缺失，那时是新卷，可以写。

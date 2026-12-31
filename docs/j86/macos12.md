@@ -20,6 +20,6 @@
 ## 安装位置
 
 `slots new macos12` 不写 `--slices` 时装到空闲的卷，原机 iOS 保留。写 `--slices 1/2` 会覆盖原机 iOS，s2 上的数据之后也可能打不开，先备份。
-单卷安装只写 System 卷，第二个编号只是占号。
+System 和 Data 各占一个卷。上面验证的是以前的单卷安装，双卷还没有上过机，见 [J85](../j85/macos12.md)。
 
 这台测试时 USB-C 直连 Lightning 进 DFU 不稳定，用的是 USB-A 数据线（可经转接头）。

@@ -48,7 +48,6 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
             expected = os.stat(origin)
 
             ctx = types.SimpleNamespace(
-                t={"volumes": {"single_volume": False}},
                 installation=types.SimpleNamespace(mount_system=lambda: None,
                                                    mount_data=lambda: None),
                 ssh=session,

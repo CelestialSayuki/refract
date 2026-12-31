@@ -89,9 +89,6 @@ class DataVolume(Patch):
     note = "加密 Data：建 systembag，系统卷 firmlink 目录的内容搬进 Data"
 
     def apply(self, ctx, art=None):
-        if ctx.t["volumes"].get("single_volume"):
-            log.log("single_volume：跳过 Data（内容留在系统卷，不建 Data/不缝 firmlink）")
-            return
         from patches.lib.keys.systembag import ensure_systembag
         installation = ctx.installation
         installation.mount_system()

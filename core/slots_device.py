@@ -11,7 +11,7 @@ System/Library/Filesystems/apfs.fs/apfs.util），尚未在真机上执行过。
 from . import log
 from .apfs import Apfs, NAME_OFF, PREBOOT_ROLE, ROLE_OFF
 from .slots import (DATA_MARKER, ID_RE, NATIVE_NAMES_BY_SLICE, VERSION_BY_BUILD, blocked_volume, free_slices,
-                    preboot_name, single_volume)
+                    preboot_name)
 from .volume_identify import MOUNT, _read_plist
 
 DELETE_TOOL = "/sbin/apfs_deletefs"
@@ -74,8 +74,6 @@ def rename_volumes(ctx, record, names):
         record = {**record, "names": {**record["names"], "preboot": preboot_name(record)}}
         names = {**names, "preboot": preboot_name({"names": names})}
     for kind in ("system", "data", "preboot"):
-        if kind == "data" and single_volume(record):
-            continue
         index = record.get(kind)
         if index not in present:
             continue
@@ -105,11 +103,8 @@ def ensure_slot_volumes(ctx, rd):
     volumes = apfs.volumes()
     validate_slot_volume_names(ctx, volumes)
     present = {v[0] for v in volumes}
-    single = ctx.t.get("volumes", {}).get("single_volume")
     for index, kind in ((slot["system"], "Sys"), (slot["data"], "Data")):
         if index in present:
-            continue
-        if kind == "Data" and single:
             continue
         encrypted = kind == "Data" and ctx.t.get("data_protection") == "encrypted"
         if encrypted:

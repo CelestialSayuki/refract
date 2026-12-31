@@ -48,21 +48,12 @@ def ports(baseband, tested):
 
 
 def macos12():
-    """iPad mini 2（J85、J86）共用。J96 的 15.8.8 内核、原机 A7 驱动、macOS 12.6 单卷。"""
+    """iPad mini 2（J85、J86）共用。J96 的 15.8.8 内核、原机 A7 驱动、macOS 12.6。"""
     return {
         "experimental": True,
         "default_placement": "new",
         "userland": "mac",
         "kernel_family": "ios15",
-        "volumes": {
-            "mode": "independent",
-            "names": {"system": "SystemMac12", "data": "DataMac12"},
-            "min_slice": 3,
-            "single_volume": True,
-            "volume_group": False,
-        },
-        "data_protection": "none",
-        "data_protection_modes": ["none", "encrypted"],
         "source_profiles": {
             "j96": donor("j96", "19H422"), "j97": donor("j97", "19H422"),
             "j96_13": parts("j96", "17H35", "内核"),

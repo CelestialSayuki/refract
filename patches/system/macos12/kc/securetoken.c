@@ -254,9 +254,7 @@ static IOReturn out_octets(struct args *a, const void *data, size_t n)
 }
 
 // ---------------------------------------------------------------- 解锁记录存储
-#ifndef STORE_PATH
 #define STORE_PATH "/System/Volumes/Data/private/var/db/refract-unlockrecords"
-#endif
 #define STORE_MAGIC 0x52554652u                  // "RFUR"
 #define MAX_RECORDS 64
 #define RECORD_DATA 0x200                        // APFS 解锁记录上限（Get 输出 8 + 0x200）

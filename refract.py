@@ -312,7 +312,7 @@ def make_flow(args):
         ctx.t["bootargs"] += " refract_safe=1"
     if args.data_protection:
         if args.data_protection not in ctx.t.get("data_protection_modes", ("none", "encrypted")):
-            log.die(f"{ctx.t['name']} 使用 encrypted Data")
+            log.die(f"{ctx.t['name']} 的 Data 只能是加密的；以前装的单卷（Data none）要重新安装")
         ctx.t["data_protection"] = args.data_protection
     if args.n66_ipsw:
         ctx.set_ipsw_input("n66", args.n66_ipsw)

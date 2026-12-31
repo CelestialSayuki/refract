@@ -198,7 +198,7 @@ def describe(sid, record):
     extra = f"  开关覆盖 {len(overrides)} 项" if overrides else ""
     if record.get("settings_pending_rootfs"):
         extra += "（待 patch-rootfs）"
-    volumes = f"s{record['system']}" + ("（单卷）" if slots.single_volume(record) else f"/s{record['data']}")
+    volumes = f"s{record['system']}/s{record['data']}"
     return (f"{sid:<9} {record['names']['system']}  {volumes}  {state}  "
             f"Data {config['data_protection']}{'  ' + mode if mode else ''}  启动包 {boot_text}{extra}")
 

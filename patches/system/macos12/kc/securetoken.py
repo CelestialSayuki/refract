@@ -3,7 +3,6 @@
 - apfs：AppleAPFSUserClient 分发表（__PLK_DATA_CONST，每项 24 字节）的空项填上新函数，
   新函数指针登记进 _PrelinkLinkKASLROffsets。
 - AppleKeyStore：AppleKeyStoreUserClient::externalMethod 首条 `sub sp, sp, #0x190` 换成跳到 _hk_aks。
-- 单卷目标（volumes.single_volume=True）通过 -DSTORE_PATH 存到 /private/var/db/refract-unlockrecords。
 """
 import struct
 from pathlib import Path
@@ -53,12 +52,8 @@ def install(ctx, ed):
     if missing:
         raise ValueError(f"内核缺符号: {', '.join(missing)}")
 
-    defines = {}
-    if ctx.t.get("volumes", {}).get("single_volume"):
-        defines["STORE_PATH"] = '"/private/var/db/refract-unlockrecords"'
-
     work = Path(ctx.wk("securetoken"))
-    objs = kcc.compile_sources([HERE / "securetoken.c", HERE / "securetoken.S"], work, defines=defines)
+    objs = kcc.compile_sources([HERE / "securetoken.c", HERE / "securetoken.S"], work)
     slack, room = data_slack(kernel)
     code, data_size, _ = kcc.link(objs, 0xfffffff000000000, slack, symbols)
     fl, xnu = ctx.patch_reports.get("kc.firmlinks"), ctx.patch_reports.get("kc.xnu")
