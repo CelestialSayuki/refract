@@ -33,8 +33,9 @@ def languages():
 
 
 def info():
+    version = (Path(REPO) / "VERSION").read_text().strip()
     return dict(CFBundleIdentifier=APP_ID, CFBundleName="Refract", CFBundleExecutable="Refract", CFBundleIconFile="refract",
-                CFBundlePackageType="APPL", CFBundleShortVersionString="1.0", CFBundleVersion="1",
+                CFBundlePackageType="APPL", CFBundleShortVersionString=version, CFBundleVersion=version,
                 LSMinimumSystemVersion="12.0", NSHighResolutionCapable=True, CFBundleDevelopmentRegion="en",
                 CFBundleLocalizations=languages())
 
@@ -44,15 +45,13 @@ def compile_objc(sources, frameworks, output):
 
 
 def make_icon(work, output):
-    """icon.m 画 1024 点的图，缩成 iconset 再合成 icns。"""
-    subprocess.run(["clang", "-fobjc-arc", str(SRC / "icon.m"), "-framework", "Cocoa", "-o", str(work / "icon")], check=True)
-    subprocess.run([str(work / "icon"), str(work / "icon.png")], check=True)
+    """icon.png（1024 点，和 celestialsayuki.com 上的图标是同一幅画面）缩成 iconset，再合成 icns。"""
     iconset = work / "refract.iconset"
     iconset.mkdir()
     for size in (16, 32, 128, 256, 512):
         for scale, suffix in ((1, ""), (2, "@2x")):
             pixels = str(size * scale)
-            subprocess.run(["sips", "-z", pixels, pixels, str(work / "icon.png"), "--out",
+            subprocess.run(["sips", "-z", pixels, pixels, str(SRC / "icon.png"), "--out",
                             str(iconset / f"icon_{size}x{size}{suffix}.png")], check=True, capture_output=True)
     subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(output)], check=True)
 
