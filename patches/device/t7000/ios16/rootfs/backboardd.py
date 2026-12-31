@@ -1,13 +1,4 @@
-"""16.7.16 backboardd 忽略没有 Placement 的接近传感器服务，不再把 NSNull 当包装器用。
-
-N56 的接近传感器集成在触摸控制器里：mtmergeprops 加载 N56.mtprops 固件后，MultitouchHID 给
-AppleMultitouchN1SPI 服务加上 (0xff00, 8) 的 usage pair。16 的 backboardd 只认独立接近传感器：
--[BKHIDUISensorServiceMatchingWrapper matcher:servicesDidMatch:] 用 bs_map: 把服务映射成包装器，
-接近传感器的工厂块在 Placement != 1 时记 "ignoring discrete prox service ... not top placement" 并返回 nil，
-bs_map: 把 nil 存成 NSNull，随后 _applyUIMode:toWrappers: 发 applyUIMode: 给 NSNull，backboardd abort，
-SpringBoard 跟着反复重启（第 28 轮，-[NSNull applyUIMode:]）。
-
-改法：0x1000607ec 的 bl bs_map: 换成同签名的 bl bs_compactMap:（backboardd 自带 stub），nil 直接丢弃。
+"""A8 iPhone 的 backboardd：忽略集成的接近传感器服务（system/ios16/rootfs/backboardd.py），接近检测照 12。
 
 接近检测照 12：N56 12 的 backboardd 用 BKGrapeIntegratedProximitySensorHardware 给触摸服务设 InputDetectionMode
 （-[... _HIDDetectionModeForDetectionMode:pocketTouchesExpected:]：面部 1、口袋 5、正常 0、锁定的 0xfe/0xff 原样），
@@ -18,20 +9,8 @@ SpringBoard 跟着反复重启（第 28 轮，-[NSNull applyUIMode:]）。
   0x100080e10 mov w21,#2 → #1（面部）；0x100080e88 mov x21,x0（pocketTouchesExpected 0/1）→ add w21,w0,w0,lsl#2（0/5）；
   0x100080e24 orr w9,w21,#0x100 → mov w9,w21（12 没有按钮标记）；0x100080f44 键 CFString TouchDetectionMode → InputDetectionMode。
 日志里的模式名按旧表查，面部会显示成 pocketTouchesExpected/0x1，只是显示。
-
 """
-
-from pathlib import Path
-
-from core.overlay import SourceItem, SourceOverlay
-from patches.lib.epitaxy import isa
-from patches.lib.userland import macho_patch
-
-BACKBOARDD = "usr/libexec/backboardd"
-SITE = 0x607EC                 # 0x1000607ec，文件偏移 = 虚拟地址 - 0x100000000
-BS_MAP = 0x96120               # stub: bs_map:
-BS_COMPACT_MAP = 0x96080       # stub: bs_compactMap:
-
+from patches.system.ios16.rootfs import backboardd
 
 # (文件偏移, 原指令, 新指令)：applyUIMode: 改发 12 的 InputDetectionMode
 INPUT_DETECTION = (
@@ -42,16 +21,7 @@ INPUT_DETECTION = (
 )
 
 
-class Backboardd(SourceOverlay):
+class Backboardd(backboardd.Backboardd):
     id = "rootfs.backboardd"
-    feature = "core"
     note = "backboardd 忽略集成接近传感器服务；接近检测照 12 发 InputDetectionMode"
-    items = (SourceItem(source="patch:backboardd", dest=BACKBOARDD, op="patch", depends_on_signing=True, mode=0o755, uid=0, gid=0),)
-
-    def patch(self, ctx, name, item):
-        output = Path(ctx.wk("backboardd")) / name
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(macho_patch.edit((Path(ctx.mount_userland()) / BACKBOARDD).read_bytes(),
-                                            ((SITE, isa.bl(SITE, BS_MAP), isa.bl(SITE, BS_COMPACT_MAP)), *INPUT_DETECTION), name))
-        macho_patch.sign(output, macho_patch.PRESERVE, *macho_patch.PAGE_4K, verify=True)
-        return str(output)
+    edits = INPUT_DETECTION

@@ -817,6 +817,9 @@ class Flow:
         q = run([self.ctx.tool("irecovery"), "-q"], check=False, timeout=10).stdout or b""
         if b"MODE: DFU" in q or not self.rd.ready():
             return
+        if self.ctx.t["device"].get("llb_dfu_blocked"):
+            log.log("设备在 ramdisk，这个机型不能默认进 DFU：需要手动进 DFU")
+            return
         from .llb import Llb
         kind, _ = Llb(self.ctx, self.rd).current()
         if kind != "logo":

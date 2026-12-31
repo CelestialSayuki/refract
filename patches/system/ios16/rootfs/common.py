@@ -60,11 +60,12 @@ class Source:
         return self.image("cryptex_os") / "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 
 
-def source(ctx):
-    """目标的用户态来源。"""
-    name, out = ctx.t["userland"], Path(ctx.wk("userland"))
+def source(ctx, donor=None):
+    """目标的用户态来源；donor：另外借用的一台（source_profiles 里的名字），镜像分开放。"""
+    name, out = donor or ctx.t["userland"], Path(ctx.wk("userland"))
     out.mkdir(parents=True, exist_ok=True)
-    return Source(name, lambda: ctx.ipsw_input(name), ctx.t["source_profiles"][name]["images"], Path(ctx.derived_root), out)
+    return Source(name, lambda: ctx.ipsw_input(name), ctx.t["source_profiles"][name]["images"],
+                  Path(ctx.derived_root, *([donor] if donor else [])), out)
 
 
 def sign(path, metadata=PRESERVE_METADATA):

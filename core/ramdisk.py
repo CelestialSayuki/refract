@@ -395,14 +395,14 @@ class Ramdisk:
         以输出里有没有 `ping failed` 为准；加载后 SEP 要几秒才起，多试几次。"""
         self.ensure_sep()
         result = b""
-        for attempt in range(6):
+        for attempt in range(15):
             result = self.sh("/usr/libexec/seputil --ping 2>&1", check=False)
             if b"ping failed" not in result.lower():
                 if attempt:
                     log.log(f"SEP 第 {attempt + 1} 次 ping 有应答：{result.decode(errors='replace').strip() or '(空)'}")
                 return
             time.sleep(1)
-        log.die("SEP 未响应（ping failed 连续 6 次），先完成 SEP 加载")
+        log.die("SEP 未响应（ping failed 连续 15 次），先完成 SEP 加载")
 
     def copy_tree(self, source, dest, exclude=()):
         """设备内复制目录：两个 tar 在设备上直接接管道，数据不绕经电脑。"""
@@ -566,6 +566,7 @@ class Ramdisk:
         ping = "/usr/libexec/seputil --ping 2>&1"
         if b"ping failed" not in self.sh(ping, check=False).lower():
             return
+        self._init_xart()
         log.log("加载原生 SEP 固件…")
         # 优先 s1 上的固件；s1 已清空时用 donor 快照；都没有就从 IPSW 个性化生成。
         # 覆盖 s1s2 安装后 s1 是目标系统卷、可能已读写挂在 /mnt6（再挂 busy）：挂着就不碰，固件走下面两条
@@ -607,6 +608,16 @@ class Ramdisk:
             log.warn("SEP 加载后仍无响应，后续加密操作可能卡住。")
         else:
             log.log("SEP ping 已响应: " + result.decode(errors="replace").strip())
+
+    def _init_xart(self):
+        """原机有 xART 卷的机型（A9 起）：SEP 把防重放的记录存在里面，加载固件前要先初始化。seputil 只认 /mnt7，挂上后留到重启。"""
+        index = self.ctx.t.get("slices", {}).get("xart")
+        if not index or b" on /mnt7 (" in self.sh("/sbin/mount", check=False):
+            return
+        device = f"/dev/disk0s1s{index}"
+        if self.sh(f"/System/Library/Filesystems/apfs.fs/apfs.util -p {device}", check=False).strip() != b"xART":
+            log.die(f"s{index} 不是 xART 卷，SEP 不能加载；原机的分区和 devices/ 里写的不一样")
+        self.sh(f"/sbin/mount_apfs {device} /mnt7 && /usr/libexec/seputil --gigalocker-init")
 
     def _bound_system(self):
         """本次会话绑定的 System 分区号（系统记录或 --system 给出）；slots identify/delete/format 这类设备会话为 None。"""
@@ -667,7 +678,7 @@ class Ramdisk:
         finally:
             self.sh(f"/sbin/umount {PREBOOT_MOUNT}", check=False)
 
-    def _sep_responds(self, tries=6):
+    def _sep_responds(self, tries=15):
         """SEP 有没有应答：seputil --ping 的退出码不可靠，看输出里有没有 `ping failed`（同 require_sep）；
         刚加载完要几秒才起，最多试 tries 次、每次隔 1 秒。"""
         for attempt in range(tries):
