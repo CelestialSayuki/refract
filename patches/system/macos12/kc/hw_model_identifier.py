@@ -12,8 +12,6 @@ OLD, NEW = 2, 1                            # HW_MODEL → HW_MACHINE
 class HwModelIdentifier(KernelStep):
     id = "kc.hw_model_identifier"
     feature = "macos"
-    settings = {"kernel_mac_identity": True}
-    switch = "kernel_mac_identity"
     note = "hw.model 返回型号标识符（Apple ID 设备列表按它显示机型）"
 
     def edit(self, ctx, ed):

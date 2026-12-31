@@ -49,7 +49,6 @@ class Patch:
     # （slots set --setting，见 declared_settings / core/target.apply_settings）；rootfs 补丁的断点
     # 与 TrustCache 的指纹都带上这些键的当前值，开关一变就重做（见 setting_values）
     settings = {}
-    switch = None    # settings 里的一个键：它关着时不选这个补丁（只用于内核等启动链补丁，键名以 kernel_ 开头）
 
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
@@ -172,11 +171,6 @@ def setting_values(patch, target):
     return {key: target.get(key, default) for key, default in sorted(patch.settings.items())}
 
 
-def switched_off(patch, target):
-    """补丁由开关控制，而且开关关着。"""
-    return bool(patch.switch) and not target.get(patch.switch, patch.settings[patch.switch])
-
-
 def declared_settings(target):
     """目标用到的补丁组里所有补丁声明的开关：{键: (默认值, 声明它的补丁 id 列表)}。默认值是清单里的值
     （ports 写了的），没写取补丁声明的默认值。不选补丁、不因 feature 未知而退出，只读注册表。"""
@@ -259,7 +253,7 @@ def select(target):
         kc_picks = _steps(target, kc_picks, inst)
     if kc_picks is not None:
         want_ids.update(kc_picks)
-    exclude = _steps(target, target.get("exclude", []), inst) | {p.id for p in inst.values() if switched_off(p, target)}
+    exclude = _steps(target, target.get("exclude", []), inst)
     bases = target.get("bases", {})
 
     unknown = (want_ids | exclude) - inst.keys()

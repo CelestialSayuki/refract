@@ -8,8 +8,6 @@ from patches.system.macos12.kc import _sites
 class KextCollectionType(KernelStep):
     id = "kc.kext_collection_type"
     feature = "macos"
-    settings = {"kernel_mac_identity": True}
-    switch = "kernel_mac_identity"
     note = "已加载 kext 的集合种类报 Primary（kernelmanagerd 按 bundle id 查路径，磁盘图标要用）"
 
     def edit(self, ctx, ed):

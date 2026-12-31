@@ -58,7 +58,7 @@ PORTS = {
                     "kc.nand_internal_icon", "kc.nullfs", "kc.precise_cpu_time", "kc.spawn_disable_aslr", "kc.timer_wake_dark", "kc.trackpad_personality",
                     "kc.vm_all_cpus", "kc.volfs",
                     "rootfs.autobrightness", "rootfs.hardware_buttons", "rootfs.ios_activation", "rootfs.oscar", "rootfs.settings_app",
-                    "rootfs.speaker_dsp", "rootfs.thermal", "rootfs.trim"],
+                    "rootfs.speaker_dsp", "rootfs.trim"],
         "features": ["macos"],
     },
 }

@@ -10,8 +10,6 @@ FILES = 32
 class SwapFiles(KernelStep):
     id = "kc.swap_files"
     feature = "macos"
-    settings = {"kernel_more_swap": True}
-    switch = "kernel_more_swap"
     note = "交换文件上限 5 → 32 个（640 MB → 4 GB）"
 
     def edit(self, ctx, ed):

@@ -179,16 +179,9 @@ mdfind -name Safari | head -3     # App 仍能搜到
 
 ## 开关（端口默认值与每个系统的覆盖）
 
-上面各节的开关（`ssh_usb_only`：SSH 只听回环、要插 USB，默认关，Wi-Fi 也能用密钥连；`trim_*`、`disable_background_gpu_analysis`、`visual_defaults`、`reduce_transparency`、`ios_thermalmonitord`、`brightness_floor`、`auto_brightness`、`hardware_buttons`、`window_button_targets`、`speaker_protection`）的默认值写在 `ports/ipad5.py` 或补丁里；每个系统的记录还可以单独覆盖（`volumes.json` 里系统的 `config.settings`），构建、patch-rootfs 时合到目标清单上（`core/target.apply_settings`）。能改哪些键由补丁声明（各补丁叶子的 `settings`，`core/patch.declared_settings`），拼错或类型不对（开关只认 true/false）直接报错。
+上面各节的开关（`ssh_usb_only`：SSH 只听回环、要插 USB，默认关，Wi-Fi 也能用密钥连；`trim_*`、`disable_background_gpu_analysis`、`visual_defaults`、`reduce_transparency`、`brightness_floor`、`hardware_buttons`、`window_button_targets`、`speaker_protection`）的默认值写在 `ports/ipad5.py` 或补丁里；每个系统的记录还可以单独覆盖（`volumes.json` 里系统的 `config.settings`），构建、patch-rootfs 时合到目标清单上（`core/target.apply_settings`）。能改哪些键由补丁声明（各补丁叶子的 `settings`，`core/patch.declared_settings`），拼错或类型不对（开关只认 true/false）直接报错。
 
 另有一个各机型各系统通用的启动链开关 `refract_boot_logo`（默认 true，启动中显示 `core/boot_art/` 里的全屏 Refract 图，macOS 用横版；false 换回苹果原标），改后直接 `boot` 即可，不用重跑 patch-rootfs；尚未上机验证。
-
-内核里可以单独关的改动也是启动链开关，默认都开，改后直接 `boot`（会重建内核）：
-
-| 开关 | 补丁 |
-|---|---|
-| `kernel_mac_identity` | `agx_core_count`、`hw_model_identifier`、`kext_collection_type`、`nand_internal_icon` |
-| `kernel_more_swap` | `swap_files` |
 
 ```sh
 .venv/bin/python refract.py --device j81 slots settings macos12-1            # 列出能改的开关：端口默认值 → 实际值，* 为覆盖
@@ -311,18 +304,7 @@ iPadOS 和 macOS 的内核是同一份源码，内存不够时的做法不同。
 - 现状：macOS 12 的 thermalmonitord 只有 Mac 机型的模型（"no thermal model for device"），J81 上没有持续温控；兜底只有 SoC 自己的 dietempctl（设备树 `loop-release-temp` 80 ℃）和 tempsensor 的 `alarm-temp` 100 ℃。长时间高负载会一直跑满，直到硬件保护。
 - **CPU 一直 396 MHz**（`cpu_limit.py`）：剩余电量不足 1000 mAh 或低于 5% 时开机，iBoot 会把 CPU 限在最低档，iPadOS 由 thermalmonitord 放开，macOS 没人放开。现在开机后写一次。已在 J81 上验证：系数写成 0 掉到约 360 MHz，跑一次开机任务回到约 1480 MHz；重启后自动跑也正常，五个系数都是满值。核对：`ioreg -rn pmgr -l -d 2 | grep DVDFactor1`，五个都应是 65536。
 - 电量计插件要的 `OSThermalNotificationCurrentLevel`（`gasgauge_compat.c`）不再恒报 Normal：先读 iOS 的 `com.apple.system.thermalstatus`，没人写时按 macOS 的 `com.apple.system.thermalpressurelevel` 换算，都没人写时仍是 Normal。上机核对：`notifyutil -g com.apple.system.thermalpressurelevel`（空闲时应为 0）。
-- **j81 已开启，但目前实际什么都不装**（补丁本身默认关）：`ports/ipad5.py` 写了 `"ios_thermalmonitord": True`，`rootfs.thermal` 想把 iPadOS 15.8.8 自带 J81 温控模型的 thermalmonitord 整个搬来顶替 macOS 版（模型与标定都在 Apple 的二进制里）。构建时逐条检查它的依赖在 macOS 上是否存在，缺就不装。21G115 上它依赖的 `Celestial`、`MobileWiFi`、`AppleBasebandManager` 三个框架都没有，所以一次真实构建的日志里是"ios_thermalmonitord：macOS 缺 …"，设备上仍是 macOS 版，**J81 现在仍然没有持续温控**。要让它真正生效，得先补上这三个依赖（移植或桩库），或者改掉 thermalmonitord 对它们的依赖，这一步还没做。下面的观察项和风险是给依赖补齐以后用的：它会直接控制 CPU/GPU 性能上限和背光上限，读不到传感器时可能保守降频。
-- **开机后要看的**：
-  ```sh
-  pgrep -l thermalmonitord                                            # 应有一个常驻进程
-  log show --last 10m --predicate 'process == "thermalmonitord"' | tail -n 30   # 不应有 dyld 报错、反复退出
-  launchctl print system/com.apple.thermalmonitord | grep -E 'state|runs|last exit'
-  pmset -g therm                                                       # 平时：No thermal warning level，CPU_Speed_Limit 100
-  log stream --predicate 'process == "thermalmonitord"'                # 跑一会儿高负载，看压力等级与降频决定
-  hidutil list --matching '{"PrimaryUsagePage":0xff00,"PrimaryUsage":5}'   # 温度传感器
-  ```
-  要关掉的症状：不热时也明显变慢、`CPU_Speed_Limit` 长期低于 100、亮度被压低拉不上去、thermalmonitord 反复崩溃重启；或者反过来，长时间高负载后机身烫手却从不降频（模型在 macOS 上没起作用）。
-- **关掉**：`ports/ipad5.py` 改成 `"ios_thermalmonitord": False`，或只改这个系统的记录：`refract.py slots set <编号> --setting ios_thermalmonitord=false`；然后 `refract.py patch-rootfs --system <编号>`、`refract.py build --system <编号>`（TrustCache 跟着变）再启动。设备上换回 macOS 原版的 thermalmonitord 与 launchd 配置，不用重装、不清数据。
+
 ## Apple 的可下载资源与内部版标志
 
 桌面图片、字体、词典、语音等的目录由 `mobileassetd` 取，它只看 `csr_check(APPLE_INTERNAL)`：放开这一位就去 `basejumper.apple.com` 取，列表一直为空。内核 csrctl 和 kext 桩现在报 `0xfef`（不含这一位），不再写 `MobileAssetServerURL-…`（未上机）。早先装的系统里那份 `/Library/Preferences/com.apple.MobileAsset.plist` 指向的就是公开地址，可留可删。
@@ -332,9 +314,8 @@ iPadOS 和 macOS 的内核是同一份源码，内存不够时的做法不同。
 ## 亮度、环境光、夜览
 
 - 手动亮度：滑块经 CoreBrightness → SkyLight → IOMobileFramebuffer 写背光（`dt.backlight_force_control`）。设备树 `/backlight` 的 Lmin/Lmid/Lmax 为 4/140/400 nits。
-- 亮度下限（`rootfs.autobrightness`，默认开，端口配置 `brightness_floor`）：Mac 上滑块拉到 0 背光会关掉，iPad 没有亮度键，黑屏后找不回滑块。LaunchAgent `com.refract.autobrightness`（`refract-autobrightnessd`）监听亮度变化通知，低于下限（约 4 nits，与面板 DT 的最低亮度一致：有线性亮度接口时按 `FloorNits / LmaxProduct`；没有时滑块 0.05）就拉回。代理自己刚设过亮度时也照样检查（两次拉回至少隔 0.2 秒，忽略窗口结束时再补查一次）；系统睡眠、显示器睡眠时不拉，唤醒后等 2 秒（系统恢复亮度）再补查；用户 10 秒没有任何输入时判定为系统在睡眠前变暗，不拉，等用户重新操作、再过 1 秒仍低于下限才拉回。可调：`sudo defaults write /Library/Preferences/com.refract.autobrightness FloorNits -float 4`（或 `FloorSlider`），然后 `launchctl kickstart -k gui/501/com.refract.autobrightness`。
-- 自动亮度：上机日志里 WindowServer 的 `commitBrightness` 带 `ambient`/`filtered ambient` 读数，system_profiler 显示"Automatically Adjust Brightness: Yes"，CoreBrightness 自己的自动亮度可能已经在工作，**未确认**（要看环境光变化时 ambient 是否跟着变）。核对：`log stream --predicate 'process == "WindowServer" AND eventMessage CONTAINS "commitBrightness"'`，遮住/照亮屏幕上方的传感器。
-- 后备的自动亮度（默认关，端口配置 `"auto_brightness": True` 或 `defaults write … Auto -bool YES`）：同一个代理按环境光（HID 0xff00/4，1 秒一笔，事件驱动）调滑块；对数照度上指数平滑（变亮、变暗都是 10 秒）、±15% 迟滞，曲线 `0.15 + 0.25·log10(lux+1)` 加用户偏移（拖滑块时自动记下：只记 2 秒内有过输入、且不是代理自己设的、不是唤醒或变暗后系统恢复的变化），夹在 [下限, 1]。新目标不直接跳过去，而是约 30 Hz 渐变：缓入缓出，时长按距离 1.5～3 秒；渐变途中来了新目标就从当前值、带着当前速度改道，不回旧起点；渐变的每一步都算代理自己设的，不会被学成偏移；渐变途中拖滑块（读数离开代理最近写下的值）立刻停下，以用户的值为准并记下偏移；要拉回下限、熄屏、睡眠、CoreBrightness 自动亮度打开时也停。系统或显示器睡眠时不收环境光事件，唤醒后重新取样，等 2 秒（系统恢复亮度）后用 0.8 秒的快速渐变做第一次调整。CoreBrightness 的自动亮度开着时它让路；没有环境光传感器时只做下限。日志：`log show --predicate 'subsystem == "com.refract.autobrightness"'`。
+- 亮度下限（`rootfs.autobrightness`，默认开，端口配置 `brightness_floor`）：Mac 上滑块拉到 0 背光会关掉，iPad 没有亮度键，黑屏后找不回滑块。LaunchAgent `com.refract.autobrightness`（`refract-autobrightnessd`）监听亮度变化通知，低于下限（约 4 nits，与面板 DT 的最低亮度一致：有线性亮度接口时按 `FloorNits / LmaxProduct`；没有时滑块 0.05）就拉回。两次拉回至少隔 0.2 秒，拉回后 1.5 秒再确认一次；系统睡眠、显示器睡眠时不拉，唤醒后等 2 秒（系统恢复亮度）再补查；用户 10 秒没有任何输入时判定为系统在睡眠前变暗，不拉，等用户重新操作、再过 1 秒仍低于下限才拉回。可调：`sudo defaults write /Library/Preferences/com.refract.autobrightness FloorNits -float 4`（或 `FloorSlider`），然后 `launchctl kickstart -k gui/501/com.refract.autobrightness`。
+- 自动亮度：用系统自带的（系统偏好设置 → 显示器），J81 上能用：环境光读数变化时亮度跟着变。
 - 夜览（Night Shift）：未验证。CoreBrightness 的 `CBBlueLightClient` 要求显示器支持，系统偏好设置"显示器"里有没有"夜览"标签页就是结论。
 ## Home 键与电源键
 

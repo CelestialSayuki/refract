@@ -559,7 +559,7 @@ def set_settings(state, system_id, changes):
     else:
         config.pop("settings", None)
     changed = {k for k in current.keys() | merged.keys() if current.get(k) != merged.get(k)}
-    if all(k in bootlogo.SETTINGS or k.startswith("kernel_") for k in changed):
+    if all(k in bootlogo.SETTINGS for k in changed):
         return new
     if new["systems"][system_id].get("boot"):
         new["systems"][system_id]["boot"]["stale"] = True

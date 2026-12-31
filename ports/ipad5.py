@@ -24,11 +24,9 @@ def ports(board, **differences):
             "macos_extras": ["patches.system.macos12.rootfs.ipados",
                              "patches.system.macos12.rootfs.oscar",
                              "patches.system.macos12.rootfs.ios_activation",
-                             # 温控：iPadOS 的 thermalmonitord（开关 ios_thermalmonitord，已开启；关时或依赖不全时不产出，用 macOS 原版）
-                             "patches.system.macos12.rootfs.thermal",
                              # 低电量开机后放开 CPU 降频（否则一直 396 MHz）
                              "patches.system.macos12.rootfs.cpu_limit",
-                             # 亮度下限 / 自动亮度代理（开关 brightness_floor 默认开、auto_brightness 默认关）
+                             # 亮度下限（开关 brightness_floor，默认开）
                              "patches.system.macos12.rootfs.autobrightness",
                              # Home 键与电源键代理（开关 hardware_buttons 默认开）
                              "patches.system.macos12.rootfs.hardware_buttons",
@@ -58,8 +56,6 @@ def ports(board, **differences):
             "trim_analytics_submission": False,     # 不自动提交诊断与分析数据
             "visual_defaults": False,              # 不换墙纸：保留系统默认的动态墙纸
             "reduce_transparency": False,          # 不开"减少透明度"：保留 Dock/菜单栏毛玻璃
-            # 温控：用 iPadOS 15.8.8 自带本机型模型的 thermalmonitord（未上机验证；目前缺 Celestial 等三个框架，实际不装；关：改 False 重装 rootfs）
-            "ios_thermalmonitord": True,
             "features": ["macos"],
             **differences,
         },

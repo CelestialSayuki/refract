@@ -26,7 +26,7 @@ slots_cli, CLI_ERROR = _try_import("core.slots_cli")
 flow, FLOW_ERROR = _try_import("core.flow")
 
 CONFIG = {"features": ["macos"], "jailbreak_mode": None, "data_protection": "encrypted", "bootargs": ""}
-TABLE = {"trim_find_my": (True, ["rootfs.trim"]), "ios_thermalmonitord": (True, ["rootfs.thermal"]),
+TABLE = {"trim_find_my": (True, ["rootfs.trim"]), "brightness_floor": (True, ["rootfs.autobrightness"]),
          "some_level": (3, ["x"]), "some_name": ("a", ["x"])}
 
 
@@ -65,8 +65,8 @@ class ParseTests(unittest.TestCase):
 
     def test_changes_are_validated_against_declared_keys(self):
         parse = slots_cli.parse_setting_changes
-        self.assertEqual(parse(["trim_find_my=false", "ios_thermalmonitord="], TABLE),
-                         {"trim_find_my": False, "ios_thermalmonitord": None})
+        self.assertEqual(parse(["trim_find_my=false", "brightness_floor="], TABLE),
+                         {"trim_find_my": False, "brightness_floor": None})
         self.assertEqual(parse(["some_level=5", "some_name=b"], TABLE), {"some_level": 5, "some_name": "b"})
         for bad in (["trim_fnd_my=false"], ["trim_find_my=flase"], ["trim_find_my"], ["=1"],
                     ["some_level=yes"], ["some_level=abc"]):
@@ -130,10 +130,6 @@ class LeafDefaultsTests(unittest.TestCase):
         self.assertEqual(tuple(settings), trim.SETTINGS)
         self.assertEqual(settings, trim.enabled(SimpleNamespace(t={})))
 
-    def test_thermal(self):
-        thermal = self.impl("thermal")
-        self.assertEqual(self.leaf("thermal", "IosThermal"), {thermal.SETTING: thermal.enabled(SimpleNamespace(t={}))})
-
     def test_buttons_and_brightness(self):
         buttons, winbuttons, auto = self.impl("hardware_buttons"), self.impl("winbuttons"), self.impl("autobrightness")
         empty = SimpleNamespace(t={})
@@ -142,8 +138,7 @@ class LeafDefaultsTests(unittest.TestCase):
         app = self.impl("settings_app")
         self.assertEqual(self.leaf("settings_app", "SettingsApp"), {app.SETTING: app.enabled(empty)})
         floor = self.leaf("autobrightness", "Autobrightness")
-        self.assertEqual(floor, {auto.FLOOR_SETTING: True, auto.AUTO_SETTING: False})
-        self.assertEqual(auto.enabled(empty), (True, False))
+        self.assertEqual(floor, {auto.SETTING: auto.enabled(empty)})
 
     def test_ipados(self):
         ipados = self.impl("ipados")

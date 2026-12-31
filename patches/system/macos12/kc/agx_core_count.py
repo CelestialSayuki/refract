@@ -11,8 +11,6 @@ PERSONALITY = "<key>IOKitPersonalities</key><dict><key>{}</key><dict>"
 class AgxCoreCount(KernelStep):
     id = "kc.agx_core_count"
     feature = "macos"
-    settings = {"kernel_mac_identity": True}
-    switch = "kernel_mac_identity"
     note = "AGX personality 补 gpu-core-count（系统信息显示 GPU 核数）"
 
     def edit(self, ctx, ed):
