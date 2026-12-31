@@ -28,12 +28,13 @@ D’où le nom Refract.
 
 ---
 
-Refract adapte à des appareils anciens des systèmes prévus pour des modèles plus récents : des versions plus récentes d’iOS sur iPhone, et macOS sur un iPad. À partir des fichiers système d’appareils dont la puce est de la même génération, il reconstruit le noyau, le DeviceTree, le TrustCache et les fichiers de démarrage, ajoute les pilotes et composants manquants, installe le système sur ses propres volumes à côté de celui d’origine, puis le démarre depuis le mode DFU. Le système d’origine reste utilisable, et plusieurs systèmes peuvent cohabiter.
+Refract permet d’utiliser des versions plus récentes d’iOS sur d’anciens iPhone et de faire fonctionner macOS sur iPad. À partir du programme interne d’appareils dont la puce est de la même génération, il reconstruit le noyau, le DeviceTree, le TrustCache et les fichiers de démarrage. Il ajoute les pilotes et composants nécessaires, puis démarre le système depuis le mode DFU. Plusieurs systèmes peuvent cohabiter sur des volumes distincts.
 
 Chaque cible associe un appareil et un système, par exemple `n56-ios16` ou `j81-macos12`. Les appareils, les systèmes et les réglages de portage sont décrits séparément : ajouter un appareil ne demande que sa propre configuration et ses correctifs. Voir [l’organisation du code et l’ajout d’un appareil](docs/patch-layout.md) (en chinois).
 
 > [!WARNING]
 > Cet outil crée des volumes et écrit des fichiers système sur votre appareil : faites d’abord une sauvegarde. Ce projet n’est pas lié à Apple. Il est fourni tel quel, et vous l’utilisez à vos risques.
+> **La procédure décrite pour le J86 remplace iOS.**
 
 ## Appareils pris en charge
 
@@ -47,6 +48,7 @@ Chaque cible associe un appareil et un système, par exemple `n56-ios16` ou `j81
 | iPad Air Cellular (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/j72](docs/j72/README.md) (en chinois) |
 | iPad Air Wi-Fi (`j71`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/j71](docs/j71/README.md) (en chinois) |
 | iPad mini 2 Wi-Fi (`j85`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 ; macOS 12.6 (expérimental) | [docs/j85](docs/j85/README.md) (en chinois) |
+| iPad mini 2 Wi-Fi + Cellular (`j86`) | A7 | iOS 12.5.8 | macOS 12.6 (expérimental, bureau et accès à Internet en Wi-Fi vérifiés sur un appareil) | [docs/j86](docs/j86/README.md) (en chinois) |
 
 Seules les versions 13.7, 14.8, 15.8.8 et 16.7.16 d’iPadOS sur J71, J72 et J85 ne sont pas marquées expérimentales. Toutes les autres cibles sont expérimentales : chaque étape, sauf `list`, demande `--allow-experimental`. La documentation de chaque appareil indique ce qui marche et ce qui ne marche pas.
 

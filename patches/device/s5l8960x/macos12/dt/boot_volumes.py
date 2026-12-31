@@ -13,7 +13,9 @@ class BootVolumes(DeviceTreeStep):
     def edit(self, ctx, tree):
         mounts = ctx.t["mounts"]
         system, data = mounts.get("system_b"), mounts.get("data_b")
-        slices = {"System": system, "Data": data if data != system else None}
+        # slots 即使在单卷安装时也保留两个不同的编号。第二个号可能还是原机的加密 Data。
+        single = ctx.t.get("volumes", {}).get("single_volume")
+        slices = {"System": system, "Data": None if single or data == system else data}
         found = {}
         for entry in find_node_by_path(tree, ["filesystems", "fstab"]):
             name = props(entry).get("vol.fs_name") if isinstance(entry, list) else None

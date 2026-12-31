@@ -28,12 +28,13 @@ Refract 原名 `n56-patcher`。
 
 ---
 
-Refract 把為新機型發布的系統移植到舊裝置上：iPhone 上的新版 iOS，也包括在 iPad 上執行的 macOS。從同代晶片的 donor 韌體重建核心集合、裝置樹、TrustCache 和開機映像，把缺少的驅動與使用者態元件移植過來，裝在原機系統旁邊的獨立卷上，經 DFU 開機。原機系統保留可用，多個系統可以並存。
+Refract 將新版 iOS 移植到舊款 iPhone，也讓 iPad 能執行 macOS。它從同代晶片的 donor 韌體重建核心集合、裝置樹、TrustCache 和開機映像，移植所需的驅動與使用者態元件，經 DFU 開機。使用獨立卷時，多個系統可以並存。
 
 每個目標是「裝置 × 系統」，例如 `n56-ios16`、`j81-macos12`。裝置、系統與移植設定分開描述，新裝置只需加自己的設定和補丁，見[程式結構與新增裝置](docs/patch-layout.md)（簡體中文）。
 
 > [!WARNING]
 > 本工具會在裝置上建立卷並寫入系統，操作前請自行備份。本專案與 Apple 無關，按現狀提供，風險由使用者自行承擔。
+> **依照 J86 指南安裝會覆寫原機的 iOS。**
 
 ## 支援的裝置
 
@@ -47,6 +48,7 @@ Refract 把為新機型發布的系統移植到舊裝置上：iPhone 上的新�
 | iPad Air 行動網路版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16 | [docs/j72](docs/j72/README.md)（簡體中文） |
 | iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16 | [docs/j71](docs/j71/README.md)（簡體中文） |
 | iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16；macOS 12.6（實驗性） | [docs/j85](docs/j85/README.md)（簡體中文） |
+| iPad mini 2 行動網路版（`j86`） | A7 | iOS 12.5.8 | macOS 12.6（實驗性，已在一台裝置上驗證桌面和 Wi-Fi 上網） | [docs/j86](docs/j86/README.md)（簡體中文） |
 
 目前不標實驗性的只有 J71、J72、J85 的 iPadOS 13.7、14.8、15.8.8、16.7.16。其他目標都是實驗性的：除 `list` 外各階段要加 `--allow-experimental`，可用與不可用的功能見各自文件。
 

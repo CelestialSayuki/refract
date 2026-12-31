@@ -28,12 +28,13 @@ So we call it Refract.
 
 ---
 
-Refract ports system releases built for newer models to older devices: newer iOS on iPhones, and macOS on an iPad. It rebuilds the kernel collection, DeviceTree, TrustCache and boot images from donor firmware of the same chip generation, ports the missing drivers and userland components, installs the system on its own volumes next to the device's original system, and boots it from DFU. The original system stays usable, and several systems can live side by side.
+Refract ports newer iOS releases to older iPhones and brings macOS to iPads. It rebuilds the kernel collection, DeviceTree, TrustCache and boot images from donor firmware of the same chip generation, adds the required drivers and userland components, and boots the system from DFU. Several systems can coexist on separate volumes.
 
 Each target is a device × system pair such as `n56-ios16` or `j81-macos12`. Devices, systems and port settings are described separately, so a new device only adds its own configuration and patches. See [code layout and adding a device](docs/patch-layout.md) (Chinese).
 
 > [!WARNING]
 > This tool creates volumes and writes system files on your device, so back up first. This project is not affiliated with Apple. It is provided as is, and you use it at your own risk.
+> **The documented J86 installation replaces iOS.**
 
 ## Supported devices
 
@@ -47,6 +48,7 @@ Each target is a device × system pair such as `n56-ios16` or `j81-macos12`. Dev
 | iPad Air Cellular (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/j72](docs/j72/README.md) (Chinese) |
 | iPad Air Wi-Fi (`j71`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/j71](docs/j71/README.md) (Chinese) |
 | iPad mini 2 Wi-Fi (`j85`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16; macOS 12.6 (experimental) | [docs/j85](docs/j85/README.md) (Chinese) |
+| iPad mini 2 Wi-Fi + Cellular (`j86`) | A7 | iOS 12.5.8 | macOS 12.6 (experimental, desktop and internet over Wi-Fi verified on one device) | [Install and boot macOS](docs/j86/macos12.en.md) · [Performance](docs/j86/macos12.en.md#performance-after-first-login) |
 
 Only iPadOS 13.7, 14.8, 15.8.8 and 16.7.16 on J71, J72 and J85 are not marked experimental. Every other target is experimental: all stages except `list` need `--allow-experimental`. See each device's documentation for what works and what doesn't.
 

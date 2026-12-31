@@ -1,6 +1,6 @@
-"""从原机 iOS 12.5.8（J85）与 iPadOS 15.8.8（J96）搬到 macOS 12.6 系统卷的用户态部件：
+"""从原机 iOS 12.5.8（J85、J86）与 iPadOS 15.8.8（J96）搬到 macOS 12.6 系统卷的用户态部件：
 - A7 显卡驱动 AGXMetalA7、编译器 AGXCompilerCo12（+ AGXCompilerReal / libLL12）与 iPadOS 15 MTLCompiler 工具链；
-- 触摸屏插件（MultitouchHID.plugin）、trackpadd、mtmergeprops 与 J85.mtprops；
+- 触摸屏插件（MultitouchHID.plugin）、trackpadd、mtmergeprops 与本机的 mtprops；
 - driverkitd 与只做查询的 kernelmanagerd；
 - BlueTool（关 UART 睡眠）与 bluetoothd 串口包装、wifiFirmwareLoaderLegacy；
 - 停掉后台重负载服务（mediaanalysisd、photoanalysisd、SoftwareUpdate、FindMy、Siri、Tips 等）以适配 1 GB 内存。
@@ -13,10 +13,10 @@ import subprocess
 from pathlib import Path
 
 from core import log
-from core import target as targets
 from patches.device.s5l8960x.ios14.rootfs import agx as agx14
 from patches.device.s5l8960x.ios15.rootfs import agx as agx15
 from patches.device.s5l8960x.rootfs.agx import driver
+from patches.lib.model import device_model, hw
 from patches.lib.userland import arm64e
 from patches.system.macos12.rootfs import ios_binary, kernelmanagerd, layer, userland
 from patches.system.macos12.rootfs.ipados import MTLCOMPILER_31001, TOOLCHAIN_DIR
@@ -237,14 +237,23 @@ SOURCES = (*sorted(HERE.glob("agx/*.c")), *sorted(TOUCH.glob("*.c")), Path(kerne
            Path(driver.__file__), Path(agx14.__file__), agx14.ARGS_SOURCE, Path(agx15.__file__))
 
 
-@layer.overlay("macos-j85-ipados", *SOURCES)
+def _board_files(ctx, ios12, root):
+    """J85、J86 的触摸匹配名相同，mtmergeprops 仍按本机机型找文件。"""
+    (root / BT_STACK).parent.mkdir(parents=True, exist_ok=True)
+    (root / BT_STACK).write_bytes(plistlib.dumps({hw(ctx)["product"]: {"BaudRate": BT_BAUD}}))
+    props = Path(MT_FIRMWARE) / f"{device_model(ctx)}.mtprops"
+    (root / props).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ios12 / props, root / props)
+
+
+@layer.overlay(lambda ctx: f"macos-{ctx.native}-ipados", *SOURCES)
 def build(ctx, root):
     from patches.lib.userland.dsc_derive.toolchain import setup
     setup()
     from patches.lib.userland.dsc_derive import derive
     from patches.lib.userland.dsc_derive.cache import CacheIndex
 
-    ios12 = Path(ctx.mount_rootfs("j85"))
+    ios12 = Path(ctx.mount_rootfs(ctx.native))
     ios15 = Path(ctx.mount_rootfs("j96"))
     mac = Path(ctx.mount_userland())
     work = root.parent
@@ -263,11 +272,7 @@ def build(ctx, root):
     shutil.copy2(ios12 / "usr/sbin/BlueTool", root / "usr/sbin/BlueTool")
     ios_binary.replace_cstring(root / "usr/sbin/BlueTool", *BT_SLEEP)
     _bluetooth(root, mac)
-    (root / BT_STACK).parent.mkdir(parents=True, exist_ok=True)
-    (root / BT_STACK).write_bytes(plistlib.dumps({targets.device(targets.current())["product"]: {"BaudRate": BT_BAUD}}))
-
-    (root / MT_FIRMWARE).mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ios12 / MT_FIRMWARE / "J85.mtprops", root / MT_FIRMWARE / "J85.mtprops")
+    _board_files(ctx, ios12, root)
     (root / "usr/libexec").mkdir(parents=True, exist_ok=True)
     shutil.copy2(ios15 / "usr/libexec/mtmergeprops", root / "usr/libexec/mtmergeprops")
     shutil.copyfile(ios15 / MT_MERGE_DAEMON, root / MT_MERGE_DAEMON)
@@ -305,7 +310,7 @@ def build(ctx, root):
         ios_binary.retarget_plist(plist)
 
     # 3. 派生 iPadOS 15.8.8 MTLCompiler 工具链 + 独立可执行文件重目标/重签
-    log.log("搬 J85/iPadOS 用户态部件：AGXMetalA7、AGXCompilerCo12、MTLCompiler、BlueTool、触摸插件…")
+    log.log(f"搬 {device_model(ctx)}/iPadOS 用户态部件：AGXMetalA7、AGXCompilerCo12、MTLCompiler、BlueTool、触摸插件…")
     with CacheIndex(ios15 / IOS_CACHE) as src15, CacheIndex(mac / MAC_CACHE) as target:
         own15, real = set(IOS15_TOOLCHAIN), set(target.images)
         map15 = {dep: PLACE15.get(dep) or ios_binary.mac_path(dep, real, own15)
@@ -416,5 +421,5 @@ def build(ctx, root):
 
 class Ipados(layer.Layer):
     id = "rootfs.ipados"
-    note = "J85 12.5.8 A7 Metal 驱动/编译器 + iPadOS 15 MTLCompiler/driverkitd/触摸/蓝牙/Wi-Fi 加载程序"
+    note = "原机 12.5.8 A7 Metal 驱动/编译器 + iPadOS 15 MTLCompiler/driverkitd/触摸/蓝牙/Wi-Fi 加载程序"
     build = staticmethod(build)

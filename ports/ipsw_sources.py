@@ -60,7 +60,7 @@ SOURCES = {path.rsplit("/", 1)[1]: {"url": _BASE + path, "sha256": sha256, "size
 
 # 机型 → 所在 IPSW 的文件名前缀（mac 的各机型共用一份，随便取一台 M1 的）
 FAMILY = {"n56": "iPhone_5.5", "n66": "iPhone_5.5", "n61": "iPhone_4.7", "n71": "iPhone_4.7", "d21": "iPhone_5.5_P3",
-          **dict.fromkeys(("j71", "j72", "j85"), "iPad_64bit"),
+          **dict.fromkeys(("j71", "j72", "j85", "j86"), "iPad_64bit"),
           **dict.fromkeys(("j81", "j82", "j96", "j97"), "iPad_64bit_TouchID"),
           **dict.fromkeys(("j71s", "j71b"), "iPad_64bit_TouchID_ASTC"), "j42d": "AppleTV5,3", "j274": "UniversalMac"}
 
