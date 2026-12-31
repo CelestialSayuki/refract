@@ -33,6 +33,8 @@ ROOT, PRIVATE = 2, 3
 SEGMENT = 4 << 20                    # 一段多大，单独压缩
 LIMIT = 32 << 30                     # 镜像最大多少字节
 CASE_INSENSITIVE = 1                 # apfs_incompatible_features
+SF_FIRMLINK = 0x00800000             # sys/stat.h, j_inode_val_t.bsd_flags
+FIRMLINK_EA_NAME = b"com.apple.fs.firmlink"
 # 卷超级块里的偏移
 SB_INCOMPAT, SB_OMAP, SB_EXTENTS, SB_SNAPS = 0x38, 0x80, 0x90, 0x98
 
@@ -233,13 +235,21 @@ class Image:
             *owner, st.st_mode, 0, 0) + _xfields(*fields))
 
     # ---- 文件树 ----
-    def tree(self, source, paths, layer=None):
+    def tree(self, source, paths, layer=None, *, firmlinks=None):
         """paths：相对 source 的条目，不递归（目录写自己，父目录自动补上）。根目录的属性取 source 自己的。
-        layer：盖在上面的一层文件（目录），属主统一 root:wheel；source 里也有的目录仍照 source。"""
+        layer：盖在上面的一层文件（目录），属主统一 root:wheel；source 里也有的目录仍照 source。
+        firmlinks：System 目录 → Data 目录，均相对各自的卷根。"""
         source = os.path.abspath(source)
+        firmlinks = firmlinks or {}
         names, links, stats, added = {}, {}, {}, set()
 
         def entries():
+            # 即使整个目录为空或里面的文件全由覆盖层提供，也要保留源目录。
+            for path, target in firmlinks.items():
+                for part in (path, target):
+                    if any(s in ("", ".", "..") for s in part.split("/")) or "\0" in part:
+                        raise ValueError(f"firmlink 路径无效：{part!r}")
+                yield source, path
             for path in paths:
                 yield source, path
             for path in expand(layer, ["."]) if layer else ():
@@ -254,6 +264,8 @@ class Image:
                 else:
                     here = os.path.join(source, path)
                 st = stats[path] = rootread.lstat(here)
+                if path in firmlinks and not stat.S_ISDIR(st.st_mode):
+                    raise ValueError(f"firmlink 源不是目录：{path}")
                 if path == ".":
                     break
                 parent, name = os.path.split(path)
@@ -265,7 +277,11 @@ class Image:
         linked, pending = {}, [(".", ROOT, 1, "root")]
         for path, oid, parent, name in pending:                 # 广度优先：同一目录的文件数据挨着
             children = sorted(names.get(path, ()))
-            self.inode(oid, parent, name, stats[path], links=len(children), owner=(0, 0) if path in added else None)
+            self.inode(oid, parent, name, stats[path], links=len(children), owner=(0, 0) if path in added else None,
+                       flags=SF_FIRMLINK if path in firmlinks else 0)
+            if path in firmlinks:
+                # 原版 System 的 firmlink 用内嵌属性（0x2），目标带结尾 NUL。
+                self.xattr(oid, FIRMLINK_EA_NAME, os.fsencode(firmlinks[path]) + b"\0")
             for child in children:
                 rel = child if path == "." else f"{path}/{child}"
                 st = stats[rel]

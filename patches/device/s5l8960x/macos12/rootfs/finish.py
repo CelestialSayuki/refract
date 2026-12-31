@@ -4,9 +4,9 @@ import plistlib
 
 from core import log
 from core.patch import Patch
+from patches.system.macos12.rootfs import firmlinks
 
 ISC_CURRENT = "/mnt6/System/Volumes/iSCPreboot/SFR/current"
-HARDWARE_LINK = b"/System/Volumes/Hardware\tSystem/Volumes/Hardware\n"
 
 
 class Finish(Patch):
@@ -64,8 +64,7 @@ class Finish(Patch):
         # A7 的容器没有 Hardware 卷，根卷又只读，mobileactivationd 在这里建不了目录就反复崩：
         # 加一条 firmlink 指到 Data（rootfs.data_volume 照这张表建目录、设 firmlink），路径不变，沙盒照样放行
         links = "/mnt6/usr/share/firmlinks"
-        with open(os.path.join(ctx.mount_userland(), "usr/share/firmlinks"), "rb") as f:
-            stock = f.read()
-        session.sh(f'cat > "{links}" && /usr/sbin/chown 0:0 "{links}" && chmod 644 "{links}"', data=stock + HARDWARE_LINK)
+        session.sh(f'cat > "{links}" && /usr/sbin/chown 0:0 "{links}" && chmod 644 "{links}"',
+                   data=firmlinks.table(ctx.mount_userland(), ctx.t).encode())
         firstboot.init_data(ctx)
         session.sync()

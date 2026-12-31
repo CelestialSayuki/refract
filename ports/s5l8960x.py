@@ -53,6 +53,9 @@ def macos12():
         "experimental": True,
         "default_placement": "new",
         "userland": "mac",
+        # 12.5.8 ramdisk 的 APFS 不支持 FSIOC_FIRMLINK_CTL。随 System 镜像写入，含 A7 缺的 Hardware 卷挂载点。
+        "firmlinks_in_image": True,
+        "extra_firmlinks": ("System/Volumes/Hardware",),
         "kernel_family": "ios15",
         "source_profiles": {
             "j96": donor("j96", "19H422"), "j97": donor("j97", "19H422"),

@@ -1,15 +1,21 @@
-// 给已读写挂载的 macOS 系统卷设 firmlink（ramdisk 的 GNU tar 不带扩展属性，IPSW 上的 firmlink 铺卷时丢了）。
-// 用法：refract-firmlinks <系统卷挂载点>
+// 给 macOS 系统卷设 firmlink，或核对 APFS 镜像里预先写好的 firmlink。
+// 用法：refract-firmlinks <系统卷挂载点> [--verify]
+// 旧版 APFS 没有这个 fsctl。--verify 只检查 System 镜像里预先写好的目录标志和目标。
 //
 // APFS 不让 setxattr 直接写 com.apple.fs.firmlink（vnop_setxattr 一律拒），firmlink 还要 inode 上的标志，
-// 只能走 FSIOC_FIRMLINK_CTL：参数 1032 字节 = 目标路径[1024] + 操作(0 = 设置/删除) + 标志
+// 挂载后设置走 FSIOC_FIRMLINK_CTL：参数 1032 字节 = 目标路径[1024] + 操作(0 = 设置/删除) + 标志
 // (0 删除, 1 设置并到卷组的 Data 里校验目标, 其他非 0 = 设置不校验)。要求 root、卷读写挂载、卷 role 已是 System。
 // 读 <挂载点>/usr/share/firmlinks（每行"/源路径<TAB>Data 上的目标"），逐项设置后用 getxattr 读回核对
 // （J81 ramdisk 实测：设置后 xattr 即为目标路径，重挂仍在）。
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+
+#ifndef SF_FIRMLINK
+#define SF_FIRMLINK 0x00800000
+#endif
 
 // iPhoneOS SDK 没有 <sys/fsctl.h>，libsystem 里照样导出
 int fsctl(const char *path, unsigned long request, void *data, unsigned int options);
@@ -24,7 +30,8 @@ struct firmlink_ctl {
 };
 
 int main(int argc, char **argv) {
-    if (argc != 2) { fprintf(stderr, "usage: %s <system-mount>\n", argv[0]); return 2; }
+    int verify = argc == 3 && !strcmp(argv[2], "--verify");
+    if (argc != 2 && !verify) { fprintf(stderr, "usage: %s <system-mount> [--verify]\n", argv[0]); return 2; }
     char list[1024], line[2048];
     snprintf(list, sizeof list, "%s/usr/share/firmlinks", argv[1]);
     FILE *f = fopen(list, "r");
@@ -39,7 +46,13 @@ int main(int argc, char **argv) {
         char path[2048];
         snprintf(path, sizeof path, "%s%s", argv[1], line);
         struct stat st;
-        if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        int rc = lstat(path, &st);
+        if (rc != 0 || !S_ISDIR(st.st_mode)) {
+            if (verify && !(rc != 0 && errno == ENOENT && !strcmp(line, "/AppleInternal"))) {
+                fprintf(stderr, "%s: missing firmlink directory\n", line);
+                failed++;
+                continue;
+            }
             printf("skip %s (not a directory)\n", line);
             continue;
         }
@@ -48,21 +61,33 @@ int main(int argc, char **argv) {
         snprintf(ctl.path, sizeof ctl.path, "%s", dst);
         ctl.op = 0;
         ctl.flags = SET_NO_VALIDATE;
-        if (fsctl(path, FSIOC_FIRMLINK_CTL, &ctl, 0) != 0) {
+        if (verify && !(st.st_flags & SF_FIRMLINK)) {
+            fprintf(stderr, "%s: missing SF_FIRMLINK\n", line);
+            failed++;
+            continue;
+        }
+        if (!verify && fsctl(path, FSIOC_FIRMLINK_CTL, &ctl, 0) != 0) {
             perror(line);
             failed++;
             continue;
         }
         char back[1024] = {0};
-        if (getxattr(path, "com.apple.fs.firmlink", back, sizeof back - 1, 0, XATTR_NOFOLLOW) < 0
-            || strcmp(back, dst) != 0) {
-            printf("%s: 设置后读回不一致（\"%.64s\"）\n", line, back);
+        ssize_t size = getxattr(path, "com.apple.fs.firmlink", back, sizeof back, 0, XATTR_NOFOLLOW);
+        if (size < 0) {
+            perror(line);
+            failed++;
+            continue;
+        }
+        size_t len = strlen(dst);
+        if (!len || ((size_t)size != len && (size_t)size != len + 1) || memcmp(back, dst, size) != 0) {
+            fprintf(stderr, "%s: firmlink 目标不一致（\"%.64s\"）\n", line, back);
             failed++;
             continue;
         }
         set++;
     }
+    if (ferror(f)) { perror(list); failed++; }
     fclose(f);
-    printf("firmlinks: %d set, %d failed\n", set, failed);
+    fprintf(failed ? stderr : stdout, "firmlinks: %d %s, %d failed\n", set, verify ? "verified" : "set", failed);
     return failed ? 1 : 0;
 }

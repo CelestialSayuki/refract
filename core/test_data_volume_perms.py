@@ -12,21 +12,24 @@ from patches.system.macos12.rootfs.data_volume import DataVolume, FIRMLINKS, TEM
 
 
 class Session:
-    def __init__(self, where=b"different\n"):
+    manifest = b"/Applications\tApplications\n"
+
+    def __init__(self, where=b"different\n", summary=b"firmlinks: 1 set, 0 failed\n"):
         self.where = where                      # src 和 dst 是不是同一个目录
+        self.summary = summary
         self.commands = []
         self.deployed = []
 
     def sh(self, command, check=True, timeout=None):
         self.commands.append(command)
         if command == f"cat {FIRMLINKS}":
-            return b"/Applications\tApplications\n"
+            return self.manifest
         if command.startswith('touch "'):
             return self.where
         if command.startswith(('test -d "/mnt6/Applications"', f'test -d "{TEMPLATE}/Applications"')):
             return b"yes\n"
         if command.startswith(f"chmod 755 {TOOL}"):
-            return b"firmlinks: 1 set, 0 failed\n"
+            return self.summary
         if command.startswith("cd \"") and "echo \"$p\"" in command:
             return b""
         return b""
@@ -39,15 +42,18 @@ class Session:
 
 
 class DataVolumeDirectoryPermissions(unittest.TestCase):
-    def apply(self, session, keep_data=False):
+    def apply(self, session, keep_data=False, in_image=False):
         with tempfile.TemporaryDirectory() as tmp:
             mac = Path(tmp) / "macos"
             origin = mac / "Applications"
             origin.mkdir(parents=True)
+            (mac / "usr/share").mkdir(parents=True)
+            (mac / "usr/share/firmlinks").write_text("/Applications\tApplications\n")
             os.chmod(origin, 0o775)
             expected = os.stat(origin)
 
             ctx = types.SimpleNamespace(
+                t={"firmlinks_in_image": in_image},
                 installation=types.SimpleNamespace(mount_system=lambda: None,
                                                    mount_data=lambda: None),
                 ssh=session,
@@ -60,6 +66,33 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
                     mock.patch.object(data_volume, "build", return_value=("layer", None)):
                 DataVolume().apply(ctx)
         return expected
+
+    def test_prebuilt_links_checked_before_moving(self):
+        session = Session(summary=b"firmlinks: 1 verified, 0 failed\n")
+        self.apply(session, in_image=True)
+        helper, = [c for c in session.commands if c.startswith(f"chmod 755 {TOOL}")]
+        self.assertIn(" --verify", helper)
+        self.assertLess(session.commands.index(helper),
+                        next(i for i, c in enumerate(session.commands) if "/mnt7/" in c))
+
+    def test_stale_image_stops_before_data_changes(self):
+        for summary in (b"firmlinks: 0 verified, 18 failed\n", b"firmlinks: 0 verified, 0 failed\n",
+                        b"firmlinks: 2 verified, 0 failed\n", b""):
+            session = Session(summary=summary)
+            with self.subTest(summary=summary), self.assertRaises(log.Die):
+                self.apply(session, in_image=True)
+            self.assertFalse(any("/mnt7/" in c or "rm -rf" in c for c in session.commands))
+
+    def test_ten_failures_are_not_zero(self):
+        with self.assertRaises(log.Die):
+            self.apply(Session(summary=b"firmlinks: 8 set, 10 failed\n"))
+
+    def test_stale_manifest_stops_even_with_matching_count(self):
+        session = Session(summary=b"firmlinks: 1 verified, 0 failed\n")
+        session.manifest = b"/Applications\tOther\n"
+        with self.assertRaises(log.Die):
+            self.apply(session, in_image=True)
+        self.assertEqual(session.commands, [f"cat {FIRMLINKS}"])
 
     def test_attributes_restored_after_copy(self):
         session = Session()

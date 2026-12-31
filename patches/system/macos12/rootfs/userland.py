@@ -461,6 +461,7 @@ def _files_except(src, rel, skip):
 def deploy_base(ctx, session, src, dest, skip=(), layer=None):
     """按 excluded() 与 skip（逐个文件）写入系统卷：含排除项的目录逐层展开，其余条目收齐后一次流式写入。
     返回 layer（改写层）是否一起写进去了。"""
+    from patches.system.macos12.rootfs import firmlinks
     skip = set(skip)
     expand = set()
     for e in (*EXCLUDE, *skip):
@@ -487,8 +488,12 @@ def deploy_base(ctx, session, src, dest, skip=(), layer=None):
             else:
                 paths.append(child)
     walk("")
-    if dest == "/mnt6" and session.write_system_image(src, paths, layer):
-        return bool(layer)
+    if dest == "/mnt6":
+        links = firmlinks.image_links(src, ctx.t)
+        if session.write_system_image(src, paths, layer, firmlinks=links):
+            return bool(layer)
+        if links is not None:
+            log.die("当前 ramdisk 不能创建 firmlink，必须由 macOS 主机把 APFS 镜像写入空的 System 卷，不能回退到 tar")
     session.deploy_relative_paths(src, paths, dest)
     return False
 

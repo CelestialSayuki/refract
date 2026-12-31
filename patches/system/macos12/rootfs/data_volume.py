@@ -9,8 +9,7 @@ LaunchDaemons…）都写在系统卷这些目录里，这里整体搬过去，�
 再写文件。firmlink 的 fsctl 要求系统卷 role 已是 System，建卷时就设了（flow._slot_prepare_volumes）；
 其余卷组字段由 rootfs.set_roles 最后写。
 
-firmlink：ramdisk 的 GNU tar 不带扩展属性，IPSW 系统卷目录上的 com.apple.fs.firmlink 铺卷时丢了；
-APFS 不让 setxattr 直接写，refract-firmlinks.c 走 FSIOC_FIRMLINK_CTL。
+firmlink：支持 FSIOC_FIRMLINK_CTL 的 ramdisk 在迁移后设置。旧版 APFS 由主机写入 System 镜像，搬之前先验证。
 
 systembag 放在 Data 卷根下的 keybags/（iOS 的位置）。macOS 的 keybagd --init 是空壳，不找这里，Data 的类密钥
 只能照 iOS 的路子由 systembag 提供：apfs_boot_util 改名，原位放一个脚本，先跑原程序，参数是 2 且 Data 上有
@@ -18,6 +17,7 @@ keybags/systembag.kb 时，再用 create_systembag 的 macOS 版（macos12-21G11
 --load 加载。加载器在系统卷 /usr/libexec，不在 firmlink 目录里，并入 TrustCache。
 """
 import os
+import re
 import shutil
 import stat
 import sys
@@ -26,7 +26,7 @@ from pathlib import Path
 from core import log
 from core.context import REPO
 from core.patch import Patch
-from patches.system.macos12.rootfs import ios_binary, layer
+from patches.system.macos12.rootfs import firmlinks, ios_binary, layer
 
 BOOT_UTIL = "System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_boot_util"
 BOOT_UTIL_ORIG = BOOT_UTIL + ".refract-orig"
@@ -64,6 +64,21 @@ def build_firmlinks(ctx):
     return output
 
 
+def _run_firmlinks(ctx, verify_count=None):
+    session = ctx.ssh
+    verify = verify_count is not None
+    option = " --verify" if verify else ""
+    session.deploy_path(str(build_firmlinks(ctx)), TOOL)
+    out = session.sh(f'chmod 755 {TOOL} && {TOOL} /mnt6{option}; rc=$?; /bin/rm -f {TOOL}; exit $rc').decode(errors="replace")
+    summary = out.strip().split("\n")[-1]
+    if verify:
+        if not verify_count or summary != f"firmlinks: {verify_count} verified, 0 failed":
+            log.die(f"System 镜像 firmlink 校验失败（预期 {verify_count} 个），没有搬动 Data：\n{out}")
+    elif not re.fullmatch(r"firmlinks: [1-9]\d* set, 0 failed", summary):
+        log.die(f"设 firmlink 失败：\n{out}")
+    log.log(summary)
+
+
 @layer.overlay("macos-data/system", *KEYS.glob("create_systembag.*"), KEYS / "systembag.py")
 def build(ctx, root):
     """加载器 4K 页重签；apfs_boot_util 的包装是脚本。"""
@@ -92,11 +107,19 @@ class DataVolume(Patch):
         from patches.lib.keys.systembag import ensure_systembag
         installation = ctx.installation
         installation.mount_system()
-        installation.mount_data()
         session = ctx.ssh
+        manifest = session.sh(f"cat {FIRMLINKS}").decode(errors="replace")
+        # 旧断点可能对应不带 firmlink 的 System。验证不过，不能开始搬、删源目录。
+        in_image = ctx.t.get("firmlinks_in_image")
+        if in_image:
+            root = ctx.mount_userland()
+            if manifest != firmlinks.table(root, ctx.t):
+                log.die("System 上的 firmlink 清单和镜像不一致，停止迁移 Data")
+            _run_firmlinks(ctx, len(firmlinks.image_links(root, ctx.t)))
+        installation.mount_data()
         ensure_systembag(ctx)
         moved = 0
-        for line in session.sh(f"cat {FIRMLINKS}").decode(errors="replace").splitlines():
+        for line in manifest.splitlines():
             if not line.startswith("/") or "\t" not in line:
                 continue
             source, target = line.split("\t", 1)
@@ -144,12 +167,8 @@ class DataVolume(Patch):
             log.log(f"{source} → Data/{target.strip()}")
         log.log(f"Data 卷：systembag 已建，{moved} 个 firmlink 目录的内容已搬入")
 
-        session.deploy_path(str(build_firmlinks(ctx)), TOOL)
-        out = session.sh(f'chmod 755 {TOOL} && {TOOL} /mnt6; rc=$?; /bin/rm -f {TOOL}; exit $rc',
-                         check=False).decode(errors="replace")
-        if "0 failed" not in out:
-            log.die(f"设 firmlink 失败：\n{out}")
-        log.log(out.strip().splitlines()[-1])
+        if not in_image:
+            _run_firmlinks(ctx)
 
         layer, _ = build(ctx)
         orig, util = f"/mnt6/{BOOT_UTIL_ORIG}", f"/mnt6/{BOOT_UTIL}"

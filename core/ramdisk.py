@@ -1157,7 +1157,7 @@ class Ramdisk:
     IMAGE_BATCH = 64 << 20       # 一条连接发多少（解压后）
     IMAGE_PARALLEL = 3           # 同时几路：设备端解压占 CPU，A8 / A8X 有 2–3 核
 
-    def write_system_image(self, root, paths, layer=None):
+    def write_system_image(self, root, paths, layer=None, *, firmlinks=None):
         """把 root 下的 paths（目录连同里面的东西）整个写成空的 System 卷：排成一个 APFS 镜像发过去，再用苹果的 apfs_invert 翻成卷
         （见 core/apfs_image）。layer：一并写进去的覆盖层，同 deploy_layer。不具备条件时返回 False，由调用方逐个文件写。"""
         if not decmpfs.enabled():
@@ -1182,7 +1182,7 @@ class Ramdisk:
         log.log("扫描系统文件，边扫边写…")
 
         def scan():
-            built.tree(root, apfs_image.expand(root, paths), layer)
+            built.tree(root, apfs_image.expand(root, paths), layer, firmlinks=firmlinks)
             built.finish()
 
         def one(offset, size):

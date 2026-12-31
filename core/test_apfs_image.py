@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core import apfs_image
+from core import apfs_image, decmpfs
 
 INVERT = "/System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_invert"
 RAW = ["hdiutil", "attach", "-nomount", "-imagekey", "diskimage-class=CRawDiskImage"]
@@ -51,7 +51,10 @@ class ImageTests(unittest.TestCase):
             struct.pack_into("<Q", volume, apfs_image.NEXT_OBJ_ID_OFF, 0x0FFFFFFF00000010)
             image = apfs_image.Image(volume)
             paths = list(apfs_image.expand(source, sorted(os.listdir(source))))
-            image.tree(source, paths, layer)
+            # 即使空目录不在文件列表里，它仍是一个 firmlink 落点。
+            (source / "System/Volumes/Hardware").mkdir(parents=True)
+            links = {"System/Volumes/Hardware": "System/Volumes/Hardware", "目录/é": "different/target"}
+            image.tree(source, paths, layer, firmlinks=links)
             owners = {name: struct.unpack_from("<II", value, 72) for (_, kind, *_), _, value in image.records
                       if kind == apfs_image.T_INODE for name in (b"new", b"file", b"big") if name + b"\0" in value}
             self.assertEqual(owners, {b"new": (0, 0), b"file": (0, 0), b"big": (os.getuid(), os.stat(source / "big").st_gid)})
@@ -77,6 +80,10 @@ class ImageTests(unittest.TestCase):
                 self.assertEqual((mount / "目录/new/file").read_text(), "layer")
                 self.assertEqual(os.stat(mount / "big").st_ino, os.stat(mount / "目录/hard").st_ino)
                 self.assertEqual(os.readlink(mount / "link"), "目录/é")
+                for src, dst in links.items():
+                    self.assertTrue(os.lstat(mount / src).st_flags & apfs_image.SF_FIRMLINK)
+                    self.assertEqual(decmpfs._xattr(mount / src, b"com.apple.fs.firmlink"), os.fsencode(dst) + b"\0")
+                self.assertFalse(os.lstat(mount / "many").st_flags & apfs_image.SF_FIRMLINK)
             finally:
                 run("hdiutil", "detach", "-force", whole)
 
