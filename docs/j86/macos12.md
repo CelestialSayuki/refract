@@ -19,6 +19,12 @@ J86 与 [J85](../j85/macos12.md) 共用 A7 的单卷配置。以下三个文件�
 - 保留原版 LLB，手动进入 DFU 后从 Mac 引导。首次尝试回到恢复模式，重新启动引导进程后进入语言选择界面。通过 USB 核对 `sw_vers` 和 `hw.model`，分别为 macOS 12.6（21G115）和 iPad4,5。设置 `ssh_usb_only=true` 后确认 SSH 只监听 127.0.0.1 和 ::1 的 2222 端口。
 - 已完成首次设置并登录桌面，终端可运行。已验证 Wi-Fi 连接和互联网访问。蜂窝数据尚未移植，触摸操作、睡眠唤醒和温控仍需单独验证。关机或重启后需要再次从 Mac 引导。
 
+## 蓝牙键盘
+
+在 J86 上实测，带 Lightning 接口的 Apple 妙控键盘（`0x0267`）能通过蓝牙输入文字。旧内核只有 `IOBluetoothFamily`，蓝牙显示已连接，但系统没有注册键盘。J86 现在额外移植 `IOBluetoothHIDDriver`。同时移植 `AppleHSBluetoothDriver` 的测试内核在连接键盘时发生过内核崩溃，因此未采用。
+
+已安装 macOS 的设备更新代码后，在 Mac 上运行一次 `.venv/bin/python refract.py --device j86 --system macos12 build --allow-experimental`，下次照常用 `boot` 引导。无需重装系统。
+
 ## 首次登录后的性能
 
 这台 J86 有 1 GB 内存，系统可用总量约 972 MiB。首次登录并连接 Wi-Fi 后，界面出现明显延迟。当时 `mobileassetd`、`nsurlsessiond` 和 `softwareupdated` 在后台活动，系统卷仍有约 45 GiB 空闲空间。

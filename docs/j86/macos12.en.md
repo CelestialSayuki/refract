@@ -23,6 +23,18 @@ We installed macOS 12.6 (21G115) on one 64 GB J86 that originally ran iOS 12.5.8
 
 Wait for `[7/7]` and `设备已启动` (device started). The Apple logo can stay visible while the interface loads. On first boot, select your language and follow Setup Assistant to create a local account. The name `macos12` identifies the installation in Refract. You choose your own username in macOS.
 
+### Bluetooth keyboard
+
+We verified text input over Bluetooth on one J86 using an Apple Magic Keyboard (Lightning model, product ID `0x0267`). We turned the keyboard on after the desktop appeared.
+
+Older J86 boot images can show the keyboard as connected without accepting keystrokes. If you already installed macOS, update Refract and run this command once on the Mac to include the Bluetooth HID driver.
+
+```sh
+.venv/bin/python refract.py --device j86 --system macos12 build --allow-experimental
+```
+
+Use the [normal boot command](#start-an-installed-system) on the next start. Your installed system and files stay in place.
+
 ### Performance after first login
 
 The J86 has 1 GB of RAM. On the test device, the desktop became sluggish after Wi-Fi connected. Background services including `mobileassetd`, `nsurlsessiond` and `softwareupdated` were active. During one 17-second sample, `vm_stat` showed about 158 MiB of memory pages swapped in and 243 MiB swapped out, with 45 GiB of storage still free.
@@ -136,7 +148,7 @@ Look for `Apple Mobile Device (DFU Mode)`. A cable graphic and `Recovery Mode` m
 
 | Symptom | What to do |
 | --- | --- |
-| The iPad keeps returning to the cable screen | Check that the Lightning cable has a rectangular USB-A plug at the Mac end. On a USB-C Mac, use an adapter or hub with a USB-A port. Then repeat [Enter DFU](#enter-dfu). |
+| The iPad keeps returning to the cable screen | Use a USB-A to Lightning data cable. On a USB-C Mac, use an adapter or hub with a USB-A port. If this keeps happening, stop the previous boot command and try another port on the Mac with the same cable and adapter. Then [enter DFU](#enter-dfu) again. |
 | NumPy reports `cpython-315` and `cpython-312` | Run the command with `.venv/bin/python`. A new shell can select a different Python. |
 | `没有系统 macos12` | Refract cannot find the local record. Check the project folder and `slots list`. Create a record only for a fresh installation. |
 | `改写 arm64e Mach-O…` stays on screen | Refract is processing thousands of files. Run `find build/systems/macos12/macos-userland -type f \| wc -l` from the repository in another Terminal and compare counts a minute apart. |

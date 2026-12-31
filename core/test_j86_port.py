@@ -56,6 +56,22 @@ class J86PortTests(unittest.TestCase):
         compat = {props(node).get("compatible") for node in devicetree.walk(tree)}
         self.assertTrue({board["touch"], "baseband,n41", "audio-control," + board["amp"]} <= compat)
 
+    def test_bluetooth_hid_is_local_to_j86(self):
+        from patches.system.macos12.kc.kextport import build
+        from patches.system.macos12.kc.kextport.kextport import Kextport
+
+        # 同一进程先建 J86 再建 J85，不能把 J86 的驱动带到共用 A7 配置的机型。
+        hid = "com.apple.driver.IOBluetoothHIDDriver"
+        with mock.patch.object(build, "build", autospec=True) as assemble:
+            for board in ("j86", "j85", "j81"):
+                with self.subTest(board=board):
+                    ctx = SimpleNamespace(t=target.load(board + "-macos12"), derived=mock.Mock())
+                    Kextport().build(ctx, "kernel", "work")
+                    bundles = (*build.WHOLE, *assemble.call_args.kwargs["extra_kexts"])
+                    self.assertIn("com.apple.iokit.IOBluetoothFamily", bundles)
+                    self.assertEqual(bundles.count(hid), 1 if board == "j86" else 0)
+                    self.assertNotIn("com.apple.driver.AppleHSBluetoothDriver", bundles)
+
     def test_board_files_in_shared_workdir(self):
         # 即使进程选中别的设备，也必须按本次构建的目标取蓝牙配置和触摸文件。
         with tempfile.TemporaryDirectory() as work, mock.patch.object(target, "current", return_value="j85"):
