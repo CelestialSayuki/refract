@@ -41,7 +41,7 @@ PLUGIN_INFO = dict(
 SOURCES = ("h6camera/appleh6camerad.m", "h6camera/camera_plugin.c", "h6camera/capture_controls.c", "h6camera/movie_order.c")
 
 
-def build(ipad, mac, root, sign, entitlements):
+def build(ipad, mac, root, sign, entitlements, options=()):
     """H6ISP 之外的部件写进 root；sign/entitlements 用 ipados 的。返回 cdhash 列表。
     可在已有的层上重跑（ipados._add_camera 增量重编）：旧的守护进程和插件包先删掉。"""
     here = Path(__file__).parent
@@ -52,7 +52,7 @@ def build(ipad, mac, root, sign, entitlements):
     daemon.parent.mkdir(parents=True, exist_ok=True)
     daemon.unlink(missing_ok=True)
     # IOKit：界面角度在 refract-rotate 发布之前取 DT /chosen display-rotation；-lbsm：来访者校验（SecTask、audit_token_to_*）
-    layer.compile(here / "h6camera/appleh6camerad.m", daemon, "-fobjc-arc", "-lbsm",
+    layer.compile(here / "h6camera/appleh6camerad.m", daemon, "-fobjc-arc", "-lbsm", *options,
                   frameworks=("Foundation", "CoreMedia", "CoreVideo", "IOSurface", "Accelerate", "Security", "IOKit"))
     rights = plistlib.loads(entitlements(mac / H13_DAEMON))
     rights["com.apple.security.iokit-user-client-class"].append(H6_USER_CLIENT)
@@ -66,7 +66,7 @@ def build(ipad, mac, root, sign, entitlements):
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Info.plist").write_bytes(plistlib.dumps(PLUGIN_INFO))
     layer.compile([here / "h6camera" / name for name in ("camera_plugin.c", "capture_controls.c", "movie_order.c")],
-                  contents / "MacOS/AppleH6CameraInterface", "-bundle", "-Wno-deprecated-declarations", "-lobjc",
+                  contents / "MacOS/AppleH6CameraInterface", "-bundle", "-Wno-deprecated-declarations", "-lobjc", *options,
                   frameworks=("CoreFoundation", "CoreMediaIO", "CoreMedia", "CoreVideo", "IOSurface"))
     hashes.append(sign(root / PLUGIN))
     return hashes

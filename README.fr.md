@@ -47,6 +47,7 @@ Chaque cible associe un appareil et un système, par exemple `n56-ios16` ou `j81
 | iPad Air Cellular (`j72`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/j72](docs/j72/README.md) (en chinois) |
 | iPad Air Wi-Fi (`j71`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/j71](docs/j71/README.md) (en chinois) |
 | iPad mini 2 Wi-Fi (`j85`) | A7 | iOS 12.5.8 | iPadOS 13.7, 14.8, 15.8.8, 16.7.16 ; macOS 12.6 (expérimental) | [docs/j85](docs/j85/README.md) (en chinois) |
+| iPad mini 2 cellulaire (`j86`) | A7 | iOS 12.5.8 | macOS 11.6 (expérimental) ; iPadOS 13.7, 14.8, 15.8.8, 16.7.16 (expérimental, voir la documentation) | [docs/j86](docs/j86/README.md) (en chinois) |
 
 Seules les versions 13.7, 14.8, 15.8.8 et 16.7.16 d’iPadOS sur J71, J72 et J85 ne sont pas marquées expérimentales. Toutes les autres cibles sont expérimentales : chaque étape, sauf `list`, demande `--allow-experimental`. La documentation de chaque appareil indique ce qui marche et ce qui ne marche pas.
 

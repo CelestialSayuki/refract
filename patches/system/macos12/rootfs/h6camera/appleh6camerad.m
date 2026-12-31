@@ -1,6 +1,6 @@
 // appleh6camerad：H6 摄像头守护进程。后端为 iOS 15 的 H6ISP.mediacapture，经 XPC 把帧（IOSurface）发给 DAL 插件
 // 协议（字典）：op=list -> {devices:[{uid,name,back,formats:[{w,h,minfps,maxfps}]}]}（back=后置，插件据此报 Location）；
-//              op=start{dev,fmt,max,min} / rate{dev,max,min} / stop{dev} -> {err}
+//              op=start{dev,fmt,tall,max,min} / rate{dev,max,min} / stop{dev} -> {err}
 //              守护进程推送 op=frame{dev,surf,host(mach 时基)}，要求插件回执（空回复即可）：每个客户端最多
 //              MAX_INFLIGHT 帧没回执，再多就对这个客户端丢帧，App 卡住时 XPC 队列不会无限堆积；
 //              另推送 op=paused/resumed{dev}（被别的摄像头抢占 / 恢复，订阅保留）和 op=stopped{dev}（恢复失败，订阅已撤销），这三种不要回执。
@@ -8,9 +8,8 @@
 // A8X 的 ISP 不能同时开两个传感器（第二个 start 回 kIOReturnNotPermitted），开一个就停另一个：后开的优先，
 // 被停的那颗的订阅者收到 paused；后开的这颗没人用了，就按被停那颗最后一次的请求重新开流并发 resumed。
 // 同一颗摄像头已被别的客户端按另一种格式订阅时，新的 start 回 ERR_BUSY（不在别人用着时改格式，避免录像中途换分辨率）。
-// 方向：后置传感器装反（与前置差 180°），开机默认的横屏 R=90（Home 键在左）下后置要转 180°、前置不用；
-// R=270（Home 键在右）时整机相对 R=90 转了 180°，两颗都要再转一次。R 来自 refract-rotate 发布的
-// com.refract.display-rotation（格式见 rotate.c），见 flipNow()。转正用 vImage；不做镜像（预览镜像由 App 自己做，录下来的文件不能镜像）。
+// 方向：横屏 R=90（Home 键在左）时前置是正的、后置差 180°；竖屏差 90°，出竖的帧（见 turnNow）。R 来自 refract-rotate 发布的
+// com.refract.display-rotation（格式见 rotate.c）和触摸插件发布的 .actual。转正用 vImage；不做镜像（预览镜像由 App 自己做，录下来的文件不能镜像）。
 // 隐私：任一摄像头开流/停流时发 Darwin 通知 com.refract.camera.on / com.refract.camera.off，
 //       并把 com.refract.camera.inuse 的状态设为 1/0（再 post 一次 inuse），供以后的"摄像头使用中"指示用。
 // 空闲退出：没有任何客户端连接、没有任何开流、也没有任何订阅，持续 IDLE_EXIT 秒才退出（launchd 按需再拉起）。
@@ -28,6 +27,9 @@
 #include <notify.h>
 #include <time.h>
 #include <Accelerate/Accelerate.h>
+#ifdef REFRACT_MACOS11
+#include <VideoToolbox/VideoToolbox.h>
+#endif
 #include <IOKit/IOKitLib.h>
 #include <Security/Security.h>
 #include <bsm/libbsm.h>
@@ -35,6 +37,9 @@
 
 #define SERVICE "com.apple.appleh13camerad"
 #define ROTATION_NOTE "com.refract.display-rotation"
+#ifdef REFRACT_MACOS11
+#define ACTUAL_NOTE "com.refract.display-rotation.actual"   // 触摸插件发布的 WindowServer 实际方向：低 9 位 = R，位 16 = 有效
+#endif
 #define ROTATION_VALID (1ULL << 16)         // 状态位 16 = 有效；低 16 位 = DT 风格角度 (360-R)%360（rotate.c）
 #define INUSE_NOTE "com.refract.camera.inuse"
 #define ON_NOTE "com.refract.camera.on"
@@ -84,15 +89,23 @@ typedef struct {
     int nfmts, ispStream;
     CFTypeRef fig;
     CMBufferQueueRef queue;
+#ifndef REFRACT_MACOS11
     int flip;                   // 传感器装反：R=90 时出帧前转 180°
+#endif
     int back;                   // 后置（背对用户）：插件报 kCMIODevicePropertyLocationExternalDevice，不报装在屏幕上
     int active;                 // 当前 ISP 格式号，-1 = 未开流
     int req;                    // 订阅者共用的格式（fmts 下标），-1 = 从未成功开流；被抢占后按它恢复
     double reqMax, reqMin;      // 最近一次请求的帧率
     uint64_t wantedAt;          // 最近一次成功开流的序号：恢复时先恢复最近要的那颗
+#ifdef REFRACT_MACOS11
+    int tall;                   // 客户端按竖格式（高 > 宽）开的流：出帧也用竖的
+    struct { CVPixelBufferPoolRef ref; size_t w, h; OSType fmt; } pools[2];    // 0 = 旋转后的帧，1 = 加黑边的帧；尺寸/像素格式变了就重建
+    VTPixelTransferSessionRef fit;
+#else
     CVPixelBufferPoolRef pool;  // 旋转后的帧
     size_t poolW, poolH;        // pool 按这个尺寸/像素格式建的，帧变了就重建
     OSType poolFmt;
+#endif
     CFTypeRef keep[2];          // 留住最近两帧，避免缓冲池过早复用客户端正在读的 IOSurface
     uint64_t lastHost;
     uint64_t drops, lastDropLog;
@@ -100,7 +113,11 @@ typedef struct {
 
 static Dev devs[] = {
     {.name = "FaceTime HD Camera", .ispStream = 1, .active = -1, .req = -1},
+#ifdef REFRACT_MACOS11
+    {.name = "iSight Camera", .ispStream = 0, .back = 1, .active = -1, .req = -1},
+#else
     {.name = "iSight Camera", .ispStream = 0, .flip = 1, .back = 1, .active = -1, .req = -1},
+#endif
 };
 #define NDEV 2
 
@@ -206,7 +223,11 @@ static dispatch_queue_t q;
 @end
 
 static NSMutableArray<Client *> *clients;
+#ifdef REFRACT_MACOS11
+static int uiR = 90;                // 界面角度 R（rotate.c 的定义）
+#else
 static int uiR = 90;                // 界面角度 R（rotate.c 的定义），只认两个横屏；竖屏沿用最近一次横屏
+#endif
 static BOOL rotationInvert;         // 偏好 RotationInvert
 static uint64_t startSeq;
 static int inuseToken = NOTIFY_TOKEN_INVALID, inuseNow = -1;
@@ -255,7 +276,11 @@ static int rFromAngle(uint32_t a)
 
 static void setR(int r, const char *from)
 {
+#ifdef REFRACT_MACOS11
+    if (r < 0 || r >= 360 || r % 90) return;
+#else
     if (r != 90 && r != 270) return;        // 竖屏（AllowPortrait）不做 90° 旋转，沿用最近一次横屏的判断
+#endif
     if (r != uiR) NSLog(@"界面角度 R=%d（%s）", r, from);
     uiR = r;
 }
@@ -265,6 +290,15 @@ static void readRotation(int token)
     uint64_t s = 0;
     if (notify_get_state(token, &s) != NOTIFY_STATUS_OK || !(s & ROTATION_VALID)) return;
     setR(rFromAngle((uint32_t)(s & 0xFFFF)), ROTATION_NOTE);
+#ifdef REFRACT_MACOS11
+}
+
+// 没有 refract-rotate 的机型只有这一条；两条都有时内容一致
+static void readActual(int token)
+{
+    uint64_t s = 0;
+    if (notify_get_state(token, &s) == NOTIFY_STATUS_OK && (s & ROTATION_VALID)) setR((int)(s & 0x1FF), ACTUAL_NOTE);
+#endif
 }
 
 // refract-rotate 还没发布过时用 iBEC 写的 DT /chosen display-rotation（同一种 DT 风格角度）
@@ -280,10 +314,20 @@ static int dtRotation(void)
     return rFromAngle(a);
 }
 
+#ifdef REFRACT_MACOS11
+// 本帧顺时针转多少度才是正的。横屏两个方向在 J81 上机核对过（前置 R=90 正、后置 R=270 正）；前后摄像头朝向相反，
+// 界面转动时画面转的方向也相反。竖屏按同一规律推出，方向若反了用偏好 RotationInvert 改
+static int turnNow(const Dev *v)
+#else
 // 本帧要不要转 180°
 static int flipNow(const Dev *v)
+#endif
 {
+#ifdef REFRACT_MACOS11
+    return ((v->back ? uiR + 90 : 450 - uiR) + (rotationInvert ? 180 : 0)) % 360;
+#else
     return v->flip ^ (uiR == 270) ^ (rotationInvert ? 1 : 0);
+#endif
 }
 
 static void dropFrame(Dev *v, const char *why)
@@ -295,28 +339,84 @@ static void dropFrame(Dev *v, const char *why)
     NSLog(@"%s 丢帧：%s（累计 %llu）", v->name, why, v->drops);
 }
 
+#ifdef REFRACT_MACOS11
+static CVPixelBufferRef pooled(Dev *v, int i, size_t w, size_t h, OSType pf)
+#else
 static CVPixelBufferRef rotate180(Dev *v, CVPixelBufferRef src)
+#endif
 {
+#ifdef REFRACT_MACOS11
+    if (v->pools[i].ref && (v->pools[i].w != w || v->pools[i].h != h || v->pools[i].fmt != pf)) {
+        CVPixelBufferPoolRelease(v->pools[i].ref);
+        v->pools[i].ref = 0;
+#else
     size_t w = CVPixelBufferGetWidth(src), h = CVPixelBufferGetHeight(src);
     OSType pf = CVPixelBufferGetPixelFormatType(src);
     if (CVPixelBufferGetPlaneCount(src) != 2) { dropFrame(v, "源帧不是双平面"); return 0; }
     if (v->pool && (v->poolW != w || v->poolH != h || v->poolFmt != pf)) {    // 格式变了：按新帧重建
         CVPixelBufferPoolRelease(v->pool);
         v->pool = 0;
+#endif
     }
+#ifdef REFRACT_MACOS11
+    if (!v->pools[i].ref) {
+#else
     if (!v->pool) {
+#endif
         NSDictionary *a = @{(id)kCVPixelBufferPixelFormatTypeKey: @(pf),
                             (id)kCVPixelBufferWidthKey: @(w), (id)kCVPixelBufferHeightKey: @(h),
                             (id)kCVPixelBufferIOSurfacePropertiesKey: @{}};
+#ifdef REFRACT_MACOS11
+        if (CVPixelBufferPoolCreate(0, 0, (__bridge CFDictionaryRef)a, &v->pools[i].ref) || !v->pools[i].ref) {
+            v->pools[i].ref = 0;
+            dropFrame(v, "建不了缓冲池");
+#else
         if (CVPixelBufferPoolCreate(0, 0, (__bridge CFDictionaryRef)a, &v->pool) || !v->pool) {
             v->pool = 0;
             dropFrame(v, "建不了旋转缓冲池");
+#endif
             return 0;
         }
+#ifdef REFRACT_MACOS11
+        v->pools[i].w = w, v->pools[i].h = h, v->pools[i].fmt = pf;
+#else
         v->poolW = w, v->poolH = h, v->poolFmt = pf;
+#endif
     }
     CVPixelBufferRef dst = 0;
+#ifdef REFRACT_MACOS11
+    if (CVPixelBufferPoolCreatePixelBuffer(0, v->pools[i].ref, &dst) || !dst) { dropFrame(v, "缓冲池取不到缓冲"); return 0; }
+    return dst;
+}
+
+// 开着流转了屏：客户端的格式不能中途换横竖，把转正的画面等比缩进原格式，两边留黑
+static CVPixelBufferRef fitted(Dev *v, CVPixelBufferRef src)
+{
+    if (!v->fit) {
+        if (VTPixelTransferSessionCreate(0, &v->fit)) { v->fit = 0; dropFrame(v, "建不了缩放会话"); return 0; }
+        VTSessionSetProperty(v->fit, kVTPixelTransferPropertyKey_ScalingMode, kVTScalingMode_Letterbox);
+    }
+    CVPixelBufferRef dst = pooled(v, 1, CVPixelBufferGetHeight(src), CVPixelBufferGetWidth(src), CVPixelBufferGetPixelFormatType(src));
+    if (dst && VTPixelTransferSessionTransferImage(v->fit, src, dst)) {
+        CFRelease(dst);
+        dropFrame(v, "缩放失败");
+        return 0;
+    }
+    return dst;
+}
+
+// 顺时针转 deg（90/180/270）
+static CVPixelBufferRef turned(Dev *v, CVPixelBufferRef src, int deg)
+{
+    size_t w = CVPixelBufferGetWidth(src), h = CVPixelBufferGetHeight(src);
+    BOOL side = deg % 180 != 0;
+    uint8_t turn = 4 - deg / 90;                // vImage 的常数按逆时针计
+    if (CVPixelBufferGetPlaneCount(src) != 2) { dropFrame(v, "源帧不是双平面"); return 0; }
+    CVPixelBufferRef dst = pooled(v, 0, side ? h : w, side ? w : h, CVPixelBufferGetPixelFormatType(src));
+    if (!dst) return 0;
+#else
     if (CVPixelBufferPoolCreatePixelBuffer(0, v->pool, &dst) || !dst) { dropFrame(v, "缓冲池取不到缓冲"); return 0; }
+#endif
     if (CVPixelBufferGetPlaneCount(dst) != 2) {
         CFRelease(dst);
         dropFrame(v, "目标缓冲不是双平面");
@@ -334,15 +434,25 @@ static CVPixelBufferRef rotate180(Dev *v, CVPixelBufferRef src)
         return 0;
     }
     const char *bad = 0;
+#ifdef REFRACT_MACOS11
+    for (size_t i = 0; i < 2 && !bad; i++) {     // Y 平面按 8 位、CbCr 平面按 16 位（一对色度）整体转
+#else
     for (size_t i = 0; i < 2 && !bad; i++) {     // Y 平面按 8 位、CbCr 平面按 16 位（一对色度）整体转 180°
+#endif
         vImage_Buffer a = {CVPixelBufferGetBaseAddressOfPlane(src, i), CVPixelBufferGetHeightOfPlane(src, i),
                            CVPixelBufferGetWidthOfPlane(src, i), CVPixelBufferGetBytesPerRowOfPlane(src, i)};
         // 目标的宽高、行跨度都取目标自己的；与源不一致就不写（防止越界）
         vImage_Buffer b = {CVPixelBufferGetBaseAddressOfPlane(dst, i), CVPixelBufferGetHeightOfPlane(dst, i),
                            CVPixelBufferGetWidthOfPlane(dst, i), CVPixelBufferGetBytesPerRowOfPlane(dst, i)};
+#ifdef REFRACT_MACOS11
+        if (!a.data || !b.data || a.width != (side ? b.height : b.width) || a.height != (side ? b.width : b.height)) { bad = "源与目标平面尺寸不一致"; break; }
+        vImage_Error e = i == 0 ? vImageRotate90_Planar8(&a, &b, turn, 0, kvImageNoFlags)
+                                : vImageRotate90_Planar16U(&a, &b, turn, 0, kvImageNoFlags);
+#else
         if (!a.data || !b.data || a.width != b.width || a.height != b.height) { bad = "源与目标平面尺寸不一致"; break; }
         vImage_Error e = i == 0 ? vImageRotate90_Planar8(&a, &b, kRotate180DegreesClockwise, 0, kvImageNoFlags)
                                 : vImageRotate90_Planar16U(&a, &b, kRotate180DegreesClockwise, 0, kvImageNoFlags);
+#endif
         if (e != kvImageNoError) bad = "vImage 旋转失败";
     }
     CVPixelBufferUnlockBaseAddress(dst, 0);
@@ -390,17 +500,35 @@ static void frameArrived(void *ctx, CMBufferQueueTriggerToken token)
         while (v->queue && (sb = (CMSampleBufferRef)CMBufferQueueDequeueAndRetain(v->queue))) {
             if (v->active < 0 || !anyReady(d)) {      // 已停流，或客户端都还没收完：丢掉，不做旋转
                 CFRelease(sb);
+#ifdef REFRACT_MACOS11
+                if (v->active >= 0) dropFrame(v, "客户端没有回执");
+#endif
                 continue;
             }
             CFTypeRef hold = sb;
             CMTime pts = CMSampleBufferGetPresentationTimeStamp(sb);     // 转正分支会释放 sb，先取时间
             CVPixelBufferRef pb = CMSampleBufferGetImageBuffer(sb);
+#ifdef REFRACT_MACOS11
+            int deg = pb ? turnNow(v) : 0;
+            if (deg) {
+                CVPixelBufferRef out = turned(v, pb, deg);
+                CFRelease(hold);
+                if (!out) continue;                 // 转不了就丢这一帧（已限频记日志）
+                hold = pb = out;
+            }
+            if (pb && (deg % 180 != 0) != v->tall) {
+                CVPixelBufferRef out = fitted(v, pb);
+                CFRelease(hold);
+                if (!out) continue;
+                hold = pb = out;
+#else
             if (pb && flipNow(v)) {
                 CVPixelBufferRef out = rotate180(v, pb);
                 CFRelease(sb);
                 if (!out) continue;                 // 转不了就丢这一帧（rotate180 已限频记日志）
                 pb = out;
                 hold = out;
+#endif
             }
             IOSurfaceRef surf = pb ? CVPixelBufferGetIOSurface(pb) : 0;
             if (!surf) {
@@ -429,7 +557,13 @@ static void devHalt(int d)
     v->active = -1;
     for (int i = 0; i < 2; i++)
         if (v->keep[i]) { CFRelease(v->keep[i]); v->keep[i] = 0; }
+#ifdef REFRACT_MACOS11
+    for (int i = 0; i < 2; i++)
+        if (v->pools[i].ref) { CVPixelBufferPoolRelease(v->pools[i].ref); v->pools[i].ref = 0; }
+    if (v->fit) { VTPixelTransferSessionInvalidate(v->fit); CFRelease(v->fit); v->fit = 0; }
+#else
     if (v->pool) { CVPixelBufferPoolRelease(v->pool); v->pool = 0; }
+#endif
 }
 
 // 客户端给的帧率：非有限值/非正数换成默认，夹到格式自身的范围（和 FPS_CEILING）里，min ≤ max
@@ -602,8 +736,14 @@ static xpc_object_t listReply(void)
         xpc_dictionary_set_bool(e, "back", devs[d].back != 0);
         for (int i = 0; i < devs[d].nfmts; i++) {
             xpc_object_t f = xpc_dictionary_create(0, 0, 0);
+#ifdef REFRACT_MACOS11
+            BOOL side = turnNow(&devs[d]) % 180 != 0;       // 竖屏时打开的 App 拿到竖格式
+            xpc_dictionary_set_int64(f, "w", side ? devs[d].fmts[i].h : devs[d].fmts[i].w);
+            xpc_dictionary_set_int64(f, "h", side ? devs[d].fmts[i].w : devs[d].fmts[i].h);
+#else
             xpc_dictionary_set_int64(f, "w", devs[d].fmts[i].w);
             xpc_dictionary_set_int64(f, "h", devs[d].fmts[i].h);
+#endif
             xpc_dictionary_set_double(f, "minfps", devs[d].fmts[i].minfps);
             xpc_dictionary_set_double(f, "maxfps", devs[d].fmts[i].maxfps);
             xpc_array_append_value(fa, f);
@@ -628,6 +768,10 @@ static int opStart(xpc_connection_t c, Client *cl, int d, xpc_object_t m)
     double mx = xpc_dictionary_get_double(m, "max"), mn = xpc_dictionary_get_double(m, "min");
     sanitizeRate(&devs[d].fmts[fi], &mx, &mn);
     int err = devStart(d, fi, mx, mn);
+#ifdef REFRACT_MACOS11
+    // shortcut: 横竖按设备记，两个 App 同时开、一横一竖时以后开的为准；真有人这样用时改成按客户端分别出帧
+    if (!err) devs[d].tall = xpc_dictionary_get_bool(m, "tall");
+#endif
     if (!err) [cl->started addIndex:d];
     else reconcile();                   // 起流失败前可能已停掉别的摄像头（或这颗的旧格式）：恢复它们
     return err;
@@ -715,6 +859,11 @@ int main(int argc, char **argv)
             dispatch_async(q, ^{ readRotation(rotationToken); });    // 代理已发布过的角度
         else
             NSLog(@"注册 %s 失败，方向固定为 R=%d", ROTATION_NOTE, uiR);
+#ifdef REFRACT_MACOS11
+        int actualToken = NOTIFY_TOKEN_INVALID;
+        if (notify_register_dispatch(ACTUAL_NOTE, &actualToken, q, ^(int t) { readActual(t); }) == NOTIFY_STATUS_OK)
+            dispatch_async(q, ^{ readActual(actualToken); });
+#endif
         if (notify_register_check(INUSE_NOTE, &inuseToken) != NOTIFY_STATUS_OK) inuseToken = NOTIFY_TOKEN_INVALID;
         idleTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
         dispatch_source_set_event_handler(idleTimer, ^{ idleExit(); });

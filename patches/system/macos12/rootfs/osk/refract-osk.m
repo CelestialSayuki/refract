@@ -131,6 +131,21 @@ NSString *OSKTr(NSString *en, NSString *fr, NSString *zh) {
     return [l hasPrefix:@"fr"] ? fr : [l hasPrefix:@"zh"] ? zh : en;
 }
 
+#ifdef REFRACT_MACOS11
+// 自己上色：configurationWithPaletteColors 要 macOS 12
+NSImage *OSKSymbol(NSString *name, CGFloat size, NSColor *color) {
+    NSImage *i = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil]
+        imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:size weight:NSFontWeightRegular]];
+    if (!i) return nil;
+    return [NSImage imageWithSize:i.size flipped:NO drawingHandler:^BOOL(NSRect r) {
+        [i drawInRect:r];
+        [color set];
+        NSRectFillUsingOperation(r, NSCompositingOperationSourceIn);
+        return YES;
+    }];
+}
+#endif
+
 NSUserDefaults *OSKDefaults(void) {
     static NSUserDefaults *defaults;
     static dispatch_once_t once;
@@ -709,10 +724,14 @@ enum { CAP_KEY, CAP_FN, CAP_ON, CAP_COUNT };    // 键帽：字符键、功能�
 }
 - (id)symbol:(NSString *)name size:(CGFloat)size color:(NSColor *)color tag:(NSString *)tag {
     return [self label:[NSString stringWithFormat:@"s%.1f/%@/%@", size, tag, name] make:^id {
+#ifdef REFRACT_MACOS11
+        NSImage *i = OSKSymbol(name, size, color);
+#else
         NSImageSymbolConfiguration *c = [[NSImageSymbolConfiguration configurationWithPointSize:size
                                                                                          weight:NSFontWeightRegular]
             configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[color]]];
         NSImage *i = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] imageWithSymbolConfiguration:c];
+#endif
         if (!i) return nil;
         return [self imageOfSize:i.size draw:^{
             [i drawInRect:NSMakeRect(0, 0, i.size.width, i.size.height)];

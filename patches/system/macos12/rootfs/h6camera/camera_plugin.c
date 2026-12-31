@@ -38,6 +38,9 @@ typedef struct {
     CMVideoFormatDescriptionRef fmts[MAXFMT];
     CMIOObjectID devID, streamID;
     CMSimpleQueueRef queue;
+#ifdef REFRACT_MACOS11
+    unsigned full;              // 队列连续满了多少帧
+#endif
     CMIODeviceStreamQueueAlteredProc altered;
     void *alteredRef;
     CFTypeRef clock;
@@ -132,7 +135,15 @@ static void frame(xpc_object_t m)
     if (!sb) return;
     if (CMSimpleQueueGetCount(v->queue) < CMSimpleQueueGetCapacity(v->queue) && !CMSimpleQueueEnqueue(v->queue, sb)) {
         if (v->altered) v->altered(v->streamID, sb, v->alteredRef);
+#ifdef REFRACT_MACOS11
+        v->full = 0;
+#endif
     } else {
+#ifdef REFRACT_MACOS11
+        // 队列满：丢这一帧，但仍要通知。应用漏掉一次通知后不会自己来取，不再通知画面就永久停住
+        if (!v->full++) LOG("%{public}s 样本队列已满，应用没有取帧", v->name);
+        if (v->altered) v->altered(v->streamID, sb, v->alteredRef);
+#endif
         CFRelease(sb);
     }
 }
@@ -395,6 +406,10 @@ static xpc_object_t request(Dev *v, const char *op)
     xpc_dictionary_set_string(m, "op", op);
     xpc_dictionary_set_int64(m, "dev", v->remote);
     xpc_dictionary_set_int64(m, "fmt", v->active);
+#ifdef REFRACT_MACOS11
+    CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(v->fmts[v->active]);
+    xpc_dictionary_set_bool(m, "tall", size.height > size.width);
+#endif
     xpc_dictionary_set_double(m, "max", v->rate);
     xpc_dictionary_set_double(m, "min", v->minRate);
     return m;

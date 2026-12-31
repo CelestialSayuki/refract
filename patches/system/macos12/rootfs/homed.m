@@ -24,22 +24,30 @@
 //     LongAction（launchpad）、DoubleWindow（0.3，0.15–1.0）、LongPress（0.6，0.3–3.0）、Debug（NO：每笔按键记日志）、
 //     ComboScreenshot（YES：Home+电源截屏）；
 //     动作可选 showdesktop、missioncontrol、appwindows（当前应用的窗口）、launchpad、none。
-//   com.refract.powerbutton：Enabled（YES）、ShortAction（sleep，可选 sleep、lock、none）、LongAction（dialog，可选
+//   com.refract.powerbutton：Enabled（YES）、ShortAction（sleep，可选 sleep、lock、displayoff（锁屏并只关屏幕，
+//     系统照常运行，再按电源键或 Home 点亮）、none）、LongAction（dialog，可选
 //     dialog、none）、LongPress（2.0，1.0–10.0）、ShortMax（1.0，0.2–LongPress）。
 //   无效值按默认处理并记日志。
 // 另带一个默认关着的小功能：关掉最后一个窗口就退出应用（quitlast.m，域 com.refract.quitlast）。
 // 用法：refract-homed（LaunchAgent）；refract-homed --list 列出 HID 事件系统里的服务并标出按键服务，用于上机核对。
-// 编译：clang -arch arm64 -mcpu=apple-a8 -mmacosx-version-min=12.0 -fobjc-arc
+// 音量键：见 post_volume_key。
+// 编译：见 homed.py
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreServices/CoreServices.h>
+#ifdef REFRACT_MACOS11
+#import <CoreAudio/CoreAudio.h>
+#endif
 #import <IOKit/IOKitLib.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
 #include <dlfcn.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <math.h>
+#ifdef REFRACT_MACOS11
+#include <notify.h>
+#endif
 #include <os/log.h>
 #include <servers/bootstrap.h>
 #include <stdio.h>
@@ -70,7 +78,11 @@ extern uint64_t IOHIDEventGetSenderID(EventRef);
 enum { CLIENT_MONITOR = 1 };                            // kIOHIDEventSystemClientTypeMonitor：只旁听，不影响投递
 enum { KEYBOARD_EVENT = 3 };                            // kIOHIDEventTypeKeyboard
 enum { FIELD_PAGE = KEYBOARD_EVENT << 16, FIELD_USAGE, FIELD_DOWN };   // kIOHIDEventFieldKeyboardUsagePage/Usage/Down
+#ifdef REFRACT_MACOS11
+enum { PAGE_CONSUMER = 0x0C, USAGE_POWER = 0x30, USAGE_MENU = 0x40, USAGE_VOLUME_UP = 0xE9, USAGE_VOLUME_DOWN = 0xEA };
+#else
 enum { PAGE_CONSUMER = 0x0C, USAGE_POWER = 0x30, USAGE_MENU = 0x40 };
+#endif
 #define BUTTON_CLASS "AppleM68Buttons"
 #define HOME_DOMAIN CFSTR("com.refract.homebutton")
 #define POWER_DOMAIN CFSTR("com.refract.powerbutton")
@@ -81,7 +93,11 @@ enum { PAGE_CONSUMER = 0x0C, USAGE_POWER = 0x30, USAGE_MENU = 0x40 };
 static const double WAKE_GUARD = 1.5, POWER_SETTLE = 0.3, LOCK_BEFORE_SLEEP = 0.3, SLEEP_STALE = 10.0;
 
 typedef enum { ACT_NONE, ACT_SHOW_DESKTOP, ACT_MISSION_CONTROL, ACT_APP_WINDOWS, ACT_LAUNCHPAD } HomeAction;
+#ifdef REFRACT_MACOS11
+typedef enum { PWR_NONE, PWR_SLEEP, PWR_LOCK, PWR_DISPLAY } PowerShort;
+#else
 typedef enum { PWR_NONE, PWR_SLEEP, PWR_LOCK } PowerShort;
+#endif
 typedef enum { PWR_LONG_NONE, PWR_LONG_DIALOG } PowerLong;
 typedef enum { SESSION_OFF, SESSION_LOGIN, SESSION_SETUP, SESSION_LOCKED, SESSION_DESKTOP } SessionKind;
 enum { BTN_HOME, BTN_POWER, BTN_COUNT };
@@ -90,7 +106,12 @@ typedef struct { const char *name; int value; } Choice;
 static const Choice kHomeActions[] = {{"none", ACT_NONE}, {"showdesktop", ACT_SHOW_DESKTOP},
                                       {"missioncontrol", ACT_MISSION_CONTROL}, {"appwindows", ACT_APP_WINDOWS},
                                       {"launchpad", ACT_LAUNCHPAD}, {NULL, 0}};
+#ifdef REFRACT_MACOS11
+static const Choice kPowerShort[] = {{"none", PWR_NONE}, {"sleep", PWR_SLEEP}, {"lock", PWR_LOCK}, {"displayoff", PWR_DISPLAY},
+                                     {NULL, 0}};
+#else
 static const Choice kPowerShort[] = {{"none", PWR_NONE}, {"sleep", PWR_SLEEP}, {"lock", PWR_LOCK}, {NULL, 0}};
+#endif
 static const Choice kPowerLong[] = {{"none", PWR_LONG_NONE}, {"dialog", PWR_LONG_DIALOG}, {NULL, 0}};
 
 typedef struct {
@@ -360,6 +381,50 @@ static void sleep_system(void) {
     os_log_error(logger, "IOPMSleepSystem 失败 0x%x，改请 loginwindow 睡眠：%d", r, (int)err);
 }
 
+#ifdef REFRACT_MACOS11
+// ---- 只关屏幕（displayoff）----
+// 状态 1 = 屏幕是电源键关的：触摸插件这期间丢掉触摸（在包里、口袋里不会被碰亮）。屏幕不管被谁点亮，连续两秒亮着就清零，
+// 触摸不会一直失灵；本程序重启时也清零。请求关屏到真正熄灭实测要 7～10 秒，熄灭前亮着不算，SCREEN_OFF_LIMIT 秒还没熄灭才清零
+#define SCREEN_OFF_NOTE "com.refract.screen-off"
+static BOOL screen_off;
+
+static void set_screen_off(BOOL off) {
+    static int token = -1;
+    screen_off = off;
+    if (token < 0 && notify_register_check(SCREEN_OFF_NOTE, &token) != NOTIFY_STATUS_OK) { token = -1; return; }
+    notify_set_state(token, off);
+    notify_post(SCREEN_OFF_NOTE);
+}
+
+static const int SCREEN_OFF_LIMIT = 30;
+static unsigned screen_watch;                           // 每次关屏加一：作废上一次的检查
+
+static void watch_screen(unsigned gen, BOOL went_dark, int lit) {
+    after(1, ^{
+        if (!screen_off || gen != screen_watch) return;
+        BOOL dark = CGDisplayIsAsleep(CGMainDisplayID());
+        int n = dark ? 0 : lit + 1;
+        if (n >= (went_dark ? 2 : SCREEN_OFF_LIMIT)) set_screen_off(NO);
+        else watch_screen(gen, went_dark || dark, n);
+    });
+}
+
+static void display_off(void) {
+    io_registry_entry_t w = IORegistryEntryFromPath(kIOMainPortDefault, "IOService:/IOResources/IODisplayWrangler");
+    IOReturn r = w ? IORegistryEntrySetCFProperty(w, CFSTR("IORequestIdle"), kCFBooleanTrue) : kIOReturnNotFound;
+    if (w) IOObjectRelease(w);
+    if (r != kIOReturnSuccess) { os_log_error(logger, "关屏幕失败 0x%x", r); return; }
+    set_screen_off(YES);
+    watch_screen(++screen_watch, NO, 0);
+}
+
+static void display_on(void) {
+    IOPMAssertionID assertion = kIOPMNullAssertionID;
+    IOPMAssertionDeclareUserActivity(CFSTR("com.refract.homed.button"), kIOPMUserActiveLocal, &assertion);
+    if (screen_off) set_screen_off(NO);
+}
+
+#endif
 static void run_power_short(int action) {
     SessionKind s = session_state();
     if (s == SESSION_OFF || action == PWR_NONE) return;
@@ -369,6 +434,11 @@ static void run_power_short(int action) {
         os_log(logger, "电源键短按：%{public}s睡眠", lock ? "锁屏并" : "");
         if (lock) after(LOCK_BEFORE_SLEEP, ^{ sleep_system(); });
         else sleep_system();
+#ifdef REFRACT_MACOS11
+    } else if (action == PWR_DISPLAY) {
+        os_log(logger, "电源键短按：%{public}s关屏幕", lock ? "锁屏并" : "");
+        after(lock ? LOCK_BEFORE_SLEEP : 0, ^{ display_off(); });
+#endif
     } else {
         os_log(logger, "电源键短按：锁屏");
     }
@@ -484,6 +554,42 @@ static void power_up(Press *p, double ts) {
     });
 }
 
+#ifdef REFRACT_MACOS11
+// ---- 音量键 ----
+// 有的机型上 macOS 自己就认这两个键。按下 VOLUME_SETTLE 秒后音量没变才补发 Mac 键盘的音量键事件
+// （NX_SYSDEFINED，和真键盘走同一条路，带屏幕提示）；按住不放时每 VOLUME_REPEAT 秒再来一次
+static const double VOLUME_SETTLE = 0.12, VOLUME_REPEAT = 0.25;
+static unsigned volume_gen;                             // 每次按下、松开加一：作废上一次的重复
+
+static Float32 output_volume(void) {                    // 默认输出的主音量；读不到 = -1（当作系统没处理）
+    AudioObjectPropertyAddress a = {kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, 0};
+    AudioDeviceID dev = 0;
+    UInt32 size = sizeof dev;
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, 0, NULL, &size, &dev)) return -1;
+    Float32 v = -1;
+    size = sizeof v;
+    a = (AudioObjectPropertyAddress){'vmvc' /* VirtualMainVolume */, kAudioObjectPropertyScopeOutput, 0};
+    return AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, &v) ? -1 : v;
+}
+
+static void post_volume_key(int key) {                  // NX_KEYTYPE_SOUND_UP = 0，SOUND_DOWN = 1
+    for (int state = 0xA; state <= 0xB; state++) {      // 按下、松开
+        NSEvent *e = [NSEvent otherEventWithType:NSEventTypeSystemDefined location:NSZeroPoint modifierFlags:state << 8
+                                       timestamp:0 windowNumber:0 context:nil subtype:8 data1:key << 16 | state << 8 data2:-1];
+        CGEventPost(kCGHIDEventTap, e.CGEvent);
+    }
+}
+
+static void volume_step(int key, unsigned gen) {
+    Float32 before = output_volume();
+    after(VOLUME_SETTLE, ^{
+        Float32 now_volume = output_volume();
+        if (session_state() != SESSION_OFF && (before < 0 || now_volume == before)) post_volume_key(key);
+        after(VOLUME_REPEAT, ^{ if (volume_gen == gen) volume_step(key, gen); });
+    });
+}
+
+#endif
 // ---- 事件 ----
 
 static void on_button(int b, BOOL down, double ts) {
@@ -505,7 +611,13 @@ static void on_button(int b, BOOL down, double ts) {
             }
             return;
         }
+#ifdef REFRACT_MACOS11
+        // 熄屏、睡眠中、刚唤醒：这一下只是唤醒，系统照常处理。screen_off：系统可能比我们先点亮，仍算唤醒键
+        if (screen_off || !awake_for_press()) {
+            if (screen_off || CGDisplayIsAsleep(CGMainDisplayID())) display_on();
+#else
         if (!awake_for_press()) {                       // 熄屏、睡眠中、刚唤醒：这一下只是唤醒，系统照常处理
+#endif
             p->ignored = YES;
             if (b == BTN_HOME) cancel_home_pending();
             return;
@@ -531,6 +643,12 @@ static void on_event(void *target, void *refcon, void *service, EventRef event) 
     if (page != PAGE_CONSUMER) return;
     if (usage == USAGE_MENU) on_button(BTN_HOME, down, event_seconds(event));
     else if (usage == USAGE_POWER) on_button(BTN_POWER, down, event_seconds(event));
+#ifdef REFRACT_MACOS11
+    else if (usage == USAGE_VOLUME_UP || usage == USAGE_VOLUME_DOWN) {
+        volume_gen++;
+        if (down) volume_step(usage == USAGE_VOLUME_DOWN, volume_gen);
+    }
+#endif
 }
 
 // ---- 启动 ----
@@ -711,6 +829,9 @@ static void watch_mice(void) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         logger = os_log_create("com.refract.homed", "buttons");
+#ifdef REFRACT_MACOS11
+        set_screen_off(NO);
+#endif
         mach_timebase_info_data_t tb;
         mach_timebase_info(&tb);
         timebase_scale = (double)tb.numer / tb.denom / 1e9;

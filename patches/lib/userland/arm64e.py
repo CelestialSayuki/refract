@@ -167,7 +167,7 @@ def _sleb(b, i):
             return (v - (1 << s) if c & 0x40 else v), i
 
 
-def threaded_to_chained(data):
+def threaded_to_chained(data, empty_exports=False):
     """老 arm64e 主程序（LC_DYLD_INFO threaded bind）改成 LC_DYLD_CHAINED_FIXUPS：dyld 只在
     arm64e 镜像上认 threaded bind，改标 arm64 后会报 bad bind opcode。数据段里的链本身就是
     DYLD_CHAINED_PTR_ARM64E 格式（同一位布局），只需重写元数据。原地放在 bind（+export）区。"""
@@ -285,8 +285,9 @@ def threaded_to_chained(data):
     at = _insert_linkedit(data, len(blob))
     data[at:at + len(blob)] = blob
     cmds = struct.pack("<IIII", 0x80000034, 16, at, len(blob))
-    if exp_size:
-        cmds += struct.pack("<IIII", 0x80000033, 16, exp_off, exp_size)
+    # empty_exports：没有导出也留空的 trie。macOS 11 的 dyld 852 在 findShallowExportedSymbol 里不判空，dlsym 走到主程序就崩（Finder）
+    if exp_size or empty_exports:
+        cmds += struct.pack("<IIII", 0x80000033, 16, exp_off if exp_size else at, exp_size)
     shrink = 48 - len(cmds)
     end = 32 + sizeofcmds
     data[info:end] = cmds + bytes(data[info + 48:end]) + b"\0" * shrink
@@ -678,7 +679,7 @@ def dsc_resign(path, page_shift=12):
     return cdhash
 
 
-def macho_rewrite(data, aliases=None):
+def macho_rewrite(data, aliases=None, empty_exports=False):
     """薄 arm64e Mach-O：改写指令、按需改标 arm64、重算签名。aliases={已有权限: 要补的权限}
     （目标内核认的名字不同时用）。返回 (统计, cdhashes)。"""
     total = {}
@@ -687,7 +688,7 @@ def macho_rewrite(data, aliases=None):
         words = np.frombuffer(bytes(data[off:off + n * 4]), dtype=np.uint32).copy()
         merge(total, rewrite(words))
         data[off:off + n * 4] = words.tobytes()
-    if _u32(data, 12) == 2 and threaded_to_chained(data):
+    if _u32(data, 12) == 2 and threaded_to_chained(data, empty_exports):
         total["chained"] = 1
     if aliases:
         have = entitlements(data)

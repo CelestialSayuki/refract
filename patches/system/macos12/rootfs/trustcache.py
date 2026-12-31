@@ -41,17 +41,16 @@ def stock(ctx):
     return raw[4:20], {raw[24 + i * 22:44 + i * 22]: raw[44 + i * 22:46 + i * 22] for i in range(count)}
 
 
-def build(ctx):
+# 系统层另加的 systembag 加载器、设置助理屏幕键盘、Touch ID 录入工具
+MODULES = tuple(f"patches.system.macos12.rootfs.{name}" for name in (
+    "data_volume", "oobe_keyboard", "touchid_enroll", "akd_identity", "hwvol", "ble_hid"))
+
+
+def build(ctx, modules=MODULES):
     uuid, entries = stock(ctx)
     out = userland.build(ctx)
     rows = [row.split() for row in (out.parent / "macos-cdhashes.txt").read_text().splitlines()]
-    for module in ("patches.system.macos12.rootfs.data_volume", "patches.system.macos12.rootfs.oobe_keyboard",
-                   "patches.system.macos12.rootfs.touchid_enroll",
-                   "patches.system.macos12.rootfs.akd_identity",
-                   "patches.system.macos12.rootfs.hwvol",
-                   "patches.system.macos12.rootfs.ble_hid",
-                   *ctx.t.get("macos_extras", ())):
-        # 系统层另加的 systembag 加载器、设置助理屏幕键盘、Touch ID 录入工具；设备层另加的文件（如显卡用户态）
+    for module in (*modules, *ctx.t.get("macos_extras", ())):          # 后者是设备层另加的文件（如显卡用户态）
         rows += [(cdhash, 2) for cdhash in importlib.import_module(module).build(ctx)[1]]
     for cdhash, kind in rows:
         entries[bytes.fromhex(cdhash)] = bytes([int(kind), 0])

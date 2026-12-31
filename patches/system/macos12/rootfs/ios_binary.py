@@ -43,8 +43,8 @@ def mac_path(path, target, own):
     raise ValueError(f"macOS 没有 {path} 的对应库")
 
 
-def retarget(binary, mapping, extra=()):
-    """LC_BUILD_VERSION iOS → macOS 12；依赖改成 macOS 路径，extra 追加为新依赖。"""
+def retarget(binary, mapping, extra=(), minimum=MACOS_MIN):
+    """LC_BUILD_VERSION iOS → macOS（minimum，默认 12.0）；依赖改成 macOS 路径，extra 追加为新依赖。"""
     subprocess.run(["codesign", "--remove-signature", str(binary)], check=True, capture_output=True)
     data = bytearray(binary.read_bytes())
     ncmds, = struct.unpack_from("<I", data, 16)
@@ -54,7 +54,7 @@ def retarget(binary, mapping, extra=()):
         if cmd == LC_BUILD_VERSION:
             if struct.unpack_from("<I", data, off + 8)[0] != PLATFORM_IOS:
                 raise ValueError(f"{binary.name} LC_BUILD_VERSION 不是 iOS")
-            struct.pack_into("<III", data, off + 8, PLATFORM_MACOS, MACOS_MIN, MACOS_SDK)
+            struct.pack_into("<III", data, off + 8, PLATFORM_MACOS, minimum, MACOS_SDK)
             hits += 1
         off += size
     if hits != 1:

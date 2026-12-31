@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 os.environ["REFRACT_DEVICE"] = "n56"   # 用例按 N56 的版本、分区与白名单写；core 模块导入时就绑定设备，必须在导入前固定，不跟 state/device 走
@@ -66,6 +67,10 @@ class AllocationTests(unittest.TestCase):
             self.assertEqual(slots.default_slices(state, version), (4, 5))
             planned, sid = with_system(version=version)
             self.assertEqual(slots.set_slices(planned, sid, 1, 2)["systems"][sid]["data"], 2)
+
+    def test_every_macos_version_is_a_valid_system_id(self):
+        for path in sorted((Path(slots.__file__).parents[1] / "systems").glob("macos*.py")):
+            self.assertTrue(slots.ID_RE.fullmatch(f"{path.stem}-1"), path.stem)
 
     def test_system_may_take_s1(self):
         state, sid = with_system(version="13", system=1, data=4)

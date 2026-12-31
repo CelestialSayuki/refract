@@ -12,6 +12,9 @@
 NSUserDefaults *OSKDefaults(void);  // 偏好域 com.refract.osk（defaults write com.refract.osk …）
 BOOL OSKPasswordPad(void);          // 输密码时先弹数字小键盘（偏好 PasswordKeyboard = pad），默认 full：全键盘
 NSString *OSKTr(NSString *en, NSString *fr, NSString *zh);  // 按系统首选语言取英/法/中文
+#ifdef REFRACT_MACOS11
+NSImage *OSKSymbol(NSString *name, CGFloat size, NSColor *color);    // 单色 SF Symbol，没有这个符号时为 nil
+#endif
 NSPanel *OSKMakePanel(void);        // 不抢焦点、所有空间可见、不进调度中心的置顶无边框面板
 NSPoint OSKEventScreenLocation(NSEvent *e);  // 事件发生那一刻的指针位置（AppKit 全局坐标），不受窗口移动、处理延迟影响
 
