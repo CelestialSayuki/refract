@@ -135,7 +135,7 @@ IM4M、系统与分区记录、donor 快照和原版 LLB 只在 `state/` 里有�
 
 **哪些卷写 role**：只有原机那一对卷（s1、s2，覆盖安装时也是）带 System / Data role，装在别的分区的系统一律写 0（`rootfs.set_roles`）。原机 15 按 role 找卷，容器里多出一对就会反复重启。识别分区不看 System / Data role。
 
-refract 的 iOS 开机不看 role，挂哪个卷由设备树卷表的 `vol.fs_spec` 定：14 起内核照它给卷，容器里没有 System role 时也给（`kc.boot_volumes`），`mount` 找 Data 也改问卷表（`rootfs.mount_volumes`）；13 的内核不读卷表，`mount`、`umount`、`fsck` 直接用 `vol.fs_spec`。J72 上覆盖原机安装的 16 已上机；装在别的分区、和原机并存的还没上机。以前装的系统要重跑 `patch-rootfs` 和 `build` 才换过来。
+refract 的 iOS 开机不看 role，挂哪个卷由设备树卷表的 `vol.fs_spec` 定：14 起内核照它给卷，容器里没有 System role 时也给（`kc.boot_volumes`），`mount` 找 Data 也改问卷表（`rootfs.mount_volumes`），启动容器取第一个卷所在的那个，不找 System role（不改的话，和原机 12 并存时开机第一步 `fsck` 就失败，#197）；13 的内核不读卷表，`mount`、`umount`、`fsck` 直接用 `vol.fs_spec`。J72 上覆盖原机安装的 16 已上机；装在别的分区、和原机并存的还没上机。以前装的系统要重跑 `patch-rootfs` 和 `build` 才换过来。
 
 macOS 例外：它的内核和 `apfs_boot_util` 靠 role 认卷组，装在哪都写。所以 macOS 装在新分区、和原机 15 并存时，原机 15 不能直接开机（见 [j96/macos12.md](j96/macos12.md)）；覆盖原机安装没有这个问题。
 

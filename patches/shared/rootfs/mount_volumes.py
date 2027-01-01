@@ -5,6 +5,8 @@
        fsck、umount 都走这条。只有 mount 自己又按角色查一遍 Data：改问 getfsfile("/private/var")。
 13     mount、umount、fsck 各带一份同样的卷表解析。里面有一支给带 vol.fs_ephemeral 的条目填 "ramdisk"，
        卷表里没有这个属性：把它换成 vol.fs_spec，条目带着就直接用，没带的照旧按角色找。
+启动容器  mount、fsck 等都问 APFS.framework 的 APFSContainerGetBootDevice，它只认带 System 角色的卷所在的容器；
+       和原机 12 并存时两套系统都没有角色，开机第一步 fsck -q 就失败（#197）。容器只有一个：改成取第一个卷所在的容器。
 """
 import struct
 from pathlib import Path
@@ -35,6 +37,11 @@ FSTAB_PARSER = {
               UMOUNT: dict(find=0x100002170, copy=0x10000247c, key=0x1000040a0),
               FSCK: dict(find=0x100001928, copy=0x100001c38, key=0x1000040a0)},
 }
+
+APFS = "/System/Library/PrivateFrameworks/APFS.framework/APFS"
+# APFSContainerGetBootDevice 里的偏移：取 "Role" 键、取到之后、角色对上之后、取 "BSD Name" 键、看下一个卷、遍历结束
+BOOT_DEVICE_13 = 0xd0, 0x118, 0x158, 0x258, 0x204, 0x3ac
+BOOT_DEVICE = 0xd4, 0x124, 0x164, 0x264, 0x210, 0x3b8              # 14～17
 
 
 def _word(data, va):
@@ -116,6 +123,22 @@ def patched(build):
     return {MOUNT: lambda data: data_lookup(data, DATA_LOOKUP[build])}
 
 
+def boot_container(cache, at):
+    """APFSContainerGetBootDevice：不看角色，第一个卷所在的容器就是。角色换成每个卷都有的 BSD Name，后面照常释放。"""
+    start = cache.images[APFS].exports[b"_APFSContainerGetBootDevice"]
+    role_key, got_role, matched, name_key, following, done = (start + offset for offset in at)
+    read = lambda va, count=1: struct.unpack(f"<{count}I", cache.read(va, 4 * count))
+    page, low = read(name_key, 2)
+    _expect(read(got_role - 4) == (0xaa0003fa,) and read(matched) == (0x9100a3e2,)      # mov x26, x0；add x2, sp, #0x28
+            and read(following) == read(done) == (0xb9402fe0,)                               # ldr w0, [sp, #0x2c]（遍历器）
+            and low & 0xffc003ff == 0x91000021, "APFSContainerGetBootDevice")
+    name = isa.adr_target(page, name_key) + (low >> 10 & 0xfff)
+    edits = {role_key: (isa.adrp(role_key, name, 23), isa.add_lo12(name, 23)),
+             got_role: (isa.b(got_role, matched),),
+             following: (isa.b(following, done),)}
+    return tuple((va, cache.read(va, 4 * len(new)), struct.pack(f"<{len(new)}I", *new)) for va, new in edits.items())
+
+
 def build(ctx, relative):
     data = bytearray((Path(ctx.mount_userland()) / relative).read_bytes())
     patched(ctx.t["build"])[relative](data)
@@ -135,7 +158,13 @@ class MountVolumes(SourceOverlay):
     id = "rootfs.mount_volumes"
     feature = "core"
     versions = ("ios13", "ios14", "ios15", "ios16", "ios17")
-    note = "mount 按设备树写明的卷挂载，不看角色"
+    note = "mount、fsck 按设备树写明的卷和实际的容器，不看角色"
+
+    def cache_edits(self, ctx, cache):
+        return self.located_edits(ctx, cache) if ctx.t["version"] in ("ios16", "ios17") else ()
+
+    def located_edits(self, ctx, cache):
+        return boot_container(cache, BOOT_DEVICE_13 if ctx.t["version"] == "ios13" else BOOT_DEVICE)
 
     def items_for(self, ctx):
         return [SourceItem(source="patch:mount-volumes", dest=path, op="patch", depends_on_signing=True,
