@@ -211,7 +211,7 @@ static NSArray<NSString *> *app_groups(NSURL *app) {
     return out;
 }
 
-static BOOL sign(NSURL *app, NSArray<NSURL *> *code, NSArray *groups, NSURL *work, NSError **error) {
+static BOOL sign(NSURL *app, NSString *main, NSArray<NSURL *> *code, NSArray *groups, NSURL *work, NSError **error) {
     NSMutableDictionary *allowed = [NSMutableDictionary dictionaryWithDictionary:@{@"com.apple.security.app-sandbox": @YES, @"com.apple.security.network.client": @YES,
                               @"com.apple.security.network.server": @YES, @"com.apple.security.files.user-selected.read-write": @YES,
                               @"com.apple.security.files.bookmarks.app-scope": @YES, @"com.apple.security.device.camera": @YES,
@@ -226,7 +226,7 @@ static BOOL sign(NSURL *app, NSArray<NSURL *> *code, NSArray *groups, NSURL *wor
     for (NSURL *u in order) {
         NSURL *folder = u.URLByDeletingLastPathComponent;
         NSURL *target = [folder.pathExtension isEqual:@"framework"] ? folder : u;
-        if ([folder.path isEqual:app.path] && !u.pathExtension.length) continue;     // 主程序随整个应用签
+        if ([u.path isEqual:[app URLByAppendingPathComponent:main].path]) continue;     // 主程序随整个应用签
         if (run(@"/usr/bin/codesign", @[@"-f", @"-s", @"-", @"--timestamp=none", target.path], &said))
             return fail(error, @"The app could not be signed.", said);
     }
@@ -283,7 +283,7 @@ static BOOL convert(NSURL *app, NSURL *work, NSError **error) {
     info[IPAMarker] = @YES;
     if (make_icon(app, info)) info[@"CFBundleIconFile"] = @"RefractIcon";
     NSData *out = [NSPropertyListSerialization dataWithPropertyList:info format:NSPropertyListBinaryFormat_v1_0 options:0 error:error];
-    return out && [out writeToURL:plist options:NSDataWritingAtomic error:error] && sign(app, code, groups, work, error);
+    return out && [out writeToURL:plist options:NSDataWritingAtomic error:error] && sign(app, main, code, groups, work, error);
 }
 
 NSURL *IPAInstall(NSURL *file, NSURL *folder, void (^step)(NSString *), NSError **error) {
