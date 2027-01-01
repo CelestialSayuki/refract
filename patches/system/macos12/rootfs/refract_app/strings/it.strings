@@ -150,3 +150,15 @@
 "Photo analysis" = "Analisi delle foto";
 "Finds people and scenes in Photos. It can freeze the screen of this iPad." = "Riconosce persone e scene in Foto. Può bloccare lo schermo di questo iPad.";
 "Turning services off saves memory. Restart to apply everything." = "Disattivare i servizi libera memoria. Riavvia per applicare tutto.";
+"Intel Apps" = "App Intel";
+"Passerelle, which runs apps made for Intel Macs, is not installed. It takes about 3.5 GB and is added from the Mac." = "Passerelle, che esegue le app per Mac Intel, non è installato. Occupa circa 3,5 GB e si aggiunge dal Mac.";
+"Add an Intel app…" = "Aggiungi un’app Intel…";
+"Choose an app made for Intel Macs. It then opens like any other." = "Scegli un’app per Mac Intel. Poi si aprirà come le altre.";
+"IN APPLICATIONS" = "IN APPLICAZIONI";
+"Switched on, the app opens with a double-click. Switched off, it is exactly as its maker shipped it." = "Attivata, l’app si apre con un doppio clic. Disattivata, è esattamente come l’ha fornita l’autore.";
+"Open “%@” on this iPad?" = "Aprire “%@” su questo iPad?";
+"Its launcher is replaced, so its maker's signature no longer protects it. Do this only with an app you trust. You can undo it at any time." = "Il suo programma di avvio viene sostituito, quindi la firma dell’autore non la protegge più. Fallo solo con un’app fidata. Puoi annullare in ogni momento.";
+"Ready to open" = "Pronta da aprire";
+"Back to its original state" = "Riportata allo stato originale";
+"This app already runs on this iPad." = "Questa app funziona già su questo iPad.";
+"The app could not be changed." = "Impossibile modificare l’app.";

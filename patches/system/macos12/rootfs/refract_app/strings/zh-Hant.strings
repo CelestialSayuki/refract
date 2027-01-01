@@ -150,3 +150,15 @@
 "Photo analysis" = "照片分析";
 "Finds people and scenes in Photos. It can freeze the screen of this iPad." = "辨識照片中的人物和場景。可能讓這部 iPad 的畫面卡死。";
 "Turning services off saves memory. Restart to apply everything." = "關閉服務可以節省記憶體。重新啟動後全部生效。";
+"Intel Apps" = "Intel App";
+"Passerelle, which runs apps made for Intel Macs, is not installed. It takes about 3.5 GB and is added from the Mac." = "執行 Intel Mac App 的 Passerelle 尚未安裝。它約佔 3.5 GB，要從 Mac 加入。";
+"Add an Intel app…" = "加入 Intel App…";
+"Choose an app made for Intel Macs. It then opens like any other." = "選一個為 Intel Mac 製作的 App，之後就能像其他 App 一樣打開。";
+"IN APPLICATIONS" = "「應用程式」裡的";
+"Switched on, the app opens with a double-click. Switched off, it is exactly as its maker shipped it." = "打開開關後，按兩下就能打開 App。關上後，它和開發者發布的完全一樣。";
+"Open “%@” on this iPad?" = "在這台 iPad 上打開「%@」？";
+"Its launcher is replaced, so its maker's signature no longer protects it. Do this only with an app you trust. You can undo it at any time." = "它的啟動程式會被換掉，開發者的簽章不再保護它。只對信得過的 App 這樣做，隨時可以還原。";
+"Ready to open" = "可以打開了";
+"Back to its original state" = "已還原";
+"This app already runs on this iPad." = "這個 App 本來就能在這台 iPad 上執行。";
+"The app could not be changed." = "無法修改這個 App。";

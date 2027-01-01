@@ -150,3 +150,15 @@
 "Photo analysis" = "写真の解析";
 "Finds people and scenes in Photos. It can freeze the screen of this iPad." = "写真の人物やシーンを認識します。この iPad の画面が固まることがあります。";
 "Turning services off saves memory. Restart to apply everything." = "サービスをオフにするとメモリを節約できます。再起動ですべて反映されます。";
+"Intel Apps" = "Intelアプリ";
+"Passerelle, which runs apps made for Intel Macs, is not installed. It takes about 3.5 GB and is added from the Mac." = "Intel Mac用アプリを動かすPasserelleがインストールされていません。約3.5 GBを使い、Macから追加します。";
+"Add an Intel app…" = "Intelアプリを追加…";
+"Choose an app made for Intel Macs. It then opens like any other." = "Intel Mac用のアプリを選ぶと、ほかのアプリと同じように開けます。";
+"IN APPLICATIONS" = "アプリケーション";
+"Switched on, the app opens with a double-click. Switched off, it is exactly as its maker shipped it." = "オンにするとダブルクリックで開けます。オフにすると開発元が配布したままの状態に戻ります。";
+"Open “%@” on this iPad?" = "“%@”をこのiPadで開けるようにしますか？";
+"Its launcher is replaced, so its maker's signature no longer protects it. Do this only with an app you trust. You can undo it at any time." = "起動プログラムを置き換えるため、開発元の署名では保護されなくなります。信頼できるアプリだけにしてください。いつでも元に戻せます。";
+"Ready to open" = "開く準備ができました";
+"Back to its original state" = "元の状態に戻しました";
+"This app already runs on this iPad." = "このアプリはすでにこのiPadで動きます。";
+"The app could not be changed." = "アプリを変更できませんでした。";
