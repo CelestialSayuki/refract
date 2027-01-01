@@ -78,11 +78,12 @@ def systems_payload():
     state = slots.load_state(state_path())
     identified = slots.current_identification(state)
     by_index = None if identified is None else {int(k): v for k, v in identified.items()}
+    fresh = slots.drop_drafts(state)        # 新建时会作废的记录不占名字和分区
     versions = {}
     for version, name in slots.VERSION_TARGETS.items():
         t = load_target(name)
         versions[version] = {"target": name, "os_version": t.get("os_version", ""),
-                             "label": slots.os_label(version), "default_name": slots.default_name(state, version),
+                             "label": slots.os_label(version), "default_name": slots.default_name(fresh, version),
                              "placement": slots.default_placement(version),
                              "dp": t.get("data_protection", "encrypted"),
                              "dp_modes": t.get("data_protection_modes", ["encrypted"]),
@@ -114,7 +115,7 @@ def systems_payload():
         "native": {"id": slots.NATIVE, "name": slots.NATIVE_OS,
                    "slices": "/".join(f"s{n}" for n in slots.ORIGINAL_SLICES[:2]), "bootable": slots.NATIVE == "12"}
         if slots.content_of(state, slots.ORIGINAL_SLICES[0]) == native else None,
-        "overwrite_owner": slots.overwrite_owner(state),
+        "overwrite_owner": slots.overwrite_owner(fresh),
         # s1 上还是原机系统（或没识别过）：没有 donor 快照也能覆盖，第一次写盘时自动抓
         "s1_native": state.get("content", {}).get(s1, native) == native,
         "systems": systems,
@@ -122,8 +123,8 @@ def systems_payload():
                     "data_of": (row["content"] or "").endswith(" Data") and slots.owner_of(row["content"]).partition("-")[0]}
                    for row in slots.slice_table(state, identified)],
         "reserved": list(slots.reserved_slices(state)),
-        "free": slots.free_slices(state, identified, 6) if identified else [],
-        "reusable": slots.reusable_slices(state) if identified else [],
+        "free": slots.free_slices(fresh, identified, 6) if identified else [],
+        "reusable": slots.reusable_slices(fresh) if identified else [],
         "versions": versions,
     }
 
@@ -140,7 +141,7 @@ def new(body):
     created = {}
 
     def apply(state):
-        state, created["id"] = slots.new_system(state, version, int(body["system"]), int(body["data"]), config,
+        state, created["id"] = slots.new_system(slots.drop_drafts(state), version, int(body["system"]), int(body["data"]), config,
                                                 name=body.get("name") or None, replaces=body.get("replaces"))
         return state
     slots.mutate(state_path(), apply)

@@ -80,10 +80,12 @@ function orphanRows() {
 function sliceRow(s) {
   const on = S.vs.identified[s.slice] ?? {}, own = S.vs.systems[s.system], id = 's' + s.slice;
   const needDonor = s.slice === 1 && S.vs.native && !S.vs.donor_ready;
+  const recorded = own && (own.preboot === s.slice ? own.names.system + ' - Preboot' : own.names[own.system === s.slice ? 'system' : 'data']);
+  const kind = on.kind !== 'System' && on.kind !== 'Data' && on.kind;      // Preboot、Baseband 这类不是系统本身
   return h('tr', null,
     h('td', null, id),
-    h('td', null, on.name || own?.names[own.system === s.slice ? 'system' : 'data'] || '—'),
-    h('td', null, s.known && !s.content ? v('empty') : s.os || '—'),
+    h('td', null, on.name || recorded || '—'),
+    h('td', null, s.known && !s.content ? v('empty') : join(kind, s.os) || '—'),
     h('td', null, on.used == null ? '—' : gb(on.used)),
     h('td', null, s.slice <= 2 && action('format', { slice: id }, { note: v('confirmFormat', { s: id }), target: id, wipe: true, cls: 'link',
       disabled: needDonor, title: needDonor ? v('needDonor') : s.protection.why })));
@@ -102,7 +104,7 @@ onRender(() => {
   $('vsystems').replaceChildren(...(rows.length ? rows : [h('li', { class: 'meta' }, v('noSystems'))]));
   $('vorphanbox').hidden = !orphans.length;
   $('vorphans').replaceChildren(...orphans);
-  $('vslices').replaceChildren(...S.vs.slices.map(sliceRow));
+  $('vslices').replaceChildren(...S.vs.slices.filter(s => s.slice in S.vs.identified).map(sliceRow));      // 只列这次在设备上读到的
   setText('vdevice', S.vs.device_id || v('deviceUnbound'));
   const donor = S.vs.donor_ready ? 'Ok' : S.vs.native ? 'Auto' : 'No';      // 原机系统还在：装的时候会自动生成
   setText('vdonor', v('donor' + donor));

@@ -4,6 +4,7 @@
 from dataclasses import dataclass
 
 from . import log
+from .apfs import ROLES
 from .volume_identify import identify_all, pair_by_marker
 
 
@@ -27,7 +28,7 @@ def inventory(ctx, session, volumes=None, deep=False):
     result = []
     for index in sorted(identities):
         info = identities[index]
-        kind = info.kind or "Unknown"
+        kind = info.kind or ROLES.get(info.role or None) or "Unknown"      # 没打开过的加密卷按角色显示
         version = info.version or ""
         build = info.build or ""
         system_slice = data_to_system.get(index)

@@ -272,6 +272,27 @@ def may_be_on_device(state, system_id):
     return get_system(state, system_id)["installed"] or bool(slices_on_device(state, system_id))
 
 
+def drafts(state):
+    """建了记录、但设备上什么都还没动过的系统：没装过，没有分区记着它的内容，也没有同名的卷。"""
+    identified = state.get("identified") or {}
+    result = []
+    for sid, record in state["systems"].items():
+        if record["installed"] or record.get("adopted") or record.get("keep_data") or record.get("preboot"):
+            continue
+        if not any(owner_of(content_of(state, n)) == sid
+                   or (identified.get(str(n)) or {}).get("name") == record["names"]["system" if kind == "Sys" else "data"]
+                   for n, kind in record_slices(record)):
+            result.append(sid)
+    return result
+
+
+def drop_drafts(state):
+    """再新建时，上一次没装的记录作废，否则列表里会多出一个系统。"""
+    for sid in drafts(state):
+        state = remove_system(state, sid)
+    return state
+
+
 def set_name(state, system_id, name):
     """改系统名称（记录里的卷名）。设备上已有的卷要同时改名，见 slots_device.rename_volumes。"""
     record = get_system(state, system_id)
@@ -290,7 +311,9 @@ def default_config(version):
     t = load_target(VERSION_TARGETS[version])
     mode = selected_mode(t) if t.get("jailbreak_modes") and palera1n_enabled(t) else None     # 没有越狱的移植不记布局
     layout = {f for group in t.get("jailbreak_layout_features", {}).values() for f in group}
-    return {"features": [f for f in t.get("features", []) if f not in layout],
+    features = [f for f in t.get("features", []) if f not in layout]
+    return {"features": features,
+            "offered": list(features),     # 见过哪些默认功能：以后新加的默认功能能补进来，取消勾选过的不会
             "jailbreak_mode": mode,
             "data_protection": t.get("data_protection", "encrypted"),
             "bootargs": ""}
@@ -346,7 +369,18 @@ def load_state(path):
     for record in state["systems"].values():
         if "features" in record.get("config", {}):
             record["config"]["features"] = target.current_features(record["config"]["features"])
+            _add_new_defaults(record)
     return state
+
+
+def _add_new_defaults(record):
+    """记录建好以后目标新加的默认功能，补进这条记录（原地改）。没记 offered 的旧记录分不清是没勾还是当时没有，不动。"""
+    config = record["config"]
+    if "offered" not in config or record["version"] not in VERSION_TARGETS:
+        return
+    added = [f for f in default_config(record["version"])["features"] if f not in config["offered"]]
+    config["offered"] = [*config["offered"], *added]
+    config["features"] = [*config["features"], *(f for f in added if f not in config["features"])]
 
 
 def save_state(path, state):

@@ -1,6 +1,7 @@
 """分区识别（统一入口）：判断每个 APFS 卷是什么。系统记录核对、安装、状态、认领都用这里。
 
-系统的 System/Data 只看内容，不看 role，不按名字猜：
+系统的 System/Data 看内容，不按名字猜：
+- Preboot、Update、Hardware、xART 等卷按 role 认，不挂载。
 - System：未加密卷只读挂载后存在 System/Library/CoreServices/SystemVersion.plist。build 映射到版本。
 - Data：存在根目录标记 /.refract-slot（安装收尾写入，内容为系统编号）。未加密卷直接读；
   加密卷要 SEP + keybag，只在 deep 模式下用 -o protect 挂载，挂不上就是未知。
@@ -12,8 +13,8 @@ import plistlib
 import re
 from dataclasses import asdict, dataclass
 
-from .apfs import Apfs, NAME_OFF, ROLE_OFF
-from .slots import DATA_MARKER, ID_RE, ORIGINAL_SLICES, SYSTEM_SLICES, VERSION_BY_BUILD, is_baseband_volume
+from .apfs import Apfs, NAME_OFF, ROLE_OFF, ROLES
+from .slots import DATA_MARKER, ID_RE, ORIGINAL_SLICES, SYSTEM_SLICES, USABLE_ROLES, VERSION_BY_BUILD, is_baseband_volume
 
 # ramdisk 根只读，只有 /mnt1–/mnt7；/mnt1、/mnt6、/mnt7 由安装流程占用，探测用 /mnt5。
 MOUNT = "/mnt5"
@@ -78,6 +79,9 @@ def probe(rd, index, name, role, encrypted, deep=False):
         return info
     if index in SYSTEM_SLICES:
         info.kind, info.note = SYSTEM_SLICES[index].capitalize(), "原机系统卷（约定，不挂载）"
+        return info
+    if role and role not in USABLE_ROLES:           # Preboot、Update、Hardware、xART…：角色就是类型，里面没有系统标记
+        info.kind, info.note = ROLES.get(role, hex(role)), "按卷角色识别（不挂载）"
         return info
     if encrypted and not deep:
         info.note = "加密卷，未探测（需要 deep 识别）"

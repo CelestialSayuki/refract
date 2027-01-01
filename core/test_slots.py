@@ -258,5 +258,27 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(slots.load_state(path)["device_id"], "X1")
 
 
+class NewDefaults(unittest.TestCase):
+    def test_later_default_reaches_record_but_unchecked_one_stays_off(self):
+        config = {"features": ["core"], "offered": ["core", "wifi"], "data_protection": "none"}     # wifi 是用户取消的
+        state, sid = slots.new_system(slots.default_state(), "15", 4, 5, config)
+        path = os.path.join(tempfile.mkdtemp(), "volumes.json")
+        slots.save_state(path, state)
+        with mock.patch.object(slots, "default_config", return_value={"features": ["core", "wifi", "baseband"]}):
+            got = slots.load_state(path)["systems"][sid]["config"]
+        self.assertEqual(got["features"], ["core", "baseband"])
+
+
+class Drafts(unittest.TestCase):
+    def test_new_replaces_only_untouched_records(self):
+        config = {"data_protection": "none"}
+        state, first = slots.new_system(slots.default_state(), "15", 4, 5, config)
+        self.assertEqual(slots.drop_drafts(state)["systems"], {})
+        state["identified"] = {"4": {"name": state["systems"][first]["names"]["system"]}}      # 装到一半：卷已建好
+        self.assertIn(first, slots.drop_drafts(state)["systems"])
+        state["identified"] = {}
+        self.assertIn(first, slots.drop_drafts(slots.record_installed(state, first))["systems"])
+
+
 if __name__ == "__main__":
     unittest.main()

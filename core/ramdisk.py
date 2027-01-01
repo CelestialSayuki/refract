@@ -577,16 +577,16 @@ class Ramdisk:
         elif f"disk0s1s{native} on ".encode() not in self.sh("/sbin/mount", check=False):
             self.mount_install_volume(native, "/mnt1", ro=True)
             mounted_native = True
-        if mounted_native and (getattr(self.ctx, "slot", None) or {}).get("system") == native:
-            # 覆盖 s1 安装：s1 马上要读写挂到 /mnt6，只读挂在 /mnt1 会让那次挂载 Resource busy
-            has_native = self.sh(f'test -s "{SEP_FIRMWARE}" && echo yes', check=False).strip() == b"yes"
-            if has_native:
-                self.sh(f'/usr/libexec/seputil --load "{SEP_FIRMWARE}"', check=False)
-            self.sh("/sbin/umount /mnt1", check=False)
-            if has_native:
-                result = self.sh(ping, check=False)
-                log.log("SEP ping: " + result.decode(errors="replace").strip())
-                return
+        try:
+            self._load_sep_firmware(ping)
+        finally:
+            # 这次才挂的要卸掉：覆盖 s1 安装后 s1 是目标系统卷，留在 /mnt1 上，之后往 /mnt6 挂会 Resource busy。
+            # 识别分区这类会话没有绑定系统，认不出 s1 是不是目标，所以一律卸
+            if mounted_native:
+                self.sh("/sbin/umount /mnt1", check=False)
+
+    def _load_sep_firmware(self, ping):
+        """ensure_sep 的后半段：按顺序找固件并加载。"""
         donor = getattr(self.ctx, "donor_dir", None)
         donor_firmware = (os.path.join(donor, "usr/standalone/firmware/sep-firmware.img4")
                           if donor else None)
