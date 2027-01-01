@@ -326,6 +326,13 @@ class Flow:
             self.ctx.installation.mount_system()
             if finalize_only:
                 self._clear_checkpoints(only=[p.id for p in self.sel["rootfs"] if p.role == "finalize"])
+            if self.ctx.t["version"] == "macos12":
+                from patches.system.macos12.rootfs import data_volume
+                # 先清断点再动 firmlink：中途断开，下次也一定会把它们设回去
+                if not self.ctx.t.get("firmlinks_in_image"):
+                    self._clear_checkpoints(only=[data_volume.DataVolume.id])
+                if cleared := data_volume.clear_firmlinks(self.ctx):
+                    log.log(f"暂时去掉 {cleared} 个 firmlink，收尾时设回。中途断了先别重启进系统，重跑 patch-rootfs 做完才能开机")
             roles = ["finalize"] if finalize_only else ["overlay", "finalize"]
             self._run_patches(roles)
             if self.ctx.slot:

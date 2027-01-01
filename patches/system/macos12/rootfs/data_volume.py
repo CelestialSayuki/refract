@@ -26,6 +26,7 @@ from pathlib import Path
 from core import log
 from core.context import REPO
 from core.patch import Patch
+from patches.lib.keys import keep_data
 from patches.system.macos12.rootfs import firmlinks, ios_binary, layer
 
 BOOT_UTIL = "System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_boot_util"
@@ -36,6 +37,9 @@ LOG = "/dev/console"
 FIRMLINKS = "/mnt6/usr/share/firmlinks"
 TEMPLATE = "/mnt6/System/Library/Templates/Data"
 TOOL = "/mnt6/.refract-firmlinks"
+STAGING = ".refract-incoming"
+# 用户在设备上改过的，重跑时不用我们写的盖掉：launchctl disable 的结果，包括在设置里关掉的 SSH
+USER_OWNED = ("/private/var/db/com.apple.xpc.launchd/disabled.plist",)
 KEYS = Path(REPO) / "patches/lib/keys"
 FIRMLINKS_SRC = Path(__file__).with_name("refract-firmlinks.c")
 
@@ -79,6 +83,21 @@ def _run_firmlinks(ctx, verify_count=None):
     log.log(summary)
 
 
+def clear_firmlinks(ctx):
+    """重跑 patch-rootfs 前（System 已挂好）：把设过的 firmlink 去掉，各补丁才写得进 /Library、/private、/usr/local…
+    ramdisk 里 APFS 对 firmlink 目录的写入一律 EPERM。收尾时 DataVolume 把内容搬进 Data 再设回去。
+    返回去掉了几个；不是 0 时 DataVolume 必须重跑，否则系统开不了机。"""
+    session = ctx.ssh
+    if ctx.t.get("firmlinks_in_image") or session.sh(f"test -s {FIRMLINKS} && echo yes || true").strip() != b"yes":
+        return 0                                 # 前者：旧版 APFS 没有这个 fsctl，去不掉
+    session.deploy_path(str(build_firmlinks(ctx)), TOOL)
+    out = session.sh(f'chmod 755 {TOOL} && {TOOL} /mnt6 --clear; rc=$?; /bin/rm -f {TOOL}; exit $rc', check=False).decode(errors="replace")
+    summary = re.fullmatch(r"firmlinks: (\d+) cleared, 0 failed", out.strip().split("\n")[-1])
+    if not summary:
+        log.die(f"去掉 firmlink 失败，没有写系统文件：\n{out}")
+    return int(summary[1])
+
+
 @layer.overlay("macos-data/system", *KEYS.glob("create_systembag.*"), KEYS / "systembag.py")
 def build(ctx, root):
     """加载器 4K 页重签；apfs_boot_util 的包装是脚本。"""
@@ -91,6 +110,28 @@ def build(ctx, root):
     for path in (loader, wrapper):
         path.chmod(0o755)
     return [ios_binary.sign(loader, (KEYS / "create_systembag.entitlements").read_bytes(), "com.refract.systembag")]
+
+
+def _move_in(ctx, source, src, dst):
+    """把 src 里的东西换进 dst，旧文件换掉，不成就停，src 和旧文件都还在。
+
+    Data 开过机、设了密码（开着 Touch ID 就有）时，ramdisk 里只有 D 级文件能写：往 /Library 这些目录里直接写会建出空文件，
+    旧文件也打不开。所以先在 Data 根下备一份（调用者用 open_root 让它是 D 级），核对内容，再逐个改名换过去，级别跟着文件走。"""
+    session, staging = ctx.ssh, f"{ctx.data_mount}/{STAGING}"
+
+    def check(where, what):
+        differ = session.sh(f'{TOOL} --compare "{src}" "{where}" 2>&1 || echo "rc=$?"', check=False, timeout=3600).strip()
+        if differ:
+            log.die(f"{source} {what}，源文件没有删：\n{differ.decode(errors='replace')}")
+    # ramdisk 写不了 SIP 属性会让 cp 返回非零，成没成看下面的比对
+    session.sh(f'/bin/rm -rf "{staging}"; umask 022; mkdir "{staging}" && /bin/cp -Rp "{src}/." "{staging}/" 2>/dev/null; true',
+               timeout=3600)
+    check(staging, "拷到 Data 的内容不一致，原来的文件没有动")
+    failed = session.sh(f'{TOOL} --move "{staging}" "{dst}" 2>&1 || echo "rc=$?"', check=False, timeout=3600).strip()
+    if failed:
+        log.die(f"{source} 有文件没换进 Data，源文件没有删：\n{failed.decode(errors='replace')}")
+    check(dst, "换进 Data 后内容不一致")
+    session.sh(f'/bin/rm -rf "{staging}"')
 
 
 class DataVolume(Patch):
@@ -118,7 +159,27 @@ class DataVolume(Patch):
             _run_firmlinks(ctx, len(firmlinks.image_links(root, ctx.t)))
         installation.mount_data()
         ensure_systembag(ctx)
-        moved = 0
+        session.deploy_path(str(build_firmlinks(ctx)), TOOL)
+        session.sh(f"chmod 755 {TOOL}")
+        with keep_data.open_root(ctx):
+            moved = self.move(ctx, manifest)
+        log.log(f"Data 卷：systembag 已建，{moved} 个 firmlink 目录的内容已搬入")
+
+        if in_image:
+            session.sh(f"/bin/rm -f {TOOL}")
+        else:
+            _run_firmlinks(ctx)
+
+        layer, _ = build(ctx)
+        orig, util = f"/mnt6/{BOOT_UTIL_ORIG}", f"/mnt6/{BOOT_UTIL}"
+        session.sh(f'[ -e "{orig}" ] || /bin/mv "{util}" "{orig}"')
+        session.deploy_path(str(layer), "/mnt6", uid=0, gid=0)
+        session.sync()
+        log.log("apfs_boot_util 已包装：挂上 Data 后加载 systembag")
+
+    def move(self, ctx, manifest):
+        """把各 firmlink 目录的内容搬进 Data，返回搬了几个。"""
+        session, moved = ctx.ssh, 0
         for line in manifest.splitlines():
             if not line.startswith("/") or "\t" not in line:
                 continue
@@ -143,15 +204,21 @@ class DataVolume(Patch):
                 continue
             if where != b"different":
                 log.die(f"确认不了 {source} 是不是已经在 Data 上，停止，没有搬也没有删")
+            for path in USER_OWNED if ctx.keep_data else ():
+                if path.startswith(source + "/"):
+                    kept = f"{dst}{path[len(source):]}"
+                    session.sh(f'if [ -e "{kept}" ]; then /bin/rm -f "/mnt6{path}"; fi')
             # 先搬我们写的，再用模板补上没有的（-n）：中断后重跑也不会盖掉前者。沿用原来的 Data 时不拷模板，用户改过、删掉的不动
-            origins = [(src, "-Rp")] + ([] if ctx.keep_data else [(TEMPLATE + source, "-Rpn")])
-            origins = [(path, how) for path, how in origins if session.sh(
+            filled = [path for path in [src] + ([] if ctx.keep_data else [TEMPLATE + source]) if session.sh(
                 f'test -d "{path}" && [ -n "$(/bin/ls -A "{path}" 2>/dev/null)" ] && echo yes || true', check=False).strip() == b"yes"]
-            if not origins:
+            if not filled:
                 continue
-            for path, how in origins:
+            for path in filled:
+                if path == src:
+                    _move_in(ctx, source, src, dst)
+                    continue
                 # cp -Rp 保留属主与权限；ramdisk 写不了 SIP 属性会让 cp 返回非零（由开机时 rootless-init 补），不当失败
-                session.sh(f'mkdir -p "{dst}" && /bin/cp {how} "{path}/." "{dst}/" 2>/dev/null; true', timeout=3600)
+                session.sh(f'mkdir -p "{dst}" && /bin/cp -Rpn "{path}/." "{dst}/" 2>/dev/null; true', timeout=3600)
                 missing = session.sh(f'cd "{path}" && for p in * .[!.]* ..?*; do '
                                      f'{{ [ -e "$p" ] || [ -L "$p" ]; }} || continue; '
                                      f'[ -e "{dst}/$p" ] || [ -L "{dst}/$p" ] || echo "$p"; done', check=False).strip()
@@ -165,14 +232,4 @@ class DataVolume(Patch):
                        f'/bin/rm -rf "$p"; done', check=False, timeout=3600)
             moved += 1
             log.log(f"{source} → Data/{target.strip()}")
-        log.log(f"Data 卷：systembag 已建，{moved} 个 firmlink 目录的内容已搬入")
-
-        if not in_image:
-            _run_firmlinks(ctx)
-
-        layer, _ = build(ctx)
-        orig, util = f"/mnt6/{BOOT_UTIL_ORIG}", f"/mnt6/{BOOT_UTIL}"
-        session.sh(f'[ -e "{orig}" ] || /bin/mv "{util}" "{orig}"')
-        session.deploy_path(str(layer), "/mnt6", uid=0, gid=0)
-        session.sync()
-        log.log("apfs_boot_util 已包装：挂上 Data 后加载 systembag")
+        return moved
