@@ -4,6 +4,7 @@ EL0 执行 LSE 触发未定义指令（EC=0），进 handle_uncategorized。在�
 （cmp w9, w<UDF 常量>）跳到 cave：解码 LDADD/LDCLR/LDEOR/LDSET/LD{S,U}{MAX,MIN}/SWP/
 LDAPR/CAS，用 LDAXR/STLXR 直接作用于用户地址，写回寄存器、PC+4，再走原函数尾声返回。
 不是 LSE 的照旧走 SIGILL。ext=True 时再加 CASP、RCPC2（LDAPUR/STLUR）、LDRAA/LDRAB。
+ext=True 时指针认证、LDRAA、LDAPR 在第一次陷入时原地换成普通指令（只读代码页按物理地址写），之后原速执行。
 fp16=True 时再链进 fp16_emul.c（标量半精度、CRC32、SHA3、SHA-512、点积），在 SIGILL 之前试一次。
 
 用户地址缺页：把 cave 里的 LL/SC 区间登记进 copyio 恢复表。原表在 __TEXT,__copyio_vectors、
@@ -93,6 +94,11 @@ def build(kernel, data, allocate, work, ext=False, fp16=False):
         base = allocate(kernel, len(code))
     labels = {k.lstrip("_"): v for k, v in labels.items() if not k.startswith("$")}
     code = bytearray(code)
+    if ext:                                                             # 只读代码页经物理地址改指令
+        at_call = labels["lse_phys_write"]
+        if struct.unpack_from("<I", code, at_call)[0] != isa.NOP:
+            raise ValueError("lse_phys_write")
+        struct.pack_into("<I", code, at_call, isa.bl(base + at_call, kernel.symbols()["_ml_phys_write_word_64"]))
     for label, target in (("lse_done", at["done"]), ("lse_back", at["back"])):
         if struct.unpack_from("<I", code, labels[label])[0] != isa.NOP:
             raise ValueError(label)

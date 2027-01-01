@@ -95,6 +95,7 @@ FIRMLINKS = {
 }
 
 GETHOSTUUID_OPEN = 0xfffffff0075b6ac4
+ARM64E_GRADE = 0xfffffff007685634           # grade_binary：V8 主机给 arm64 切片打分的那段
 
 HW_MODEL_IDENTIFIER = 0xfffffff0070e9548
 

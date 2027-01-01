@@ -139,6 +139,34 @@ _lse_entry:
     // 指针从不签名：PAC*/AUT*/XPAC* 等于 NOP，带认证的跳转等于普通 BR/BLR/RET。
     // w8 = 等价的原生指令，.Lpac 能写就原地换掉再重执行，否则逐次模拟。
 .Lpac_class:
+    // 别的核刚原地换过这条、本核执行的还是旧指令：读到的是换上的新指令。这几种在 A8 上本来不会未定义，直接重取。
+    mov w12, #0x201f
+    movk w12, #0xd503, lsl #16      // NOP
+    cmp w0, w12
+    b.eq .Lflush
+    mov w12, #0x03c0
+    movk w12, #0xd65f, lsl #16      // RET
+    cmp w0, w12
+    b.eq .Lflush
+    mov w12, #0xfc1f                // BR/BLR Xn
+    movk w12, #0xffdf, lsl #16
+    and w12, w0, w12
+    mov w13, #0xd61f0000
+    cmp w12, w13
+    b.eq .Lflush
+    and w12, w0, #0x3ffffc00        // LDAR
+    mov w13, #0xfc00
+    movk w13, #0x08df, lsl #16
+    cmp w12, w13
+    b.eq .Lflush
+    and w12, w0, #0xffc00000        // LDR Xt, [Xn, #imm]
+    mov w13, #0xf9400000
+    cmp w12, w13
+    b.eq .Lflush
+    and w12, w0, #0xffe00000        // LDUR / 前变址 LDR
+    mov w13, #0xf8400000
+    cmp w12, w13
+    b.eq .Lflush
     lsr w12, w0, #16
     mov w13, #0xdac1                // PACIA..AUTDZB、XPACI/XPACD：1 1 0 11010110 00001 opcode Rn Rd
     cmp w12, w13
@@ -190,6 +218,15 @@ _lse_entry:
     b.ne .Lfail
     cmp x2, #31                     // ldapr 要求 Rs==31
     b.ne .Lfail
+#ifdef LSE_EXT
+    mov w12, #0x03ff                // ldapr → ldar（更强的序）
+    movk w12, #0xc000, lsl #16
+    and w8, w0, w12
+    mov w12, #0xfc00
+    movk w12, #0x08df, lsl #16
+    orr w8, w8, w12
+    b .Lpatch
+#endif
 
 _lse_go:
 .Lgo:
@@ -293,7 +330,34 @@ _lse_ll_start:
     b 62f
 6:  stlr w7, [x5]
     b 62f
-.Lldra:
+.Lldra:                             // 指针不签名，等价于普通 LDR；偏移编得下就原地换掉
+    ubfx x9, x0, #12, #9
+    ubfx x8, x0, #22, #1
+    orr x9, x9, x8, lsl #9
+    sbfx x9, x9, #0, #10            // 有符号，单位 8 字节
+    and w8, w0, #0x3ff
+    tbnz x0, #11, 3f
+    tbnz x9, #63, 4f
+    mov w12, #0xf9400000            // LDR Xt, [Xn, #imm]
+    orr w8, w8, w12
+    orr w8, w8, w9, lsl #10
+    b .Lpatch
+4:  cmn x9, #32                     // LDUR 只到 -256
+    b.lt .Lldra_emu
+    mov w12, #0xf8400000
+    b 5f
+3:  add x12, x9, #32                // 前变址 LDR：-256..248
+    cmp x12, #63
+    b.hi .Lldra_emu
+    mov w12, #0x0c00
+    movk w12, #0xf840, lsl #16
+5:  orr w8, w8, w12
+    and w12, w9, #0x3f
+    lsl w12, w12, #3
+    and w12, w12, #0x1ff
+    orr w8, w8, w12, lsl #12
+    b .Lpatch
+.Lldra_emu:
     ubfx x9, x0, #12, #9            // S:imm9，按 8 字节缩放
     ubfx x8, x0, #22, #1
     orr x9, x9, x8, lsl #9
@@ -314,22 +378,49 @@ _lse_ll_start:
 .Lpac:
     cmp x14, #22
     b.eq .Lpacga
+.Lpatch:                            // w8 = A8 上等价的原生指令；换掉后 PC 不动重新执行
     ldr x11, [x19, #0x108]          // pc
     CHECK_USER x11                  // EL0 的 PC 本应是用户地址；AT S1E0W 也只认 EL0 可写，这里再兜一层
     mrs x9, daif                    // AT 结果在 PAR_EL1，关中断免得被别处的 AT 覆盖
     msr daifset, #3
-    at s1e0w, x11                   // 用户态可写（MAP_JIT 的 JIT 区）才原地改
+    at s1e0w, x11                   // 用户态可写（MAP_JIT 的 JIT 区）直接写
     isb
     mrs x12, par_el1
+    tbnz x12, #0, 1f
     msr daif, x9
-    tbnz x12, #0, .Lpac_emu
     str w8, [x11]                   // 在 LL 区间里：缺页交给 copyio 恢复
-    dc cvau, x11
+    b 2f
+1:  // 只读代码页：按物理地址写（进程映射仍只读，页不标脏，磁盘文件不变；换页后重读，再陷入一次）。
+    // 不这样做的话，arm64e 代码的每个 retab 都要陷入。
+    at s1e0r, x11
+    isb
+    mrs x12, par_el1
+    tbnz x12, #0, 3f
+    and x12, x12, #0x0000fffffffff000
+    and x13, x11, #0xfff
+    stp x30, x11, [sp, #-0x20]!
+    str x9, [sp, #0x10]
+    mov x0, x12
+    orr x0, x0, x13
+    mov w1, w8
+.globl _lse_phys_write
+_lse_phys_write:
+    nop                             // bl ml_phys_write_word_64
+    ldr x9, [sp, #0x10]
+    ldp x30, x11, [sp], #0x20
+    msr daif, x9
+2:  dc cvau, x11
     dsb ish
-    ic ivau, x11
+.Lflush:
+    ic ialluis                      // 同一页可能还映射在别的进程、别的地址
     dsb ish
     isb
-    b .Lretry                       // PC 不动，重新执行原生指令
+    b .Lretry
+3:  msr daif, x9                    // 页刚被换出：这次走模拟
+    cmp x14, #19
+    b.eq .Lldra_emu
+    cmp x14, #12
+    b.eq .Lll_chk
 .Lpac_emu:
     cmp x14, #20
     b.eq 62f                        // PAC/AUT/XPAC：PC+4
