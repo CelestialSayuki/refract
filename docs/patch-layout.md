@@ -54,7 +54,7 @@ system/ios15/kc/rtbuddy_legacy.py         class RtbuddyLegacy(rtbuddy_legacy.Rtb
 
 例外是把几个内核版本放在一起对照的事实表（`shared/kc/carry/`、`device/<SoC>/kc/` 的 `common.py`、`native.py` 等）：一行是一个函数，几列是几个版本，拆开就对不上了。
 
-**`device/` 下的目录之间不能互相引用**，`lib/`、`shared/`、`jailbreak/`、`system/` 也不能反过来引用 `device/`（`core/test_patch_layout.py` 会查）。第二颗芯片也要用的，挪到通用层；只挪真的共用的那部分，别把一颗芯片自己的事实一起带过去。通用层的文件名、补丁 ID 按功能起，不带机型和 donor 的名字：内核底包都叫 `kc.base`，设备树底包都叫 `dt.base`，原机驱动都叫 `kc.native_drivers`。
+**`device/` 下的目录之间不能互相引用**，`lib/`、`shared/`、`jailbreak/`、`system/` 也不能反过来引用 `device/`。第二颗芯片也要用的，挪到通用层；只挪真的共用的那部分，别把一颗芯片自己的事实一起带过去。通用层的文件名、补丁 ID 按功能起，不带机型和 donor 的名字：内核底包都叫 `kc.base`，设备树底包都叫 `dt.base`，原机驱动都叫 `kc.native_drivers`。
 
 目标按 `shared` → `jailbreak/<越狱>` → `jailbreak/<越狱>/<系统>` → `apple_bugs` → `system/<系统>` → `device/<SoC>` → `device/<SoC>/<系统>` 加载（`core/patch.py` 的 `groups`，不用登记），ID 相同的补丁以后面的组为准。依赖与顺序由 `requires`、`after` 描述；没有写明先后的按文件名排，各步骤在内核里依次占用空闲区，改名后要用 `refract.py compare` 确认内核没变。
 
