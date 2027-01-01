@@ -1104,6 +1104,11 @@ class FamilyBuilder:
                         s13 = c["_map"][s12]
                     else:                                                  # 基类映射里没有：和 rebuild_vtable 的覆盖槽同一规则
                         s13 = place_slot(c["_map"], s12, c["_n13"])
+                        mine = base_va <= c["_own"][s12] < base_va + len(code)
+                        if s13 is None and mine:                           # 槽删了，里面是驱动自己的函数：直接取函数地址
+                            struct.pack_into("<I", relocated, 4 * t, isa.adr(m.va["__TEXT_EXEC"] + 4 * t, self.remap(c["_own"][s12]), z & 31))
+                            fixed += 1
+                            continue
                         if s13 is None:
                             raise ValueError(f"{m.bundle}: {base_va + 4 * t:#x} 直接读 {c['name']} 虚表槽 {s12}，新内核里这个槽已删")
                         self.guesses.setdefault(c["name"], []).append(f"直接读虚表槽 {s12}→{s13}（{base_va + 4 * t:#x}）")

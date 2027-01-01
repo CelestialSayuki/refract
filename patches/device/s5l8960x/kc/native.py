@@ -6,13 +6,15 @@
   这里按 12→13 的版本差异表（versions.py 生成）换回 12 的。
 """
 from core import firmware
-from patches.device.s5l8960x.kc import common as C, kernel_functions
+from core.target import device
+from patches.device.s5l8960x.kc import board, common as C, kernel_functions
 from patches.shared.kc.carry import kernels, versions
 from patches.device.s5l8960x.kc import display, native_calls, native_shared, native_wifi
 from patches.device.s5l8960x.kc import native_source as source
 from patches.lib.kernel.image import Kernel
 from patches.lib.epitaxy.classes import matching, steps
 
+AMP = "com.apple.driver.AppleMAX98711Amp"
 DP, DPTX, FB = C.DP, C.DPTX, C.FB
 # 版本差异表里没有、近亲作证定出来的基类槽（12 的槽号）
 KEPT = {14: {FB: {208: 258}}, 15: {FB: {208: 251}}, 16: {FB: {208: 253}}, 17: {FB: {208: 264, 338: 346}}}
@@ -62,18 +64,34 @@ def later(version, table):
 
 
 def facts(version):
+    """16 起的底座没有 mini 2 的功放驱动：那几台整套从自己的内核搬，登记的地址换成它的（board.py）。"""
+    if version < 16 or device(source.BOARD)["amp"] != "cs35l19":
+        return tables(version)
+    mine = source.PERSONALITY_SOURCE
+    out, move = tables(version, mine), board.Moved(firmware.get(source.K12_PATH), firmware.get(mine))
+    names, rest = out.pop("LATER")
+    out["RECEIVER_SEEDS"].pop(AMP)                                                            # J72 的功放，这里没有
+    out["WORDS"] = board.words(out["WORDS"], move)
+    change = lambda values: {k: board.moved(v, move, move.first) for k, v in values.items()}
+    out = change(out)
+    out["MANUAL"] |= board.FUNCTIONS[version]
+    return out | dict(NAME=f"{source.BOARD}-ios{version}-native", K12_PATH=mine, PERSONALITY_SOURCE=None, ORDER=board.with_amp(out["ORDER"]),
+                              LATER=(names, lambda: change(rest())))
+
+
+def tables(version, old=source.K12_PATH):
     out = {k: v for k, v in vars(source).items() if k.isupper()}
     merge = lambda name, more: out.__setitem__(name, {**out.get(name, {}), **more})
     zero = C.DP_ZERO[version]
     same = {k: v for k, v in C.SAME_AS.items() if version < 16 or "WLAN" not in k}
-    matching.ahead(K12_PATH=source.K12_PATH, K13_PATH=C.new(version), VIRTUAL=source.VIRTUAL, SAME_AS=same,
+    matching.ahead(K12_PATH=old, K13_PATH=C.new(version), VIRTUAL=source.VIRTUAL, SAME_AS=same,
                    REPLACED=frozenset(kernels.OLD_WIFI if version > 15 else ()))              # 等差异表的工夫先把函数配起来
     table = versions.table("ipad4", firmware.get(source.K12_PATH), version)
     out.update(
         NAME=f"j72-ios{version}-native", K13_PATH=C.new(version), CTOR13=C.CTOR13[version], DEEP_NEW=True,
         LATER=(LATER, lambda: later(version, table)), KEPT_VSLOTS=KEPT.get(version, {}), FACTS={},
         RENAMED={FB: C.LEGACY}, SAME_AS=same,
-        ORDER=[b for b in source.ORDER if b != "com.apple.driver.AppleMAX98711Amp"],                   # 14 起用底座内核自带的
+        ORDER=[b for b in source.ORDER if b != AMP],                   # 14 起用底座内核自带的
         ADDED_PROPERTIES={"com.apple.driver.AppleD2089PMU": {"PMU": {"IOPMUPrimary": 1}}},            # watchdogd 按它找电源芯片，找不到就崩
         NEW_SLOTS={DP: {191: zero}, "AppleDisplayPipe": display.new_slots(version), **WORK_QUEUE.get(version, {})},
         WRITTEN={a: POWER_STATE if isinstance(x, int) else x for a, x in C.WRITTEN.get(version, {}).items()},
