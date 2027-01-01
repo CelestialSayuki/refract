@@ -202,11 +202,11 @@ def install(ctx):
     ctx.ssh.deploy_layer(layer)
     # 守护进程以登录用户（uid 501）在用户域里跑：SEP 引用密钥只在用户会话域里能建，所以状态目录归 501
     dirs = " ".join(f"/mnt6/private/var/{d}" for d in STATE_DIRS)
-    ctx.ssh.sh(f"mkdir -p {dirs} && /usr/sbin/chown -R 501:20 {dirs}")
+    ctx.ssh.sh(f"umask 022; mkdir -p {dirs} && /usr/sbin/chown -R 501:20 {dirs}")
     ident = f"/mnt6/{IDENTITY_DIR}"                    # 投递目录：501 写，root 任务立即搬走
-    ctx.ssh.sh(f"mkdir -p {ident} && /usr/sbin/chown 501:20 {ident} && chmod 700 {ident}")
+    ctx.ssh.sh(f"umask 022; mkdir -p {ident} && /usr/sbin/chown 501:20 {ident} && chmod 700 {ident}")
     ident_root = f"/mnt6/{IDENTITY_ROOT}"              # 私钥的落点：只有 root 能读（apsd 钩子以 root 读）
-    ctx.ssh.sh(f"mkdir -p {ident_root} && /usr/sbin/chown 0:0 {ident_root} && chmod 700 {ident_root}")
+    ctx.ssh.sh(f"umask 022; mkdir -p {ident_root} && /usr/sbin/chown 0:0 {ident_root} && chmod 700 {ident_root}")
     # 旧版直接把 key.der/cert.der 留在投递目录里：搬走由开机时 RunAtLoad 的同一任务完成
     # MSUDataAccessor 按 DT 的 boot-objects-path 找 apticket；Preboot 不挂载，票据放在系统卷里的同名目录
     caches = f"/mnt6/System/Volumes/Preboot/{BOOT_OBJECTS}/System/Library/Caches"

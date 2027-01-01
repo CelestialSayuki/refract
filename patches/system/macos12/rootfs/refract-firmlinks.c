@@ -5,7 +5,7 @@
 // 旧版 APFS 没有这个 fsctl。--verify 只检查 System 镜像里预先写好的目录标志和目标。
 // --clear：去掉已设的 firmlink，变回普通空目录。设着时 ramdisk 里往这些目录写东西一律 EPERM，重跑 patch-rootfs 前要先去掉。
 // --compare：源里的每个文件、符号链接在目标里都要有，内容一样；不一样的逐行列到标准输出，返回 1。
-// --move：把源里的东西并进目标（同一个卷）。文件和符号链接用 rename 换掉旧的，不用打开旧文件；目标里其余的不动。
+// --move：把源里的东西并进目标（同一个卷）。文件和符号链接用 rename 换掉旧的，不用打开旧文件；目标里其余的、已有目录的属主和权限都不动。
 //
 // APFS 不让 setxattr 直接写 com.apple.fs.firmlink（vnop_setxattr 一律拒），firmlink 还要 inode 上的标志，
 // 挂载后设置走 FSIOC_FIRMLINK_CTL：参数 1032 字节 = 目标路径[1024] + 操作(0 = 设置/删除) + 标志
@@ -92,12 +92,10 @@ static int merge(char *source, const char *target) {
         char other[2048];
         struct stat st;
         int ok = (size_t)snprintf(other, sizeof other, "%s%s", target, e->fts_path + skip) < sizeof other;
-        if (ok && e->fts_info == FTS_D && lstat(other, &st) == 0) {          // 已有的目录：只套属主和权限，往里走
-            ok = S_ISDIR(st.st_mode) && chown(other, e->fts_statp->st_uid, e->fts_statp->st_gid) == 0
-                 && chmod(other, e->fts_statp->st_mode & 07777) == 0;
-            // 带 restricted 标志的目录在 ramdisk 里改不了，属性本来就对的不算失败
-            if (!ok && S_ISDIR(st.st_mode)) ok = errno == EPERM;
-            if (!ok) fts_set(tree, e, FTS_SKIP);
+        if (ok && e->fts_info == FTS_D && lstat(other, &st) == 0) {
+            // 已有的目录只往里走，属主和权限不动：源目录可能是补丁重跑时随手 mkdir 的（ramdisk 的 umask 是 0，得到 0777）
+            ok = S_ISDIR(st.st_mode);
+            if (!ok) { errno = ENOTDIR; fts_set(tree, e, FTS_SKIP); }
         } else if (ok) {
             ok = rename(e->fts_path, other) == 0;
             if (e->fts_info == FTS_D) fts_set(tree, e, FTS_SKIP);

@@ -332,7 +332,7 @@ class Flow:
                 if not self.ctx.t.get("firmlinks_in_image"):
                     self._clear_checkpoints(only=[data_volume.DataVolume.id])
                 if cleared := data_volume.clear_firmlinks(self.ctx):
-                    log.log(f"暂时去掉 {cleared} 个 firmlink，收尾时设回")
+                    log.log(f"暂时去掉 {cleared} 个 firmlink，收尾时设回。中途断了先别重启进系统，重跑 patch-rootfs 做完才能开机")
             roles = ["finalize"] if finalize_only else ["overlay", "finalize"]
             self._run_patches(roles)
             if self.ctx.slot:
