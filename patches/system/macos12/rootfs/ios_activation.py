@@ -7,7 +7,8 @@ mobileactivationd 才是这块硬件的原生激活栈（内置 FairPlay 签名�
     libReverseProxyDevice、ManagedConfiguration、FindMyDevice 等用桩 dylib（ios_stubs.m）顶；
     独立出现的 Mach 服务名（com.apple.mobileactivationd、com.apple.fairplayd*）换成同长度的 com.refract.* 私有名；
   - LaunchAgent（gui/501，只在有客户端连时拉起）：SEP 引用密钥（SecKeyCreateRandomKey + AppleKeyStore）只在用户会话域里能建，
-    系统域会 -26276，所以以登录用户身份运行，状态目录归 501，需要有人登录；
+    系统域会 -26276，所以以登录用户身份运行，需要有人登录。全新安装时在设置助理的会话（uid 248）里就激活：
+    激活的结果只有 apsd 用，等进了桌面再做，设置助理里登录 Apple ID 每次认证都要白等 30 秒推送令牌；
   - FairPlay 白名单看 __progname，桩库把它改回原名；MSUDataAccessor 要读 DT 的 boot-uuid / boot-objects-path（iOS 的 DT 没有），
     桩库在进程内拦截返回固定值，apticket 放系统卷对应目录（见 install）；
   - 签名并入 TrustCache，装到系统卷。
@@ -51,6 +52,17 @@ MOVE_SCRIPT = (
     'else /bin/mv -f "$dst/.$f.new" "$dst/$f" && changed=1; fi; '
     'done; '
     '[ "$changed" = 1 ] && /bin/launchctl kickstart -k system/com.apple.apsd; exit 0')
+# 设置助理运行时 launchd 不按 RunAtLoad 拉起 agent（on-demand-only），由 root 任务 kickstart。
+# 激活时状态目录和投递目录归设置助理，完了交还 501；没激活成，501 登录后照旧自己激活
+SETUP_PLIST = "System/Library/LaunchDaemons/com.refract.ios.setup-activate.plist"
+SETUP_SCRIPT = (
+    'cd /private/var; id=/{ident}; '
+    'while [ ! -e db/.AppleSetupDone ] && [ ! -e $id/.exported ]; do '
+    'if /bin/launchctl print gui/248 >/dev/null 2>&1 && /usr/sbin/scutil -r albert.apple.com | /usr/bin/grep -q "^Reachable"; then '
+    '/usr/sbin/chown -R 248:248 $id {dirs}; /bin/launchctl kickstart gui/248/com.refract.ios.activate; fi; '
+    'sleep 5; done; '
+    '/usr/sbin/chown 501:20 $id; [ -e $id/.exported ] || /usr/sbin/chown -R 501:20 {dirs}; '
+    '/bin/rm -f tmp/refract-ios-*.log')
 ACTIVATE_ENTITLEMENTS = plistlib.dumps({"keychain-access-groups": ["lockdown-identities"],
                                         "com.apple.private.system-keychain": True})
 MAD_SRC, FPD_SRC = "usr/libexec/mobileactivationd", "usr/sbin/fairplayd.A2"
@@ -182,6 +194,9 @@ def build(ctx, root):
     (root / APSD_WATCH_PLIST).write_bytes(plistlib.dumps(dict(            # 投递目录有文件就搬进 root 专用目录，内容变了才重启 apsd
         Label="com.refract.ios.apsd-identity", WatchPaths=["/" + IDENTITY_DIR], RunAtLoad=True,
         ProgramArguments=["/bin/sh", "-c", MOVE_SCRIPT])))
+    (root / SETUP_PLIST).write_bytes(plistlib.dumps(dict(
+        Label="com.refract.ios.setup-activate", RunAtLoad=True,
+        ProgramArguments=["/bin/sh", "-c", SETUP_SCRIPT.format(ident=IDENTITY_DIR, dirs=" ".join(STATE_DIRS))])))
     (root / MAD_PLIST).write_bytes(plistlib.dumps(_agent(
         "com.refract.ios.activationd", MAD, "mobileactivationd", [b"com.refract.ios.activationd"], "refract-ios-mad")))
     (root / FPD_PLIST).write_bytes(plistlib.dumps(_agent(
@@ -200,7 +215,7 @@ def build(ctx, root):
 def install(ctx):
     layer, _ = build(ctx)
     ctx.ssh.deploy_layer(layer)
-    # 守护进程以登录用户（uid 501）在用户域里跑：SEP 引用密钥只在用户会话域里能建，所以状态目录归 501
+    # 守护进程在用户域里跑：SEP 引用密钥只在用户会话域里能建，所以状态目录归 501（设置助理里激活时临时归 248）
     dirs = " ".join(f"/mnt6/private/var/{d}" for d in STATE_DIRS)
     ctx.ssh.sh(f"umask 022; mkdir -p {dirs} && /usr/sbin/chown -R 501:20 {dirs}")
     ident = f"/mnt6/{IDENTITY_DIR}"                    # 投递目录：501 写，root 任务立即搬走

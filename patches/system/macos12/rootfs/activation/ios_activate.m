@@ -1,4 +1,4 @@
-// refract-ios-activate：登录后在用户域里跑一次（失败由 launchd 重试），把本机交给 Albert 激活，再把激活身份导出给 apsd。
+// refract-ios-activate：在用户域里跑一次（全新安装在设置助理的会话里，否则登录后；失败由 launchd 重试），把本机交给 Albert 激活，再把激活身份导出给 apsd。
 //   1. 经 XPC 问 refract-ios-mad 激活状态；未激活就走 Tunnel1：会话信息 → drmHandshake → 激活信息 → deviceActivation → handleActivationInfo。
 //      mad 对 ActivationRandomness 做校验，且空闲几秒就退出，所以整个流程必须在这一个进程里一气呵成；
 //   2. 激活身份（Apple iPhone Device CA 签发的设备证书 + 私钥，钥匙串组 lockdown-identities）只在用户域里取得到，
@@ -116,6 +116,9 @@ static int export_identity(void) {
 
 int main(void) { @autoreleasepool {
     umask(077);
+    // 设置助理（uid 248）已经激活并导出过：密钥在它的钥匙串里，这个用户不用再激活一次
+    struct stat done;
+    if (!lstat([IDENTITY_DIR stringByAppendingPathComponent:@".exported"].fileSystemRepresentation, &done) && done.st_uid != getuid()) return 0;
     NSXPCConnection *c = [[NSXPCConnection alloc] initWithMachServiceName:@"com.refract.ios.activationd" options:0];
     c.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(MobileActivationProtocol)];
     [c resume];
