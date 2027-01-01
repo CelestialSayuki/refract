@@ -13,7 +13,7 @@ from patches.lib.epitaxy import isa
 IMAGE = "/System/Library/PrivateFrameworks/SpringBoardHome.framework/SpringBoardHome"
 METHOD = b"enumerateIconViewQueryableChildrenWithOptions:usingBlock:"
 # 从取块标志开始的位置、METHOD 的调用桩，相对 __text。15 没有调用桩，方法名的地址直接写在代码里
-SITES = {"ios15": (0x32e90, None), "ios16": (0x27b60, 0x2f1770)}
+SITES = {"ios15": (0x32e90, None), "ios16": (0x27b60, 0x2f1770), "ios17": (0x12fa0, 0x31fc98)}
 STORE_FLAGS, BLOCK_IN_X3, VISIBLE_ONLY = 0xf9000be8, 0x910023e3, 0xd2800022     # str x8, [sp, #0x10]；add x3, sp, #8；mov x2, #1
 
 

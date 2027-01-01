@@ -216,6 +216,7 @@ FIELD_SEEDS = {
     ("IOAccelContext2", 0x568): "AGXAccelerator",
     ("IOAccelContext2", 0x560): "AGXShared",              # 提交 GL 命令时取它的事件（+0xe0 → 0xf8）。上机：没平移，mediaserverd 用 GL 时 data abort
     ("IOAccelCommandQueue2", 0x588): "AGXAccelerator",
+    ("IOAccelCommandQueue2", 0x5d0): "AGXBlockFence",      # 固件往它 +0xf0/+0xf8 里的地址写命令起止时间；17 的父类大了 0x10，没平移就写到野地址，GPU 挂死
     ("IOAccelCommandQueue2", 0x580): "AGXShared",          # 提交命令时经它取资源表 [+0x38/+0x40] 和加速器 [+0x48]
     ("IOAccelShared2", 0x48): "AGXAccelerator",
     ("IOAccelResource2", 0x18): "AGXAccelerator",

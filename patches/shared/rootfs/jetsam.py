@@ -48,7 +48,7 @@ class Jetsam(Patch):
     id = "rootfs.jetsam"
     layer = "rootfs"
     role = "overlay"
-    versions = ("ios13", "ios14", "ios15", "ios16")
+    versions = ("ios13", "ios14", "ios15", "ios16", "ios17")
     requires = ("rootfs.model_files",)
     after = ("rootfs.model_files",)
     note = "本机 jetsam 表以同版本原厂机型的为底"

@@ -24,7 +24,7 @@ def wrapped(job):
 
 class Paleinfo(SourceOverlay):
     id = "rootfs.paleinfo"
-    versions = ("ios15", "ios16")
+    versions = ("ios15", "ios16", "ios17")
     feature = "palera1n"
     after = ("rootfs.rootful_bootstrap",)               # launchd_edit 要包它的任务
     role = "finalize"

@@ -1,6 +1,6 @@
 """毛玻璃按低画质算，和苹果给同代机型的一样。
 
-苹果按机型名单定画质。12.5.8 的低画质名单里有全部 A7 iPad 和 iPhone 6 / 6 Plus，
+苹果按机型名单定画质（17 的桌面按芯片，只认 A10、A10X）。12.5.8 的低画质名单里有全部 A7 iPad 和 iPhone 6 / 6 Plus，
 停止支持后就从名单里删了，新系统上它们反而按最高画质算，比 A8、A10X 的 iPad 还高。
 桌面（SpringBoardFoundation）不在名单上时取的值改成名单上机型的，毛玻璃框架（CoreMaterial）不再看名单。各机型改哪几项见 device/<SoC>。
 """
@@ -17,6 +17,7 @@ SITES = {
     "ios14": {"home": (BOARD, 0x310f8, MEDIUM), "feather": (BOARD, 0x30fdc, LOW), "material": (MATERIAL, 0xf348, NOP)},
     "ios15": {"home": (BOARD, 0x530e0, LOW), "feather": (BOARD, 0x52f08, LOW), "animated": (BOARD, 0x52fc4, MEDIUM), "material": (MATERIAL, 0x13338, NOP)},
     "ios16": {"home": (BOARD, 0x39124, LOW), "feather": (BOARD, 0x38f9c, LOW), "animated": (BOARD, 0x39030, MEDIUM), "material": (MATERIAL, 0xfe58, NOP)},
+    "ios17": {"board": (BOARD, 0x8284, NOP), "material": (MATERIAL, 0xc684, NOP)},
 }
 
 
@@ -29,7 +30,7 @@ class BlurQuality(SourceOverlay):
         return SITES[ctx.t["version"]]
 
     def cache_edits(self, ctx, cache):
-        return self.located_edits(ctx, cache) if ctx.t["version"] == "ios16" else ()
+        return self.located_edits(ctx, cache) if ctx.t["version"] in ("ios16", "ios17") else ()
 
     def located_edits(self, ctx, cache):
         out = []

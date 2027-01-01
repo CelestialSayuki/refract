@@ -2,7 +2,7 @@
 
 设备 `j71`：J71AP / iPad4,1（A1474），A7（S5L8960X）。原机系统 iOS 12.5.8（16H88）。
 
-**状态：iPadOS 13.7、14.8、15.8.8 由用户上机确认能用（[#164](https://github.com/CelestialSayuki/refract/issues/164)），没有逐项功能清单。16.7.16 和 J72 同一套，没有单独上机。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[16.md](../j72/16.md)、[15-17.md](../j72/15-17.md)。
+**状态：iPadOS 13.7、14.8、15.8.8 由用户上机确认能用（[#164](https://github.com/CelestialSayuki/refract/issues/164)），没有逐项功能清单。16.7.16、17.7.12 和 J72 同一套，没有单独上机，17.7.12 标为实验性。** 做法全部沿用 [J72](../j72/README.md)，见 [13.md](../j72/13.md)、[14.md](../j72/14.md)、[15.md](../j72/15.md)、[16.md](../j72/16.md)、[17.md](../j72/17.md)、[15-17.md](../j72/15-17.md)。
 
     python3 refract.py all --target j71-ios15 --system new:15      # 13、14 换掉两处数字；16 也一样
 

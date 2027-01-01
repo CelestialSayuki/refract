@@ -41,12 +41,13 @@ def _base(cache, library):
     return next(image.address for path, image in cache.images.items() if path.endswith("/" + library))
 
 
-def _host(cache, release):
-    """拼出放进 HOST 的代码，返回 (代码, 符号)；固件前缀字符串接在末尾。"""
-    base = _base(cache, UPDATER)
-    exports = next(image.exports for path, image in cache.images.items() if path.endswith("/" + DLOAD))
-    defines = {name: f"({value:#x})" for name, value in release.addresses.items()}
-    defines.update({name: f"({exports[symbol] - base:#x})" for name, symbol in IMPORTS.items()})
+def _host(cache, release, imports=None):
+    """拼出放进 HOST 的代码，返回 (代码, 符号)；固件前缀字符串接在末尾。imports：IMPORTS 各函数的库内偏移，不给就按缓存里的算。"""
+    if imports is None:
+        base = _base(cache, UPDATER)
+        exports = next(image.exports for path, image in cache.images.items() if path.endswith("/" + DLOAD))
+        imports = {name: exports[symbol] - base for name, symbol in IMPORTS.items()}
+    defines = {name: f"({value:#x})" for name, value in {**release.addresses, **imports}.items()}
     with tempfile.TemporaryDirectory() as work:
         code, symbols = assemble(SOURCE, Path(work) / "eur4.o", defines)
     symbols = {**symbols, "prefix": len(code)}
@@ -66,9 +67,10 @@ def _constant(value):
     return struct.pack(f"<{len(words) + 1}I", *words, RET)
 
 
-def cache_edits(cache, release):
+def cache_edits(cache, release, built=None):
+    """built：已经拼好的 (代码, 符号)，给放代码的地方和缓存不一样的系统用。"""
     host = release.addresses["HOST"]
-    code, symbols = _host(cache, release)
+    code, symbols = built or _host(cache, release)
     words = {PERSONALITY: list(release.personality), UPDATER: []}
     for library, items in release.radio.items():
         words.setdefault(library, []).extend((offset, old, RADIO_2) for offset, old in items)

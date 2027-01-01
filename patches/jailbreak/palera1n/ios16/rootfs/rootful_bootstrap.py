@@ -1,8 +1,8 @@
 """iOS 16 palera1n rootful bootstrap 部署（与 rootless_bootstrap.py 二选一，照 15 rootful_bootstrap）。
 
 - 内核：KPF 带根卷 RW 重挂载补丁；设备树的 System 条目改 rw（dt.rootful_data）。
-- 用户态：procursus CF1800 rootful bootstrap 解到 System16 根；其中 private/var/* 落到 Data16。
-- SSH：CF1800 不带 openssh，与 15 一样用 checkra1n overlay 的 dropbearmulti（端口 22，密钥 + root/alpine）；
+- 用户态：procursus CF1900 rootful bootstrap 解到 System16 根；其中 private/var/* 落到 Data16。
+- SSH：CF1900 不带 openssh，与 15 一样用 checkra1n overlay 的 dropbearmulti（端口 22，密钥 + root/alpine）；
   开关 ssh_usb_only 打开时照 15 rootful 只听 127.0.0.1:44、`-s` 只认密钥，root 口令随机且不保存。dropbear 不支持 ed25519，客户端私钥是
   state/<设备>/ios16-ssh/id_rsa（公钥写到设备 /var/root/.ssh/authorized_keys）；
   仅 USB 时登录：iproxy 2244 44，再 ssh -i <私钥> -p 2244 root@127.0.0.1。
@@ -21,12 +21,12 @@ from core.patch import Patch
 from patches.jailbreak.common import ssh_access
 from patches.jailbreak.palera1n.rootfs.rootful_paths import relative, storage
 from patches.jailbreak.palera1n.upstream import artifacts, sileo
+from patches.lib.keys import keep_data
 from patches.system.ios16.rootfs.common import REPO, add_boot_job, data, source, system
 
 DROPBEAR = REPO / "donors/checkra1n/overlay-files/usr/bin/dropbearmulti"
 ENTITLEMENTS = REPO / "patches/jailbreak/palera1n/runtime/runtime.entitlements"
 KEYDIR = Path(target.state_dir()) / "ios16-ssh"
-OFFLINE_DEBS = ("dhinakg-keyring_2023.04.02_all-rootful.deb", "libkrw0-tfp0_1.1.1_iphoneos-arm.deb")
 
 LIBEXEC = "/usr/libexec/refract"
 INIT = LIBEXEC + "/bootstrap-init.sh"
@@ -51,15 +51,15 @@ def _dropbear(directory):
     return out
 
 
-def _split_bootstrap():
-    """CF1800 成员按运行时落点拆成 System16 / Data16 两个 tar（private/var/* → Data 根）。
+def _split_bootstrap(bootstrap):
+    """归档成员按运行时落点拆成 System16 / Data16 两个 tar（private/var/* → Data 根）。
 
     成员名先按 paths.relative 规整；硬链接目标按同样规则改写，且必须落在同一个卷里、指向
     已出现过的成员；任何成员都不能穿过前面出现的符号链接父目录（否则 tar 会顺着链接写到挂载点外）。"""
     tars = {k: io.BytesIO() for k in ("system", "data")}
     writers = {k: tarfile.open(fileobj=v, mode="w", format=tarfile.PAX_FORMAT) for k, v in tars.items()}
     seen = {"system": {}, "data": {}}                 # 卷内路径 → 成员类型
-    raw = subprocess.run(["zstd", "-dc", str(artifacts.DOWNLOADS / "bootstrap-1800.tar.zst")],
+    raw = subprocess.run(["zstd", "-dc", str(artifacts.DOWNLOADS / bootstrap)],
                          check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as src:
         for m in src:
@@ -109,7 +109,7 @@ export PATH HOME=/var/root TMPDIR=/var/tmp NO_PASSWORD_PROMPT=1
 
 echo 'refract ios16 rootful: bootstrap-init start'
 
-# 上游 prep_bootstrap.sh 只跑一次（跑完删掉自己）；CF1800 没有 openssh 那行
+# 上游 prep_bootstrap.sh 只跑一次（跑完删掉自己）；这份没有 openssh 那行
 if [ -f /prep_bootstrap.sh ]; then
     echo 'refract ios16 rootful: prep_bootstrap'
     /bin/sh /prep_bootstrap.sh || echo 'refract ios16 rootful: prep_bootstrap failed (continuing)'
@@ -183,29 +183,33 @@ echo 'refract ios16 rootful: bootstrap-init done'
 """).replace("@SSH_USB_ONLY@", "1" if usb_only else "0")
 
 
-def deploy(ctx, rd, system, data):
-    """system / data：System16、Data16 挂载点（Data16 已初始化，未装过 rootless）。"""
+def deploy(ctx, rd, system, data, patch):
+    """system / data：System16、Data16 挂载点（Data16 已初始化，未装过 rootless）。patch：用哪份上游清单。"""
     usb_only = ssh_access.usb_only(ctx)
     out = source(ctx).out / "rootful"
     out.mkdir(parents=True, exist_ok=True)
-    spec = artifacts.fetch(artifacts.ROOTFUL_PROFILE)
-    debs = [artifacts.DOWNLOADS / n for n in OFFLINE_DEBS] + [_sileo(spec, out)]
+    spec = artifacts.fetch(patch.sources)
+    debs = [artifacts.DOWNLOADS / n for n in patch.offline_debs] + [_sileo(spec, out)]
     dropbear = _dropbear(out)
     private_key, public_key = ssh_access.client_key(KEYDIR, "rsa", "refract-ios16-rootful")
-    rd.sh(f"test -f {data}/.refract-ios16-data")
+    rd.sh(f"test -f {data}/.refract-{ctx.t['version']}-data")
     if rd.sh(f"test -e {data}/jb && echo yes || true").strip() == b"yes":
         raise RuntimeError("Data16 已装 rootless（/var/jb），rootful 只能装在干净的 System16/Data16 上")
     if rd.sh(f"test -f {system}/.procursus_strapped && echo yes || true").strip() != b"yes":
-        system_tar, data_tar = _split_bootstrap()
+        system_tar, data_tar = _split_bootstrap(patch.bootstrap)
+        with tarfile.open(fileobj=io.BytesIO(data_tar)) as archive:
+            names = archive.getnames()
         # umask 022：-p 照归档保留成员自身的权限，tar 自行补建的中间目录（归档里没有的）不会继承
         # ramdisk shell 的宽松 umask
         rd.sh(f"umask 022; tar --numeric-owner -xpf - -C {system}", data=system_tar, timeout=1800)
-        rd.sh(f"umask 022; tar --numeric-owner -xpf - -C {data}", data=data_tar, timeout=1800)
+        with keep_data.open_parents(ctx, names):             # 保留数据且有锁屏密码时，现有目录里新建不了文件
+            rd.sh(f"umask 022; tar --numeric-owner -xpf - -C {data}", data=data_tar, timeout=1800)
     # 存放 root 运行的 init、dropbear 与离线 deb 的目录：root 所有、755。之前部署留下的 0777
     # 不会被 mkdir -p 改掉，所以这里每次都显式 chown/chmod
-    rd.sh(f"umask 022; mkdir -p {system}{LIBEXEC} {system}{DEBS} {data}/root/.ssh && "
-          f"/usr/sbin/chown 0:0 {system}{LIBEXEC} {system}/.refract {system}{DEBS} && "
-          f"chmod 755 {system}{LIBEXEC} {system}/.refract {system}{DEBS} && chmod 700 {data}/root/.ssh")
+    with keep_data.open_parents(ctx, ["root/.ssh"]):
+        rd.sh(f"umask 022; mkdir -p {system}{LIBEXEC} {system}{DEBS} {data}/root/.ssh && "
+              f"/usr/sbin/chown 0:0 {system}{LIBEXEC} {system}/.refract {system}{DEBS} && "
+              f"chmod 755 {system}{LIBEXEC} {system}/.refract {system}{DEBS} && chmod 700 {data}/root/.ssh")
     rd.deploy_path(str(dropbear), f"{system}{LIBEXEC}/dropbearmulti")
     with tempfile.TemporaryDirectory() as tmp:
         init, job = Path(tmp) / "init.sh", Path(tmp) / "dropbear.plist"
@@ -221,8 +225,8 @@ def deploy(ctx, rd, system, data):
     return dict(private_key=str(private_key))
 
 
-def boot_job(cache):
-    add_boot_job(cache, "rootful", ["/bin/sh", INIT], "/usr/bin:/bin:/usr/sbin:/sbin", "/var/root")
+def boot_job(cache, version):
+    add_boot_job(cache, "rootful", ["/bin/sh", INIT], "/usr/bin:/bin:/usr/sbin:/sbin", "/var/root", version)
 
 
 class RootfulBootstrap(Patch):
@@ -233,13 +237,17 @@ class RootfulBootstrap(Patch):
     settings = ssh_access.SETTINGS
     requires = ("rootfs.finish", "rootfs.launchd_cache", "dt.rootful_data")
     after = ("rootfs.finish", "rootfs.baseband_firmware")
-    note = "CF1800 rootful bootstrap + dropbear"
+    note = "CF1900 rootful bootstrap + dropbear"
+    sources = artifacts.ROOTFUL_PROFILE.with_name("rootful-sources-1900.json")
+    bootstrap = "bootstrap-1900.tar.zst"
+    offline_debs = ("dhinakg-keyring_2023.04.02_all-rootful-1900.deb", "libkrw0-tfp0_1.1.1_iphoneos-arm-1900.deb")
 
     def fetch(self, ctx):
-        artifacts.fetch_rootful()
+        artifacts.fetch()
+        artifacts.fetch(self.sources)
 
     def launchd_edit(self, ctx, cache):
-        boot_job(cache)
+        boot_job(cache, ctx.t["version"])
 
     def apply(self, ctx, art=None):
-        ctx.patch_reports[self.id] = deploy(ctx, ctx.ssh, system(ctx), data(ctx))
+        ctx.patch_reports[self.id] = deploy(ctx, ctx.ssh, system(ctx), data(ctx), self)

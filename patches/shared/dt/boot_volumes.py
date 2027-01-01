@@ -32,7 +32,7 @@ def bind_tree(root, system, data, device="disk0s1s"):
 
 class BootVolumes(DeviceTreeStep):
     id = "dt.boot_volumes"
-    versions = ("ios13", "ios14", "ios15", "ios16")
+    versions = ("ios13", "ios14", "ios15", "ios16", "ios17")
     note = "System/Data 的 vol.fs_spec"
 
     def edit(self, ctx, tree):

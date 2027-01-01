@@ -100,15 +100,19 @@ def interface_name(source, output_dir):
 # 15 的“这个地址在哪个内存区”：(地址, 区指针放哪, 要不要清越界记录, 越界偏移放哪)，不在任何区里就不写。
 # 16 同一类型可能分在几个区里，不能只比一个，见 HEAPS
 ZONE_OF = {15: 0xfffffff0071c9fb8}
-# 16 的每个区带堆编号，不带类型的 new 用 3 号堆：(delete 里按类型释放的 bl, 按类型释放, 按堆释放, 不带类型的堆, 页大小位数, 页表指针, 区的编号表)。17 没做
-HEAPS = {16: (0xfffffff0076a5f4c, 0xfffffff0072029f4, 0xfffffff0071a7528, 0xfffffff0070fce98, 0xfffffff00713b5a0, 0xfffffff0070c2780, 0xfffffff0070c60c8)}
+# 16 起每个区带堆编号，不带类型的 new 用 3 号堆：
+# (delete 里按类型释放的 bl, 按类型释放, 按堆释放, 不带类型的堆, 页大小位数, 页表指针, 区的编号表, 按类型释放里读页大小位数的指令)
+HEAPS = {16: (0xfffffff0076a5f4c, 0xfffffff0072029f4, 0xfffffff0071a7528, 0xfffffff0070fce98, 0xfffffff00713b5a0, 0xfffffff0070c2780,
+              0xfffffff0070c60c8, 0xfffffff007202a2c),
+         17: (0xfffffff0076e1198, 0xfffffff007216ca4, 0xfffffff0071b5a5c, 0xfffffff007105660, 0xfffffff007144a08, 0xfffffff0070ca800,
+              0xfffffff0070cd688, 0xfffffff007216cfc)}
 
 
 def heap_delete(source, output_dir):
     kc = KC(source)
-    site, typed, free, heap, shift, pages, zones = HEAPS[int(VERSION)]
-    page = lambda a, r: isa.ldr_literal(a, shift, r) & ~(1 << 30)                       # ldr wN
-    if kc.k.read(site, 4) != struct.pack("<I", isa.bl(site, typed)) or kc.k.read(typed + 0x38, 4) != struct.pack("<I", page(typed + 0x38, 10)) or \
+    site, typed, free, heap, shift, pages, zones, load = HEAPS[int(VERSION)]
+    wide = isa.ldr_literal(load, shift, 0) & ~(1 << 30)                                 # ldr w?，寄存器号不比
+    if kc.k.read(site, 4) != struct.pack("<I", isa.bl(site, typed)) or struct.unpack("<I", kc.k.read(load, 4))[0] & ~0x1f != wide or \
             kc.k.read(site - 0x2c, 4) != struct.pack("<I", 0xaa0203f3) or kc.k.read(site + 0x10, 4) != struct.pack("<I", isa.bl(site + 0x10, free)):       # mov x19,x2（大小）
         raise ValueError("带类型的 delete 和预期不同")
     at = _alloc(kc, 84, 16, HOSTS_BY_KIND["code"], _claims(kc))[0]

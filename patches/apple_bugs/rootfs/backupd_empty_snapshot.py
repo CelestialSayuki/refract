@@ -8,7 +8,7 @@ from patches.lib.userland import macho_patch
 SOURCE = "System/Library/PrivateFrameworks/MobileBackup.framework/backupd"
 # 文件偏移, cbz x0 → 断言, 改成 cbz x0 → 收尾
 SITES = {"ios13": (0x127dc4, "200900b4", "a00500b4"), "ios14": (0x133a20, "400800b4", "a00500b4"), "ios15": (0xed48, "400800b4", "a00500b4"),
-         "ios16": (0xbfbc, "800500b4", "800300b4")}
+         "ios16": (0xbfbc, "800500b4", "800300b4"), "ios17": (0x15f9c4, "800500b4", "800300b4")}
 
 
 class BackupdEmptySnapshot(SourceOverlay):

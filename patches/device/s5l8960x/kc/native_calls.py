@@ -124,7 +124,7 @@ RECEIVER_SEEDS = {                                                              
           0xfffffff00877edac: {1: "AGXParameterBufferBlock"}, 0xfffffff008782f98: {1: "AGXRenderTargetMemory"}},
     SHIM_KEXT: {0xfffffff0080a9074: {0: SHIM}, 0xfffffff0080a90d0: {0: SHIM}, 0xfffffff0080a9d74: {0: SHIM}},
     VXE: {0xfffffff0086f3a4c: {0: "AppleVXE380Driver"}, 0xfffffff0086f57c0: {0: BUF, 1: "IOSurface"}, 0xfffffff0086f5f9c: {0: BUF, 2: "IOSurfaceRoot"},
-          **{_K | f: {0: BUF} for f in (0x86f5b6c, 0x86f5d04, 0x86f5e90, 0x86f631c)},
+          **{_K | f: {0: BUF} for f in (0x86f5b6c, 0x86f5d04, 0x86f5e90, 0x86f631c, 0x86f6464)},             # 最后一个取编号，17 里从 +0xc 挪到 +0x10
           0xfffffff0086f5294: {0: MMU, 1: "IOMemoryDescriptor"}, 0xfffffff0086f5364: {0: MMU, 1: "IOMemoryDescriptor"}, 0xfffffff0086f564c: {0: MMU}},
     SMARTIO: {0xfffffff0083e6eec: {0: "AppleSmartIO"}, 0xfffffff0083e7b90: {0: "AppleSmartIO"}},
 }
@@ -197,6 +197,9 @@ def amend(found, gone, direct, version):
         table = found["slots"]["AppleA7IOP"]
         rows = {i: j for i, j in steps.slot_map(table).items() if i not in IOP_UNSURE[version]} | IOP[version]
         found["slots"] = {**found["slots"], "AppleA7IOP": {**table, "map": [[i, j, 1] for i, j in sorted(rows.items())]}}
+    if version == 17:  # 清空事件缓冲（12 的槽 23）对不上：17 把清成员对象的虚调用改成了直接清三个字段
+        table = found["slots"]["IODPEventLog"]
+        found["slots"] = {**found["slots"], "IODPEventLog": {**table, "map": sorted(table["map"] + [[23, 25, 1]])}}
     gone.setdefault("AppleA7IOP", set()).update(IOP_UNSURE[version])
     gone["AppleA7IOP"].difference_update(IOP[version])
     direct.update({**{("IOSurface", s): _K | a for s, a in SURFACE[version].items()}, ("IOSurfaceRoot", 170): _K | CREATE[version]})

@@ -151,7 +151,7 @@ def _plan_got(extracted, cache, same=None):
             return (slot - got["vm"]) // 8
         return slot_for(_pointer(cache, slot), None)
 
-    # __text：读合并 GOT 的 adrp + ldr（第 29 轮实测全是紧跟、同寄存器）；直接跳跳转岛的 b/bl
+    # __text：读合并 GOT 的 adrp + ldr（紧跟；ldr 的目的寄存器可以不是 adrp 那个）；直接跳跳转岛的 b/bl
     for segment in layout:
         for section in segment["sections"]:
             if section["name"] != "__text":
@@ -160,7 +160,7 @@ def _plan_got(extracted, cache, same=None):
                 w = word(address)
                 if w & 0x9f000000 == 0x90000000:
                     page, nxt = isa.adr_target(w, address), word(address + 4)
-                    if inside(page) or nxt & 0xffc00000 != 0xf9400000 or nxt & 31 != w & 31 \
+                    if inside(page) or nxt & 0xffc00000 != 0xf9400000 \
                             or (nxt >> 5) & 31 != w & 31 or cache.section_at(page + _ldr_imm(nxt)):
                         continue
                     refs.append(("got", address - base, got_load(address)))

@@ -54,6 +54,7 @@ class Activation(SourceOverlay):
     feature = "core"
     note = "激活的 UIK 改用 SEA 引用密钥"
     site = adapter = None           # 各系统填：Site、activation.m
+    defines = ()                    # 编 activation.m 额外的 -D
     items = (SourceItem(source="patch:daemon", dest=DAEMON, op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0),
              SourceItem(source="patch:library", dest=LIBRARY, op="copy", depends_on_signing=True, mode=0o755, uid=0, gid=0))
 
@@ -62,7 +63,7 @@ class Activation(SourceOverlay):
         output.parent.mkdir(parents=True, exist_ok=True)
         if name == "library":
             build_macho(self.adapter, output, f"{ctx.t['version'][3:]}.0", "-Os", frameworks=("Foundation", "Security"), dylib="/" + LIBRARY,
-                        cflags=("-fobjc-arc", "-Wl,-not_for_dyld_shared_cache", "-Wl,-undefined,dynamic_lookup", *classic_fixups(),
+                        cflags=(*self.defines, "-fobjc-arc", "-Wl,-not_for_dyld_shared_cache", "-Wl,-undefined,dynamic_lookup", *classic_fixups(),
                                 "-include", str(Path(__file__).with_name("activation.h"))))
         else:
             output.write_bytes(patch_data((Path(ctx.mount_userland()) / DAEMON).read_bytes(), self.site))

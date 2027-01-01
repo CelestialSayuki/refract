@@ -31,7 +31,7 @@ def root_only(ssh, base, folders):
 
 class Tweaks(SourceOverlay):
     id = "rootfs.tweaks"
-    versions = ("ios15", "ios16")
+    versions = ("ios15", "ios16", "ios17")
     role = "finalize"
     feature = mode = "rootless"
     requires = ("rootfs.rootless_bootstrap", "rootfs.launchd_cache")

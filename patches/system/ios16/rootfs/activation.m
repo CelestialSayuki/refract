@@ -13,7 +13,12 @@ static SecKeyRef refract_copy_system_key(uint32_t type, CFErrorRef *error) {
     @autoreleasepool {
         pthread_mutex_lock(&key_lock);
         if (type == uik_action) {
-            result = (SecKeyRef)(uintptr_t)(uint32_t)perform_action((unsigned)(uintptr_t)error);
+            int status = perform_action((unsigned)(uintptr_t)error);
+#ifdef ACTION_RETURNS_BOOL      // 17 的 aks_system_key_operation 返回 BOOL（真为成功），16 返回错误码（0 为成功）
+            result = (SecKeyRef)(uintptr_t)(status == 0);
+#else
+            result = (SecKeyRef)(uintptr_t)(uint32_t)status;
+#endif
         } else {
             NSError *failure = nil;
             result = copy_key(type == 2, &failure);

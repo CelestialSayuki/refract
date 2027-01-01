@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "layout": "rootful",
+  "architecture": "iphoneos-arm",
+  "cfver": 1900,
+  "artifacts": {
+    "bootstrap-1900.tar.zst": {
+      "filename": "bootstrap-1900.tar.zst",
+      "url": "https://static.palera.in/bootstraps/iphoneos-arm64/1900/bootstrap-1900.tar.zst",
+      "sha256": "db3222d375823d6f1dc08a27c198f77d8af56040292cdb943bf20f37517225e0"
+    },
+    "sileo.deb": {
+      "filename": "sileo-rootful.deb",
+      "url": "https://static.palera.in/sileo.deb",
+      "sha256": "44a8d9d4c2f35a91cf3818b99292dc8edfc9ba26925771e7cc43b9d2b06f9aac"
+    },
+    "dhinakg-keyring_2023.04.02_all.deb": {
+      "filename": "dhinakg-keyring_2023.04.02_all-rootful-1900.deb",
+      "url": "https://static.palera.in/bootstraps/iphoneos-arm64/1900/dhinakg-keyring_2023.04.02_all.deb",
+      "sha256": "85f72fa60f8fc23b446120952fee75acdfa2a651491c476e600f1dba77ef1400"
+    },
+    "loaderv2.json": {
+      "filename": "loaderv2.json",
+      "url": "https://palera.in/loaderv2.json",
+      "sha256": "ce38c8ff7901d411bc6f6a29076da2f126b9972b6bf92b145380c5f469798355"
+    },
+    "libkrw0-tfp0_1.1.1_iphoneos-arm.deb": {
+      "filename": "libkrw0-tfp0_1.1.1_iphoneos-arm-1900.deb",
+      "url": "https://static.palera.in/bootstraps/iphoneos-arm64/1900/libkrw0-tfp0_1.1.1_iphoneos-arm.deb",
+      "sha256": "1f465f98454a6dd328f8b2bc0e7ed3373cac4128bef1b21b6365143b8daadf9d"
+    }
+  },
+  "pin_kind": "official palera1n loaderv2 rootful CF1900 URLs; observed byte hashes 2027-01-01"
+}

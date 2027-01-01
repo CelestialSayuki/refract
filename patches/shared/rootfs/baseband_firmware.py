@@ -13,7 +13,7 @@ from patches.lib.model import hw
 
 class BasebandFirmware(SourceOverlay):
     id = "rootfs.baseband_firmware"
-    versions = ("ios13", "ios14", "ios15", "ios16")
+    versions = ("ios13", "ios14", "ios15", "ios16", "ios17")
     role = "finalize"
     feature = "baseband"
     after = ("rootfs.finish",)

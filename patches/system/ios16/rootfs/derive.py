@@ -28,7 +28,7 @@ def libraries(source_root, src, paths, work):
 
 def same_version(cache, src, wanted, work):
     """cache：同版本另一台的共享缓存。wanted：{库路径: 选项}——opaque 是不含指针的节（固件、着色器），numbers 见 build_one，
-    same 见 agx._plan_got。返回 {库路径: 产物}，还没签名。"""
+    same 见 agx._plan_got；nearest_export 用于源比目标旧的（见 build_one）。返回 {库路径: 产物}，还没签名。"""
     from patches.lib.userland.dsc_derive.toolchain import setup
     setup()
     from patches.lib.userland.dsc_derive import derive
@@ -40,13 +40,14 @@ def same_version(cache, src, wanted, work):
     work.mkdir(parents=True)
     with CacheIndex(cache) as source, CacheIndex(src.shared_cache) as target:
         for path, options in wanted.items():
-            missing = [load["path"] for load in source.images[path].loads if load["path"] not in target.images and load["path"] != path]
+            missing = [load["path"] for load in source.images[path].loads if load["path"] not in target.images and load["path"] not in wanted]
             if missing:
                 raise ValueError(f"{path}: 目标缓存缺依赖 {missing}")
             opaque = options.get("opaque", ())
             extracted = derive.extract(source, path, work / "extracted")
             plan = agx._plan_got(extracted, source, options.get("same"))
             derive.build_one(path, extracted, work / "libraries", work, source, target, derive.Resolver(source),
+                             nearest_export=options.get("nearest_export", False),
                              skip_sections=opaque, numbers=options.get("numbers", ()))
             binary = done[path] = work / "libraries" / path.lstrip("/")
             _, slots = agx._apply_got(binary, plan)

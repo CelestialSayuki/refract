@@ -28,7 +28,7 @@ class LaunchdCache(Patch):
     id = "rootfs.launchd_cache"
     layer = "rootfs"
     role = "overlay"
-    versions = ("ios13", "ios14", "ios15", "ios16")
+    versions = ("ios13", "ios14", "ios15", "ios16", "ios17")
     requires = ("rootfs.base_stream",)
     resumable = False            # 别的步骤改了内容也要重写
     note = "launchd 任务缓存：写入各步骤增删的任务"

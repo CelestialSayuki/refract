@@ -113,6 +113,13 @@ def open_root(ctx):
     return contextlib.nullcontext() if writable(ctx) else _class_d(ctx, [""])
 
 
+def open_parents(ctx, names):
+    """names（相对 Data 根）要新建：有锁屏密码时这段里把已有的上级目录临时放开。"""
+    absent = set(_absent(ctx, names))
+    parents = sorted({"", *map(posixpath.dirname, absent)} - absent)
+    return contextlib.nullcontext() if writable(ctx) else _class_d(ctx, parents)
+
+
 def unlock(ctx):
     """Data 已挂好。写不进去就加载钥匙包再试；还不行就停。"""
     ssh = ctx.ssh

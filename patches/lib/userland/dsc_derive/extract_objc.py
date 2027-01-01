@@ -30,10 +30,27 @@ def _once(kind):
     return wrap
 
 
+def _free_address(library):
+    """__EXTRA_OBJC 放哪：默认在整个缓存后面，不和任何库的地址混。相对方法表是 32 位的，缓存超过 2 GB 时
+    （16 的电话库）够不着，改放缓存里最近的空隙。"""
+    used = [s for s in library.segments if s.name != "__LINKEDIT"]
+    low, high = min(s.vm for s in used), max(s.end for s in used)
+    far = lambda at: max(abs(at - low), abs(at + 0x1000000 - high))
+    after = library.cache.end + 0x4000 & ~0x3fff
+    if far(after) < 0x7f000000:
+        return after
+    gaps, end = [], library.cache.maps[0][0]
+    for start, stop, *_ in library.cache.maps:
+        if start - end >= 0x1000000:
+            gaps.append(end + 0x3fff & ~0x3fff)
+        end = max(end, stop)
+    return min(gaps, key=far, default=after)
+
+
 class _Metadata:
     def __init__(self, library, opt):
         self.library, self.cache = library, library.cache
-        self.base = self.cache.end + 0x4000 & ~0x3fff   # 放在整个缓存后面，不和任何库的地址混
+        self.base = _free_address(library)
         self.data, self.done, self.selectors = bytearray(), {}, {}
         self.active, self.later = [], []                # 正在处理的类；等类处理完再填的指针 (位置, 类)
         self.image, self.names = opt

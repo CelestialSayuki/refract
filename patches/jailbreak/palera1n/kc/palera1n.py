@@ -146,7 +146,7 @@ def build(stock_path, current_path, work, mode, *, ssv):
 class Palera1n(KernelStep):
     id = "kc.palera1n"
     feature = "palera1n"
-    versions = ("ios15", "ios16")
+    versions = ("ios15", "ios16", "ios17")
     after = ("kc.boot_volumes", "kc.legacy_sep", "kc.rtbuddy_legacy", "kc.touchid", "kc.paleinfo_runtime")
     note = "palera1n KPF"
 

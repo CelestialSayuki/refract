@@ -99,9 +99,9 @@ def put(rd, local, dest, mode=0o755):
         raise RuntimeError(f"{dest}: 写回校验失败")
 
 
-def add_boot_job(cache, mode, arguments, path, home):
+def add_boot_job(cache, mode, arguments, path, home, version="ios16"):
     """越狱环境的开机任务加进 launchd 的任务缓存。"""
-    label = f"com.refract.ios16.{mode}-bootstrap"
+    label = f"com.refract.{version}.{mode}-bootstrap"
     cache["LaunchDaemons"][f"/System/Library/LaunchDaemons/{label}.plist"] = {
         "Label": label, "Program": arguments[0], "ProgramArguments": arguments, "UserName": "root",
         "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 15, "ProcessType": "Interactive",

@@ -68,7 +68,7 @@ class Finish(Patch):
     id = "rootfs.finish"
     layer = "rootfs"
     role = "finalize"
-    versions = ("ios14", "ios15", "ios16")
+    versions = ("ios14", "ios15", "ios16", "ios17")
     requires = ("rootfs.base_stream", "rootfs.model_files")
     note = "原机 SEP、Preboot 与 Data 初始化"
 

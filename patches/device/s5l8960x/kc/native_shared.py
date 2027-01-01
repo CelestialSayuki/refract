@@ -116,7 +116,9 @@ SITES = {
     **_at("Audio2SelectorControl", 0x8245efc, 0x8245f14), **_at("IOMemoryDescriptor", 0x8286480, 0x8287438),
     **_at("OSArray", 0x824e580, 0x82501b4, 0x824f1bc, 0x825f0f0, 0x825f154, 0x825f18c, 0x825f708, 0x8271b18, 0x8271c88, 0x8249468,
           0x82553f4, 0x8255430, 0x825545c, 0x8255498, 0x82554c4, 0x8255500, 0x825552c, 0x8255568, 0x8255594, 0x82555d0, 0x82555fc, 0x8255638),
-    **_at("IOUSBHostInterface", 0x8251cd4, 0x8251e38, 0x8251ec8), **_at("AppleUSBAudioEngine", 0x8251f50), **_at("AppleUSBAudioStream", 0x826e098),
+    **_at("IOUSBHostInterface", 0x8251cd4, 0x8251e38, 0x8251ec8), **_at("AppleUSBAudioStream", 0x826e098),
+    **_at("AppleUSBAudioEngine", 0x8251f50, 0x8251b74, 0x8251cf0, 0x8251d7c, 0x8251dd4, 0x8251e10, 0x8251e54, 0x8251ee8, 0x82520b4, 0x8246b68, 0x8244770),
+    **_at("OSData", 0x8263bc8, 0x826a6ec, 0x826a8a0, 0x826a9a0),                                # 从数组里取出来的 USB 描述符
 }
 KEPT = {
     "IOUSBHostPipe": {52: 56},                                    # 旧格式的等时传输：新内核里是转成新格式再走新接口的那个
@@ -138,7 +140,7 @@ SITES |= {
           0x83d83f4, 0x83d84b8, 0x83d85a8, 0x83d8684, 0x83dc04c, 0x83dc0d4, 0x83db3c4),
     **_at("AppleH6CamInUserClient", 0x83ce85c), **_at("AppleARMIODevice", 0x83d0100, 0x83d0118, 0x83d0180, 0x83d0198),
 }
-KEPT_NOW = {16: {"IOAccessoryManager": {167: 180}}, 17: {"IOAccessoryManager": {167: 196}, "IOAudio2Device": {173: 174}, "IOUSBDeviceController": {192: 195, 193: 196, 201: 205, 202: 207, 203: 209}}}        # 17 在 197、208 各插了一个
+KEPT_NOW = {16: {"IOAccessoryManager": {167: 180}}, 17: {"IOAccessoryManager": {167: 196}, "IOAudio2Device": {173: 174}, "IOUSBDeviceController": {174: 177, 192: 195, 193: 196, 201: 205, 202: 207, 203: 209}}}        # 17 在 197、208 各插了一个
 
 # IOSurface：prepare、complete（对着 A8X 相机驱动直接调的那两个认的）；“要不要先占好页”的标志，17 收进了位域 +0x3b0 的第 11 位
 SURFACE = {16: {66: 0x6711960, 67: 0x6711b0c}, 17: {66: 0x6687da0, 67: 0x6687f64}}
@@ -210,7 +212,7 @@ MANUAL = {16: {
     0x7d465a0: 0x64ad108, 0x7d638dc: 0x64af2c4, 0x7d63a60: 0x64af5b8, 0x7d63c1c: 0x64af79c, 0x7d63c24: 0x64af7a4, 0x7de1828: 0x64c3ae4,
     0x7de1848: 0x64c3b8c, 0x7de405c: 0x64c6c54, 0x7e0f798: 0x5efee34, 0x7e115d4: 0x5f00840, 0x7e11bb0: 0x5f00cc0, 0x7e12530: 0x5f0141c,
     0x7e12bb8: 0x5f01948, 0x7e2a040: 0x5dda3e0, 0x7e2a064: 0x5dda404, 0x7e2a088: 0x5dda428, 0x7e5a3bc: 0x5e67650, 0x7e5b30c: 0x5e68fec,
-    0x8115ac0: 0x64ef9b4,
+    0x8115ac0: 0x64ef9b4, 0x7be9090: 0x76e7db8, 0x7c0b7d8: 0x770e608, 0x7de3d14: 0x64c6804, 0x7e0edd0: 0x5efe0b4, 0x7e102ac: 0x5eff744,
 }}
 
 # USB 设备端的“软断开”：新内核单独拆成基类的纯虚函数（槽 175），12 里是槽 195 的前半段（后半段定时重连），照那半段写
@@ -231,7 +233,11 @@ def words(version):
     display = {0x814c99c: (0xf9400268, load(8, 19, where)), 0x814c9a0: (0xf945a108, (load(8, 8, 0), load(8, 8, 8 * slot))), 0x814c9ac: (0xaa1303e0, load(0, 19, where))}
     page = 0x88e8000 - 0x7e04000 >> 12
     again = {0x7e0446c: (0xd503201f, 0x90000000 | (page & 3) << 29 | page >> 2 << 5 | 8)}      # 一条 adrp 管两个全局变量，新内核里不在同一页：第二个前面的 nop 换成再取一次
-    return {0xfffffff000000000 | a: x for a, x in ({a: (None, f) for a, f in calls.items()} | display | again).items()}
+    # USB 设备端遍历端点数组（12 在 0x1f0）的两个循环：偏移写成下标 0x3e 再乘 8，引擎看不出是字段，按寄存器基址挪的距离改
+    first = 0x3e + (CONTROLLER[version][1] - 0x2d0) // 8
+    index = {0x82caf20: (0x321f13f4, 0x52800014 | first << 5), 0x82caf38: (0xd100f688, 0xd1000288 | first - 1 << 10),
+             0x82d0ea0: (0x321f13f4, 0x52800014 | first << 5), 0x82d0ed8: (0xd100fa89, 0xd1000289 | first << 10)}
+    return {0xfffffff000000000 | a: x for a, x in ({a: (None, f) for a, f in calls.items()} | display | again | index).items()}
 
 
 # 新内核里换了 kext 的类：I2S 那一套从 AppleARMPlatform 拆了出去
@@ -240,7 +246,7 @@ KEPT_IN = dict.fromkeys(("AppleARMIISController", "AppleARMIISDevice", "AppleARM
 
 def apply(out, version):
     merge = lambda name, more: out.__setitem__(name, {**out.get(name, {}), **more})
-    out["ORDER"] = [*ORDER, *(C.USB_FUNCTIONS if version == 16 else ()), *out["ORDER"]]
+    out["ORDER"] = [*ORDER, *C.USB_FUNCTIONS, *out["ORDER"]]
     out["REPLACED"] = frozenset({*out.get("REPLACED", ()), C.USB})                          # 新内核自带的只会描述符 DMA，见 common.py
     merge("RECEIVER_SEEDS", RECEIVERS)
     merge("FIELD_SEEDS", FIELDS)

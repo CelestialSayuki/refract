@@ -9,7 +9,7 @@ class Media(Patch):
     """各芯片继承它，写 id 和 libraries。"""
     layer = "rootfs"
     role = "overlay"
-    versions = ("ios16",)
+    versions = ("ios16", "ios17")
     requires = ("rootfs.base_stream",)
     libraries = ()
 

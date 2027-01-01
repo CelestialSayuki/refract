@@ -29,10 +29,10 @@ class NativeDrivers(KernelStep):
 class NativeDriversStripped(KernelStep):
     """16、17：先剥驱动（strip.py），按现有地址改完内核再扩容搬入；越狱两步在后面。"""
     id = "kc.native_drivers"
-    versions = ("ios16",)
+    versions = ("ios16", "ios17")
     requires = ("kc.base", "kc.strip")
     after = ("kc.lse_emul", "kc.apfs_unenc", "kc.pmu_null", "kc.scaler_a7", "kc.sandbox_builtin", "kc.sandbox_protobox", "kc.sandbox_platform",
-             "kc.sandbox_collection", "kc.usb_device")
+             "kc.sandbox_collection", "kc.usb_device", "kc.launch_constraints")
     note = "扩容并搬入 A7 的驱动"
 
     def build(self, ctx, source, work):

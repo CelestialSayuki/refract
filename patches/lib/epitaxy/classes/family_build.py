@@ -1584,8 +1584,10 @@ def import_personalities(k12, j, data, members):
             host = hosts.get((p.get("IOClass"), p.get("CFBundleIdentifier"), p.get("IOProviderClass")))
             if host is None and PORT.STEPS and "_PrelinkKmodInfo" not in entry and p.get("CFBundleIdentifier") in j.kexts and not _name_match(p) & have:
                 at = _array_bounds(xml)[1]                                       # 代码在、同类配置一条都没有：没有代码的那个 kext 整条搬
-                # ModuleIndex 是合并内核（12）的 kmod 表下标；底座没有这张表，留着 OSKext 会读空指针（J72 14 上机 panic）
-                xml = xml[:at] + encode_entry({k: v for k, v in entry.items() if k != "ModuleIndex"}, compact=True) + xml[at:]
+                # ModuleIndex 是合并内核（12）的 kmod 表下标；底座没有这张表，留着 OSKext 会读空指针（J72 14 上机 panic）。
+                # 搬过来的条目没有代码，也不能声明可执行文件：声明了 OSKext 就去读它的 kmod_info（J72 17 上机 panic）
+                drop = ("ModuleIndex", "CFBundleExecutable", "_PrelinkExecutableRelativePath")
+                xml = xml[:at] + encode_entry({k: v for k, v in entry.items() if k not in drop}, compact=True) + xml[at:]
                 done.append((bundle, name, bundle))
                 print(f"    搬入没有代码的 {bundle}（{name}）")
                 break

@@ -7,7 +7,7 @@ from patches.lib.devicetree import DeviceTreeStep, find_node_by_path
 
 class ExternalDisplay(DeviceTreeStep):
     id = "dt.external_display"
-    versions = ("ios15", "ios16")
+    versions = ("ios15", "ios16", "ios17")
     note = "不再等没有驱动的外接显示（开机、注销少等 30 秒）"
 
     def edit(self, ctx, tree):

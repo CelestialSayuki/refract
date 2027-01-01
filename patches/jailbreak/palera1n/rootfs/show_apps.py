@@ -21,7 +21,7 @@ def needed(ctx):
 
 class ShowApps(SourceOverlay):
     id = "rootfs.show_apps"
-    versions = ("ios15", "ios16")
+    versions = ("ios15", "ios16", "ios17")
     feature = "palera1n"
     role = "finalize"
     note = "iPad 桌面显示越狱应用的图标"

@@ -25,11 +25,11 @@ def report_either(words):
 
 
 class BatteryHealth(SourceOverlay):
-    versions = ("ios13", "ios14", "ios15", "ios16")
+    versions = ("ios13", "ios14", "ios15", "ios16", "ios17")
     note = "电量计固件太旧、没有标称容量时用满电可用容量代替，电池健康度能算出来"
 
-    def cache_edits(self, ctx, cache):          # 16 直接给目标自己的缓存，13～15 走 located_edits
-        return self.located_edits(ctx, cache) if ctx.t["version"] == "ios16" else ()
+    def cache_edits(self, ctx, cache):          # 16、17 直接给目标自己的缓存，13～15 走 located_edits
+        return self.located_edits(ctx, cache) if ctx.t["version"] in ("ios16", "ios17") else ()
 
     def located_edits(self, ctx, cache):
         edits = []

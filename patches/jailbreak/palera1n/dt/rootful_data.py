@@ -15,7 +15,7 @@ def configure(root):
 class RootfulData(DeviceTreeStep):
     id = "dt.rootful_data"
     feature = "rootful"
-    versions = ("ios15", "ios16")
+    versions = ("ios15", "ios16", "ios17")
     requires = ("dt.base", "kc.palera1n")
     after = ("dt.boot_volumes",)
     note = "rootful：System 读写挂载，Data 保持原样"
