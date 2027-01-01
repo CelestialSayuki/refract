@@ -1,4 +1,5 @@
 """Data 卷 firmlink 目录：属主/权限不能被 cp -Rp 盖回源目录的值；认不清是不是同一个目录时不搬不删。"""
+import contextlib
 import os
 import tempfile
 import types
@@ -17,6 +18,7 @@ class Session:
     def __init__(self, where=b"different\n", summary=b"firmlinks: 1 set, 0 failed\n"):
         self.where = where                      # src 和 dst 是不是同一个目录
         self.summary = summary
+        self.differ = b""
         self.commands = []
         self.deployed = []
 
@@ -28,7 +30,9 @@ class Session:
             return self.where
         if command.startswith(('test -d "/mnt6/Applications"', f'test -d "{TEMPLATE}/Applications"')):
             return b"yes\n"
-        if command.startswith(f"chmod 755 {TOOL}"):
+        if command.startswith(f"{TOOL} --compare"):
+            return self.differ
+        if command.startswith(f"chmod 755 {TOOL} &&"):
             return self.summary
         if command.startswith("cd \"") and "echo \"$p\"" in command:
             return b""
@@ -62,6 +66,7 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
                 mount_userland=lambda: str(mac),
             )
             with mock.patch("patches.lib.keys.systembag.ensure_systembag"), \
+                    mock.patch.object(data_volume.keep_data, "open_root", lambda ctx: contextlib.nullcontext()), \
                     mock.patch.object(data_volume, "build_firmlinks", return_value="tool"), \
                     mock.patch.object(data_volume, "build", return_value=("layer", None)):
                 DataVolume().apply(ctx)
@@ -70,7 +75,7 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
     def test_prebuilt_links_checked_before_moving(self):
         session = Session(summary=b"firmlinks: 1 verified, 0 failed\n")
         self.apply(session, in_image=True)
-        helper, = [c for c in session.commands if c.startswith(f"chmod 755 {TOOL}")]
+        helper, = [c for c in session.commands if c.startswith(f"chmod 755 {TOOL} &&")]
         self.assertIn(" --verify", helper)
         self.assertLess(session.commands.index(helper),
                         next(i for i, c in enumerate(session.commands) if "/mnt7/" in c))
@@ -93,6 +98,31 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
         with self.assertRaises(log.Die):
             self.apply(session, in_image=True)
         self.assertEqual(session.commands, [f"cat {FIRMLINKS}"])
+
+    def test_sources_kept_when_copy_differs(self):
+        session = Session()
+        session.differ = b"/refract.plist\nrc=1\n"
+        with self.assertRaises(log.Die):
+            self.apply(session, keep_data=True)
+        self.assertFalse(any('cd "/mnt6/Applications"' in c and "rm -rf" in c for c in session.commands))
+        self.assertFalse(any("--move" in c for c in session.commands))         # Data 上的旧文件也没动
+
+    def test_staged_copy_checked_then_swapped_in(self):
+        session = Session()
+        self.apply(session, keep_data=True)
+        staging = f"/mnt7/{data_volume.STAGING}"
+        steps = (f'/bin/cp -Rp "/mnt6/Applications/." "{staging}/"', f'{TOOL} --compare "/mnt6/Applications" "{staging}"',
+                 f'{TOOL} --move "{staging}" "/mnt7/Applications"', f'{TOOL} --compare "/mnt6/Applications" "/mnt7/Applications"',
+                 'cd "/mnt6/Applications" && for p in * .[!.]* ..?*; do { [ -e "$p" ] || [ -L "$p" ]; } || continue; /bin/rm -rf')
+        where = [next(i for i, c in enumerate(session.commands) if text in c) for text in steps]
+        self.assertEqual(where, sorted(where))
+
+    def test_user_launchd_choices_survive(self):
+        for keep in (False, True):
+            session = Session()
+            with mock.patch.object(data_volume, "USER_OWNED", ("/Applications/disabled.plist",)):
+                self.apply(session, keep_data=keep)
+            self.assertEqual(any('rm -f "/mnt6/Applications/disabled.plist"' in c for c in session.commands), keep)
 
     def clear(self, summary, in_image=False):
         session = Session(summary=summary)
@@ -130,7 +160,7 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
             self.apply(session, keep)
             copies = [c.split("/bin/cp ")[1].split(" 2>")[0] for c in session.commands if "/bin/cp " in c]
             template = [] if keep else [f'-Rpn "{TEMPLATE}/Applications/." "/mnt7/Applications/"']
-            self.assertEqual(copies, ['-Rp "/mnt6/Applications/." "/mnt7/Applications/"', *template])
+            self.assertEqual(copies, [f'-Rp "/mnt6/Applications/." "/mnt7/{data_volume.STAGING}/"', *template])
             self.assertFalse([c for c in session.commands if "rm -rf" in c and TEMPLATE in c])
 
     def test_nothing_moved_unless_known_to_be_another_directory(self):
