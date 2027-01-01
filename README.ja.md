@@ -42,15 +42,15 @@ Refract は新しい機種向けにリリースされたシステムを古いデ
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md)（中国語） |
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md)（中国語） |
 | iPhone 6s Plus（`n66`、Samsung 製 A9 のみ） | A9 | iOS 15.8.8 | iOS 16.7.16（実験的；インストール後、元のシステムは起動しなくなる） | [docs/n66](docs/n66/README.md)（中国語） |
-| iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md)（中国語） |
+| iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6；iPadOS 16.7.16、17.7.12（実験的） | [docs/j81](docs/j81/macos12.md)（中国語） |
 | iPad Air 2 Wi-Fi + Cellular（`j82`） | A8X | iPadOS 15.8.8 | macOS 12.6（実験的） | [docs/j82](docs/j82/README.md)（中国語） |
 | iPad mini 4 Wi-Fi（`j96`）、Cellular（`j97`） | A8 | iPadOS 15.8.8 | macOS 12.6（実験的；`j96` は実機で動作、`j97` は実機未検証） | [docs/j96](docs/j96/README.md)（中国語） |
-| iPad Air セルラー版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16 | [docs/j72](docs/j72/README.md)（中国語） |
-| iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16 | [docs/j71](docs/j71/README.md)（中国語） |
+| iPad Air セルラー版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16、17.7.12 | [docs/j72](docs/j72/README.md)（中国語） |
+| iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16；17.7.12（実験的） | [docs/j71](docs/j71/README.md)（中国語） |
 | iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16；macOS 12.6（実験的） | [docs/j85](docs/j85/README.md)（中国語） |
 | iPad mini 2 Wi-Fi + Cellular（`j86`） | A7 | iOS 12.5.8 | macOS 12.6（実験的、実機1台でデスクトップの表示と Wi-Fi 経由のインターネット接続を確認） | [docs/j86](docs/j86/README.md)（中国語） |
 
-実験的としていないのは J71、J72、J85 の iPadOS 13.7、14.8、15.8.8、16.7.16 だけです。それ以外はすべて実験的ターゲットで、`list` 以外の各段階には `--allow-experimental` が必要です。使える機能と使えない機能は各ドキュメントを参照してください。
+実験的としていないのは J71、J72、J85 の iPadOS 13.7、14.8、15.8.8、16.7.16 と、J72 の 17.7.12 だけです。それ以外はすべて実験的ターゲットで、`list` 以外の各段階には `--allow-experimental` が必要です。使える機能と使えない機能は各ドキュメントを参照してください。
 
 各システムに必要な IPSW、動作する機能、技術的な結論は各デバイスのドキュメントにあります。
 

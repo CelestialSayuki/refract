@@ -42,15 +42,15 @@ Refract 把為新機型發布的系統移植到舊裝置上：iPhone 上的新�
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md)（簡體中文） |
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md)（簡體中文） |
 | iPhone 6s Plus（`n66`，僅三星 A9） | A9 | iOS 15.8.8 | iOS 16.7.16（實驗性；安裝後原機系統無法開機） | [docs/n66](docs/n66/README.md)（簡體中文） |
-| iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md)（簡體中文） |
+| iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6；iPadOS 16.7.16、17.7.12（實驗性） | [docs/j81](docs/j81/macos12.md)（簡體中文） |
 | iPad Air 2 行動網路版（`j82`） | A8X | iPadOS 15.8.8 | macOS 12.6（實驗性） | [docs/j82](docs/j82/README.md)（簡體中文） |
 | iPad mini 4 Wi-Fi（`j96`）、行動網路版（`j97`） | A8 | iPadOS 15.8.8 | macOS 12.6（實驗性；`j96` 已上機，`j97` 未上機） | [docs/j96](docs/j96/README.md)（簡體中文） |
-| iPad Air 行動網路版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16 | [docs/j72](docs/j72/README.md)（簡體中文） |
-| iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16 | [docs/j71](docs/j71/README.md)（簡體中文） |
+| iPad Air 行動網路版（`j72`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16、17.7.12 | [docs/j72](docs/j72/README.md)（簡體中文） |
+| iPad Air Wi-Fi（`j71`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16；17.7.12（實驗性） | [docs/j71](docs/j71/README.md)（簡體中文） |
 | iPad mini 2 Wi-Fi（`j85`） | A7 | iOS 12.5.8 | iPadOS 13.7、14.8、15.8.8、16.7.16；macOS 12.6（實驗性） | [docs/j85](docs/j85/README.md)（簡體中文） |
 | iPad mini 2 行動網路版（`j86`） | A7 | iOS 12.5.8 | macOS 12.6（實驗性，已在一台裝置上驗證桌面和 Wi-Fi 上網） | [docs/j86](docs/j86/README.md)（簡體中文） |
 
-目前不標實驗性的只有 J71、J72、J85 的 iPadOS 13.7、14.8、15.8.8、16.7.16。其他目標都是實驗性的：除 `list` 外各階段要加 `--allow-experimental`，可用與不可用的功能見各自文件。
+目前不標實驗性的只有 J71、J72、J85 的 iPadOS 13.7、14.8、15.8.8、16.7.16，以及 J72 的 17.7.12。其他目標都是實驗性的：除 `list` 外各階段要加 `--allow-experimental`，可用與不可用的功能見各自文件。
 
 每台裝置各系統所需的 IPSW、可用功能和技術結論都在它的文件裡。
 
