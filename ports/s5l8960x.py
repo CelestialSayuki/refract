@@ -4,6 +4,7 @@
 卷表取自它的蜂窝版（J97）。
 """
 from ports.donors import donor, parts
+from systems.macos12 import DSC_PATCHES, LSE_TRAMP
 
 BUILDS = {"ios13": "17H35", "ios14": "18H17", "ios15": "19H422"}
 # 16 的内核用 Apple TV HD（J42d，A8）同一代 tvOS 的，系统镜像用 iPad 5 的：(镜像机型, 版本, tvOS 版本, 机型文件借哪台的)
@@ -69,25 +70,13 @@ def macos12():
         # 内核补丁的地址按 iPad Air 2 的内核写，这里换算成 J96 的；A7 的 GPU、显示驱动在 moved 里
         "kernel_reference": "j81-19H422/kernel.raw",
         "kernel_moved": "patches.device.s5l8960x.macos12.kc.moved",
-        "macos_extras": ["patches.device.s5l8960x.macos12.rootfs.ipados", "patches.device.s5l8960x.macos12.rootfs.gasgauge",
-                         # 窗口按钮触摸放大
-                         "patches.system.macos12.rootfs.winbuttons"],
-        "dsc_patches": [
-            "patches.system.macos12.rootfs.metal_compiler",
-            "patches.system.macos12.rootfs.native_rotation",
-            "patches.system.macos12.rootfs.nanozone",
-            "patches.system.macos12.rootfs.jsc_jit",
-            "patches.system.macos12.rootfs.lse_tramp",
-            "patches.device.s5l8960x.macos12.rootfs.malloc_pages",     # A7：libmalloc 按 16 KB 用户页归还内存
-        ],
+        # A7：libmalloc 按 16 KB 用户页归还内存
+        "dsc_patches": [*DSC_PATCHES, LSE_TRAMP, "patches.device.s5l8960x.macos12.rootfs.malloc_pages"],
         "patches": ["rootfs.set_roles", "ibss.pmu_hib_flag"],      # 后者：睡眠中断后残留的休眠标志不带进下次开机
         "refract_boot_logo": False,
-        # iPad Air 2、iPad mini 4 用、这台还没试过的步骤；试过一个删一个
-        "exclude": ["ibec.tz0_native", "ibec.video_rotation", "dt.speaker_safety",
-                    "kc.abort_recover", "kc.agx_core_count", "kc.amfi_xml_entitlements", "kc.audio_controls", "kc.nand_format_capacities",
-                    "kc.nand_internal_icon", "kc.nullfs", "kc.precise_cpu_time", "kc.spawn_disable_aslr", "kc.timer_wake_dark", "kc.trackpad_personality", "kc.user_full_wake",
-                    "kc.vm_all_cpus", "kc.volfs",
-                    "rootfs.autobrightness", "rootfs.first_login", "rootfs.hardware_buttons", "rootfs.ios_activation", "rootfs.oscar", "rootfs.settings_app",
-                    "rootfs.speaker_dsp"],
+        # 通用的步骤默认都带；这里只排除跟硬件有关、A7 上还没做的：iBEC 是 12.5.8 的，功放不是 MAX98721，
+        # 运动协处理器是 M7，iPadOS 15 的激活没在 A7 的 SEP 上试过
+        "exclude": ["ibec.tz0_native", "ibec.video_rotation", "dt.speaker_safety", "kc.audio_controls", "rootfs.speaker_dsp",
+                    "rootfs.oscar", "rootfs.ios_activation"],
         "features": ["macos"],
     }

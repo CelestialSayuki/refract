@@ -47,7 +47,8 @@ A7 驱动从 12.5.8 搬（和 [iPadOS 15](../j72/15.md) 同一套），用户态
 
 补丁和 iPad Air 2、iPad mini 4 共用 `patches/system/macos12`，`patches/device/s5l8960x/macos12` 只放 A7 不同的。
 内核补丁的地址按 Air 2 的内核写，构建时换算；A7 的 GPU、显示驱动在 `kc/moved.py`、`kc/xnu_sites.py`。
-公用的步骤里这台没试过的（睡眠内存、横屏 logo、音频、按键、自动亮度等）列在 `ports/j85.py` 的 `exclude`，试过一个删一个。
+公用的步骤默认都带。只排除跟硬件有关、A7 上还没做的（睡眠内存、横屏 logo、扬声器、自动旋转、iPadOS 15 的激活），列在 `ports/s5l8960x.py` 的 `exclude`。
+Home 键与电源键、亮度下限、Refract.app、iPad Apps.app、CPU 分账、`/.vol`、nullfs 等 2027-01-02 起带上，只离线构建过，没有上机。
 
 内核、设备树：
 

@@ -18,6 +18,7 @@ def ipad(board, *, name, product, product_id, cl_platform, touch, amp, baseband=
         "soc_name": "Apple A7",
         "cpu_cores": 2,
         "bluetooth_uart": "uart1",
+        "gpu": {"personality": "AGXG3_B0", "cores": 4},      # 内核 AGX 驱动的匹配项名；PowerVR G6430 是 4 核
         "display": "com.apple.driver.AppleH6ADBE0",      # 带 AppleMobileADBE0 的 kext
         "kernel_chip": "s5l8960x",      # 内核版本串里的芯片名：原机 12.5.8 官方写 S5L8960X（13 的内核底子是 A8 的 T7000）
         "model": f"{board}ap",

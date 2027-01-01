@@ -1,11 +1,12 @@
-"""macOS 系统卷静态 TrustCache（IPSW 自带，v1）+ 改写层与设备层（ports 的 macos_extras）的新 cdhash。"""
+"""macOS 系统卷静态 TrustCache（IPSW 自带，v1）+ 改写层与选中的各层（layer.Layer）的新 cdhash。"""
 import importlib
 import struct
 import zipfile
 from pathlib import Path
 
+from core import patch
 from core.context import IPSW_DIR
-from patches.system.macos12.rootfs import userland
+from patches.system.macos12.rootfs import layer, userland
 
 
 def _der(buf, pos):
@@ -49,10 +50,12 @@ def build(ctx):
                    "patches.system.macos12.rootfs.touchid_enroll",
                    "patches.system.macos12.rootfs.akd_identity",
                    "patches.system.macos12.rootfs.hwvol",
-                   "patches.system.macos12.rootfs.ble_hid",
-                   *ctx.t.get("macos_extras", ())):
-        # 系统层另加的 systembag 加载器、设置助理屏幕键盘、Touch ID 录入工具；设备层另加的文件（如显卡用户态）
+                   "patches.system.macos12.rootfs.ble_hid"):
+        # 收尾步骤装的 systembag 加载器、设置助理屏幕键盘、Touch ID 录入工具
         rows += [(cdhash, 2) for cdhash in importlib.import_module(module).build(ctx)[1]]
+    for step in patch.select(ctx.t)["rootfs"]:          # 装上去的层都要进，不另列清单；没有程序的层返回空
+        if isinstance(step, layer.Layer):
+            rows += [(cdhash, 2) for cdhash in step.build(ctx)[1] or ()]
     for cdhash, kind in rows:
         entries[bytes.fromhex(cdhash)] = bytes([int(kind), 0])
     keys = sorted(entries)

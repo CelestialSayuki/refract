@@ -4,6 +4,11 @@
 在无 PAC 的核心上先经 patches/lib/userland/arm64e 改写。
 """
 
+# 共享缓存的补丁，各机型都打；清单里按顺序拼成 dsc_patches
+DSC_PATCHES = [f"patches.system.macos12.rootfs.{name}" for name in ("metal_compiler", "native_rotation", "nanozone", "jsc_jit")]
+# 排在别的系统层补丁后面：在打完的缓存上找 LSE/CAS/FP16 指令并换成原生跳板
+LSE_TRAMP = "patches.system.macos12.rootfs.lse_tramp"
+
 SYSTEM = {
     "version": "macos12",
     "os_version": "12.6",
