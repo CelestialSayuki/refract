@@ -27,7 +27,13 @@ IPHONE = (          # 特性表内偏移，J71s 的值，A8 iPhone 的值
     (0x108, "1e00000000000000", "3c00000000000000"),    # RearFacingCameraVideoCapture720pMaxFPS
     (0x120, "1f00000000000000", "1d00000000000000"),    # RearFacingWideCameraFocalLengthIn35mm
 )
-FEATURES = {"N56": IPHONE, "N61": IPHONE}
+AIR2 = (            # 特性表内偏移，J71s 的值，J81 在 15.8.8 的值
+    (0x002, "01", "00"),                                # CameraFrontFlashCapability
+    (0x031, "00", "01"),                                # FrontFacingCameraBurstCapability
+    (0x03f, "01", "00"),                                # PipelinedStillImageProcessingCapability
+    (0x050, "01", "00"),                                # SupportsIrisCapture
+)
+FEATURES = {"N56": IPHONE, "N61": IPHONE, "J81": AIR2}
 
 
 def cache_edits(index, model, donor=NAME, features=FEATURES):
