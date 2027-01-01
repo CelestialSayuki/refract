@@ -21,7 +21,7 @@ DEVICE = {
     "codec": "CS42L67",
     "charger": "SN2400",
     # 法规图：型号对应的那张（A/B）、文件名后缀
-    "regulatory": {"variants": {"A1522": "A", "A1524": "B"}, "suffix": "_3only_@3x~iphone.png"},
+    "regulatory": {"variants": {"A1522": "A", "A1524": "B", "A1593": "B"}, "suffix": "_3only_@3x~iphone.png"},
     # 热管理：12.5.8 原生 ThermalMonitor 里该机型的配置和产品类
     "thermal": {
         "product": 0x427ac, "compare": "89f584528900a0721f01096b", "branch": "b.eq",
