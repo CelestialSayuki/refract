@@ -489,11 +489,7 @@ def deploy_base(ctx, session, src, dest, skip=(), layer=None):
                 paths.append(child)
     walk("")
     if dest == "/mnt6":
-        links = firmlinks.image_links(src, ctx.t)
-        if session.write_system_image(src, paths, layer, firmlinks=links):
-            return bool(layer)
-        if links is not None:
-            log.die("当前 ramdisk 不能创建 firmlink，必须由 macOS 主机把 APFS 镜像写入空的 System 卷，不能回退到 tar")
+        return session.write_system(src, paths, layer=layer, firmlinks=firmlinks.image_links(src, ctx.t))
     session.deploy_relative_paths(src, paths, dest)
     return False
 

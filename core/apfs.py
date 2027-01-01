@@ -25,6 +25,7 @@ APFS_FS_UNENCRYPTED = 0x1
 ALLOC_COUNT_OFF = 0x58          # apfs_fs_alloc_count (u64)：卷已用块数（不挂载即可读）
 FEATURES_OFF = 0x28             # apfs_features (u64)
 NEXT_OBJ_ID_OFF = 0xB0          # apfs_next_obj_id (u64)：新 inode 从这里分配
+SNAPSHOTS_OFF = 0xD8           # apfs_num_snapshots (u64)
 UUID_OFF = 0xF0                 # apfs_vol_uuid
 VOLGRP_OFF = 0x3F0              # apfs_volume_group_id (uuid)
 # 卷组：macOS 原生卷组里 System/Data 都带 VOLGRP_SYSTEM_INO_SPACE；System 的 inode 从高位区间分配，

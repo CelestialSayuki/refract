@@ -1,4 +1,4 @@
-"""系统镜像写入 System，SystemOS / AppOS 两个 cryptex 展平进 Preboot 目录。
+"""系统镜像写入 System（Ramdisk.write_system），SystemOS / AppOS 两个 cryptex 展平进 Preboot 目录。
 
 拿不到 Cryptex1 票据，不能挂镜像：镜像里 /System/Cryptexes/{OS,App} 指向 ../../private/preboot/Cryptexes/*，内容直接放进去。
 /private/preboot 是系统自己的 Preboot 卷（slots_device.create_preboot）：dyld 开机时先按设备树卷表挂上它，再找共享缓存。
@@ -22,7 +22,7 @@ class BaseStream(Patch):
         if rd.sh(f"test -f {mnt}/.refract-{ctx.t['version']}-rootfs && echo yes || true").strip() == b"yes":
             return
         log.log(f'写入 {ctx.t["os_version"]} 系统 → s{ctx.t["mounts"]["system_b"]}…')
-        rd.deploy_path(str(src.image("os")), mnt, skip=stream_skip(ctx))
+        rd.write_system(str(src.image("os")), skip=stream_skip(ctx))
         rd.deploy_path(str(src.image("cryptex_os")), f"{mnt}/private/preboot/Cryptexes/OS",
                        skip=stream_skip(ctx, "private/preboot/Cryptexes/OS"))
         rd.deploy_path(str(src.image("cryptex_app")), f"{mnt}/private/preboot/Cryptexes/App",

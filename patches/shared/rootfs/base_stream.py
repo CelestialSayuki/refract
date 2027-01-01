@@ -1,4 +1,4 @@
-"""写系统：把系统镜像逐个文件写进目标 System 卷。
+"""写系统：把系统镜像写进目标 System 卷。优先排成 APFS 镜像整卷翻，不行再逐个文件写（Ramdisk.write_system）。
 
   - 源 dmg 要保留原始属主：macOS 用 hdiutil -owners on，Linux 用 apfs-fuse（不传 uid= / gid=）。只有 root 能读的文件由 core/rootread 处理。
   - 不能在设备上放 dmg 再复制（空间不够），从主机流式写。透明压缩的文件按原始压缩数据写（core/decmpfs），省约 1.5～2 GiB；
@@ -14,7 +14,7 @@ class BaseStream(Patch):
     layer = "rootfs"
     role = "stream"
     versions = ("ios13", "ios14", "ios15")
-    note = "系统镜像写进 System 卷（约 25 分钟）"
+    note = "系统镜像写进 System 卷"
 
     def apply(self, ctx, art=None):
         rootread.require_owner_access()
@@ -27,6 +27,6 @@ class BaseStream(Patch):
         device = f"/dev/disk0s1s{ctx.t['mounts']['system_b']}"
         ssh.sh(f'test "$(/sbin/mount | /usr/bin/grep -c "{device} on /mnt6")" -eq 1 && /bin/rm -rf /mnt6/.[!.]* /mnt6/*')
         log.log(f"写入 {ctx.t['os_version']} 系统 → s{ctx.t['mounts']['system_b']}…")
-        ssh.deploy_path(ctx.mount_userland(), "/mnt6", skip=stream_skip(ctx))
+        ssh.write_system(ctx.mount_userland(), skip=stream_skip(ctx))
         ssh.ensure()
         ssh.sh(f'test -s /mnt6/sbin/launchd && touch "{marker}"')

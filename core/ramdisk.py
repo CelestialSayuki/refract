@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import apfs_image, decmpfs, img4, log, rootread
-from .apfs import Apfs, BS
+from .apfs import Apfs, BS, SNAPSHOTS_OFF
 from .context import REPO
 from .tarutil import normalize_args, owner_args
 from .tools import run
@@ -1168,9 +1168,25 @@ class Ramdisk:
     IMAGE_BATCH = 64 << 20       # 一条连接发多少（解压后）
     IMAGE_PARALLEL = 3           # 同时几路：设备端解压占 CPU，A8 / A8X 有 2–3 核
 
-    def write_system_image(self, root, paths, layer=None, *, firmlinks=None):
+    def write_system(self, root, paths=None, *, skip=(), layer=None, firmlinks=None):
+        """把 root 写进 System 卷（已挂在 /mnt6），各系统都走这里。依次试：排成镜像用 apfs_invert 翻成卷；经快速通道逐个文件写；
+        快速通道断了，那一批改走普通 SSH（见 _send）。
+        paths：只写这些（目录连同里面的东西），不给就是全部；skip：不写的文件；layer、firmlinks 见 write_system_image。
+        返回 layer 是否一起写进去了；没有的话由调用方另外写。"""
+        skip = {os.path.normpath(p) for p in skip}
+        if self.write_system_image(root, ["."] if paths is None else paths, layer, skip=skip, firmlinks=firmlinks):
+            return bool(layer)
+        if firmlinks is not None:
+            log.die("当前 ramdisk 不能创建 firmlink，必须由 macOS 主机把 APFS 镜像写入空的 System 卷，不能回退到 tar")
+        if paths is None:
+            self.deploy_path(root, "/mnt6", skip=skip)
+        else:
+            self.deploy_relative_paths(root, [p for p in paths if os.path.normpath(p) not in skip], "/mnt6")
+        return False
+
+    def write_system_image(self, root, paths, layer=None, *, skip=(), firmlinks=None):
         """把 root 下的 paths（目录连同里面的东西）整个写成空的 System 卷：排成一个 APFS 镜像发过去，再用苹果的 apfs_invert 翻成卷
-        （见 core/apfs_image）。layer：一并写进去的覆盖层，同 deploy_layer。不具备条件时返回 False，由调用方逐个文件写。"""
+        （见 core/apfs_image）。layer：一并写进去的覆盖层，同 deploy_layer。不具备条件、或没翻成而卷还是好的，返回 False，改为逐个文件写。"""
         if not decmpfs.enabled():
             return False
         mounts = [m.groups() for m in re.finditer(r"^(/dev/disk0s1s\d+) on (\S+) \((.*)\)$", self.sh("/sbin/mount").decode(), re.M)]
@@ -1184,6 +1200,9 @@ class Ramdisk:
         index = int(device.rsplit("s", 1)[1])
         self.sh("sync")
         volume = next(v for v in Apfs(self.ctx).volumes() if v[0] == index)[2]
+        if struct.unpack_from("<Q", volume, SNAPSHOTS_OFF)[0]:
+            log.log("System 卷上有快照，不能整卷翻：逐个文件写")
+            return False
         built = apfs_image.Image(volume)
         tool = "/mnt6/.refract-image-tool"
         self._deploy_file(apfs_image.helper(self.ctx), tool)
@@ -1193,7 +1212,7 @@ class Ramdisk:
         log.log("扫描系统文件，边扫边写…")
 
         def scan():
-            built.tree(root, apfs_image.expand(root, paths), layer, firmlinks=firmlinks)
+            built.tree(root, (p for p in apfs_image.expand(root, paths) if p not in skip), layer, firmlinks=firmlinks)
             built.finish()
 
         def one(offset, size):
@@ -1231,9 +1250,15 @@ class Ramdisk:
         log.log("把镜像翻成 System 卷…")
         out = self.sh(f"{self.INVERT} -d /dev/disk0s1 -s {index} -n .refract-image 2>&1; echo exit $?", timeout=1800).decode(errors="replace")
         for dev, point, options in mounts:
-            self.sh(f'mkdir -p {point}; /sbin/mount_apfs {"-o ro " if "read-only" in options else ""}{dev} {point}')
+            self.sh(f'umask 022; mkdir -p {point}; /sbin/mount_apfs {"-o ro " if "read-only" in options else ""}{dev} {point}')
         if not out.rstrip().endswith("exit 0"):
-            log.die(f"apfs_invert 失败，System 卷没有写成；重跑本阶段会重写\n{out[-2000:]}")
+            # 改卷之前就失败的，卷里还是那个镜像文件：删掉，逐个文件写
+            left = self.sh(f"ls -ln {image}", check=False).split()
+            if len(left) < 5 or int(left[4]) != built.size:
+                log.die(f"apfs_invert 失败，System 卷没有写成；要重建这个卷再重跑\n{out[-2000:]}")
+            self.sh(f"rm -f {image}")
+            log.warn(f"apfs_invert 没翻成，改为逐个文件写：{out.strip()[-500:]}")
+            return False
         return True
 
     def pull_file(self, source, dest):

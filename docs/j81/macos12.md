@@ -362,7 +362,7 @@ python3 refract.py --device j81 boot --system macos12-1
 
 补丁在 `patches/system/macos12`，通用的在 `patches/shared`。
 
-系统卷是空的时候，整个系统排成一个 APFS 镜像发过去，再用苹果的 `apfs_invert` 翻成卷（`core/apfs_image.py`）；其余覆盖层仍逐个文件写。Linux 上或卷不是空的时候，全部逐个文件写。
+系统卷是空的时候，整个系统排成一个 APFS 镜像发过去，再用苹果的 `apfs_invert` 翻成卷（`core/apfs_image.py`）；其余覆盖层仍逐个文件写。Linux 上、卷不是空的、或没翻成时，改为经快速通道逐个文件写，通道断了再走普通 SSH。iOS 13～17 也是同一个入口（`Ramdisk.write_system`）。
 
 需要的 IPSW 放在 `ipsw/`：
 

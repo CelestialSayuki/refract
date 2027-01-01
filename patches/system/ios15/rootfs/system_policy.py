@@ -30,7 +30,7 @@ def plan(ctx):
     if ctx.t.get('version') != 'ios15' or policy.get('mode') != 'livefs':
         raise ValueError('System15 install needs the explicit livefs system policy')
     return dict(build=ctx.t['build'], system_mode='unsealed-livefs',
-                transfer='file-level J96 rootfs copy; not APFS restore/snapshot import',
+                transfer='J96 rootfs laid out as a local APFS image and inverted, or file-level copy; no snapshot import',
                 stock_ssv='required by XNU21; bypass rootvp authentication + sealed-livefs fallback',
                 required_kc=sorted(REQUIRED_KC), snapshots_created=False,
                 snapshots_renamed=False, snapshots_deleted=False,
