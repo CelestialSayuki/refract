@@ -24,7 +24,7 @@ from struct import error as struct_error
 from core import decmpfs, log, rootread
 from core.patch import Patch, files_under
 from patches.lib.userland import arm64e
-from patches.system.macos12.rootfs import akd_identity, apsd, biometrickit, ble_hid, coremedia, diskarbitration, fips, hid_activity, icloud_web, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock, universal_control, update_space
+from patches.system.macos12.rootfs import akd_identity, apsd, biometrickit, ble_hid, coremedia, disk_images, diskarbitration, fips, hid_activity, icloud_web, ios_storage, metal, mobileactivationd, oobe_keyboard, securityd, skylight, touchid_enroll, touchid_unlock, universal_control, update_space
 
 DYLD = "System/Library/dyld"
 DSC = "dyld_shared_cache_arm64e"
@@ -157,7 +157,7 @@ IOS_ENTITLEMENTS = {
 # 按路径的定点修补（改写前、原 arm64e 切片上做）
 FIXUPS = {**akd_identity.FIXUPS, **apsd.FIXUPS, **ios_storage.FIXUPS, **fips.FIXUPS, **securityd.FIXUPS, **mobileactivationd.FIXUPS,
           **biometrickit.FIXUPS, **touchid_unlock.FIXUPS, **oobe_keyboard.FIXUPS, **touchid_enroll.FIXUPS,
-          **diskarbitration.FIXUPS, **hid_activity.FIXUPS, **ble_hid.FIXUPS}
+          **diskarbitration.FIXUPS, **disk_images.FIXUPS, **hid_activity.FIXUPS, **ble_hid.FIXUPS}
 
 
 def _machos(src):
