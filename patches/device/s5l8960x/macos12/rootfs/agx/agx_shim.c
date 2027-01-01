@@ -650,6 +650,8 @@ static const char *const UNSUPPORTED[] = {
     "supportsMemorylessRenderTargets",                    /* A7 驱动按普通纹理取 memoryless 地址会缺页卡死 */
     "supportsASTCTextureCompression",                     /* A7（Apple1）不支持 ASTC（Apple2/A8 起才有） */
     "supports32BitFloatFiltering", "supports32BitMSAA",
+    "supportsReadWriteTextureCubeArguments", "supportsTextureCubeArray", "supportsTessellation",      /* 同 A8X，只有 SceneKit 问 */
+    "supportsMSAADepthResolve", "supportsMSAAStencilResolve",
 };
 static const struct { const char *sel; IMP imp; } LIMITS[] = {
     {"maxTotalComputeThreadsPerThreadgroup", (IMP)compute_threads},   /* 管线实际上限 512 */

@@ -45,6 +45,7 @@ if CODEC in ORDER:
         0x86f010c: "AppleCS42L67MikeyBus", 0x86f0260: "AppleCS42L67MikeyBus",
         0x86f20fc: "AppleCS42L67MikeyBus", 0x86f2128: "AppleCS42L67MikeyBus",
         0x86f27d8: "AppleCS42L67Mikey", 0x86f2abc: "AppleCS42L67Mikey", 0x86f2d2c: "AppleCS42L67Mikey",
+        0x86f7b44: "AppleCSCodecMikeyBusAudio",
         0x86f7f4c: "AppleCSCodecMikeyBus",
         0x86f826c: "IOMikeyBusDockPort",
         0x86f87fc: "IOService",

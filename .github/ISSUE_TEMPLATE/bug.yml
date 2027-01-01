@@ -1,6 +1,9 @@
 name: 问题报告 / Bug report
-description: 构建、安装或启动出错，或系统里某项功能不正常
+description: 构建或安装出错，或系统里某项功能不正常（进不了系统请用“启动失败”）
 body:
+  - type: markdown
+    attributes:
+      value: "**进不了系统（DFU、Recovery、黑屏、白苹果、回到原系统、panic 重启）请用“启动失败”模板**，用本模板发的会直接关闭。 / For boot failures use the Boot failure template."
   - type: input
     id: target
     attributes:

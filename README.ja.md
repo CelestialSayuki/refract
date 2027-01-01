@@ -41,6 +41,7 @@ Refract は新しい機種向けにリリースされたシステムを古いデ
 | --- | --- | --- | --- | --- |
 | iPhone 6 Plus（`n56`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n56](docs/n56/README.md)（中国語） |
 | iPhone 6（`n61`） | A8 | iOS 12.5.8 | iOS 13.7、14.8、15.8.8、16.7.16 | [docs/n61](docs/n61/README.md)（中国語） |
+| iPhone 6s Plus（`n66`、Samsung 製 A9 のみ） | A9 | iOS 15.8.8 | iOS 16.7.16（実験的；インストール後、元のシステムは起動しなくなる） | [docs/n66](docs/n66/README.md)（中国語） |
 | iPad Air 2（`j81`） | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md)（中国語） |
 | iPad Air 2 Wi-Fi + Cellular（`j82`） | A8X | iPadOS 15.8.8 | macOS 12.6（実験的） | [docs/j82](docs/j82/README.md)（中国語） |
 | iPad mini 4 Wi-Fi（`j96`）、Cellular（`j97`） | A8 | iPadOS 15.8.8 | macOS 12.6（実験的；`j96` は実機で動作、`j97` は実機未検証） | [docs/j96](docs/j96/README.md)（中国語） |

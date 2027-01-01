@@ -25,7 +25,7 @@ patches/
   jailbreak/<越狱>/      只为越狱做的：checkra1n（13、14）、palera1n（15 起，另有 upstream/ 固定的上游包、runtime/ 首次开机的核对程序）；下面的 <系统>/ 是各系统的数据。common/ 是 SSH 登录方式和密钥
   apple_bugs/            苹果自己的 bug，和移植无关，一个 bug 一个文件，各系统要改的位置在文件里的表，清单见 [apple-bugs.md](apple-bugs.md)
   system/<系统>/         某系统、不止一种芯片用（如旧 SEP 与闪存协议、写系统）
-  device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J71、J72、J85、J86；t7000 = A8：N56、N61、J96、J97；t7001 = A8X：J81、J82）
+  device/<SoC>/          同 SoC 多机型、多系统共用（s5l8960x = A7：J71、J72、J85、J86；t7000 = A8：N56、N61、J96、J97；t7001 = A8X：J81、J82；s8000 = A9：N66）
   device/<SoC>/<系统>/   SoC × 系统：只有这颗芯片的这个系统用的
 state/<设备>/            本机状态（不进 Git）：<ECID>/<标记>/ 下是随刷机作废的分区记录、IM4M、donor 快照、LLB 备份（core/generation.py）
 docs/<设备>/             设备文档（README.md）与各系统结论（<版本>.md）

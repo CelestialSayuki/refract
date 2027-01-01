@@ -58,8 +58,8 @@ def _libs(info):
     return {lib for key, value in info.items() if key.startswith('OSBundleLibraries') for lib in value}
 
 
-def select(k, optional=True, drop=()):
-    chosen = {**REMOVE, **dict.fromkeys(drop, '由搬进来的驱动顶替')}
+def select(k, optional=True, drop=(), remove=REMOVE):
+    chosen = {**remove, **dict.fromkeys(drop, '由搬进来的驱动顶替')}
     if optional:
         chosen.update(OPTIONAL)
     missing = sorted(set(chosen) - set(k.kexts))
@@ -399,11 +399,12 @@ def verify(src, out_path, bundles, index, before_refs=None):
                 changed_bytes=len(diff), info_used=len(new.xml))
 
 
-def build(input_path, output_dir, optional=True, keep=(), drop=()):
+def build(input_path, output_dir, optional=True, keep=(), drop=(), remove=REMOVE):
+    """remove 不给就剥 tvOS 专用的那批；底子不是 tvOS 内核的写 {}，optional 也关掉。"""
     input_path, output_dir = Path(input_path), Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     k = Kernel(input_path)
-    chosen = select(k, optional, drop)
+    chosen = select(k, optional, drop, remove)
     for bundle in keep:                       # 别的机型还要用的
         chosen.pop(bundle)
     ranges = _ranges(k, chosen)

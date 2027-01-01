@@ -1,0 +1,52 @@
+name: 启动失败 / Boot failure
+description: 引导后进不了系统。必须附串口日志或 paniclog
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **必须附串口日志或 paniclog，两样都没有的会直接关闭。** 构建、安装时的控制台输出不算。
+        **A serial log or a paniclog is required. Issues without one are closed.**
+
+        串口日志（需要 Lightning 串口线，如 DCSD 线）：给系统的 boot-args 加 `serial=3 -v`，运行 `python3 refract.py serial`（网页界面开着会自动采集）再启动，日志在 `state/serial/`。
+
+        paniclog（二选一）：
+        - 回到原系统后，在“设置 → 隐私 → 分析 → 分析数据”里找那个时间点、`panic` 开头的文件；
+        - 或者进 ramdisk 读，步骤见 [#197 里的说明](https://github.com/CelestialSayuki/refract/issues/197#issuecomment-8260372731)。
+
+        上传前删掉 ECID、序列号等个人信息。 / Remove ECID and serial numbers before uploading.
+  - type: input
+    id: target
+    attributes:
+      label: 设备与系统 / Device and system
+      description: 例如 n56-ios16；系统编号见 `refract.py slots list`
+      placeholder: n56-ios16，系统 16-1
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: 版本 / Commit
+      description: "`git rev-parse --short HEAD` 的输出，不要写“latest”"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象 / What happened
+      description: 执行了什么；设备停在哪一步（DFU、Recovery、黑屏、白苹果、回到原系统）
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: 串口日志或 paniclog / Serial log or paniclog
+      description: 直接拖文件上来，或粘贴全文
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认 / Confirm
+      options:
+        - label: 上面是这次启动失败的串口日志或 paniclog / The log above is a serial log or paniclog from this boot failure
+          required: true

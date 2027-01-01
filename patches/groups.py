@@ -7,15 +7,15 @@
 
 # 补丁: (说明, 步骤)
 IOS = {
-    "dt.device": ("设备树", "base platform compatible external_display boot_volumes rootful_data"),
+    "dt.device": ("设备树", "base platform compatible external_display boot_volumes rootful_data pcie"),
     # 内核
     "kc.core": ("内核底子和必要的小改：选卷、腾空间、扩容、未加密 Data、判空等",
                 "base kernel64patcher boot_volumes strip art_wait apfs_unenc pmu_null usb_device "
                 "root_auth ssv_livefs"),
     "kc.drivers": ("驱动：从原机和 15.8.8 整批搬入（充电、电源、面板、触摸、音频、相机、运动协处理器、NFC、指纹等）、闪存",
-                   "native_drivers rtbuddy_legacy touch_personality touchid"),
+                   "native_drivers rtbuddy_legacy touch_personality touchid pmu"),
     "kc.emul": ("补指令：LSE、LDAPR 等由内核模拟", "lse_emul"),
-    "kc.sep": ("旧 SEP 协议桥", "legacy_sep sks_rpc sks_data"),
+    "kc.sep": ("旧 SEP 协议桥", "legacy_sep sks_rpc sks_data sep_credential"),
     "kc.sandbox": ("沙盒换成 iOS 版", "sandbox_builtin sandbox_protobox sandbox_platform sandbox_collection"),
     "kc.wifi": ("Wi-Fi", "wifi"),
     "kc.baseband": ("基带", "hsic_ready"),
@@ -29,10 +29,10 @@ IOS = {
     "rootfs.wifi": ("Wi-Fi/蓝牙固件", "wifi_firmware"),
     "rootfs.bluetooth": ("蓝牙", "bluetooth"),
     "rootfs.baseband": ("基带", "baseband_firmware baseband_product factorydata"),
-    "rootfs.motion": ("运动数据", "motion oscar"),
+    "rootfs.motion": ("运动数据", "motion oscar aop_firmware"),
     "rootfs.camera": ("相机", "camera"),
     "rootfs.photos": ("照片", "photos"),
-    "rootfs.speaker": ("扬声器", "speaker"),
+    "rootfs.speaker": ("扬声器和马达", "speaker actuator"),
     "rootfs.battery": ("电池健康度", "battery_health"),
     "rootfs.blur": ("毛玻璃低画质", "blur_quality"),
     "rootfs.video": ("视频编解码", "media venc"),

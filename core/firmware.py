@@ -88,7 +88,7 @@ def _wifi(source, out):
 
 
 MAKERS = {
-    **{key: lambda source, out, key=key: _component(source, key, out) for key in ("KernelCache", "DeviceTree", "StaticTrustCache")},
+    **{key: lambda source, out, key=key: _component(source, key, out) for key in ("KernelCache", "DeviceTree", "StaticTrustCache", "AOP")},
     "kernel.raw": _kernel,
     "DeviceTree.jsonc": _devicetree,
     "wifi": _wifi,

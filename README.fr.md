@@ -41,6 +41,7 @@ Chaque cible associe un appareil et un système, par exemple `n56-ios16` ou `j81
 | --- | --- | --- | --- | --- |
 | iPhone 6 Plus (`n56`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n56](docs/n56/README.md) (en chinois) |
 | iPhone 6 (`n61`) | A8 | iOS 12.5.8 | iOS 13.7, 14.8, 15.8.8, 16.7.16 | [docs/n61](docs/n61/README.md) (en chinois) |
+| iPhone 6s Plus (`n66`, A9 Samsung uniquement) | A9 | iOS 15.8.8 | iOS 16.7.16 (expérimental ; le système d’origine ne démarre plus ensuite) | [docs/n66](docs/n66/README.md) (en chinois) |
 | iPad Air 2 (`j81`) | A8X | iPadOS 15.8.8 | macOS 12.6 | [docs/j81](docs/j81/macos12.md) (en chinois) |
 | iPad Air 2 Wi-Fi + Cellular (`j82`) | A8X | iPadOS 15.8.8 | macOS 12.6 (expérimental) | [docs/j82](docs/j82/README.md) (en chinois) |
 | iPad mini 4 Wi-Fi (`j96`), Cellular (`j97`) | A8 | iPadOS 15.8.8 | macOS 12.6 (expérimental ; `j96` testé sur appareil, `j97` jamais) | [docs/j96](docs/j96/README.md) (en chinois) |
