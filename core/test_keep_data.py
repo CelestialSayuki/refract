@@ -11,8 +11,8 @@ from patches.lib.keys import keep_data
 
 
 class Shell:
-    def sh(self, command, **_):
-        return subprocess.run(["/bin/sh", "-c", command], check=True, capture_output=True).stdout
+    def sh(self, command, data=None, **_):
+        return subprocess.run(["/bin/sh", "-c", command], input=data, check=True, capture_output=True).stdout
 
 
 class KeepJailbreak(unittest.TestCase):
@@ -35,6 +35,19 @@ class KeepJailbreak(unittest.TestCase):
         self.assertTrue(self.kept("16", "16", "rootless"))
         self.assertFalse(self.kept("15", "16", "rootless"))
         self.assertFalse(self.kept("16", "16", "rootful"))
+
+    def test_staged_system_apps_are_replaced_not_mixed(self):
+        template, data = self.data / "template", self.data / "data"
+        for root, name in ((template, "new"), (data, "old")):
+            (root / "staged_system_apps/A.app").mkdir(parents=True)
+            (root / "staged_system_apps/A.app" / name).touch()
+        (data / "mine").touch()
+        ctx = SimpleNamespace(data_mount=str(data), ssh=Shell())
+        with mock.patch.object(keep_data, "writable", return_value=True), mock.patch.object(keep_data, "_add") as add:
+            keep_data.merge(ctx, template)
+        self.assertFalse((data / "staged_system_apps/A.app/old").exists())
+        self.assertIn("staged_system_apps/A.app/new", add.call_args.args[1])
+        self.assertTrue((data / "mine").exists())
 
     def test_ios15_follows_the_new_system_uuid(self):
         preboot = self.data / "private/preboot"

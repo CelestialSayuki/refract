@@ -3,7 +3,7 @@
   check    动任何卷之前：能挂、钥匙包对得上、写得进去，缺一样就停，设备没有改动
   unlock   在这次 ramdisk 里加载 Data 自己的钥匙包，之后才能往上面写文件
   clean    System 换掉后，去掉只对旧 System 有效的东西（refract 的标记、越狱环境）；同版本重装、都是 rootless 时留着，插件不用重装
-  merge    新系统的 /private/var 里，Data 上没有的才补，已有的一概不动
+  merge    新系统的 /private/var 里，Data 上没有的才补，已有的不动；待装的系统 App（staged_system_apps）整个换新
 
 有锁屏密码时，钥匙包加载了也只有 D 级（开机就能用）的文件能写；根目录、mobile/Library 等目录里新建的文件默认是 C 级
 （首次解锁后才能用），写不进去。补文件时把这些目录临时改成 D 级，补完改回去，不用输密码。
@@ -182,6 +182,9 @@ def merge(ctx, template=None):
     else:
         names = sorted(ssh.sh("cd /mnt6/private/var && find . -mindepth 1", timeout=600).decode().splitlines())
         names = [name.removeprefix("./") for name in names]
+    # 苹果更新后也是先删掉旧目录再搬新的。只补缺的会把两版拼进同一个包，installd 验签失败，留下旧版 App
+    if "staged_system_apps" in names:
+        ssh.sh(f"rm -rf {ctx.data_mount}/staged_system_apps")
     names = _absent(ctx, [name for name in names if name.split("/")[0] != "keybags"])
     parents = sorted({"", *map(posixpath.dirname, names)} - set(names))
     with contextlib.nullcontext() if writable(ctx) else _class_d(ctx, parents):

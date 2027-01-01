@@ -65,7 +65,7 @@ python3 refract.py all --system new:15 --slices 6/7 --jailbreak-mode rootful
 
 | 苹果的步骤 | 我们 |
 |---|---|
-| 把系统自带的 `staged_system_apps`、预装资源、`wireless/Library` 挪过去（先放 Update 卷） | 直接补进 Data，已有的同名文件不覆盖 |
+| 把系统自带的 `staged_system_apps`、预装资源、`wireless/Library` 挪过去（先放 Update 卷） | 直接补进 Data，已有的同名文件不覆盖；`staged_system_apps` 和苹果一样整个换新 |
 | 按选项删 MobileGestalt 缓存 | 没做；默认也不删，新系统自带迁移插件 |
 | 空间不够时删缓存、可清理的照片和邮件、日志 | 没做，空间要自己留够 |
 | 有锁屏密码：OTA 先存好解锁凭据；iTunes 更新后由 PreBoard 让用户输密码，再开始迁移 | 没存凭据，走 PreBoard。J72 上 14 → 15、15 → 16 都弹出来过；当时迁移程序读不到输密码后存的凭据，十秒左右又锁上，16 的邮件迁移等满 10 分钟才跳过。12 的 SEP 不认新版读凭据请求，13～17 已改发旧版，还没上机 |
