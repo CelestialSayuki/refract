@@ -55,6 +55,20 @@ def _build_dprotect(ctx):
     return output
 
 
+def _batches(args, limit=3500):
+    """ramdisk 的 dropbear 收到超过 9000 字节的命令会直接断开连接，而目录可能有几百个（命令在重试里还要写两遍）。"""
+    batch, size = [], 0
+    for arg in args:
+        length = len(shlex.quote(arg).encode()) + 1
+        if batch and size + length > limit:
+            yield batch
+            batch, size = [], 0
+        batch.append(arg)
+        size += length
+    if batch:
+        yield batch
+
+
 @contextlib.contextmanager
 def _class_d(ctx, dirs):
     """dirs（相对 Data 根）临时改成 D 级，退出时改回。原来的级别先记在工作目录，中途断掉下次照记录恢复。"""
@@ -62,25 +76,28 @@ def _class_d(ctx, dirs):
     disk, release = ssh._sep_stage_in_ram(tool.stat().st_size)
     remote = f"{disk}/dprotect"
 
-    def run(*args):
-        command = " ".join(map(shlex.quote, (remote, *args)))
-        return ssh.sh(f"{command} || {{ [ $? = 137 ] && {command}; }}").decode()          # 首次执行偶尔被 AMFI 杀掉（137）
+    def run(verb, args):
+        output = b""
+        for batch in _batches(args):
+            command = " ".join(map(shlex.quote, (remote, verb, *batch)))
+            output += ssh.sh(f"{command} || {{ [ $? = 137 ] && {command}; }}")           # 首次执行偶尔被 AMFI 杀掉（137）
+        return output.decode()
     try:
         ssh.deploy_path(str(tool), remote)
         ssh.sh(f"chmod 755 {remote}")
         paths = [f"{ctx.data_mount}/{d}" if d else ctx.data_mount for d in dirs]
-        before = dict(zip(paths, map(int, run("get", *paths).split()), strict=True))
+        before = dict(zip(paths, map(int, run("get", paths).split()), strict=True))
         if record.is_file():
             before.update(json.loads(record.read_text()))
         before = {path: level for path, level in before.items() if level != CLASS_D}
         record.write_text(json.dumps(before))
         try:
             if before:
-                run("set", *(f"{CLASS_D}={path}" for path in before))
+                run("set", [f"{CLASS_D}={path}" for path in before])
             yield
         finally:
             if before:
-                run("set", *(f"{level}={path}" for path, level in before.items()))
+                run("set", [f"{level}={path}" for path, level in before.items()])
             record.unlink()
     finally:
         release()
