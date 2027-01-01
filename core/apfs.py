@@ -150,8 +150,10 @@ class Apfs:
         max_fs = struct.unpack_from("<I", nx, 0xB4)[0]
         fs_oids = struct.unpack_from(f"<{max_fs}Q", nx, 0xB8)
         om = self.read_block(omap_oid)
+        if not self.checksum_ok(om):                             # 先验再用里面的指针：在线时读到改写中的块，指针是垃圾
+            return "omap 的校验和不对"
         tree = self.read_block(struct.unpack_from("<Q", om, 0x30)[0])
-        if not (self.checksum_ok(om) and self.checksum_ok(tree)):
+        if not self.checksum_ok(tree):
             return "omap 的校验和不对"
         flags, level, nkeys = struct.unpack_from("<HHI", tree, 32)
         if level != 0:
