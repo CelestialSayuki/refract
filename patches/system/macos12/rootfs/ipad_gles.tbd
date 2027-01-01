@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-maccatalyst ]
+install-name: '/System/iOSSupport/System/Library/Extensions/AppleMetalGLRenderer.bundle/Contents/MacOS/AppleMetalGLRenderer'
+exports:
+  - targets: [ arm64-maccatalyst ]
+    symbols: [ _gldGetVersion ]
+...

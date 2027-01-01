@@ -58,7 +58,7 @@ MACOS = {
     # 用户态
     "rootfs.system": ("写系统、指令改写、Data、收尾", "base_stream userland data_volume finish set_roles"),
     "rootfs.controls": ("亮度、按键、窗口按钮和 Refract.app",
-                        "autobrightness hardware_buttons winbuttons settings_app"),
+                        "autobrightness hardware_buttons winbuttons settings_app ipad_apps ipad_gles"),
     "rootfs.model": ("内存上限和电量计", "jetsam gasgauge"),
 }
 TABLES = {"core": IOS, "macos": MACOS}
