@@ -256,7 +256,9 @@ iPadOS 和 macOS 的内核是同一份源码，内存不够时的做法不同。
 - App 进入 App Nap 后归到空闲档，出来时放回去。
 - jetsam 表用 macOS 自带的（`rootfs.jetsam`）；以前的版本改过，跑一次 `patch-rootfs` 恢复。没有单进程内存上限（`max_task_pmem=0`）。
 
-尚未上机验证。被杀的记录看 `log show --last 1h --predicate 'eventMessage CONTAINS "memorystatus" OR eventMessage CONTAINS "low swap"'`。
+- 开始换出的阈值、压缩内容的页数上限也用 macOS 的（`kc.macos_memory` 的 `WORDS`）；沿用 iPadOS 的，交换区还空着就会结束占内存多的程序。
+
+Air 2 上机：Firefox 和 Safari 开着，另一个程序再写 2.4 GB（一半随机、一半为零），都没有被结束，交换区用到 1 GB 左右。被杀的记录看 `log show --last 1h --predicate 'eventMessage CONTAINS "memorystatus" OR eventMessage CONTAINS "low swap"'`。
 
 - **交换文件**（`vm_compressor=4` + `com.refract.swapfile-prefix`）：iOS 内核默认把交换文件建在 `/private/var/vm`（Data 卷），开机任务等 VM 卷挂上后把 `vm.swapfileprefix` 改成 `/System/Volumes/VM/swapfile`。VM 卷 2 分钟内没挂上就以非零退出，launchd 60 秒后重跑，直到设成功；本次开机还没用过交换（`vm.swapusage` 的 total 为 0）时顺手清掉上次残留的 swapfile。结果写统一日志和 `/private/var/log/refract-swap.log`。
   上机核对：`sysctl vm.swapfileprefix vm.swapusage`、`ls -l /System/Volumes/VM`、`log show --last boot --predicate 'senderImagePath CONTAINS "logger" AND eventMessage CONTAINS "swapfileprefix"'`。交换文件每个 128 MB，上限 32 个（`kc.swap_files`）；16 GB 机型要留意剩余空间（`df -h /System/Volumes/VM`），APFS 容器满了内核不再建新的交换文件，接着就按上面交换区快满的办法处理。
