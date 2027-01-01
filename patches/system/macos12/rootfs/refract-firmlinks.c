@@ -1,6 +1,7 @@
-// 给 macOS 系统卷设 firmlink，或核对 APFS 镜像里预先写好的 firmlink。
-// 用法：refract-firmlinks <系统卷挂载点> [--verify]
+// 给 macOS 系统卷设 firmlink，或核对 APFS 镜像里预先写好的 firmlink，或去掉它们。
+// 用法：refract-firmlinks <系统卷挂载点> [--verify | --clear]
 // 旧版 APFS 没有这个 fsctl。--verify 只检查 System 镜像里预先写好的目录标志和目标。
+// --clear：去掉已设的 firmlink，变回普通空目录。设着时 ramdisk 里往这些目录写东西一律 EPERM，重跑 patch-rootfs 前要先去掉。
 //
 // APFS 不让 setxattr 直接写 com.apple.fs.firmlink（vnop_setxattr 一律拒），firmlink 还要 inode 上的标志，
 // 挂载后设置走 FSIOC_FIRMLINK_CTL：参数 1032 字节 = 目标路径[1024] + 操作(0 = 设置/删除) + 标志
@@ -31,7 +32,8 @@ struct firmlink_ctl {
 
 int main(int argc, char **argv) {
     int verify = argc == 3 && !strcmp(argv[2], "--verify");
-    if (argc != 2 && !verify) { fprintf(stderr, "usage: %s <system-mount> [--verify]\n", argv[0]); return 2; }
+    int clear = argc == 3 && !strcmp(argv[2], "--clear");
+    if (argc != 2 && !verify && !clear) { fprintf(stderr, "usage: %s <system-mount> [--verify | --clear]\n", argv[0]); return 2; }
     char list[1024], line[2048];
     snprintf(list, sizeof list, "%s/usr/share/firmlinks", argv[1]);
     FILE *f = fopen(list, "r");
@@ -54,6 +56,22 @@ int main(int argc, char **argv) {
                 continue;
             }
             printf("skip %s (not a directory)\n", line);
+            continue;
+        }
+        if (clear) {
+            if (!(st.st_flags & SF_FIRMLINK)) continue;
+            struct firmlink_ctl off;
+            memset(&off, 0, sizeof off);                  // 操作 0、标志 0 = 删除
+            snprintf(off.path, sizeof off.path, "%s", dst);
+            if (fsctl(path, FSIOC_FIRMLINK_CTL, &off, 0) != 0) {
+                perror(line);
+                failed++;
+            } else if (lstat(path, &st) != 0 || (st.st_flags & SF_FIRMLINK)) {
+                fprintf(stderr, "%s: still a firmlink\n", line);
+                failed++;
+            } else {
+                set++;
+            }
             continue;
         }
         struct firmlink_ctl ctl;
@@ -88,6 +106,7 @@ int main(int argc, char **argv) {
     }
     if (ferror(f)) { perror(list); failed++; }
     fclose(f);
-    fprintf(failed ? stderr : stdout, "firmlinks: %d %s, %d failed\n", set, verify ? "verified" : "set", failed);
+    fprintf(failed ? stderr : stdout, "firmlinks: %d %s, %d failed\n", set,
+            clear ? "cleared" : verify ? "verified" : "set", failed);
     return failed ? 1 : 0;
 }

@@ -79,6 +79,21 @@ def _run_firmlinks(ctx, verify_count=None):
     log.log(summary)
 
 
+def clear_firmlinks(ctx):
+    """重跑 patch-rootfs 前（System 已挂好）：把设过的 firmlink 去掉，各补丁才写得进 /Library、/private、/usr/local…
+    ramdisk 里 APFS 对 firmlink 目录的写入一律 EPERM。收尾时 DataVolume 把内容搬进 Data 再设回去。
+    返回去掉了几个；不是 0 时 DataVolume 必须重跑，否则系统开不了机。"""
+    session = ctx.ssh
+    if ctx.t.get("firmlinks_in_image") or session.sh(f"test -s {FIRMLINKS} && echo yes || true").strip() != b"yes":
+        return 0                                 # 前者：旧版 APFS 没有这个 fsctl，去不掉
+    session.deploy_path(str(build_firmlinks(ctx)), TOOL)
+    out = session.sh(f'chmod 755 {TOOL} && {TOOL} /mnt6 --clear; rc=$?; /bin/rm -f {TOOL}; exit $rc', check=False).decode(errors="replace")
+    summary = re.fullmatch(r"firmlinks: (\d+) cleared, 0 failed", out.strip().split("\n")[-1])
+    if not summary:
+        log.die(f"去掉 firmlink 失败，没有写系统文件：\n{out}")
+    return int(summary[1])
+
+
 @layer.overlay("macos-data/system", *KEYS.glob("create_systembag.*"), KEYS / "systembag.py")
 def build(ctx, root):
     """加载器 4K 页重签；apfs_boot_util 的包装是脚本。"""

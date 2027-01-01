@@ -94,6 +94,27 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
             self.apply(session, in_image=True)
         self.assertEqual(session.commands, [f"cat {FIRMLINKS}"])
 
+    def clear(self, summary, in_image=False):
+        session = Session(summary=summary)
+        sh = session.sh
+        session.sh = lambda c, **kw: (sh(c), b"yes\n")[1] if c.startswith("test -s") else sh(c)
+        ctx = types.SimpleNamespace(t={"firmlinks_in_image": in_image}, ssh=session)
+        with mock.patch.object(data_volume, "build_firmlinks", return_value="tool"):
+            return data_volume.clear_firmlinks(ctx), session
+
+    def test_firmlinks_cleared_before_rerun(self):
+        count, session = self.clear(b"firmlinks: 17 cleared, 0 failed\n")
+        self.assertEqual(count, 17)
+        self.assertTrue(any(" --clear" in c for c in session.commands))
+        self.assertEqual(self.clear(b"firmlinks: 0 cleared, 0 failed\n")[0], 0)   # 新写的 System
+        count, session = self.clear(b"", in_image=True)
+        self.assertEqual((count, session.commands), (0, []))
+
+    def test_failed_clear_stops(self):
+        for summary in (b"firmlinks: 16 cleared, 1 failed\n", b""):
+            with self.subTest(summary=summary), self.assertRaises(log.Die):
+                self.clear(summary)
+
     def test_attributes_restored_after_copy(self):
         session = Session()
         expected = self.apply(session)
