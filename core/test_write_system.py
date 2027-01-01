@@ -1,4 +1,4 @@
-"""Ramdisk.write_system：先整卷翻，不行再逐个文件写；要 firmlink 时不许退。"""
+"""Ramdisk.write_system：先整卷翻，不行再逐个文件写。"""
 import unittest
 from unittest import mock
 
@@ -25,11 +25,12 @@ class WriteSystemTests(unittest.TestCase):
         rd.write_system("/src", ["a", "b"], skip=["a"])
         rd.deploy_relative_paths.assert_called_once_with("/src", ["b"], "/mnt6")
 
-    def test_firmlinks_need_image(self):
+    def test_firmlink_directories_exist_after_fallback(self):
         rd = self.session(False)
-        with self.assertRaises(SystemExit):
-            rd.write_system("/src", firmlinks={"a": "b"})
-        rd.deploy_path.assert_not_called()
+        rd.sh = mock.Mock()
+        rd.write_system("/src", firmlinks={"System/Volumes/Hardware": "x", "a b": "y"})
+        rd.deploy_path.assert_called_once()
+        self.assertIn("mkdir -p System/Volumes/Hardware 'a b'", rd.sh.call_args[0][0])
 
 
 if __name__ == "__main__":

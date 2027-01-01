@@ -1,8 +1,10 @@
 // 给 macOS 系统卷设 firmlink，或核对 APFS 镜像里预先写好的 firmlink，或去掉它们。
-// 用法：refract-firmlinks <系统卷挂载点> [--verify | --clear]
+// 用法：refract-firmlinks <系统卷挂载点> [--verify | --clear | --mark]
+//       refract-firmlinks --raw <容器原始设备> <卷编号>
 //       refract-firmlinks --compare <源> <目标>
 //       refract-firmlinks --move <源> <目标>
-// 旧版 APFS 没有这个 fsctl。--verify 只检查 System 镜像里预先写好的目录标志和目标。
+// 旧版 APFS（iOS 12）没有这个 fsctl：挂着时 --mark，全卸下后 --raw，见 firmlinks_raw.h。
+// --verify 只检查已写好的目录标志和目标。
 // --clear：去掉已设的 firmlink，变回普通空目录。设着时 ramdisk 里往这些目录写东西一律 EPERM，重跑 patch-rootfs 前要先去掉。
 // --compare：源里的每个文件、符号链接在目标里都要有，内容一样；不一样的逐行列到标准输出，返回 1。
 // --move：把源里的东西并进目标（同一个卷）。文件和符号链接用 rename 换掉旧的，不用打开旧文件；目标里其余的、已有目录的属主和权限都不动。
@@ -24,6 +26,8 @@
 #ifndef SF_FIRMLINK
 #define SF_FIRMLINK 0x00800000
 #endif
+
+#include "firmlinks_raw.h"
 
 // iPhoneOS SDK 没有 <sys/fsctl.h>，libsystem 里照样导出
 int fsctl(const char *path, unsigned long request, void *data, unsigned int options);
@@ -110,9 +114,11 @@ static int merge(char *source, const char *target) {
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--compare")) return compare(argv[2], argv[3]);
     if (argc == 4 && !strcmp(argv[1], "--move")) return merge(argv[2], argv[3]);
+    if (argc == 4 && !strcmp(argv[1], "--raw")) return raw(argv[2], atoi(argv[3]));
+    int mark = argc == 3 && !strcmp(argv[2], "--mark");
     int verify = argc == 3 && !strcmp(argv[2], "--verify");
     int clear = argc == 3 && !strcmp(argv[2], "--clear");
-    if (argc != 2 && !verify && !clear) { fprintf(stderr, "usage: %s <system-mount> [--verify | --clear]\n", argv[0]); return 2; }
+    if (argc != 2 && !verify && !clear && !mark) { fprintf(stderr, "usage: %s <system-mount> [--verify | --clear | --mark]\n", argv[0]); return 2; }
     char list[1024], line[2048];
     snprintf(list, sizeof list, "%s/usr/share/firmlinks", argv[1]);
     FILE *f = fopen(list, "r");
@@ -153,6 +159,11 @@ int main(int argc, char **argv) {
             }
             continue;
         }
+        if (mark) {
+            if (st.st_flags & SF_FIRMLINK || getxattr(path, REAL, NULL, 0, 0, XATTR_NOFOLLOW) > 0) { set++; continue; }    // 上次做过或做到一半
+            if (setxattr(path, MARK, dst, strlen(dst) + 1, 0, XATTR_NOFOLLOW) != 0) { perror(line); failed++; } else set++;
+            continue;
+        }
         struct firmlink_ctl ctl;
         memset(&ctl, 0, sizeof ctl);
         snprintf(ctl.path, sizeof ctl.path, "%s", dst);
@@ -186,6 +197,6 @@ int main(int argc, char **argv) {
     if (ferror(f)) { perror(list); failed++; }
     fclose(f);
     fprintf(failed ? stderr : stdout, "firmlinks: %d %s, %d failed\n", set,
-            clear ? "cleared" : verify ? "verified" : "set", failed);
+            clear ? "cleared" : mark ? "marked" : verify ? "verified" : "set", failed);
     return failed ? 1 : 0;
 }

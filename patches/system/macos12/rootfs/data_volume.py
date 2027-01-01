@@ -9,7 +9,8 @@ LaunchDaemons…）都写在系统卷这些目录里，这里整体搬过去，�
 再写文件。firmlink 的 fsctl 要求系统卷 role 已是 System，建卷时就设了（flow._slot_prepare_volumes）；
 其余卷组字段由 rootfs.set_roles 最后写。
 
-firmlink：支持 FSIOC_FIRMLINK_CTL 的 ramdisk 在迁移后设置。旧版 APFS 由主机写入 System 镜像，搬之前先验证。
+firmlink：支持 FSIOC_FIRMLINK_CTL 的 ramdisk 在迁移后设置。旧版 APFS（清单的 firmlinks_in_image）由主机写进 System 镜像；System 是逐个文件写的、
+镜像里没有时，搬完后把卷卸下离线设（_set_raw）。
 
 systembag 放在 Data 卷根下的 keybags/（iOS 的位置）。macOS 的 keybagd --init 是空壳，不找这里，Data 的类密钥
 只能照 iOS 的路子由 systembag 提供：apfs_boot_util 改名，原位放一个脚本，先跑原程序，参数是 2 且 Data 上有
@@ -24,6 +25,7 @@ import sys
 from pathlib import Path
 
 from core import log
+from core.apfs import RDEV, Apfs
 from core.context import REPO
 from core.patch import Patch
 from patches.lib.keys import keep_data
@@ -37,6 +39,7 @@ LOG = "/dev/console"
 FIRMLINKS = "/mnt6/usr/share/firmlinks"
 TEMPLATE = "/mnt6/System/Library/Templates/Data"
 TOOL = "/mnt6/.refract-firmlinks"
+RAW_TOOL = "/refract-firmlinks"            # 离线改盘时卷都卸了，工具放 ramdisk 上
 STAGING = ".refract-incoming"
 # 用户在设备上改过的，重跑时不用我们写的盖掉：launchctl disable 的结果，包括在设置里关掉的 SSH
 USER_OWNED = ("/private/var/db/com.apple.xpc.launchd/disabled.plist",)
@@ -81,6 +84,35 @@ def _run_firmlinks(ctx, verify_count=None):
     elif not re.fullmatch(r"firmlinks: [1-9]\d* set, 0 failed", summary):
         log.die(f"设 firmlink 失败：\n{out}")
     log.log(summary)
+
+
+def _has_firmlinks(ctx, count):
+    """旧版 APFS：System 上 count 个 firmlink 是否都已写好。一个不缺返回 True，一个都没有返回 False，缺一部分也算没有（离线那步会补齐）。"""
+    session = ctx.ssh
+    session.deploy_path(str(build_firmlinks(ctx)), TOOL)
+    out = session.sh(f'chmod 755 {TOOL} && {TOOL} /mnt6 --verify 2>&1; /bin/rm -f {TOOL}', check=False).decode(errors="replace")
+    summary = re.fullmatch(r"firmlinks: (\d+) verified, (\d+) failed", out.strip().split("\n")[-1])
+    if not count or not summary or int(summary[1]) + int(summary[2]) != count:
+        log.die(f"查不了 System 上的 firmlink，没有搬动 Data：\n{out}")
+    return (int(summary[1]), int(summary[2])) == (count, 0)
+
+
+def _set_raw(ctx, count):
+    """旧版 APFS 没有设 firmlink 的 fsctl：先写占位属性，容器里的卷全卸下后直接改盘（firmlinks_raw.h），再挂回 System 核对。"""
+    session, tool = ctx.ssh, str(build_firmlinks(ctx))
+    session.deploy_path(tool, RAW_TOOL)
+    out = session.sh(f"chmod 755 {RAW_TOOL} && {RAW_TOOL} /mnt6 --mark 2>&1", check=False).decode(errors="replace")
+    if out.strip().split("\n")[-1] != f"firmlinks: {count} marked, 0 failed":
+        log.die(f"firmlink 的占位属性没写全（预期 {count} 个），盘没有改：\n{out}")
+    session.sync()
+    Apfs(ctx).unmount_all()
+    out = session.sh(f"{RAW_TOOL} --raw {RDEV} {ctx.t['mounts']['system_b']} 2>&1", check=False, timeout=900).decode(errors="replace")
+    if not re.match(rf"firmlinks: {count} set, 0 failed", out.strip().split("\n")[-1]):
+        log.die(f"离线设 firmlink 失败：\n{out}")
+    log.log(out.strip().split("\n")[-1])
+    session.sh(f"/bin/rm -f {RAW_TOOL}")
+    ctx.installation.mount_system()
+    _run_firmlinks(ctx, count)
 
 
 def clear_firmlinks(ctx):
@@ -150,13 +182,13 @@ class DataVolume(Patch):
         installation.mount_system()
         session = ctx.ssh
         manifest = session.sh(f"cat {FIRMLINKS}").decode(errors="replace")
-        # 旧断点可能对应不带 firmlink 的 System。验证不过，不能开始搬、删源目录。
         in_image = ctx.t.get("firmlinks_in_image")
         if in_image:
             root = ctx.mount_userland()
             if manifest != firmlinks.table(root, ctx.t):
                 log.die("System 上的 firmlink 清单和镜像不一致，停止迁移 Data")
-            _run_firmlinks(ctx, len(firmlinks.image_links(root, ctx.t)))
+            count = len(firmlinks.image_links(root, ctx.t))
+            ready = _has_firmlinks(ctx, count)
         installation.mount_data()
         ensure_systembag(ctx)
         session.deploy_path(str(build_firmlinks(ctx)), TOOL)
@@ -167,6 +199,8 @@ class DataVolume(Patch):
 
         if in_image:
             session.sh(f"/bin/rm -f {TOOL}")
+            if not ready:
+                _set_raw(ctx, count)
         else:
             _run_firmlinks(ctx)
 

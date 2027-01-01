@@ -1176,12 +1176,12 @@ class Ramdisk:
         skip = {os.path.normpath(p) for p in skip}
         if self.write_system_image(root, ["."] if paths is None else paths, layer, skip=skip, firmlinks=firmlinks):
             return bool(layer)
-        if firmlinks is not None:
-            log.die("当前 ramdisk 不能创建 firmlink，必须由 macOS 主机把 APFS 镜像写入空的 System 卷，不能回退到 tar")
         if paths is None:
             self.deploy_path(root, "/mnt6", skip=skip)
         else:
             self.deploy_relative_paths(root, [p for p in paths if os.path.normpath(p) not in skip], "/mnt6")
+        if firmlinks:                     # 落点目录要在；firmlink 由收尾时的 rootfs.data_volume 设
+            self.sh("umask 022; cd /mnt6 && mkdir -p " + " ".join(map(shlex.quote, firmlinks)))
         return False
 
     def write_system_image(self, root, paths, layer=None, *, skip=(), firmlinks=None):

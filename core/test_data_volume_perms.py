@@ -57,7 +57,7 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
             expected = os.stat(origin)
 
             ctx = types.SimpleNamespace(
-                t={"firmlinks_in_image": in_image},
+                t={"firmlinks_in_image": in_image, "mounts": {"system_b": 3}},
                 installation=types.SimpleNamespace(mount_system=lambda: None,
                                                    mount_data=lambda: None),
                 ssh=session,
@@ -79,6 +79,24 @@ class DataVolumeDirectoryPermissions(unittest.TestCase):
         self.assertIn(" --verify", helper)
         self.assertLess(session.commands.index(helper),
                         next(i for i, c in enumerate(session.commands) if "/mnt7/" in c))
+
+    def test_missing_links_set_on_raw_device(self):
+        """System 是逐个文件写的、镜像里没有 firmlink：搬完再卸卷离线设，最后核对。"""
+        session, order = Session(), []
+        answers = iter([b"firmlinks: 0 verified, 1 failed\n", b"firmlinks: 1 verified, 0 failed\n"])
+        sh = session.sh
+
+        def answer(command, **kw):
+            sh(command)
+            order.extend(word for word in ("--verify", "--move", "--mark", "--raw") if word in command)
+            return next(answers) if "--verify" in command else b"firmlinks: 1 marked, 0 failed\n" if "--mark" in command \
+                else "firmlinks: 1 set, 0 failed（改了 2 块）\n".encode() if "--raw" in command else sh(command)
+        session.sh = answer
+        with mock.patch.object(data_volume, "Apfs") as apfs:
+            apfs.return_value.unmount_all.side_effect = lambda: order.append("unmount")
+            self.apply(session, in_image=True)
+        self.assertEqual(order, ["--verify", "--move", "--mark", "unmount", "--raw", "--verify"])
+        self.assertIn("--raw /dev/rdisk0s1 3", next(c for c in session.commands if "--raw" in c))
 
     def test_stale_image_stops_before_data_changes(self):
         for summary in (b"firmlinks: 0 verified, 18 failed\n", b"firmlinks: 0 verified, 0 failed\n",

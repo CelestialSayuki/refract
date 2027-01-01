@@ -263,6 +263,15 @@ class Apfs:
             log.die(f"s{index} 创建后无法确认 APFS 加密状态，停止后续写入")
         return volume
 
+    def unmount_all(self):
+        """卸掉容器里挂着的全部卷：直接写 /dev/rdisk0s1 前要做。"""
+        mnt = self.ssh.sh("/sbin/mount").decode(errors="replace")
+        for line in reversed(mnt.splitlines()):       # 后挂的先卸：Preboot 挂在 System 里面
+            if line.startswith("/dev/disk0s1s") and " on " in line:
+                self.ssh.sh(f'/sbin/umount "{line.split(" on ", 1)[1].split(" (", 1)[0]}"')
+        if "/dev/disk0s1s" in self.ssh.sh("/sbin/mount").decode(errors="replace"):
+            log.die("容器内仍有卷挂载，不能直接改盘")
+
     # ---- 改 role ----
     def update_superblocks(self, changes, write=False):
         """changes: {卷号: {"role": u16, "features_or": u64, "next_obj_id": u64, "volume_group": 卷号, "name": 卷名}}。
@@ -270,12 +279,7 @@ class Apfs:
         卷超级块写时复制到新的物理块，卸载前读到的块号作废。然后备份、写、读回，重新枚举核对。
         "volume_group": n 表示卷组 UUID 取 s{n} 的卷 UUID。不查角色唯一性。"""
         if write:
-            mnt = self.ssh.sh("/sbin/mount").decode(errors="replace")
-            for line in reversed(mnt.splitlines()):       # 后挂的先卸：Preboot 挂在 System 里面
-                if line.startswith("/dev/disk0s1s") and " on " in line:
-                    self.ssh.sh(f'/sbin/umount "{line.split(" on ", 1)[1].split(" (", 1)[0]}"')
-            if "/dev/disk0s1s" in self.ssh.sh("/sbin/mount").decode(errors="replace"):
-                log.die("容器内仍有卷挂载，无法改卷超级块")
+            self.unmount_all()
         vols = {idx: (paddr, sb) for idx, paddr, sb in self.volumes()}
         expected = {}
         os.makedirs(self.backup_dir, exist_ok=True)

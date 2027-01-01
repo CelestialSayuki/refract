@@ -29,8 +29,9 @@ A7 驱动从 12.5.8 搬（和 [iPadOS 15](../j72/15.md) 同一套），用户态
 
 ## 已知问题
 
-- **双卷安装**：12.5.8 ramdisk 的 APFS 不支持 `FSIOC_FIRMLINK_CTL`。J85、J86 需要在 macOS 主机上生成带 firmlink 的 APFS 镜像并写入空的 System 卷。
-  迁移 Data 前会核对清单、目录标志和目标路径。逐文件拷贝和旧的无 firmlink 镜像都不能用于这一步。
+- **双卷安装**：12.5.8 ramdisk 的 APFS 不支持 `FSIOC_FIRMLINK_CTL`。优先在 macOS 主机上把 firmlink 写进 APFS 镜像，整卷写入空的 System。
+  走不了整卷写、只能逐个文件写时，搬完 Data 后用 `refract-firmlinks` 离线设：挂着时 `--mark` 写等长的占位属性，卷全卸下后 `--raw`
+  把名字换成真的、给目录打标志（`rootfs/firmlinks_raw.h`）。后一条路只在 Mac 上用真卷验证过（`fsck_apfs` 和 macOS 的驱动都认），**没有上机**。
 - **睡眠后回不来**：验证机的 LLB 位置是 logo（默认进 DFU），唤醒要经过 LLB，于是掉进 DFU，黑屏、按键没反应，没保存的东西会丢。
   原版 LLB 下能不能正常睡眠唤醒没试过。电池供电时闲置几分钟会自动睡眠。
 - **没有持续温控**：thermalmonitord 没有这台的模型，和 J81 一样，不要长时间满载。
