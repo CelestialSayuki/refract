@@ -1,4 +1,5 @@
 """从本机 SystemA 补 A8 的机型文件。iPhone 的法规图按型号分 A/B，要读出物理型号换成对应的一张。"""
+from core import log
 from patches.lib.model import device_model, hw
 from patches.shared.rootfs import model_files
 from patches.shared.rootfs.model_files import IMAGES
@@ -22,7 +23,7 @@ class ModelFiles(model_files.ModelFiles):
         # SettingsFoundation 的 DeviceVariant 回退到 A；按物理型号换成原厂对应的认证图
         variant = images["variants"].get(model)
         if variant is None:
-            raise ValueError(f"{name} regulatory model is unknown: {model}")
+            log.warn(f"{name} 的型号 {model} 没登记，认证图保留默认的 A")
         if variant == "B":
             prefix = f"{self.mount}/{IMAGES}/RegulatoryInfo-{name}AP-"
             session.sh(f'cp -p "{prefix}B{images["suffix"]}" "{prefix}A{images["suffix"]}"')
