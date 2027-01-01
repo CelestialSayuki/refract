@@ -2,4 +2,3 @@
 from ports.s5l8960x import macos12
 
 PORTS = {"macos12": macos12()}
-PORTS["macos12"]["patches"].append("kc.trackpad_bt")

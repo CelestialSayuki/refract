@@ -1,9 +1,7 @@
-"""Use Monterey's external trackpad profile for Magic Trackpad 2 over Bluetooth.
+"""妙控板 2（蓝牙）personality 换成 macOS 的外接触控板参数。
 
-The Bluetooth transport omits the sensor geometry. Without it the cursor jumps
-when multitouch starts. Reports D1, D0, A1 and D9 follow trackpadd.c. The
-approximate surface dimensions were tested on hardware and use 0.01 mm units.
-The virtual USB trackpad has its own profile.
+蓝牙这条路不报传感器尺寸，缺了它切到多点触控后光标会乱跳。D1、D0、A1、D9 照 rootfs/touch/trackpadd.c，
+表面尺寸（单位 0.01 mm）是近似值，上机试过。切多点触控的请求也在 trackpadd 里发。USB 版（虚拟妙控板）见 trackpad_personality.py。
 """
 import re
 import struct
@@ -36,7 +34,7 @@ def _profile(kernel, name):
             or profile.get("IOClass") != "AppleMultitouchTrackpadHIDEventDriver"
             or profile.get("IOProviderClass") != "IOHIDInterface"
             or profile.get("DeviceUsagePairs") != [{"DeviceUsagePage": 1, "DeviceUsage": 2}]):
-        raise ValueError(f"Unexpected device matching criteria for {name}")
+        raise ValueError(f"{name} 的匹配条件变了")
     return profile
 
 
@@ -46,10 +44,10 @@ def _encode(profile):
             or defaults.get("SupportsGestureScrolling") is not True
             or PLUGIN not in defaults.get("IOCFPlugInTypes", {}).values()
             or SENSOR.keys() & defaults.keys()):
-        raise ValueError("Unexpected macOS multitouch properties for Magic Trackpad 2 over Bluetooth")
+        raise ValueError("macOS 蓝牙妙控板 2 的多点触控参数变了")
     profile = {**profile, "DefaultMultitouchProperties": {**SENSOR, **defaults}}
 
-    # OSUnserializeXML needs 32-bit sensor values. Keep other integers at 64 bits.
+    # OSUnserializeXML 要求传感器这几项是 32 位，其余保持 64 位
     def integer(m):
         size = 32 if m[2] and m[2].decode() in SENSOR else 64
         return (m[1] or b"") + f'<integer size="{size}">{int(m[3]):#x}</integer>'.encode()
@@ -62,7 +60,7 @@ def _encode(profile):
 def _replace(xml, profile):
     key = f"<key>{IOS}</key>".encode()
     if xml.count(key) != 1 or key + b"<dict>" not in xml:
-        raise ValueError("Expected exactly one Bluetooth personality dictionary for Magic Trackpad 2")
+        raise ValueError("蓝牙妙控板 2 personality 结构变化")
     start = xml.index(key) + len(key)
     depth = 0
     for m in re.compile(rb"<(/?)dict\b[^>]*>").finditer(xml, start):
@@ -71,15 +69,15 @@ def _replace(xml, profile):
         depth += -1 if m[1] else 1
         if depth == 0:
             if b' ID="' in xml[start:m.end()]:
-                raise ValueError("The Magic Trackpad 2 Bluetooth personality contains shared definitions")
+                raise ValueError("蓝牙妙控板 2 personality 里有共享定义")
             return xml[:start] + _encode(profile) + xml[m.end():]
-    raise ValueError("Unclosed Magic Trackpad 2 Bluetooth personality dictionary")
+    raise ValueError("蓝牙妙控板 2 personality 没有结束标签")
 
 
 class TrackpadBT(KernelStep):
     id = "kc.trackpad_bt"
-    feature = "trackpad_bt"
-    note = "Use the macOS external trackpad profile and native MultitouchHID plug-in for Magic Trackpad 2 over Bluetooth"
+    feature = "macos"
+    note = "妙控板 2（蓝牙）personality 用 macOS 的外接触控板参数与原生 MultitouchHID 插件"
 
     def edit(self, ctx, ed):
         _profile(ed.kernel, IOS)

@@ -461,16 +461,93 @@ static void removed(void *ctx, IOReturn result, void *sender, IOHIDDeviceRef dev
     os_log(logger, "源触控板移除");
 }
 
-#ifdef REFRACT_TRACKPAD_BT
-void trackpad_events(os_log_t log, dispatch_block_t start_bridge, bool (^check_bridge)(void));
-#endif
+// ---- 蓝牙妙控板 2：连上时是鼠标模式，原生驱动建出 AppleMultitouchDevice 后发一次特性报告，手势交给系统 ----
+static int number_is(io_service_t s, CFStringRef key, int expected) {
+    CFTypeRef value = IORegistryEntryCreateCFProperty(s, key, NULL, 0);
+    int n, ok = value && CFGetTypeID(value) == CFNumberGetTypeID()
+        && CFNumberGetValue(value, kCFNumberIntType, &n) && n == expected;
+    if (value) CFRelease(value);
+    return ok;
+}
+
+static int is_bt_trackpad(io_service_t s) {
+    CFTypeRef transport = IORegistryEntryCreateCFProperty(s, CFSTR("Transport"), NULL, 0);
+    int bt = transport && CFEqual(transport, CFSTR("Bluetooth"));
+    if (transport) CFRelease(transport);
+    return bt && number_is(s, CFSTR("VendorID"), 0x4c) && number_is(s, CFSTR("ProductID"), 0x265);
+}
+
+// 只认换过传感器参数的那份 personality，顺着它的父链找蓝牙设备，别发给另一块板或 USB 设备
+static io_service_t bt_transport(io_service_t pad) {
+    if (!is_bt_trackpad(pad) || !number_is(pad, CFSTR("Family ID"), 129)
+            || !number_is(pad, CFSTR("Sensor Surface Width"), 15600)
+            || !number_is(pad, CFSTR("Sensor Surface Height"), 11040)
+            || !number_is(pad, CFSTR("parser-type"), 1000) || !number_is(pad, CFSTR("parser-options"), 39))
+        return IO_OBJECT_NULL;
+    io_service_t child = pad, parent;
+    while (1) {
+        kern_return_t result = IORegistryEntryGetParentEntry(child, kIOServicePlane, &parent);
+        if (child != pad) IOObjectRelease(child);
+        if (result != KERN_SUCCESS) return IO_OBJECT_NULL;
+        if (!IOObjectConformsTo(parent, "AppleMultitouchTrackpadHIDEventDriver")
+                && !IOObjectConformsTo(parent, "IOHIDInterface")) break;
+        child = parent;
+    }
+    if (IOObjectConformsTo(parent, "IOBluetoothHIDDriver") && is_bt_trackpad(parent)
+            && number_is(parent, CFSTR("PrimaryUsagePage"), 1) && number_is(parent, CFSTR("PrimaryUsage"), 2))
+        return parent;
+    IOObjectRelease(parent);
+    return IO_OBJECT_NULL;
+}
+
+static void bt_enable(io_service_t pad) {
+    io_service_t service = bt_transport(pad);
+    if (!service) return;
+    IOHIDDeviceRef device = IOHIDDeviceCreate(NULL, service);
+    IOReturn result = device ? IOHIDDeviceOpen(device, kIOHIDOptionsTypeNone) : kIOReturnNotReady;
+    if (result == kIOReturnSuccess) {
+        // 蓝牙的特性报告见 Linux drivers/hid/hid-magicmouse.c，USB 用的是另一个
+        const uint8_t feature[] = {0xf1, 0x02, 0x01};
+        result = IOHIDDeviceSetReport(device, kIOHIDReportTypeFeature, feature[0], feature, sizeof feature);
+        IOHIDDeviceClose(device, kIOHIDOptionsTypeNone);
+    }
+    os_log(logger, "蓝牙妙控板 2 切多点触控 %#x", result);
+    if (device) CFRelease(device);
+    IOObjectRelease(service);
+}
+
+static void bt_matched(void *ctx, io_iterator_t it) {
+    io_service_t pad;
+    while ((pad = IOIteratorNext(it))) {
+        // 等 MultitouchHID 起来。请求会阻塞，放到主队列之外，虚拟妙控板照常应答
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            bt_enable(pad);
+            IOObjectRelease(pad);
+        });
+    }
+}
+
+static void bt_watch(void) {
+    CFMutableDictionaryRef match = IOServiceMatching("AppleMultitouchDevice");
+    CFMutableDictionaryRef want = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
+                                                            &kCFTypeDictionaryValueCallBacks);
+    int vendor = 0x4c, product = 0x265;
+    CFNumberRef v = CFNumberCreate(NULL, kCFNumberIntType, &vendor), p = CFNumberCreate(NULL, kCFNumberIntType, &product);
+    CFDictionarySetValue(want, CFSTR("Transport"), CFSTR("Bluetooth"));
+    CFDictionarySetValue(want, CFSTR("VendorID"), v);
+    CFDictionarySetValue(want, CFSTR("ProductID"), p);
+    CFDictionarySetValue(match, CFSTR(kIOPropertyMatchKey), want);
+    CFRelease(v), CFRelease(p), CFRelease(want);
+    IONotificationPortRef port = IONotificationPortCreate(kIOMainPortDefault);
+    IONotificationPortSetDispatchQueue(port, dispatch_get_main_queue());
+    static io_iterator_t it;
+    if (IOServiceAddMatchingNotification(port, kIOFirstMatchNotification, match, bt_matched, NULL, &it) == KERN_SUCCESS)
+        bt_matched(NULL, it);               // 取走已经连着的，同时开始收后续通知
+}
 
 int main(void) {
     logger = os_log_create("com.refract.trackpadd", "default");
-#ifdef REFRACT_TRACKPAD_BT
-    // Start the IOHIDManager bridge only when a third-party trackpad connects.
-    trackpad_events(logger, ^{
-#endif
+    bt_watch();
     IOHIDManagerRef manager = IOHIDManagerCreate(NULL, 0);
     CFMutableDictionaryRef match = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
                                                              &kCFTypeDictionaryValueCallBacks);
@@ -483,17 +560,10 @@ int main(void) {
     IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
     IOReturn r = IOHIDManagerOpen(manager, 0);
     os_log(logger, "启动 open=%#x", r);
-#ifdef REFRACT_TRACKPAD_BT
-    }, ^bool{
-        watchdog();
-        return source != NULL;
-    });
-#else
     dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), 5 * NSEC_PER_SEC, NSEC_PER_SEC);
     dispatch_source_set_event_handler(timer, ^{ watchdog(); });
     dispatch_resume(timer);
-#endif
     CFRunLoopRun();
     return 0;
 }
