@@ -66,6 +66,16 @@ chmod 700 /private/var/root/.ssh
 exec /binpack/usr/sbin/dropbear -F -E @SSH_FLAGS@-p 127.0.0.1:44 -S /binpack/bin/bash -r /private/var/dropbear_rsa_host_key
 """
 
+# payload 重新挂载 / 时带 MNT_UNION（0x20）。checkra1n 的 / 下面垫着它的 ramdisk；这里直接从 System 卷启动，下面没有东西，
+# 在 / 下查一个不存在的名字，内核往下层找时取到空指针，panic。两处 mount 的标志去掉这一位
+NO_UNION = ((0xf5e4, 0x52800408, 0x52800008),     # mov w8, #0x20 → #0（先只读更新：0x10021 → 0x10001）
+            (0xf6f8, 0x52800402, 0x52800002))     # mov w2, #0x20 → #0（再挂成可写：0x10020 → 0x10000）
+
+
+def patch_payload(path):
+    path.write_bytes(macho_patch.edit(path.read_bytes(), NO_UNION, "checkra1n payload"))
+    macho_patch.sign(path, macho_patch.PRESERVE, *macho_patch.SHA1_SHA256)
+
 
 def build_helper(source, helper, min_version, entitlements=None):
     """编译 source（相对仓库，写全路径才会算进补丁指纹）并 ad-hoc 签名。"""
@@ -107,6 +117,7 @@ def prepare(ctx, cydia_script, loader_script):
                     symlinks=True, dirs_exist_ok=True)
     if (assets / "loader.app").is_dir():
         shutil.copytree(assets / "loader.app", root / "Applications/loader.app", symlinks=True)
+    patch_payload(root / "usr/local/share/checkra1n/ramdisk/payload")
     script = root / "binpack/refract-init.sh"
     script.write_text(INIT.replace("@CYDIA@", cydia_script).replace("@LOADER@", loader_script)
                       .replace("@SSH_FLAGS@", "-s " if ssh_access.usb_only(ctx) else ""))
