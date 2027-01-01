@@ -15,6 +15,9 @@ DEVICE = {
     "baseband": "Mav13",
     "codec": "CS42L71",
     "charger": "SN2400",
+    # 法规图：型号对应的那张（A～D）、文件名后缀（浅色、深色）
+    "regulatory": {"variants": {"A1634": "A", "A1687": "B", "A1699": "C", "A1690": "D"},
+                   "suffixes": ("_3only_@3x~iphone.png", "_dark_3only_@3x~iphone.png")},
     "memory": {"base": 0x800000000, "size": 0x80000000},
     "ticket_in_preboot": True,
     "llb_dfu_blocked": "A9 的 LLB 不走 A7、A8 那种存储接口，现在的工具还读写不了",

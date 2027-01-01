@@ -7,6 +7,7 @@ import shutil
 
 from core.patch import Patch
 from patches.lib.model import device_model
+from patches.shared.rootfs import regulatory_model
 from patches.system.ios16.rootfs.common import native, system
 
 PATHS = (
@@ -50,5 +51,7 @@ class ModelFiles(Patch):
     def apply(self, ctx, art=None):
         rd, mnt = ctx.ssh, system(ctx)
         rd.deploy_layer(layer(ctx, "model_files", native(ctx), [path.format(device_model(ctx)) for path in PATHS]))
+        model, variant = regulatory_model.select(ctx, mnt)
+        ctx.patch_reports[self.id] = {"regulatory_model": model, "regulatory_image_variant": variant}
         rd.sh(f'ln -f "{mnt}/{FONTS}/CoreAddition/AppleColorEmoji-160px.ttc" "{mnt}/{FONTS}/Core/AppleColorEmoji.ttc"')
         rd.sync()
