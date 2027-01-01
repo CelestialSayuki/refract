@@ -74,6 +74,15 @@ WORDS = (
     (0xfffffff00759b140, 0x3932618d, 0x3932619f),              # memorystatus_init：memorystatus_jld_enabled = 0
     (0xfffffff00759b038, 0xb9058928, 0xb905893f),              # memorystatus_init：App 不设老化档
     (0xfffffff0077dec5c, 1, 0),                                # memorystatus_should_kill_on_sustained_pressure
+    # vm_compressor_init 的四个阈值（可用内存 * 10 / 除数），换成 macOS 在 3 GB 以下机器上的。iPadOS 的 20/30/40/60
+    # 要等没压缩的内存只剩三分之一才开始换出，压缩器常常先满，交换区几乎空着就要结束进程
+    (0xfffffff0071ec780, 0x52800289, 0x52800169),              # 小整理：20 → 11
+    (0xfffffff0071ec78c, 0x528003c9, 0x528001a9),              # 开始换出：30 → 13
+    (0xfffffff0071ec798, 0x52800509, 0x52800289),              # 换出不再限速：40 → 20
+    (0xfffffff0071ec7a4, 0x52800789, 0x52800469),              # 赶上了、停下：60 → 35
+    # vm_compressor_set_size：内存里最多放多少页压缩前的内容。iPadOS 是内存的 1 倍，到顶就结束进程，不管交换区空不空；
+    # macOS 在 4 GB 以下机器上是 16 倍。只是个计数上限，不多占内存
+    (0xfffffff0077b6d08, 0x1a8c2209, 0x531c6d89),              # csel w9, w16, w12, hs → lsl w9, w12, #4（w12 = 内存页数）
 )
 
 
