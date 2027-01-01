@@ -4,7 +4,7 @@ SYSTEM = {
     "version": "ios16",
     "os_version": "16.7.16",
     "build": "20H392",
-    "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1",
+    "bootargs": "",
     # xnu 22 的 APFS 卷名是 disk1sN
     "root_device": "disk1s",
     "volumes": {

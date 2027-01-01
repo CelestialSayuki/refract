@@ -3,7 +3,6 @@
 16  iPad 5（J71s，同为 A9）的内核 + iPhone 8 Plus（D21）的系统镜像；A9 的显卡、编解码插件取自 J71s 的系统镜像。见 docs/n66/16.md。
 """
 from ports.donors import donor
-from systems.ios16 import SYSTEM
 
 PORTS = {
     "ios16": {
@@ -18,6 +17,6 @@ PORTS = {
         "features": ["core", "wifi", "baseband"],
         "implemented_jailbreak_modes": [],              # 越狱还没移植
         "data_protection": "none",                      # 默认不加密；encrypted 也验证过
-        "bootargs": SYSTEM["bootargs"] + " wlan.dk=0",  # Wi-Fi 用内核里的驱动，不用 DriverKit 的
+        "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1 wlan.dk=0",  # Wi-Fi 用内核里的驱动，不用 DriverKit 的
     },
 }

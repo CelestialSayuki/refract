@@ -4,7 +4,7 @@ SYSTEM = {
     "version": "ios15",
     "os_version": "15.8.8",
     "build": "19H422",
-    "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1",
+    "bootargs": "",
     "volumes": {
         "mode": "independent",
         "names": {"system": "System15", "data": "Data15"},
