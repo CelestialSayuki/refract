@@ -85,7 +85,7 @@ def macos12():
         # iPad Air 2、iPad mini 4 用、这台还没试过的步骤；试过一个删一个
         "exclude": ["ibec.tz0_native", "ibec.video_rotation", "dt.speaker_safety",
                     "kc.abort_recover", "kc.agx_core_count", "kc.amfi_xml_entitlements", "kc.audio_controls", "kc.nand_format_capacities",
-                    "kc.nand_internal_icon", "kc.nullfs", "kc.precise_cpu_time", "kc.spawn_disable_aslr", "kc.timer_wake_dark", "kc.trackpad_personality",
+                    "kc.nand_internal_icon", "kc.nullfs", "kc.precise_cpu_time", "kc.spawn_disable_aslr", "kc.timer_wake_dark", "kc.trackpad_personality", "kc.user_full_wake",
                     "kc.vm_all_cpus", "kc.volfs",
                     "rootfs.autobrightness", "rootfs.first_login", "rootfs.hardware_buttons", "rootfs.ios_activation", "rootfs.oscar", "rootfs.settings_app",
                     "rootfs.speaker_dsp"],

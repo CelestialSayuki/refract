@@ -6,7 +6,7 @@ iOS 内核（xnu-8020）编译时 gDarkWakeFlags = kDarkWakeFlagPromotionEarly�
 macOS 就亮屏，一直亮到熄屏时间。Mac 的默认值不这样：这种唤醒是暗唤醒，30 秒没事就接着睡。
 
 做法：在置 wranglerTickled 之前看 gWakeReasonString。整串正好是 "rtc" 或 "chg_end" 就跳过提升；
-按键（menu、hold）、外设、几个原因一起、原因还没写进来（空串）都照旧亮屏。暗唤醒期间按键，macOS 自己会转成完全唤醒。
+按键（menu、hold）、外设、几个原因一起、原因还没写进来（空串）都照旧亮屏。暗唤醒期间按键，由 kc.user_full_wake 转成完全唤醒。
 
 依据：站点紧跟提升用的字符串引用（0xfffffff007771ce0）；gWakeReasonString = 0xfffffff00786d118，
 就是写 "Wake Reason" 属性（0xfffffff007772974）和打印 "system wake events: %s" 时用的缓冲区。
