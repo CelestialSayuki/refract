@@ -1,5 +1,11 @@
 // 适合手指的几个控件：都在抬手时才动作，竖着划就让给滚动（见 PanWindow）
 #import <Cocoa/Cocoa.h>
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 120000     // 12.0 之前的 SDK 没声明这两个方法，运行时有
+@interface NSImageSymbolConfiguration (MontereyCompat)
++ (instancetype)configurationWithPaletteColors:(NSArray<NSColor *> *)paletteColors;
+- (instancetype)configurationByApplyingConfiguration:(NSImageSymbolConfiguration *)configuration;
+@end
+#endif
 NSColor *CBack(void), *CSide(void), *CCard(void), *CLine(void), *CFill(void);
 NSImage *Sym(NSString *name, CGFloat size, NSFontWeight weight, NSColor *color);
 NSTextField *Txt(NSString *s, CGFloat size, NSFontWeight weight, NSColor *color);

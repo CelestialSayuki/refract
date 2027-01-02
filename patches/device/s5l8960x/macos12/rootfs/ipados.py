@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 from core import log
+from core.iosbuild import classic_fixups
 from patches.device.s5l8960x.ios14.rootfs import agx as agx14
 from patches.device.s5l8960x.ios15.rootfs import agx as agx15
 from patches.device.s5l8960x.rootfs.agx import driver
@@ -27,7 +28,7 @@ SNAP_RADIUS = "-DREFRACT_SNAP_RADIUS=14"           # 屏幕小，默认的 8 pt 
 IOS_CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 MAC_CACHE = "System/Library/dyld/dyld_shared_cache_arm64e"
 
-CLANG_A7 = ["clang", "-arch", "arm64", "-mcpu=apple-a7", "-mmacosx-version-min=12.0", "-O2"]
+CLANG_A7 = ["clang", "-arch", "arm64", "-mcpu=apple-a7", "-mmacosx-version-min=12.0", "-O2", *layer.SDK_COMPAT]
 
 # iPadOS 15.8.8 MTLCompiler + GPUCompiler + libLLVM 工具链
 _GPUC = "/System/Library/PrivateFrameworks/GPUCompiler.framework/Libraries/"
@@ -199,7 +200,7 @@ def _compiler_shim(root):
     path.unlink(missing_ok=True)
     subprocess.run([*CLANG_A7, "-Os", "-Wall", "-fvisibility=hidden", "-dynamiclib",
                     "-compatibility_version", "1.0", "-current_version", "1.0",
-                    "-Wl,-no_fixup_chains", "-Wl,-no_warn_inits", "-Wl,-w",
+                    *classic_fixups(), "-Wl,-no_warn_inits", "-Wl,-w",
                     "-install_name", f"/{SHIM_PATH}",
                     f"-Wl,-reexport_library,{root / REAL_PATH}",
                     str(HERE / "agx/agx_compiler_shim.c"), "-o", str(path)], check=True)

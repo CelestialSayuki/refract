@@ -14,6 +14,15 @@ FAT_MAGIC = {b"\xca\xfe\xba\xbe": (">", 20), b"\xbe\xba\xfe\xca": ("<", 20),
              b"\xca\xfe\xba\xbf": (">", 32), b"\xbf\xba\xfe\xca": ("<", 32)}
 
 
+CATALINA_SDK = "/Library/Developer/CommandLineTools/SDKs/MacOSX11.1.sdk"
+
+
+def default_sdkroot():
+    """macOS 10.15 默认用 10.15 的 SDK，编不了本仓库；装了 11.1 的就换过去。已经设了 SDKROOT 则不动。"""
+    if platform.mac_ver()[0].startswith("10.15") and os.path.isdir(CATALINA_SDK):
+        os.environ.setdefault("SDKROOT", CATALINA_SDK)
+
+
 def host_arch():
     machine = platform.machine().lower()
     return {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)

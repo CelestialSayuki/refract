@@ -8,12 +8,24 @@ import inspect
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from core.patch import Patch, files_under
 
+def _sdk_compat():
+    """kIOMainPortDefault 是 12.0 SDK 才有的名字，更早的 SDK 换回旧名。"""
+    if sys.platform != "darwin":
+        return []
+    version = subprocess.run(["xcrun", "--show-sdk-version"], capture_output=True, text=True).stdout
+    major = version.split(".")[0].strip()
+    return ["-DkIOMainPortDefault=kIOMasterPortDefault"] if major.isdigit() and int(major) < 12 else []
+
+
+SDK_COMPAT = _sdk_compat()
+
 # A8X 没有 LSE、PAC、fp16 运算：默认的 apple-m1 目标里原子操作要陷入内核模拟（慢），v8.5 指令直接 SIGILL。一律按 A8 生成代码
-CLANG = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0"]
+CLANG = ["clang", "-arch", "arm64", "-mcpu=apple-a8", "-mmacosx-version-min=12.0", *SDK_COMPAT]
 # 登录前（登录窗口）SkyLight 只放行带这个空段的程序连 WindowServer（SecurityAgent 同样带）
 PRE_LOGIN = "-Wl,-sectcreate,__CGPreLoginApp,__cgpreloginapp,/dev/null"
 

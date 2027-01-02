@@ -51,6 +51,9 @@ import refract_deps
 
 refract_deps.prepend_sys_path()
 
+from core.host import default_sdkroot
+default_sdkroot()
+
 from core import target
 if __name__ == "__main__":
     try:

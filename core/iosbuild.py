@@ -59,7 +59,8 @@ def classic_fixups():
     """不用 chained fixups 的链接参数。Xcode 12 及更早的 ld64（macOS 10.15 只能装到 12.4）不认识这个参数，它们给 arm64 本来就用老格式。"""
     if sys.platform != "darwin":
         return ("-Wl,-no_fixup_chains",)
-    probe = run(["xcrun", "--sdk", "iphoneos", "ld", "-no_fixup_chains"], check=False)
+    # 不带 --sdk iphoneos：只装了 Command Line Tools 的主机没有这个 SDK，探测会误判
+    probe = run(["xcrun", "ld", "-no_fixup_chains"], check=False)
     return () if b"unknown option" in probe.stderr else ("-Wl,-no_fixup_chains",)
 
 

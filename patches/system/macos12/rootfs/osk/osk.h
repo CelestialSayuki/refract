@@ -4,6 +4,13 @@
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 120000     // 12.0 之前的 SDK 没声明这两个方法，运行时有
+@interface NSImageSymbolConfiguration (MontereyCompat)
++ (instancetype)configurationWithPaletteColors:(NSArray<NSColor *> *)paletteColors;
+- (instancetype)configurationByApplyingConfiguration:(NSImageSymbolConfiguration *)configuration;
+@end
+#endif
+
 // ---- 通用（refract-osk.m）----
 #define OSK_SLOP 8.0                // 指针移动超过这个距离（点）才算拖动，否则算点按
 #ifndef OSK_DOMAIN                   // 测试时换成别的域，不碰真的偏好

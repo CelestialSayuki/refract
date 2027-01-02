@@ -195,12 +195,19 @@ def ldid_info(path, missing=None):
     return result.stdout.decode(errors="replace")
 
 
+def contents(bundle):
+    """Info.plist 和 _CodeSignature 所在目录：macOS 的包在 Contents/ 下，iOS 的就在包根。"""
+    nested = os.path.join(bundle, "Contents")
+    return nested if os.path.isfile(os.path.join(nested, "Info.plist")) else bundle
+
+
 def executable(path):
     """App 目录的签名在主程序里。"""
     if not os.path.isdir(path):
         return path
-    info = plistlib.loads(Path(path, "Info.plist").read_bytes())
-    return os.path.join(path, info["CFBundleExecutable"])
+    root = contents(path)
+    info = plistlib.loads(Path(root, "Info.plist").read_bytes())
+    return os.path.join(root, "MacOS" if root != path else "", info["CFBundleExecutable"])
 
 
 def dyld_directories(path):
@@ -306,7 +313,8 @@ def sign_macho(path, opt):
         if bundle:
             # 先让 ldid 生成资源清单（-w：不动里面已签好的其他程序），再把 Info.plist 与清单绑进主程序的签名
             run_ldid(["-w", f"-S{entitlements_file}", bundle])
-            args += [f"-E1:{bundle}/Info.plist", f"-E3:{bundle}/_CodeSignature/CodeResources"]
+            root = contents(bundle)
+            args += [f"-E1:{root}/Info.plist", f"-E3:{root}/_CodeSignature/CodeResources"]
         args.append(path)
         run_ldid(args)
 

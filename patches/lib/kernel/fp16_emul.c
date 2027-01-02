@@ -111,10 +111,18 @@ static uint16_t minmax(uint8_t *c, unsigned op, uint16_t a, uint16_t b)
     return (mx ? x > y : x < y) ? a : b;
 }
 
+/* 不用 __builtin_roundevenf：Xcode 12 的 clang 没有。FRINTN 固定向偶数舍入、保留 -0，无穷大不置异常 */
+static inline float round_even(float x)
+{
+    float r;
+    __asm__("frintn %s0, %s1" : "=w"(r) : "w"(x));
+    return r;
+}
+
 static uint16_t round_int(unsigned rm, float x)
 {
     switch (rm) {
-    case 0: return f2h(__builtin_roundevenf(x));
+    case 0: return f2h(round_even(x));
     case 1: return f2h(__builtin_ceilf(x));
     case 2: return f2h(__builtin_floorf(x));
     case 3: return f2h(__builtin_truncf(x));
@@ -128,7 +136,7 @@ static uint16_t round_int(unsigned rm, float x)
 static uint64_t to_int(float x, unsigned rm, int is_unsigned, int sf)
 {
     switch (rm) {
-    case 0: x = __builtin_roundevenf(x); break;
+    case 0: x = round_even(x); break;
     case 1: x = __builtin_ceilf(x); break;
     case 2: x = __builtin_floorf(x); break;
     case 3: break;

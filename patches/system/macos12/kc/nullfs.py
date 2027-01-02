@@ -79,7 +79,7 @@ class Nullfs(KernelStep):
             raise ValueError(f"v_op 偏移变了：{sorted(map(hex, found))}")
 
         objs = kcc.compile_sources([HERE / "nullfs.c", HERE / "nullfs.S"], Path(ctx.wk("nullfs")), defines={"V_OP": hex(V_OP)},
-                                   cflags=("-Os", "-ffixed-x18", "-mno-outline-atomics"))
+                                   cflags=("-Os", "-ffixed-x18"))
         slack, room = data_slack(kernel)
         code, size, _ = kcc.link(objs, fsadd & ~0xfff, slack, symbols)
         reports = [r for name in ("kc.securetoken", "kc.firmlinks") if (r := ctx.patch_reports.get(name))]
