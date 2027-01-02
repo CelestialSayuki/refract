@@ -1,4 +1,4 @@
-"""越狱环境首次开机用的核对程序（rootless-runtime/ 里的 C 源码）：核对卷的 UUID、设备、挂载方式，不是装的时候那两个卷就不动。"""
+"""越狱环境首次开机用的核对程序（本目录里的 C 源码，只有 rootful 用）：核对卷的 UUID、设备、挂载方式，不是装的时候那两个卷就不动。"""
 import hashlib
 import json
 from pathlib import Path
@@ -11,7 +11,6 @@ ROOT = Path(REPO)
 SRC = ROOT / "patches/jailbreak/palera1n/runtime"
 # 布局: (源码, libSystem 存根, 设备上的路径, 另外算进来源的文件)
 MODES = {
-    "rootless": ("runtime.c", "libSystem.tbd", "/var/jb/usr/libexec/refract-rootless-runtime", ()),
     "rootful": ("rootful-runtime.c", "libSystem.tbd", "/usr/libexec/refract-rootful-runtime",
                 ("apfs_mount_args.h", "rootful-upstream.json")),
 }

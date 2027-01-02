@@ -4,7 +4,7 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -208,18 +208,6 @@ def binpack_volume(out):
         yield point
     finally:
         subprocess.run(['hdiutil', 'detach', '-quiet', str(point)], check=True)
-
-
-def relative(name):
-    path = PurePosixPath(name)
-    if path.is_absolute() or '..' in path.parts:
-        raise ValueError('unsafe tar member: ' + name)
-    parts = path.parts
-    if parts in ((), ('var',), ('var', 'jb')):
-        return None
-    if parts[:2] != ('var', 'jb'):
-        raise ValueError('rootful/non-bootstrap tar member: ' + name)
-    return '/'.join(parts[2:])
 
 
 def ar_members(path):

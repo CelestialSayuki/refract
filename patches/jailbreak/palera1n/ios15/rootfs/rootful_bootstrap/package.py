@@ -239,6 +239,14 @@ def validate_binding(value):
     return deepcopy(value)
 
 
+def check_mounts(text, binding, data):
+    for name, point in (('system', '/mnt6'), ('data', data)):
+        expected = f'/dev/disk0s1s{binding[name + "_slice"]} on {point} '
+        lines = [line for line in text.splitlines() if f' on {point} ' in line]
+        if len(lines) != 1 or not lines[0].startswith(expected):
+            raise ValueError('foreign mount at ' + point)
+
+
 def deploy(ctx,package):
     validate(package,ctx)
     identity=validate_binding(getattr(ctx,'rootful_binding',None));identity.update(package_fingerprint=package['fingerprint'],amfi_policy=package['amfi_policy'])
@@ -251,7 +259,6 @@ def deploy(ctx,package):
         facts=inspect_volume(volumes[identity[name+'_slice']],identity[name+'_slice'],require_live_system=name=='system')
         if str(uuid.UUID(hex=facts['uuid'])).upper()!=identity[name+'_uuid']:raise ValueError('rootful selected UUID changed')
     ctx.installation.mount_system();ctx.installation.mount_data();session=ctx.ssh;data=ctx.data_mount
-    from patches.jailbreak.palera1n.ios15.rootfs.rootless_bootstrap.binding import check_mounts
     check_mounts(session.sh('/sbin/mount').decode(),identity,data)
     version=plistlib.loads(session.sh('cat /mnt6/System/Library/CoreServices/SystemVersion.plist'))
     if version.get('ProductBuildVersion')!='19H422':raise ValueError('foreign rootful System at /mnt6')

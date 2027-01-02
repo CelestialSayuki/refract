@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "layout": "rootless",
+  "architecture": "iphoneos-arm64",
+  "cfver": 1900,
+  "artifacts": {
+    "bootstrap": {
+      "filename": "bootstrap-ssh-iphoneos-arm64-1900.tar.zst",
+      "url": "https://apt.procurs.us/bootstraps/1900/bootstrap-ssh-iphoneos-arm64.tar.zst",
+      "sha256": "2c639b83423e4365a3a849e2bc7c56671cdcc8da534d424b6b1779a27c0c7c08"
+    },
+    "deb_keyring": {
+      "filename": "dhinakg-keyring_2023.04.02_all.deb",
+      "url": "https://static.palera.in/bootstraps/1900/dhinakg-keyring_2023.04.02_all.deb",
+      "sha256": "84cadf82c1287d817613b259ed4ce4f84f7fbf0c19fcda59aeef3afd47745626"
+    },
+    "deb_krw": {
+      "filename": "libkrw0-tfp0_1.1.1_iphoneos-arm64.deb",
+      "url": "https://static.palera.in/bootstraps/1900/libkrw0-tfp0_1.1.1_iphoneos-arm64.deb",
+      "sha256": "e32ce8a7ab52a512ae6b8fda696d9012de790f18445c54fbc8e34456c9edfe30"
+    },
+    "deb_libxo": {
+      "filename": "libxo0_1.4.0_iphoneos-arm64-1900.deb",
+      "url": "https://apt.procurs.us/pool/main/iphoneos-arm64-rootless/1900/libxo/libxo0_1.4.0_iphoneos-arm64.deb",
+      "sha256": "b1c253a06da580a435306c05ad2ff744b98306a36d674d6713968869c884fc33"
+    },
+    "deb_sileo": {
+      "filename": "sileo.deb",
+      "url": "https://static.palera.in/rootless/sileo.deb",
+      "sha256": "86aca3a89147e66f853958f25ef9e864923270ae4dca978d4f743a476845701d"
+    }
+  },
+  "pin_kind": "palera1n loaderv2 rootless CF1900 (also used for CF2000); bootstrap-ssh from apt.procurs.us; observed byte hashes 2027-01-02, libxo0 matches Procursus Packages index"
+}

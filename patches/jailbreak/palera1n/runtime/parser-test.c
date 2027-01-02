@@ -1,6 +1,4 @@
-#define main refract_runtime_main
-#include "runtime.c"
-#undef main
+#include "binding.h"
 #include <assert.h>
 int main(void) {
     char text[] = "{\"system_slice\":6,\"data_slice\":7,\"system_uuid\":\"00112233-4455-6677-8899-AABBCCDDEEFF\",\"nested\":{\"system_slice\":1}}";
@@ -13,6 +11,6 @@ int main(void) {
     char duplicate[] = "{\"system_slice\":6,\"system_slice\":1}";
     d.text = duplicate; jsmn_init(&parser); d.count = jsmn_parse(&parser, duplicate, strlen(duplicate), d.tokens, 256);
     assert(slice_value(&d, "system_slice") == -1);
-    puts("rootless runtime JSON field/UUID guards passed; no filesystem or device APIs executed");
+    puts("runtime JSON field/UUID guards passed; no filesystem or device APIs executed");
     return 0;
 }

@@ -1,4 +1,4 @@
-"""保留数据重装：同版本、都是 rootless 才留越狱环境；15 的目录名跟着新 System 的 UUID 改。"""
+"""保留数据重装：同版本、都是 rootless 才留越狱环境。"""
 import subprocess
 import tempfile
 import unittest
@@ -6,7 +6,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from patches.jailbreak.palera1n.ios15.rootfs.rootless_bootstrap import package
 from patches.lib.keys import keep_data
 
 
@@ -48,17 +47,6 @@ class KeepJailbreak(unittest.TestCase):
         self.assertFalse((data / "staged_system_apps/A.app/old").exists())
         self.assertIn("staged_system_apps/A.app/new", add.call_args.args[1])
         self.assertTrue((data / "mine").exists())
-
-    def test_ios15_follows_the_new_system_uuid(self):
-        preboot = self.data / "private/preboot"
-        done = preboot / "OLD/jb-refract-19H422/procursus/.refract/configured"
-        done.parent.mkdir(parents=True)
-        done.touch()
-        ctx = SimpleNamespace(data_mount=str(self.data), installation=mock.Mock())
-        for _ in range(2):                       # 第二次：已经在新名字下，不动
-            package._clear_staging(ctx, Shell(), {"runtime_root": "/private/var/private/preboot/NEW/jb-refract-19H422/procursus"})
-            self.assertEqual([p.name for p in preboot.iterdir()], ["NEW"])
-            self.assertTrue((preboot / "NEW" / done.relative_to(preboot / "OLD")).exists())
 
 
 if __name__ == "__main__":

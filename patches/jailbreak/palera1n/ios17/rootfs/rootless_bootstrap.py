@@ -1,4 +1,4 @@
-"""和 16 相同，见 jailbreak/palera1n/ios16/rootfs/rootless_bootstrap.py。"""
+"""和 16 相同：上游 palera1n 给 CF2000 的 rootless 用的也是 CF1900。"""
 from patches.jailbreak.palera1n.ios16.rootfs import rootless_bootstrap
 
 

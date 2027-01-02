@@ -3,7 +3,6 @@
 Read-only preflight: never clears APFS feature bits, renames/deletes snapshots,
 creates volumes, or executes a device operation on import/plan construction.
 """
-import hashlib
 import json
 from pathlib import Path
 import struct
@@ -17,10 +16,6 @@ APFS_INCOMPAT_SEALED_VOLUME = 0x20
 NUM_SNAPSHOTS_OFF = 0xD8
 VOLUME_UUID_OFF = 0xF0
 REQUIRED_KC = {'kc.boot_volumes', 'kc.palera1n', 'kc.ssv_livefs'}
-
-
-def _sha(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def plan(ctx):
@@ -76,30 +71,6 @@ def require_selection(ctx):
     return selection
 
 
-def bind_rootless(ctx, infos):
-    """Derive the binding from verified actual volumes, never an offline UUID template."""
-    root = Path(ctx.wk('rootless-runtime'))
-    root.mkdir(parents=True, exist_ok=True)
-    mapping = dict(system_slice=infos['system']['slice'], data_slice=infos['data']['slice'],
-        runtime_data_mount='/private/var', explicit_slices=True,
-        system_unsealed=not infos['system']['sealed'], apfs_num_snapshots=infos['system']['snapshot_count'],
-        system_fs_type='ro', data_fs_type='rw', data_nodev=True,
-        evidence='actual checksummed APFS volume superblocks')
-    evidence = root / 'mapping-evidence.json'
-    evidence.write_text(json.dumps(mapping, indent=2) + '\n')
-    value = dict(schema=1, build='19H422', layout='data-private-preboot-v1',
-        system_slice=infos['system']['slice'], data_slice=infos['data']['slice'],
-        system_uuid=str(uuid.UUID(hex=infos['system']['uuid'])).upper(),
-        data_uuid=str(uuid.UUID(hex=infos['data']['uuid'])).upper(),
-        association_kind='apfs-system-volume-uuid', runtime_data_mount='/private/var',
-        mapping_evidence=dict(path=str(evidence), sha256=_sha(evidence)),
-        amfi_policy='palera1n-trustcache-bypass',
-        installation_authority='selected verified System15/Data15 install; no extra approval token')
-    ctx.rootless_binding = value
-    (root / 'install-binding.json').write_text(json.dumps(value, indent=2) + '\n')
-    return value
-
-
 def before_system_write(ctx):
     policy = plan(ctx)
     require_selection(ctx)
@@ -116,8 +87,6 @@ def before_system_write(ctx):
     if prior is not None and prior != identities:
         raise ValueError('selected APFS UUIDs changed after layout resolution')
     ctx._ios15_volume_identity = identities
-    if 'rootless' in ctx.t.get('features', ()):
-        bind_rootless(ctx, infos)
     if 'rootful' in ctx.t.get('features', ()):
         from patches.jailbreak.palera1n.ios15.rootfs.rootful_bootstrap.package import LAYOUT, validate_binding
         value = dict(schema=1, build='19H422', layout=LAYOUT, runtime_root='/',

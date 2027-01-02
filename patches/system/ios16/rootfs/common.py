@@ -99,17 +99,6 @@ def put(rd, local, dest, mode=0o755):
         raise RuntimeError(f"{dest}: 写回校验失败")
 
 
-def add_boot_job(cache, mode, arguments, path, home, version="ios16"):
-    """越狱环境的开机任务加进 launchd 的任务缓存。"""
-    label = f"com.refract.{version}.{mode}-bootstrap"
-    cache["LaunchDaemons"][f"/System/Library/LaunchDaemons/{label}.plist"] = {
-        "Label": label, "Program": arguments[0], "ProgramArguments": arguments, "UserName": "root",
-        "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 15, "ProcessType": "Interactive",
-        "StandardOutPath": "/dev/console", "StandardErrorPath": "/dev/console",
-        "EnvironmentVariables": {"PATH": path, "HOME": home},
-    }
-
-
 def personalized_preboot(ctx):
     """个性化 Preboot 目录（System 卷内相对路径），开机后覆盖 /usr/standalone/firmware 等。"""
     return f"private/preboot/{hashlib.sha1(Path(ctx.im4m()).read_bytes()).hexdigest().upper()}"

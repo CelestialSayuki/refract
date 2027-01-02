@@ -22,7 +22,8 @@ from patches.jailbreak.common import ssh_access
 from patches.jailbreak.palera1n.rootfs.rootful_paths import relative, storage
 from patches.jailbreak.palera1n.upstream import artifacts, sileo
 from patches.lib.keys import keep_data
-from patches.system.ios16.rootfs.common import REPO, add_boot_job, data, source, system
+from patches.jailbreak.palera1n.rootfs.boot_job import add as add_job
+from patches.system.ios16.rootfs.common import REPO, data, source, system
 
 DROPBEAR = REPO / "donors/checkra1n/overlay-files/usr/bin/dropbearmulti"
 ENTITLEMENTS = REPO / "patches/jailbreak/palera1n/runtime/runtime.entitlements"
@@ -226,7 +227,7 @@ def deploy(ctx, rd, system, data, patch):
 
 
 def boot_job(cache, version):
-    add_boot_job(cache, "rootful", ["/bin/sh", INIT], "/usr/bin:/bin:/usr/sbin:/sbin", "/var/root", version)
+    add_job(cache, f"com.refract.{version}.rootful-bootstrap", ["/bin/sh", INIT], "/usr/bin:/bin:/usr/sbin:/sbin", "/var/root")
 
 
 class RootfulBootstrap(Patch):
