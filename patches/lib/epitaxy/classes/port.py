@@ -42,8 +42,8 @@ EMPTY = dict(
     PERSONALITY_SOURCE=None,    # 匹配信息从哪份旧内核取，默认 K12_PATH；同代另一机型的内核只差匹配信息时用
     ADDED_PROPERTIES={},        # {kext: {personality: {键: 值}}}：新系统的同类驱动自己写、旧驱动没有的服务属性
     STRICT_FIELDS=False,        # 哪个类都没用过的字段访问也要有定论：小驱动开；自带大量私有结构体的（显卡、无线）误报太多，不开
-    KNOWN_META={}, KEPT_VSLOTS={}, FACTS={}, MOVED_FIELDS={}, INNER_FIELDS={}, NOOP_OWNERS=frozenset(), NOOP_ADDRESSES=frozenset(),
-    SITE_SEEDS={}, RECEIVER_SEEDS={}, RET_SEEDS={}, FIELD_PRIOR={}, PLAIN_ALIASES={}, FIELD_SEEDS={}, CALL_SEEDS={}, LOAD_SEEDS={},
+    KNOWN_META={}, KEPT_VSLOTS={}, FACTS={}, MOVED_FIELDS={}, INNER_FIELDS={}, GROWN_STACK={}, NOOP_OWNERS=frozenset(), NOOP_ADDRESSES=frozenset(),
+    SITE_SEEDS={}, RECEIVER_SEEDS={}, RET_SEEDS={}, FIELD_PRIOR={}, PLAIN_ALIASES={}, FIELD_SEEDS={}, STRUCT_TYPES=(), CALL_SEEDS={}, LOAD_SEEDS={},
     EXT_RET={}, SLOT_RET={}, MANUAL={},                                                        # 类型
     ENUMS={}, CALL_ARGS={}, CODE_EDITS={}, GRAFTS={}, METHOD_TABLES={}, DATA_EDITS={}, EXTENT={},
     SETTLED={}, SETTLED_FIELDS={}, SETTLED_CALLS={}, SETTLED_PLAIN={}, ABSENT={"*": set()}, ACCEPTED={}, IDLE={},   # 查明不用改的；IDLE：{整个不会执行的 kext: 理由}

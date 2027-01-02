@@ -3,8 +3,20 @@
 15→16 的 OSObject / IOService 虚表没有插槽，差别只在个别家族（ApplePMGR 多了 17 个虚函数、大 0x1ad0）。
 """
 
+from patches.shared.kc.carry.kernels import between as _between
 
 NAME = "j81-tvos16"
+MOVED_FIELDS = _between(15, 16)
+
+# 驱动自己在栈上拼的交换参数变大了；只有最后一个字节跟着挪到末尾
+GROWN_STACK = {"com.apple.driver.AppleH7GADBE0": {(0x318, 0x46c): {0x317: 0x46b}}}
+
+# 交换请求的指针从哪来：下面这些函数的参数（下标），和显示基类里“正在处理的请求”。之后的传播、改写、认不出就报错都由引擎做
+_REQUEST = "IOMFBSwapIORequest"
+STRUCT_TYPES = (_REQUEST,)
+RECEIVER_SEEDS = {"com.apple.driver.AppleH7GADBE0": {0xfffffff000000000 | f: {r: _REQUEST} for r, functions in {
+    1: (0x6c9f918, 0x6ca5f9c, 0x6ca7a04, 0x6ca7eb0, 0x6ca81d4, 0x6ca851c, 0x6ca85bc, 0x6cb9714, 0x6cbbe24, 0x6cbbec0, 0x6ca803c, 0x6caae68),
+    2: (0x6ca4408,)}.items() for f in functions}}
 SPLIT_OLD = True
 KALLOC_FLAGS = 0x60      # xnu 8792 起 kalloc_type_view_parse 要求；J81 15.8.8 的 ProvInfoIOKit 没带
 K12_PATH = "j81-19H422/kernel.raw"
@@ -132,7 +144,13 @@ _TYPES = {
 }
 SITE_SEEDS = {a: c for c, sites in _TYPES.items() for a in sites}
 
+CALL_SEEDS = dict.fromkeys((0xfffffff006ca8c14, 0xfffffff006ca8ccc), "IOMFBSwapIORequest")     # 现取一个请求
+LOAD_SEEDS = dict.fromkeys((0xfffffff006caae40, 0xfffffff006caaea4), "AppleCLCD")     # FeatureSubtitle 的第一个字段指回显示驱动（A7 同样登记）
 FIELD_SEEDS = {
+    ("IOMFBSwapIORequest", 0x728): "IOMFBSwapIORequest",     # 链表的 next、prev
+    ("IOMFBSwapIORequest", 0x730): "IOMFBSwapIORequest",
+    ("IOMobileFramebufferLegacy", 0xe88): "IOMFBSwapIORequest",
+    ("IOMobileFramebufferLegacy", 0xe80): "IOMFBSwapIORequest",
     ("AppleEmbeddedAudio", 0x138): "AppleEmbeddedAudioButtons",
     ("AppleSecondaryAudioFunction", 0x38): "AppleEmbeddedAudio",          # 0x5cc6254 建的时候传的 this
     ("AppleSecondaryAudio", 0x238): "AppleARMIISDevice",                  # 0x5cd536c 转换过

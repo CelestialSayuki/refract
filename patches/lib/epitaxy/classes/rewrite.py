@@ -274,8 +274,9 @@ def signature_pins(ctx, bundle, eng, plain, base, raw):
     stub = k12.stub(bundle)
     sec = _sections(k12)
     strings = {}
+    own = [(s["vm"], s["vm"] + s["fs"]) for s in k12.kernel.ksegments(bundle) if s["name"] == "__TEXT"] if PORT.SPLIT_OLD else []   # 分段的旧内核字符串不在 __cstring 节里
     for a in k12.kc.references(stub):
-        if section_of(sec, a) != "__TEXT.__cstring":
+        if section_of(sec, a) != "__TEXT.__cstring" and not any(lo <= a < hi for lo, hi in own):
             continue
         t = k12.kernel.read(a, 400).split(b"\0")[0].decode("latin1")
         m = _PRETTY.match(t) if "::" in t and "(" in t else None

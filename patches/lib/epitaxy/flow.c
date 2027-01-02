@@ -87,7 +87,7 @@ typedef struct {
     Ins *ins; u8 *entry, *covered; u32 *leader, *seen, epoch;
     Val *val; i64 vals, val_cap; i32 *hash; i64 hash_cap;
     const i64 **chain; i64 chain_cap;
-    Map outside, method, vtable, meta, heap, writable, constant, table, vimpl, new_slot, sets, seen_records, edge_at, prev_edge_at, ptmf;
+    Map outside, method, vtable, meta, heap, writable, constant, table, vimpl, new_slot, sets, seen_records, edge_at, prev_edge_at, ptmf, sticky;
     List outsides, methods, vimpls, new_slots, seeds, pins, members, edges, prev_edges;
     Table rets, prev_rets, fields, prev_fields, globals, prev_globals, nsrc, ret_pins, load_pins, pinned_ret, load_seeds, call_seeds, field_seeds;
     u8 *unknown_in, *escaped, *registered, *taken, *ctor;                /* 逐条指令 */
@@ -373,6 +373,9 @@ static void pass_stack(Engine *e, const V *args, int n) {               /* 栈�
     if (some) e->cells = cell_at(e, 0, (i64)low - 7, &hit);
 }
 
+/* 登记的结构体指针（flow_sticky）：已知调用点传来的类型不被别处的“不知道”冲掉 */
+static int sticky(Engine *e, V v) { return KIND(v) == K_O && map_get(&e->sticky, (u64)VAL(v).cls + 1) >= 0; }
+
 static void edge(Engine *e, i64 target, Args args, int conf) {
     for (int r = 0; r < 8; r++) {
         V v = member(e, args.regs[r]);
@@ -381,7 +384,7 @@ static void edge(Engine *e, i64 target, Args args, int conf) {
     }
     i64 *at = map_at(&e->edge_at, target + 1, 1);
     if (*at < 0) { *at = e->edges.n, PUSH(e->edges, Args, args); return; }
-    for (int r = 0; r < 8; r++) { V v = join(e, AT(e->edges, Args, *at).regs[r], args.regs[r]); AT(e->edges, Args, *at).regs[r] = v; }
+    for (int r = 0; r < 8; r++) { V old = AT(e->edges, Args, *at).regs[r], new = args.regs[r], v = sticky(e, old) && !sticky(e, new) ? old : sticky(e, new) && !sticky(e, old) ? new : join(e, old, new); AT(e->edges, Args, *at).regs[r] = v; }
 }
 
 static V built(Engine *e, u64 pc) {                                     /* 这个调用返回的对象后来写了哪个类的虚表 */
@@ -697,6 +700,10 @@ static V call_through(Engine *e, u64 pc, int rn) {
     Args args = arguments(e);
     Val f = VAL(fn);
     if (f.k != K_F) {
+        if (f.k == K_C) {                                              /* 从固定虚表取的函数（super::）：实参照直接调用传进去 */
+            i64 inside = index_of(e, f.a);
+            if (inside >= 0 && e->entry[inside]) edge(e, inside, args, M);
+        }
         if (e->recording) PUSH(e->indirect, Indirect, {pc, f.k == K_P ? (i64)f.a : -1, f.k == K_P ? f.b : f.k == K_C ? 2 : f.k == K_A ? 3 : 0});
         for (int r = 0; r < 8; r++) escape(e, args.regs[r]);
         return UNKNOWN;
@@ -832,6 +839,7 @@ static Args entry_args(Engine *e, i64 f, V *regs) {
         memset(&acc, 0, sizeof acc);
         if (this != BOTTOM) acc.regs[0] = this;
     }
+    for (int r = 1; edge && r < 8; r++) if (sticky(e, edge->regs[r])) acc.regs[r] = edge->regs[r];
     for (i64 lo = 0, hi = e->pins.n; lo < hi || (first = lo, 0);) { i64 mid = (lo + hi) / 2; if (AT(e->pins, Pin, mid).f < f) lo = mid + 1; else hi = mid; }
     for (; first < e->pins.n && AT(e->pins, Pin, first).f == f; first++) acc.regs[AT(e->pins, Pin, first).r] = AT(e->pins, Pin, first).v;
     if (regs) {
@@ -1013,6 +1021,7 @@ void flow_types(Engine *e, int which, const i64 *owner, const u64 *key, const i6
     Table *tables[] = {&e->load_seeds, &e->call_seeds, &e->load_pins, &e->ret_pins, &e->pinned_ret, &e->field_seeds};
     for (i64 i = 0; i < n; i++) set(tables[which], owner ? field(e, owner[i], (i64)key[i]) : address(e, key[i]), (V)cls[i]);
 }
+void flow_sticky(Engine *e, i64 cls) { *map_at(&e->sticky, (u64)cls + 1, 1) = 1; }
 void flow_ptmf(Engine *e, const u64 *f, i64 n) { for (i64 i = 0; i < n; i++) *map_at(&e->ptmf, f[i] + 1, 1) = 1; }
 
 /* 每个键一串地址或偏移：键 → at[first[i]..first[i+1])。which 0：(类, 槽偏移) → 实现；1：函数 → 槽偏移 */
@@ -1116,7 +1125,7 @@ i64 flow_accesses(Engine *e, Access *out, i64 *called, i64 *calls) {    /* out �
 
 void flow_free(Engine *e) {
     Map *maps[] = {&e->outside, &e->method, &e->vtable, &e->meta, &e->heap, &e->writable, &e->constant, &e->vimpl, &e->new_slot, &e->sets, &e->seen_records, &e->edge_at,
-                   &e->prev_edge_at, &e->ptmf, &e->unknown_voffs, &e->prev_unknown_voffs, &e->table};
+                   &e->prev_edge_at, &e->ptmf, &e->sticky, &e->unknown_voffs, &e->prev_unknown_voffs, &e->table};
     List *lists[] = {&e->outsides, &e->methods, &e->vimpls, &e->new_slots, &e->seeds, &e->pins, &e->members, &e->edges, &e->prev_edges, &e->slot_sites, &e->field_sites, &e->field_spans,
                      &e->reg_uses, &e->reg_sites, &e->bases, &e->ptmf_this, &e->calls, &e->indirect, &e->unknown_src, &e->named, &e->arena, &e->blocks, &e->todo, &e->walk};
     Table *tables[] = {&e->rets, &e->prev_rets, &e->fields, &e->prev_fields, &e->globals, &e->prev_globals, &e->nsrc, &e->ret_pins, &e->load_pins, &e->pinned_ret, &e->load_seeds, &e->call_seeds, &e->field_seeds};

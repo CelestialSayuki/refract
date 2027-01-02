@@ -15,6 +15,9 @@ STOCK = firmware.get("j96-19H422/kernel.raw")
 NAME = f"{BOARD}-carry16"
 K12_PATH = native_build.donor(BOARD, 15, "com.apple.driver.AppleCS42L67Audio")
 KEPT_IN = {}
+MOVED_FIELDS, RECEIVER_SEEDS, GROWN_STACK, STRUCT_TYPES, CALL_SEEDS, LOAD_SEEDS = {}, {}, {}, (), {}, {}                              # Air 2 的是它的显示驱动用的
+for _at in [at for at, to in air2.FIELD_SEEDS.items() if to == "IOMFBSwapIORequest"]:
+    del air2.FIELD_SEEDS[_at]
 NATIVE = "d21-20H392/kernel.raw"         # 所装系统自己的内核
 ORDER = [
     "com.apple.driver.AppleLMBacklight",

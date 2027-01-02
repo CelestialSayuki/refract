@@ -16,6 +16,7 @@ import numpy as np
 
 from patches.lib.kernel.image import qwords
 from patches.lib.epitaxy.classes import data, harvest, port, rewrite
+from patches.lib.epitaxy.classes import stack
 from patches.lib.epitaxy.classes.rewrite_flow import Code
 from patches.lib.epitaxy.classes.rewrite_isa import decode
 from patches.lib.epitaxy.classes.twin import disagreements
@@ -99,8 +100,10 @@ class Carry:
         self._check()
 
     def _manual(self):
-        """WORDS：人工核对过的改动，盖过引擎在同一处的结论。"""
+        """WORDS（人工核对过的改动）和栈上变大的结构（stack.py），盖过引擎在同一处的结论。"""
         words = {a: w for a, w in PORT.WORDS.items() if self.code.contains(a)}
+        for base, raw in self.k12.code(self.bundle) if self.bundle in PORT.GROWN_STACK else ():
+            words = stack.rewrites(struct.unpack(f"<{len(raw) // 4}I", raw[:len(raw) // 4 * 4]), base, PORT.GROWN_STACK[self.bundle]) | words
         for rows in (self.plan, self.plan.unknown, self.plan.failures, self.plan.field_unknown) if words else ():
             rows[:] = [r for r in rows if (r["address"] if isinstance(r, dict) else r.address) not in words]
         for a, (old, new) in words.items():
@@ -304,7 +307,7 @@ class Carry:
 
     def _from_data(self):
         """数据里（虚表、注册函数表以外）的指针指到的本 kext 函数：sysctl、回调表之类，代码里看不到有谁调。"""
-        skip = [(v, v + 16 + 8 * n) for v, n in self.reg.vts12.items()]
+        skip = [(v, v + 16 + 8 * n) for v, n in self.reg.vts12.items() if v not in self.engine.plain]     # 非 OSObject 的类不重建虚表，槽函数只能从这里算进来
         skip += [(x["addr"], x["addr"] + x["size"]) for x in map(self._section, ("__mod_init_func", "__mod_term_func", "__got"))]
         spans = [(s["vm"], s["vm"] + s["fs"]) for n, s in self.segments.items() if n in ("__DATA", "__DATA_CONST")]
         skip = [(lo, hi) for lo, hi in skip if any(a <= lo < b for a, b in spans)]

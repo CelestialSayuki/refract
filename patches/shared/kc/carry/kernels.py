@@ -52,6 +52,20 @@ MOVED_FIELDS = {v: {REQUEST: [(0x10, LINK[n], 8), (0x18, LINK[n] + 8, 8), (0x168
                               (0x380, (0x5e8, 0x6a0, 0x8a8, 0xa60)[n], 24), *((a, x[n], w) for a, _, w, x, _ in LAYERS)],
                     "IOSurface": SURFACE_FIELDS[v], FB: [(0xc6f, 0x8c, 1), (0xa14, (0xa15, 0xcdd, 0x1081, 0x1271)[n], 0x78), *((0xc30 + a, SPLASH[n] + b, w) for a, b, w in ((0, 0, 4), (4, 4, 4), (8, 8, 8), (0x10, 0x14, 8), (0x20, 0x30, 4))), *((b, y[n], w) for _, b, w, _, y in LAYERS)]} for n, v in enumerate((14, 15, 16, 17))}
 
+def between(old, new):
+    """15 起任意两版之间交换请求、显示基类挪了位置的字段（驱动整段搬运时用）：{类: [(旧偏移, 新偏移, 宽度)]}。"""
+    a, b = old - 14, new - 14
+    request = [(LINK[a], LINK[b], 8), (LINK[a] + 8, LINK[b] + 8, 8)]
+    request += [(x[a], x[b], w) for x, w in (((0x230, 0x2c0, 0x318, 0x318), 4), ((0x1ac, 0x224, 0x224, 0x224), 3), ((0x25c, 0x2ec, 0x344, 0x344), 4),
+                                            ((0x5e8, 0x6a0, 0x8a8, 0xa60), 24))]
+    request += [(x[a], x[b], w) for _, _, w, x, _ in LAYERS]
+    request += [(0x278, 0x2d0, 0x154)] if (old, new) == (15, 16) else []     # 层掩码到字幕区域表这一段整体平移
+    frame = [((0xa15, 0xcdd, 0x1081, 0x1271)[a], (0xa15, 0xcdd, 0x1081, 0x1271)[b], 0x78)]
+    frame += [(SPLASH[a], SPLASH[b], 0x70)]
+    frame += [(y[a], y[b], w) for _, _, w, _, y in LAYERS]
+    return {REQUEST: sorted(set(request)), LEGACY: sorted(set(frame))}
+
+
 # CCLogStream 15 起少一个虚函数：旧槽 178（取控制台级别）成了普通函数。逐个对过函数内容（设的属性名都一样）
 LOG_SLOTS = {15: ({**{i: i for i in range(168, 178)}, 179: 178, 180: 179, 181: 180, 182: 181}, 0xfffffff005a9daf0)}
 

@@ -10,7 +10,8 @@ K13_PATH = "j42d-21M80/kernel.raw"
 CTOR13 = _NEW_CTOR[17]
 NATIVE = "j71b-21H472/kernel.raw"            # iPad 6 的 17.7.12，里面有同版本的原生音频、传感器等驱动
 NATIVE_AS = {"com.apple.driver.AppleCS42L81Audio": "com.apple.driver.AppleCS42L83Audio"}
-ORDER, SAME_AS, KEPT_IN, SITE_SEEDS, FIELD_SEEDS = _16.ORDER, _16.SAME_AS, _16.KEPT_IN, _16.SITE_SEEDS, _16.FIELD_SEEDS
+ORDER, SAME_AS, KEPT_IN, SITE_SEEDS = _16.ORDER, _16.SAME_AS, _16.KEPT_IN, _16.SITE_SEEDS
+FIELD_SEEDS = {k: v for k, v in _16.FIELD_SEEDS.items() if v != "IOMFBSwapIORequest"}     # 17 的请求字段映射还没做
 SETTLED = {a: why for a, why in _16.SETTLED.items() if "15、16 相同" not in why and why != "同上"}
 
 # 自动匹配认不准、逐个对照过代码的

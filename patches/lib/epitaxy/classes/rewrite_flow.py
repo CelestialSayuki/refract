@@ -320,7 +320,7 @@ def _load():
     p, n, i, u = c_void_p, c_int64, c_int, c_uint64
     return native.load(Path(__file__).parents[1], {
         "flow_new": (p, [p, p, p, p, n, p, n, p, n]), "flow_free": (None, [p]), "flow_seeds": (None, [p, p, p, n]), "flow_pins": (None, [p, p, p, p, n]),
-        "flow_mark": (None, [p, i, p, n]), "flow_types": (None, [p, i, p, p, p, n]), "flow_ptmf": (None, [p, p, n]), "flow_lists": (None, [p, i, p, p, p, p, n]),
+        "flow_mark": (None, [p, i, p, n]), "flow_types": (None, [p, i, p, p, p, n]), "flow_ptmf": (None, [p, p, n]), "flow_sticky": (None, [p, n]), "flow_lists": (None, [p, i, p, p, p, p, n]),
         "flow_solve": (None, [p, i]), "flow_run": (None, [p, u]), "flow_covered": (i, [p, u]), "flow_reach": (n, [p, p]), "flow_this": (n, [p, u]),
         "flow_values": (n, [p, n, p]), "flow_records": (p, [p, i, POINTER(n)]), "flow_accesses": (n, [p, p, p, POINTER(n)])})
 
@@ -650,6 +650,8 @@ class Engine:
             LIB.flow_types(handle, which, None, at(keys), at(classes), len(keys))
         owners, keys, classes = (_longs(x) for x in ([ident(c) for c, _ in PORT.FIELD_SEEDS], [o for _, o in PORT.FIELD_SEEDS], [ident(c) for c in PORT.FIELD_SEEDS.values()]))
         LIB.flow_types(handle, 5, at(owners), at(keys), at(classes), len(keys))
+        for name in PORT.STRUCT_TYPES:
+            LIB.flow_sticky(handle, ident(name))
         ptmf = _longs(sorted(self.ptmf), np.uint64)
         LIB.flow_ptmf(handle, at(ptmf), len(ptmf))
         for which, lists in ((0, self.vimpls), (1, {(None, f): sorted(offsets) for f, offsets in self.newslot.items()})):
