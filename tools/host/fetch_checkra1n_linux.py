@@ -39,6 +39,11 @@ def extract_image(image, destination):
         for name in image_links(image):
             link = destination / name
             if not link.is_symlink():
+                # Some 7-Zip builds leave a placeholder where they refused the link.
+                if link.is_dir():
+                    shutil.rmtree(link)
+                else:
+                    link.unlink(missing_ok=True)
                 link.symlink_to(subprocess.check_output(["7z", "x", "-so", str(image), name]).decode())
         # 7z wraps the volume in a directory named after it.
         volume, = destination.iterdir()
