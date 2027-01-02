@@ -18,7 +18,7 @@ So we call it Refract.
 
 [简体中文](README.md) · English · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Français](README.fr.md)
 
-![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
+![Host](https://img.shields.io/badge/Host-macOS%20%2F%20Linux-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
@@ -58,7 +58,7 @@ Each device's documentation lists the IPSWs every system needs, what works, and 
 
 ### 1. Set up the environment
 
-The full install flow needs the iPhoneOS SDK from Xcode; offline host builds only need the Command Line Tools. Python 3.10+ is required. Use a separate environment instead of changing the Python that ships with macOS:
+The full install flow needs the iPhoneOS SDK: on macOS it comes with Xcode (offline host builds only need the Command Line Tools); on Linux `tools/setup.py` downloads it. Python 3.10+ is required. Use a separate environment instead of changing the Python that ships with macOS:
 
 ```sh
 git clone --recursive https://github.com/CelestialSayuki/refract.git
@@ -68,6 +68,14 @@ source .venv/bin/activate
 ```
 
 If you already have the sources and only need to fix Intel / ARM tool architectures, run `tools/bootstrap.sh --host-only`. `python tools/host/doctor.py --target n56-ios15` checks the host environment. When using sudo, call `.venv/bin/python` explicitly so you do not fall back to the system Python.
+
+On Linux (Ubuntu / Debian), install the system packages first:
+
+```sh
+sudo apt install p7zip-full libusb-1.0-0-dev libssl-dev xxd usbmuxd libimobiledevice-utils usbutils libattr1-dev libbz2-dev zlib1g-dev clang lld llvm cmake libarchive-tools zstd
+```
+
+On Linux, `tools/setup.py` downloads the iPhoneOS 16.5 SDK from GitHub Releases. It does not read git's `url.*.insteadOf`; on a slow network set `https_proxy`, or download [iPhoneOS16.5.sdk.tar.xz](https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz) yourself, check its SHA-256 (see [tools/host/fetch_ios_sdk.py](tools/host/fetch_ios_sdk.py)) and extract it into `tools/bin/`. It is not downloaded again if `tools/bin/iPhoneOS16.5.sdk/` already exists.
 
 `tools/setup.py` generates `donors/` (checkra1n userland, apfs tools and so on) and builds gaster from source. Missing donors and IPSW-derived inputs are then filled in by `refract.py init` (`all` runs it first automatically). The first build needs the device in DFU to decrypt iBSS and iBEC.
 

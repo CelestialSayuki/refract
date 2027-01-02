@@ -18,7 +18,7 @@ Refract の旧名は `n56-patcher` です。
 
 [简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · 日本語 · [Français](README.fr.md)
 
-![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
+![Host](https://img.shields.io/badge/Host-macOS%20%2F%20Linux-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
@@ -58,7 +58,7 @@ Refract は新しい機種向けにリリースされたシステムを古いデ
 
 ### 1. 環境の準備
 
-完全なインストールには Xcode の iPhoneOS SDK が必要です。オフラインのホストビルドだけなら Command Line Tools で足ります。Python 3.10 以上が必要です。macOS 付属の Python は変更せず、専用の環境を作ることをおすすめします：
+完全なインストールには iPhoneOS SDK が必要です。macOS では Xcode 付属のものを使い（オフラインのホストビルドだけなら Command Line Tools で足ります）、Linux では `tools/setup.py` がダウンロードします。Python 3.10 以上が必要です。macOS 付属の Python は変更せず、専用の環境を作ることをおすすめします：
 
 ```sh
 git clone --recursive https://github.com/CelestialSayuki/refract.git
@@ -68,6 +68,14 @@ source .venv/bin/activate
 ```
 
 ソースは揃っていて Intel / ARM のツールアーキテクチャだけ直したい場合は `tools/bootstrap.sh --host-only` を使います。`python tools/host/doctor.py --target n56-ios15` でホスト環境を確認できます。sudo を使うときは、システムの Python に戻らないよう `.venv/bin/python` を明示してください。
+
+Linux（Ubuntu / Debian）では、先にシステムパッケージをインストールします：
+
+```sh
+sudo apt install p7zip-full libusb-1.0-0-dev libssl-dev xxd usbmuxd libimobiledevice-utils usbutils libattr1-dev libbz2-dev zlib1g-dev clang lld llvm cmake libarchive-tools zstd
+```
+
+Linux では `tools/setup.py` が GitHub Releases から iPhoneOS 16.5 SDK をダウンロードします。git の `url.*.insteadOf` は参照しません。回線が遅い場合は `https_proxy` を設定するか、[iPhoneOS16.5.sdk.tar.xz](https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz) を手動でダウンロードし、SHA-256（[tools/host/fetch_ios_sdk.py](tools/host/fetch_ios_sdk.py) を参照）を確認して `tools/bin/` に展開してください。`tools/bin/iPhoneOS16.5.sdk/` がすでにあれば再ダウンロードしません。
 
 `tools/setup.py` は `donors/`（checkra1n のユーザーランド、apfs ツールなど）を生成し、gaster をソースからビルドします。足りない donor と IPSW からの派生入力は `refract.py init` が補います（`all` は自動で先に実行します）。初回ビルドでは iBSS・iBEC の復号のためにデバイスを DFU にしておく必要があります。
 

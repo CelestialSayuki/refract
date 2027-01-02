@@ -18,7 +18,7 @@ Refract 原名 `n56-patcher`。
 
 [简体中文](README.md) · [English](README.en.md) · 繁體中文 · [日本語](README.ja.md) · [Français](README.fr.md)
 
-![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
+![Host](https://img.shields.io/badge/Host-macOS%20%2F%20Linux-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
@@ -58,7 +58,7 @@ Refract 把為新機型發布的系統移植到舊裝置上：iPhone 上的新�
 
 ### 1. 準備環境
 
-完整安裝流程需要 Xcode 的 iPhoneOS SDK；只做離線主機建置時，Command Line Tools 即可。專案需要 Python 3.10+，建議建立獨立環境，不修改 macOS 內建 Python：
+完整安裝流程需要 iPhoneOS SDK：macOS 上用 Xcode 內建的（只做離線主機建置時，Command Line Tools 即可），Linux 上由 `tools/setup.py` 下載。專案需要 Python 3.10+，建議建立獨立環境，不修改 macOS 內建 Python：
 
 ```sh
 git clone --recursive https://github.com/CelestialSayuki/refract.git
@@ -68,6 +68,14 @@ source .venv/bin/activate
 ```
 
 已有原始碼、只需修正 Intel / ARM 工具架構時，使用 `tools/bootstrap.sh --host-only`。可執行 `python tools/host/doctor.py --target n56-ios15` 檢查主機環境。使用 sudo 時請明確指定 `.venv/bin/python`，避免退回系統 Python。
+
+Linux（Ubuntu / Debian）上還需先安裝系統套件：
+
+```sh
+sudo apt install p7zip-full libusb-1.0-0-dev libssl-dev xxd usbmuxd libimobiledevice-utils usbutils libattr1-dev libbz2-dev zlib1g-dev clang lld llvm cmake libarchive-tools zstd
+```
+
+Linux 上 `tools/setup.py` 會從 GitHub Releases 下載 iPhoneOS 16.5 SDK。它不讀 git 的 `url.*.insteadOf`；網路慢時設定 `https_proxy`，或手動下載 [iPhoneOS16.5.sdk.tar.xz](https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz)，核對 SHA-256（見 [tools/host/fetch_ios_sdk.py](tools/host/fetch_ios_sdk.py)）後解壓到 `tools/bin/`。`tools/bin/iPhoneOS16.5.sdk/` 已存在就不再下載。
 
 `tools/setup.py` 會產生 `donors/`（checkra1n 使用者態、apfs 工具等）並從原始碼建置 gaster；之後缺少的 donor 和 IPSW 衍生輸入由 `refract.py init` 補齊（`all` 會自動先執行）。首次建置需裝置處於 DFU，用於解密 iBSS、iBEC。
 

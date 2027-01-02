@@ -18,7 +18,7 @@ D’où le nom Refract.
 
 [简体中文](README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · Français
 
-![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
+![Host](https://img.shields.io/badge/Host-macOS%20%2F%20Linux-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
@@ -58,7 +58,7 @@ Elle donne aussi la liste des IPSW nécessaires à chaque système et les notes 
 
 ### 1. Préparer l’environnement
 
-L’installation complète a besoin du SDK iPhoneOS fourni avec Xcode ; pour construire hors ligne sur l’ordinateur, les outils en ligne de commande suffisent. Python 3.10 ou plus est requis. Utilisez un environnement séparé plutôt que de modifier le Python fourni avec macOS :
+L’installation complète a besoin du SDK iPhoneOS : sur macOS, il est fourni avec Xcode (pour construire hors ligne sur l’ordinateur, les outils en ligne de commande suffisent) ; sur Linux, `tools/setup.py` le télécharge. Python 3.10 ou plus est requis. Utilisez un environnement séparé plutôt que de modifier le Python fourni avec macOS :
 
 ```sh
 git clone --recursive https://github.com/CelestialSayuki/refract.git
@@ -68,6 +68,14 @@ source .venv/bin/activate
 ```
 
 Si vous avez déjà les sources et voulez seulement corriger l’architecture des outils (Intel ou ARM), lancez `tools/bootstrap.sh --host-only`. `python tools/host/doctor.py --target n56-ios15` vérifie l’environnement de l’ordinateur. Avec sudo, appelez explicitement `.venv/bin/python` pour ne pas retomber sur le Python du système.
+
+Sur Linux (Ubuntu / Debian), installez d’abord les paquets système :
+
+```sh
+sudo apt install p7zip-full libusb-1.0-0-dev libssl-dev xxd usbmuxd libimobiledevice-utils usbutils libattr1-dev libbz2-dev zlib1g-dev clang lld llvm cmake libarchive-tools zstd
+```
+
+Sur Linux, `tools/setup.py` télécharge le SDK iPhoneOS 16.5 depuis GitHub Releases. Il ne lit pas le réglage `url.*.insteadOf` de git ; si le réseau est lent, définissez `https_proxy`, ou téléchargez vous-même [iPhoneOS16.5.sdk.tar.xz](https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz), vérifiez son SHA-256 (voir [tools/host/fetch_ios_sdk.py](tools/host/fetch_ios_sdk.py)) et extrayez-le dans `tools/bin/`. Il n’est pas retéléchargé si `tools/bin/iPhoneOS16.5.sdk/` existe déjà.
 
 `tools/setup.py` crée `donors/` (outils de checkra1n, outils apfs, etc.) et compile gaster depuis ses sources. Les fichiers qui manquent encore, y compris ceux tirés des IPSW, sont ensuite complétés par `refract.py init` (`all` le lance d’abord tout seul). La première construction a besoin de l’appareil en DFU pour déchiffrer iBSS et iBEC.
 

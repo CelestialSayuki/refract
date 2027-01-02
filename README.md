@@ -18,7 +18,7 @@ Refract 原名 `n56-patcher`。
 
 简体中文 · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [Français](README.fr.md)
 
-![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Xcode-30363D?style=flat-square)
+![Host](https://img.shields.io/badge/Host-macOS%20%2F%20Linux-30363D?style=flat-square)
 ![Language](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
@@ -58,7 +58,7 @@ Refract 把为新机型发布的系统移植到老设备上：iPhone 上的新�
 
 ### 1. 准备环境
 
-完整安装流程需要 Xcode 的 iPhoneOS SDK；只做离线宿主构建时，Command Line Tools 即可。项目要求 Python 3.10+，推荐创建独立环境，不修改 macOS 自带 Python：
+完整安装流程需要 iPhoneOS SDK：macOS 上用 Xcode 自带的（只做离线宿主构建时，Command Line Tools 即可），Linux 上由 `tools/setup.py` 下载。项目要求 Python 3.10+，推荐创建独立环境，不修改 macOS 自带 Python：
 
 ```sh
 git clone --recursive https://github.com/CelestialSayuki/refract.git
