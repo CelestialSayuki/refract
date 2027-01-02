@@ -235,13 +235,16 @@ class Image:
             *owner, st.st_mode, 0, 0) + _xfields(*fields))
 
     # ---- 文件树 ----
-    def tree(self, source, paths, layer=None, *, firmlinks=None):
+    def tree(self, source, paths, layer=None, *, firmlinks=None, graft=None, replace=None, skip=()):
         """paths：相对 source 的条目，不递归（目录写自己，父目录自动补上）。根目录的属性取 source 自己的。
         layer：盖在上面的一层文件（目录），属主统一 root:wheel；source 里也有的目录仍照 source。
-        firmlinks：System 目录 → Data 目录，均相对各自的卷根。"""
+        firmlinks：System 目录 → Data 目录，均相对各自的卷根。
+        graft：{卷内目录: 本地目录}，整棵接到那里，属主照原样。skip：其中不要的（卷内路径）。
+        replace：{卷内文件: 本地文件}，内容换成它，属主、权限、时间仍照原件。"""
         source = os.path.abspath(source)
         firmlinks = firmlinks or {}
-        names, links, stats, added = {}, {}, {}, set()
+        graft, replace = graft or {}, replace or {}
+        names, links, stats, added, hosts = {}, {}, {}, set(), {}
 
         def entries():
             # 即使整个目录为空或里面的文件全由覆盖层提供，也要保留源目录。
@@ -254,16 +257,39 @@ class Image:
                 yield source, path
             for path in expand(layer, ["."]) if layer else ():
                 yield layer, path
+            for prefix, top in graft.items():
+                for path in expand(top, ["."]):
+                    path = os.path.normpath(os.path.join(prefix, path))
+                    if path not in skip:
+                        yield source, path
+
+        def grafted(path):
+            for prefix, top in graft.items():
+                if path == prefix or path.startswith(prefix + "/"):
+                    return os.path.normpath(os.path.join(top, os.path.relpath(path, prefix)))
 
         for root, path in entries():
             path = os.path.normpath(path)
             while path not in stats:
-                here = os.path.join(root, path)
-                if root != source and not (os.path.isdir(here) and os.path.isdir(os.path.join(source, path))):
-                    added.add(path)
+                here = grafted(path)
+                if here is None:
+                    here = os.path.join(root, path)
+                    if root != source and not (os.path.isdir(here) and os.path.isdir(os.path.join(source, path))):
+                        added.add(path)
+                    else:
+                        here = os.path.join(source, path)
+                if not os.path.lexists(here) and any(prefix.startswith(path + "/") for prefix in graft):
+                    # 嫁接点的上级目录系统镜像里没有：补一个 root:wheel 的
+                    st = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0, st_gid=0, st_nlink=1,
+                                         st_mtime_ns=rootread.lstat(source).st_mtime_ns)
                 else:
-                    here = os.path.join(source, path)
-                st = stats[path] = rootread.lstat(here)
+                    st = rootread.lstat(here)
+                if path in replace:
+                    new, here = os.stat(replace[path]), replace[path]
+                    st = SimpleNamespace(st_mode=st.st_mode, st_uid=st.st_uid, st_gid=st.st_gid, st_mtime_ns=st.st_mtime_ns,
+                                         st_nlink=1, st_size=new.st_size, st_blocks=new.st_blocks, st_flags=0,
+                                         st_dev=new.st_dev, st_ino=new.st_ino)
+                stats[path], hosts[path] = st, here
                 if path in firmlinks and not stat.S_ISDIR(st.st_mode):
                     raise ValueError(f"firmlink 源不是目录：{path}")
                 if path == ".":
@@ -295,7 +321,7 @@ class Image:
                 file = linked.get((st.st_dev, st.st_ino)) if group else None
                 if file is None:
                     file = self.new_id()
-                    self._file(os.path.join(layer if rel in added else source, rel), file, oid, child, st, max(len(group), 1),
+                    self._file(hosts[rel], file, oid, child, st, max(len(group), 1),
                                (0, 0) if rel in added else None)
                     if group:
                         linked[st.st_dev, st.st_ino] = file
@@ -308,6 +334,8 @@ class Image:
         self.entry(1, "root", ROOT, DIR)
         self.entry(1, "private-dir", PRIVATE, DIR)
         root = stats["."]
+        if missing := set(replace) - stats.keys():
+            raise ValueError(f"要替换的文件不在镜像里：{sorted(missing)[0]}")
         self.inode(PRIVATE, 1, "private-dir", SimpleNamespace(st_mode=0o40700, st_uid=0, st_gid=0, st_mtime_ns=root.st_mtime_ns), links=0)
 
     def _file(self, path, oid, parent, name, st, links, owner):

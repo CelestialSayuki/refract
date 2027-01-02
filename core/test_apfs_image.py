@@ -54,7 +54,16 @@ class ImageTests(unittest.TestCase):
             # 即使空目录不在文件列表里，它仍是一个 firmlink 落点。
             (source / "System/Volumes/Hardware").mkdir(parents=True)
             links = {"System/Volumes/Hardware": "System/Volumes/Hardware", "目录/é": "different/target"}
-            image.tree(source, paths, layer, firmlinks=links)
+            # 另一棵树接进来（上级目录系统镜像里没有），其中一个文件换内容、一个不要
+            extra, new = work / "extra", work / "patched"
+            (extra / "lib").mkdir(parents=True)
+            for name in ("cache", "kept", "skipped"):
+                (extra / "lib" / name).write_text(name)
+            (extra / "lib/cache").chmod(0o700)
+            new.write_text("patched content")
+            graft, replace = {"private/preboot/OS": str(extra)}, {"private/preboot/OS/lib/cache": str(new)}
+            image.tree(source, paths, layer, firmlinks=links, graft=graft, replace=replace,
+                       skip={"private/preboot/OS/lib/skipped"})
             owners = {name: struct.unpack_from("<II", value, 72) for (_, kind, *_), _, value in image.records
                       if kind == apfs_image.T_INODE for name in (b"new", b"file", b"big") if name + b"\0" in value}
             self.assertEqual(owners, {b"new": (0, 0), b"file": (0, 0), b"big": (os.getuid(), os.stat(source / "big").st_gid)})
@@ -78,6 +87,12 @@ class ImageTests(unittest.TestCase):
                     if (source / path).is_file():
                         self.assertEqual((source / path).read_bytes(), (mount / path).read_bytes(), path)
                 self.assertEqual((mount / "目录/new/file").read_text(), "layer")
+                grafted = mount / "private/preboot/OS/lib"
+                self.assertEqual(sorted(os.listdir(grafted)), ["cache", "kept"])
+                self.assertEqual((grafted / "cache").read_text(), "patched content")
+                self.assertEqual((grafted / "kept").read_text(), "kept")
+                old, got = os.stat(extra / "lib/cache"), os.stat(grafted / "cache")
+                self.assertEqual((old.st_mode, old.st_mtime_ns), (got.st_mode, got.st_mtime_ns))
                 self.assertEqual(os.stat(mount / "big").st_ino, os.stat(mount / "目录/hard").st_ino)
                 self.assertEqual(os.readlink(mount / "link"), "目录/é")
                 for src, dst in links.items():

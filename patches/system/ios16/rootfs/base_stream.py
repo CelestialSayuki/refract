@@ -6,7 +6,8 @@
 dyld 在 cryptex 嫁接失败时退回 /System/Library/Caches/com.apple.dyld/，那里建指向展平 cryptex 的链接。
 """
 from core import log, rootread
-from core.patch import Patch, stream_skip
+from core.patch import Patch, select, stream_skip
+from patches.system.ios16.rootfs import dyld_cache
 from patches.system.ios16.rootfs.common import source, system
 
 
@@ -22,10 +23,24 @@ class BaseStream(Patch):
         if rd.sh(f"test -f {mnt}/.refract-{ctx.t['version']}-rootfs && echo yes || true").strip() == b"yes":
             return
         log.log(f'写入 {ctx.t["os_version"]} 系统 → s{ctx.t["mounts"]["system_b"]}…')
-        rd.write_system(str(src.image("os")), skip=stream_skip(ctx))
-        rd.deploy_path(str(src.image("cryptex_os")), f"{mnt}/private/preboot/Cryptexes/OS",
-                       skip=stream_skip(ctx, "private/preboot/Cryptexes/OS"))
-        rd.deploy_path(str(src.image("cryptex_app")), f"{mnt}/private/preboot/Cryptexes/App",
-                       skip=stream_skip(ctx, "private/preboot/Cryptexes/App"))
+        cryptexes = {f"private/preboot/Cryptexes/{name}": str(src.image(f"cryptex_{name.lower()}")) for name in ("OS", "App")}
+        # 系统有自己的 Preboot 卷时 cryptex 在那个卷上，进不了 System 镜像
+        graft = replace = None
+        if b" on /mnt6/private/preboot " not in rd.sh("/sbin/mount"):
+            graft, replace = cryptexes, self._cache(ctx, src)
+        if not rd.write_system(str(src.image("os")), skip=stream_skip(ctx), graft=graft, replace=replace):
+            for prefix, root in cryptexes.items():
+                rd.deploy_path(root, f"{mnt}/{prefix}", skip=stream_skip(ctx, prefix))
         rd.sh(f"ln -sfn ../../../private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld "
               f"{mnt}/System/Library/Caches/com.apple.dyld && touch {mnt}/.refract-{ctx.t['version']}-rootfs && sync")
+
+    def _cache(self, ctx, src):
+        """提前做好改过的共享缓存。做不出来就照旧写原版，rootfs.dyld_cache 再改。"""
+        if not any(p.id == "rootfs.dyld_cache" for p in select(ctx.t)["rootfs"]):
+            return None
+        log.log("先改好共享缓存，随系统一起写…")
+        try:
+            return dyld_cache.prepare(ctx, src)
+        except (Exception, log.Die) as exc:
+            log.warn(f"共享缓存没能提前改好，照旧写完系统再改：{exc}")
+            return None

@@ -88,6 +88,8 @@ class Ramdisk:
         self._bulk_proxy = None
         self._bulk_ok = None      # None 未尝试；True 可用；False 起不来，改用普通 SSH
         self._bulk_lock = threading.Lock()
+        self._mux_dir = None      # 复用连接的套接字目录，第一条命令时建
+        self._mux_lock = threading.Lock()
         self.device_ecid = None   # 设备 ECID（16 位小写十六进制），DFU 或 ramdisk 内读取
         self.last_unwritten = []  # 上一次流式写入里 tar 打不开（restricted）的文件
         self._ssh_base = [
@@ -208,6 +210,7 @@ class Ramdisk:
         images = {key: os.path.join(rd_dir, f"{name}.img4") for key, name in
                   (("iBSS", "iBSS"), ("iBEC", "iBEC"), ("logo", "logo"), ("ramdisk", "ramdisk"), ("DT", "devicetree"), ("KC", "kernelcache"))}
         images["TC"] = self._signed_trustcache(os.path.join(rd_dir, "trustcache.img4"))
+        self._close_mux()         # 上一次启动的连接不能接着用
         self._kill_stale_proxy()  # 密码在流程最前面一次问完
         self.dfu_ensure()
         self.device_ecid = self.read_ecid_dfu() or self.device_ecid
@@ -328,6 +331,7 @@ class Ramdisk:
             time.sleep(0.5)
 
     def close(self):
+        self._close_mux()
         for proxy in (self._bulk_proxy, self._proxy):
             if proxy and proxy.poll() is None:
                 proxy.terminate()
@@ -479,9 +483,33 @@ class Ramdisk:
                 continue
             return result
 
+    def _mux_argv(self):
+        """短命令用的命令行：复用同一条 SSH 连接，省掉每条命令的握手和登录。
+        大块传输和快速通道不走这里：并行的流挤在一条连接上会变慢。REFRACT_NO_MUX=1 关掉。"""
+        if os.environ.get("REFRACT_NO_MUX"):
+            return list(self._ssh_base)
+        with self._mux_lock:
+            if self._mux_dir is None:
+                # 套接字路径有长度上限（约 104 字节），不能放系统给的长临时目录
+                self._mux_dir = tempfile.mkdtemp(prefix="rf-ssh-", dir="/tmp")
+        options = ["ControlMaster=auto", f"ControlPath={self._mux_dir}/%C", "ControlPersist=60",
+                   "ServerAliveInterval=5", "ServerAliveCountMax=6"]      # 设备重启或拔线后主连接自己退掉
+        return self._ssh_base[:-1] + [arg for option in options for arg in ("-o", option)] + self._ssh_base[-1:]
+
+    def _close_mux(self):
+        """让复用的主连接退出。设备重启、换端口、会话结束时调用。"""
+        with self._mux_lock:
+            directory, self._mux_dir = self._mux_dir, None
+        if directory is None:
+            return
+        for name in os.listdir(directory):
+            subprocess.run(["ssh", "-o", f"ControlPath={directory}/{name}", "-O", "exit", "localhost"],
+                           capture_output=True, timeout=10, check=False)
+        shutil.rmtree(directory, ignore_errors=True)
+
     def sh(self, cmd, data=None, check=True, timeout=120):
         def launch():
-            r = subprocess.run(self._ssh_base + [cmd], input=data, capture_output=True, timeout=timeout)
+            r = subprocess.run(self._mux_argv() + [cmd], input=data, capture_output=True, timeout=timeout)
             return r.returncode, r.stderr, r
         r = self._login_retry(launch)
         if check and r.returncode != 0:
@@ -493,7 +521,7 @@ class Ramdisk:
         """可重复执行的命令：连接断开（退出码 255）时重来，其余失败照常中止。"""
         for attempt in range(1, self.TRIES + 1):
             r = self._login_retry(lambda: (lambda r: (r.returncode, r.stderr, r))(
-                subprocess.run(self._ssh_base + [cmd], capture_output=True, timeout=timeout)))
+                subprocess.run(self._mux_argv() + [cmd], capture_output=True, timeout=timeout)))
             if r.returncode == 0:
                 return r.stdout or b""
             if r.returncode != 255 or attempt == self.TRIES:
@@ -1168,14 +1196,16 @@ class Ramdisk:
     IMAGE_BATCH = 64 << 20       # 一条连接发多少（解压后）
     IMAGE_PARALLEL = 3           # 同时几路：设备端解压占 CPU，A8 / A8X 有 2–3 核
 
-    def write_system(self, root, paths=None, *, skip=(), layer=None, firmlinks=None):
+    def write_system(self, root, paths=None, *, skip=(), layer=None, firmlinks=None, graft=None, replace=None):
         """把 root 写进 System 卷（已挂在 /mnt6），各系统都走这里。依次试：排成镜像用 apfs_invert 翻成卷；经快速通道逐个文件写；
         快速通道断了，那一批改走普通 SSH（见 _send）。
         paths：只写这些（目录连同里面的东西），不给就是全部；skip：不写的文件；layer、firmlinks 见 write_system_image。
-        返回 layer 是否一起写进去了；没有的话由调用方另外写。"""
+        graft、replace 见 apfs_image.Image.tree，只有整卷翻才带得上。
+        返回 layer / graft / replace 是否一起写进去了；没有的话由调用方另外写。"""
         skip = {os.path.normpath(p) for p in skip}
-        if self.write_system_image(root, ["."] if paths is None else paths, layer, skip=skip, firmlinks=firmlinks):
-            return bool(layer)
+        if self.write_system_image(root, ["."] if paths is None else paths, layer, skip=skip, firmlinks=firmlinks,
+                                   graft=graft, replace=replace):
+            return bool(layer or graft or replace)
         if paths is None:
             self.deploy_path(root, "/mnt6", skip=skip)
         else:
@@ -1184,7 +1214,7 @@ class Ramdisk:
             self.sh("umask 022; cd /mnt6 && mkdir -p " + " ".join(map(shlex.quote, firmlinks)))
         return False
 
-    def write_system_image(self, root, paths, layer=None, *, skip=(), firmlinks=None):
+    def write_system_image(self, root, paths, layer=None, *, skip=(), firmlinks=None, graft=None, replace=None):
         """把 root 下的 paths（目录连同里面的东西）整个写成空的 System 卷：排成一个 APFS 镜像发过去，再用苹果的 apfs_invert 翻成卷
         （见 core/apfs_image）。layer：一并写进去的覆盖层，同 deploy_layer。不具备条件、或没翻成而卷还是好的，返回 False，改为逐个文件写。"""
         if not decmpfs.enabled():
@@ -1212,7 +1242,8 @@ class Ramdisk:
         log.log("扫描系统文件，边扫边写…")
 
         def scan():
-            built.tree(root, (p for p in apfs_image.expand(root, paths) if p not in skip), layer, firmlinks=firmlinks)
+            built.tree(root, (p for p in apfs_image.expand(root, paths) if p not in skip), layer, firmlinks=firmlinks,
+                       graft=graft, replace=replace, skip=skip)
             built.finish()
 
         def one(offset, size):
