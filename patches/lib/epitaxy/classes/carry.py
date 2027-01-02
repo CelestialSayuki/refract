@@ -631,12 +631,13 @@ class Carry:
         interfaces = self._interfaces(kernel, move, put, allocate, added)
         stopped = self._stop_registering(move, put)
         sizes = self._resize_views(move, put)
+        flagged = self._flag_views(move, put)
         if added:
             add_slots(kernel, data, added)
         self.moved["layout"] += layout
         self.moved["addresses"].update(moved)
         return bytes(data), dict(tables={n: len(t) for n, t in self.tables.items()}, own_slots={n: sum(x[0] == "own" for x in t) for n, t in self.tables.items()},
-                                 moved={hex(a): hex(b) for a, b in moved.items()}, calls=len(self.calls), direct=len(self.direct), tramps=tramps, after=after, interfaces=interfaces, refs=refs, stopped=stopped, sizes=sizes, edits=len(self.edits()))
+                                 moved={hex(a): hex(b) for a, b in moved.items()}, calls=len(self.calls), direct=len(self.direct), tramps=tramps, after=after, interfaces=interfaces, refs=refs, stopped=stopped, sizes=sizes, flagged=flagged, edits=len(self.edits()))
 
     def _stop_registering(self, move, put):
         """旧类的注册/清理函数换成直接返回，否则同名类注册两次。一个函数里混着自己的类就拆不开，报错。"""
@@ -652,6 +653,19 @@ class Carry:
                     put(move(base + 8 * i), struct.pack("<Q", move(ret)))
                     out.append(hex(f))
         return out
+
+    def _flag_views(self, move, put):
+        """给缺标志位的 view 补上（PORT.KALLOC_FLAGS），返回补了几个。缺的话新内核启动时 panic：
+        kalloc_type_view(…) from kext() hasn't been rebuilt with required xnu headers。"""
+        count, need = 0, PORT.KALLOC_FLAGS
+        for section, step, at in (("__kalloc_type", 0x40, 0x28), ("__kalloc_var", 0x50, 0x48)):
+            base, words = self._words(section)
+            for view in range(0, 8 * len(words), step):
+                flags = words[(view + at) // 8] & 0xffffffff
+                if flags & need != need:
+                    put(move(base + view) + at, struct.pack("<I", flags | need))
+                    count += 1
+        return count
 
     def _resize_views(self, move, put):
         """kalloc_type_view（0x40 字节：名字串在 +0x10，大小在 +0x2c）。"""

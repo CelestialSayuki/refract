@@ -4,6 +4,7 @@ from patches.system.ios16.kc import carry_a8x as _16
 
 NAME = "j81-tvos17"
 SPLIT_OLD = True
+KALLOC_FLAGS = _16.KALLOC_FLAGS
 K12_PATH, CTOR12, IOSERVICE_N12 = _16.K12_PATH, _16.CTOR12, _16.IOSERVICE_N12
 K13_PATH = "j42d-21M80/kernel.raw"
 CTOR13 = _NEW_CTOR[17]

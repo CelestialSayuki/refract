@@ -28,7 +28,14 @@ def _libraries(k, data, bundle, extra):
     lo = xml.rfind(b"<dict>", 0, xml.index(b"<string>" + bundle.encode() + b"</string>"))
     at = xml.index(b"<key>OSBundleLibraries</key><dict>", lo) + len(b"<key>OSBundleLibraries</key><dict>")
     add = b"".join(b"<key>%s</key><string>%s</string>" % (b.encode(), v.encode()) for b, v in extra.items())
-    emit.store_plist(k, data, xml[:at] + add + xml[at:])
+    xml = xml[:at] + add + xml[at:]
+    for home, version in extra.items():
+        # 没写 OSBundleCompatibleVersion 的 kext 不能被依赖，依赖它的整个加载不了（Couldn't alloc class）
+        info = k.kexts[home]
+        if "OSBundleCompatibleVersion" not in info:       # 插在只有顶层条目才有的键前面
+            at = xml.index(b"<key>_PrelinkBundlePath</key><string>%s</string>" % info["_PrelinkBundlePath"].encode())
+            xml = xml[:at] + b"<key>OSBundleCompatibleVersion</key><string>%s</string>" % version.encode() + xml[at:]
+    emit.store_plist(k, data, xml)
 
 
 class Shared:

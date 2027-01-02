@@ -211,6 +211,7 @@ def numbers(words):
 
 
 _CLOBBERED = frozenset(f'x{r}' for r in range(19))
+_SAVED = frozenset(f'x{r}' for r in range(19, 29))
 _ARGUMENTS = frozenset(f'x{r}' for r in range(9))
 
 
@@ -284,7 +285,32 @@ def page_uses(words, ins, origin, address_of, follow):
             # 尾调用：被调者只按 ABI 读参数寄存器，序言里保存 x19+ 不算使用
             aliases &= _ARGUMENTS
         pending.extend([(n, aliases) for n in after])
+        if y.mnemonic == 'br' and x.rd in aliases and x.rd in _SAVED and _sole_definition(ins, origin):
+            # switch 的跳转表：页寄存器在各分支里接着用，漏掉的话它们还按旧偏移取，读到别人的数据
+            pending.extend([(n, frozenset([x.rd])) for n in _cases(ins, i)])
     return uses
+
+
+def _sole_definition(ins, origin):
+    """这条 adrp 的寄存器在本函数余下部分里只被栈恢复改写过：任何分支里它都还是这个页。"""
+    for y in ins[origin + 1:]:
+        if y.prologue:
+            return True
+        if ins[origin].rd in y.defined and y.mnemonic != 'ldp':
+            return False
+    return True
+
+
+def _cases(ins, at):
+    """ins[at] 这条 br 是跳转表的话，给出各分支可能的起点（表基址起、到下一个函数前的每个基本块）；不是就没有。"""
+    base = next((j + ins[j].offset // 4 for j in range(at - 1, max(at - 5, -1), -1) if ins[j].kind == 'adr'), None)
+    if base is None or not at < base < len(ins):
+        return
+    for i in range(base, len(ins)):
+        if ins[i].prologue:
+            return
+        if i == base or ins[i - 1].mnemonic in ('b', 'br', 'ret', 'retab'):
+            yield i
 
 
 def set_low(word, target, base_page, scale):

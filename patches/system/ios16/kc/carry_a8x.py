@@ -6,6 +6,7 @@
 
 NAME = "j81-tvos16"
 SPLIT_OLD = True
+KALLOC_FLAGS = 0x60      # xnu 8792 起 kalloc_type_view_parse 要求；J81 15.8.8 的 ProvInfoIOKit 没带
 K12_PATH = "j81-19H422/kernel.raw"
 K13_PATH = "j42d-20M73/kernel.raw"
 CTOR12 = (0xfffffff007687bb8, 0xfffffff0076882d4)      # OSMetaClass(名, 父, 大小) 与带 zone 的重载

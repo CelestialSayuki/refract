@@ -37,6 +37,7 @@ EMPTY = dict(
     WRITTEN={},                 # {旧外部函数: 指令表，或照抄旧内核的前几条}：新内核里全被内联、没有单独一份的小函数，补写一份
     RENAMED={},                 # 旧类名 → 新内核里的名字（原名可能被不相干的新类占用，不能按名字配）
     ORDER=(), FAMILIES={}, NO_MATCH={}, A_FAMILIES=(), VIRTUAL={}, NAME_MATCH_ALIASES=(),      # 搬哪些 kext、怎么分组
+    KALLOC_FLAGS=0,             # 新内核要求每个 kalloc_type / kalloc_var view 带的标志位；旧内核里有没带的 kext，搬过来时补上
     PERSONALITIES=True,         # 新内核里代码现成、只差机型配置的驱动，把旧内核的匹配信息也搬过去（整机移植要，只搬几个驱动时关）
     PERSONALITY_SOURCE=None,    # 匹配信息从哪份旧内核取，默认 K12_PATH；同代另一机型的内核只差匹配信息时用
     ADDED_PROPERTIES={},        # {kext: {personality: {键: 值}}}：新系统的同类驱动自己写、旧驱动没有的服务属性
