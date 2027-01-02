@@ -62,4 +62,8 @@ python refract.py compare --target n56-ios16          # 和 origin/master 各离
 - 现有文档和注释用简体中文，新内容请保持一致。
 - 每台设备一份主文档 `docs/<设备>/README.md`，每个系统一份结论 `docs/<设备>/<版本>.md`。新结论用几句话写进对应文档，不另建过程记录、计划或交接文档。
 
+## 发版
+
+发 release 之前先改 `VERSION` 并提交，再在这个提交上打 `v<版本号>` tag。之后的 nightly 按下一个版本号命名（末位 +1）。
+
 提交代码即表示你同意以 [GPL-3.0](LICENSE) 授权你的贡献。

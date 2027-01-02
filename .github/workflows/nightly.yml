@@ -31,7 +31,12 @@ jobs:
           fi
 
           day=$(date -u +%Y%m%d)
-          version="$(cat VERSION)-nightly.$day+$(git rev-parse --short HEAD)"
+          # VERSION 已经发过正式版（有同名 tag）时，nightly 算下一个版本：末位 +1
+          base=$(cat VERSION)
+          if git rev-parse -q --verify "refs/tags/v$base" >/dev/null; then
+            base="${base%.*}.$((${base##*.} + 1))"
+          fi
+          version="$base-nightly.$day+$(git rev-parse --short HEAD)"
           since=$(git describe --tags --abbrev=0 --match 'v*')
           {
             echo "自动构建，未经测试。正式版见 $since。"
