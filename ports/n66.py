@@ -17,6 +17,6 @@ PORTS = {
         "features": ["core", "wifi"],
         "implemented_jailbreak_modes": [],              # 越狱还没移植
         "data_protection": "none",                      # 默认不加密；encrypted 也验证过
-        "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1 wlan.dk=0",  # Wi-Fi 用内核里的驱动，不用 DriverKit 的
+        "bootargs": "wlan.dk=0",  # Wi-Fi 用内核里的驱动，不用 DriverKit 的
     },
 }
