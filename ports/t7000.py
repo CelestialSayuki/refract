@@ -13,7 +13,7 @@ def ports(phone):
     """phone：13～15 的系统镜像取自哪台 iPhone。都还没有在本仓库里从头装过一遍，全部标实验性。"""
     table = {system: {
         "experimental": True,
-        "features": ["core", "wifi", "bluetooth", "baseband", *JAILBREAK[system]],
+        "features": ["core", "wifi", "bluetooth", *JAILBREAK[system]],
     } for system in JAILBREAK}
     for system, build in BUILDS.items():
         table[system] |= {

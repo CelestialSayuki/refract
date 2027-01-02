@@ -238,6 +238,11 @@ def _steps(target, ids, inst):
     return out
 
 
+def fits(patch, target):
+    """这台设备有没有这个补丁要的硬件。shared 里的基带补丁各机型都会加载到。"""
+    return patch.feature != "baseband" or bool(target["device"].get("baseband")) if "device" in target else True
+
+
 def select(target):
     """按目标清单挑选 patch，返回 {layer: [有序 patch 实例]}。
 
@@ -259,6 +264,7 @@ def select(target):
     unknown = (want_ids | exclude) - inst.keys()
     if unknown:
         log.die(f"未知 patch: {', '.join(sorted(unknown))}")
+    inst = {pid: p for pid, p in inst.items() if fits(p, target)}
     if kc_picks is not None:
         invalid = [pid for pid in kc_picks if inst[pid].layer != "kc" or inst[pid].role == "base"]
         if invalid:

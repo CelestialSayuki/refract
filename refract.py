@@ -108,7 +108,7 @@ def build_parser():
                    help="配合 --system new:<版本> 指定分区号，如 4/5；1/2 = 覆盖 s1s2 安装（占原机 System/Data，原机系统作废，需要 donor 快照）")
     p.add_argument("--name", default=None,
                    help="配合 --system new:<版本> 指定系统名称（System 卷名，Data 卷为「名称 - Data」），"
-                        "缺省如 iOS 15、macOS 12；已有系统改名用 slots rename")
+                        "缺省如 iOS 15（iPad 上是 iPadOS 15）、macOS 12；已有系统改名用 slots rename")
     p.add_argument("--workdir", default=None, help="产物工作目录")
     p.add_argument("--host", default="localhost", help="update：开着的 macOS 的地址（Wi-Fi 上是 <名字>.local；默认 localhost，配合 iproxy 走 USB）")
     p.add_argument("--port", type=int, default=2222, help="update：SSH 端口，默认 2222")
@@ -254,7 +254,7 @@ def make_flow(args):
         sid, record, state, commit = resolve_system(args)
         expected = slots.VERSION_TARGETS[record["version"]]
         if args.target and args.target != expected:
-            log.die(f"系统 {sid} 是 iOS {record['version']}，对应目标 {expected}，不是 {args.target}")
+            log.die(f"系统 {sid} 是 {slots.os_label(record['version'])}，对应目标 {expected}，不是 {args.target}")
         args.target = expected
         if workdir is None:
             workdir = os.path.join(REPO, "build", "systems", sid)

@@ -572,7 +572,7 @@ def cmd_adopt(args):
         config["data_protection"] = "encrypted" if Apfs(ctx).enc_state(present[data][2]) == "encrypted" else "none"
         info = slots_device.adopt_slice(ctx, flow.rd, system, "Sys", sid, encrypted=False)
         if info["version"] != version:
-            raise slots.SlotError(f"s{system} 的版本为 {info['build']}，不是 iOS {version}，拒绝认领")
+            raise slots.SlotError(f"s{system} 的版本为 {info['build']}，不是 {slots.os_label(version)}，拒绝认领")
         slots_device.adopt_slice(ctx, flow.rd, data, "Data", sid,
                                  encrypted=config["data_protection"] == "encrypted")
     finally:
@@ -657,7 +657,7 @@ def build_parser():
     n.add_argument("version")
     n.add_argument("--slices", default=None, help="分区号，如 4/5；缺省覆盖 s1s2 安装（1/2），s1/s2 被占时取最小空号")
     n.add_argument("--replace", default=None, metavar="编号", help="覆盖这个系统（用它的分区）；开始清盘时它的记录和启动包一并删掉")
-    n.add_argument("--name", default=None, help="系统名称（System 卷名，Data 卷为「名称 - Data」）；缺省如 iOS 15")
+    n.add_argument("--name", default=None, help="系统名称（System 卷名，Data 卷为「名称 - Data」）；缺省如 iOS 15（iPad 上是 iPadOS 15）")
     _config_args(n)
     _setting_arg(n)
     n.set_defaults(fn=cmd_new)

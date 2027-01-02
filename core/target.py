@@ -269,6 +269,11 @@ def _base(dev):
     }
 
 
+def os_name(device_family, version):
+    """iPad 从 13 起叫 iPadOS，之前和 iPhone 一样叫 iOS。device_family：product 或固件名，如 "iPad4,1"。"""
+    return "iPadOS" if device_family.startswith("iPad") and int(version.split(".")[0]) >= 13 else "iOS"
+
+
 def load(name):
     device_name, system_name = split(name)
     dev = device(device_name)
@@ -283,6 +288,8 @@ def load(name):
         else:
             t[key] = value
     t["name"] = name
+    if dev.get("baseband") and fixed_feature(t["features"]) == "core":
+        t["features"] = [*t["features"], "baseband"]
     return t
 
 

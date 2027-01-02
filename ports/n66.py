@@ -14,7 +14,7 @@ PORTS = {
         # 只给 tvOS 内核、旧 SEP 或 A8 用的
         "exclude": ["ibss.pmu_hib_flag", "kc.legacy_sep", "kc.sks_rpc", "kc.sks_data", "kc.art_wait", "kc.apfs_unenc", "kc.pmu_null", "kc.usb_device",
                     "kc.lse_emul", "kc.rtbuddy_legacy", "kc.sandbox", "rootfs.activation", "rootfs.factorydata", "rootfs.keybag_own", "rootfs.motion", "rootfs.oscar"],
-        "features": ["core", "wifi", "baseband"],
+        "features": ["core", "wifi"],
         "implemented_jailbreak_modes": [],              # 越狱还没移植
         "data_protection": "none",                      # 默认不加密；encrypted 也验证过
         "bootargs": "amfi_get_out_of_my_way=1 cs_enforcement_disable=1 wdt=-1 wlan.dk=0",  # Wi-Fi 用内核里的驱动，不用 DriverKit 的

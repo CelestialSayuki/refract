@@ -6,7 +6,7 @@
 from ports.s5l8960x import macos12, ports
 
 PORTS = {
-    **ports(baseband=False, tested=("ios13", "ios14", "ios15", "ios16")),       # 13、14 是用户上机反馈（#164），16 同 J72
+    **ports("j85", tested=("ios13", "ios14", "ios15", "ios16")),       # 13、14 是用户上机反馈（#164），16 同 J72
     "macos12": macos12(),
 }
 del PORTS["ios17"]                                  # 功放驱动还差一处没对上，内核建不出来

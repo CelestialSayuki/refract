@@ -3,6 +3,7 @@
 13～15 的内核和系统镜像都用 iPad mini 4（J96，A8）同版本的：A7 独有的驱动从 12.5.8 内核搬进来（patches/device/s5l8960x/）。
 卷表取自它的蜂窝版（J97）。
 """
+from core.target import device
 from ports.donors import donor, parts
 from systems.macos12 import DSC_PATCHES, LSE_TRAMP
 
@@ -12,8 +13,8 @@ NEWER = {"ios16": ("j71s", "20H392", "20M73", "J71s"), "ios17": ("j71b", "21H472
 JAILBREAK = {"ios13": ("checkra1n",), "ios14": ("checkra1n",), "ios15": ("palera1n", "rootless")}
 
 
-def ports(baseband, tested):
-    """baseband：有没有基带；tested：不再标实验性的系统。"""
+def ports(name, tested):
+    """name：设备代号；tested：不再标实验性的系统。"""
     table = {}
     for system, build in BUILDS.items():
         port = table[system] = {
@@ -24,7 +25,7 @@ def ports(baseband, tested):
             "derived": {"kernel": f"j96-{build}/KernelCache", "trustcache": f"j96-{build}/StaticTrustCache",
                         "fstab_dt": f"j97-{build}/DeviceTree.jsonc"},
             "exclude": ["rootfs.factorydata"],          # A7 的 12.5.8 没有这个文件
-            "features": ["core", "wifi", "bluetooth", *(["baseband"] if baseband else []), *JAILBREAK[system]],
+            "features": ["core", "wifi", "bluetooth", *JAILBREAK[system]],
         }
         if system not in tested:
             port["experimental"] = True
@@ -39,11 +40,11 @@ def ports(baseband, tested):
             },
             "derived": {"kernel": f"j42d-{tvos}/KernelCache", "fstab_dt": "j97-19H422/DeviceTree.jsonc"},
             "exclude": ["rootfs.factorydata"],
-            "features": ["core", "wifi", "bluetooth", *(["baseband"] if baseband else []), "palera1n", "rootless"],
+            "features": ["core", "wifi", "bluetooth", "palera1n", "rootless"],
         }
         if system not in tested:
             port["experimental"] = True
-    if baseband:                                                                   # 17 的基带整套搬自 16.7.16
+    if device(name).get("baseband"):                                                                   # 17 的基带整套搬自 16.7.16
         table["ios17"]["source_profiles"]["j71s"] = donor("j71s", NEWER["ios16"][1])
     return table
 

@@ -16,7 +16,7 @@ def features(name):
     from core.jailbreak_mode import metadata
     t = load_target(name)
     with _discover_lock:
-        available = {cls.feature for cls in patch.discover(t)}
+        available = {cls.feature for cls in patch.discover(t) if patch.fits(cls, t)}
     fixed = target.fixed_feature(t["features"])
     available = sorted(available if fixed == "core" else {fixed})
     return {"fixed": fixed, "sel": sorted(t.get("features", [])), "all": available, "settings": settings(name),

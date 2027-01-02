@@ -9,7 +9,8 @@ export const nativeSystem = () => S.vs?.native ?? null;       // 原机系统；
 export const record = () => S.vs?.systems[S.sys] ?? null;
 export const versionInfo = () => S.vs?.versions[isDraft() ? S.sys.slice(4) : record()?.version];
 export const target = () => versionInfo()?.target ?? '';
-export const osName = (version, os) => (version.startsWith('macos') ? 'macOS ' : 'iOS ') + os;
+// 系统名（iOS / iPadOS / macOS）跟着后端给的版本显示名走
+export const osName = (version, os) => `${S.vs.versions[version].label.split(' ')[0]} ${os}`;
 export const systemIds = () => Object.keys(S.vs?.systems ?? {}).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 // 这个版本可以覆盖的别的系统（同版本直接选它重装）
 export const victims = () => systemIds().filter(id => id !== S.sys && S.vs.systems[id].on_device

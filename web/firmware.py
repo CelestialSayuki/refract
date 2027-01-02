@@ -13,6 +13,7 @@ import sys
 import threading
 import zipfile
 
+from core import target
 from web.paths import REPO
 from web.runner import RUNNER
 
@@ -43,7 +44,7 @@ def describe(name):
     if prefix.startswith("iPhone_"):
         os_name, family, model = "iOS", "iPhone", "iPhone " + prefix[7:].replace("_P3", "″ P3") + ("" if "_P3" in prefix else "″")
     elif prefix.startswith("iPad"):
-        os_name = "iPadOS" if int(version.split(".")[0]) >= 13 else "iOS"
+        os_name = target.os_name(prefix, version)
         family, model = "iPad", prefix.replace("_64bit", " 64-bit" if prefix == "iPad_64bit" else "").replace("TouchID", "Touch ID").replace("_", " ")
     elif prefix.startswith("AppleTV"):
         os_name, model = "tvOS", "Apple TV (" + prefix + ")"
@@ -57,7 +58,6 @@ def describe(name):
 def _catalog():
     """每台设备的原机固件，和每个系统构建时要读的固件（目标的 source_profiles）。
     只差 Wi-Fi / 蜂窝的机型（J71/J72、J81/J82）固件相同，合成一项。"""
-    from core import target
     out = {}
     for dev in target.devices():
         profile = target.device(dev)

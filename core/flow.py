@@ -938,5 +938,7 @@ def send_chain(ctx, imgs, os_version):
         return True
 
     # 彩色的 Refract 图不能按颜色策略反色
-    bootchain.launch(ctx, imgs, f"{'macOS' if ctx.t.get('userland') == 'mac' else 'iOS'} {os_version}", came_up,
+    from . import slots
+    system = "macOS" if ctx.t.get("userland") == "mac" else slots.os_name(os_version)
+    bootchain.launch(ctx, imgs, f"{system} {os_version}", came_up,
                      picture="0x1" if bootlogo.enabled(ctx.t) else "0x5", same_device=True)

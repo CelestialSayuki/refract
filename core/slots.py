@@ -26,7 +26,13 @@ BASEBAND_ROLE = 0x80
 ORIGINAL_SLICES = (_SLICES["system"], _SLICES["data"])   # 原机 SystemA 与 DataA
 BASEBAND = "baseband"
 NATIVE = _DEVICE["native"]["version"]
-NATIVE_OS = f'iOS {_DEVICE["ramdisk"]["version"]}'      # 原机系统的完整名字
+
+
+def os_name(version):
+    return target.os_name(_DEVICE["product"], version)
+
+
+NATIVE_OS = f'{os_name(_DEVICE["ramdisk"]["version"])} {_DEVICE["ramdisk"]["version"]}'      # 原机系统的完整名字
 # 原机自带的其余系统卷（iOS 15 起的 Update/Preboot/Hardware 等）：和基带一样永不动
 SYSTEM_SLICES = {n: name for name, n in _SLICES.items() if name not in ("system", "data", "baseband")}
 ORIGINAL_CONTENT = {str(_SLICES["system"]): f"{NATIVE} Sys", str(_SLICES["data"]): f"{NATIVE} Data",
@@ -184,8 +190,8 @@ NATIVE_NAMES = {"system", "data", "hardware", "preboot", "update", "xart", "vm",
 
 
 def os_label(version):
-    """版本的显示名：macos12 → macOS 12，15 → iOS 15。"""
-    return f"macOS {version[5:]}" if version.startswith("macos") else f"iOS {version}"
+    """版本的显示名：macos12 → macOS 12，15 → iOS 15（iPad 上是 iPadOS 15）。"""
+    return f"macOS {version[5:]}" if version.startswith("macos") else f"{os_name(version)} {version}"
 
 
 def volume_names(name):
@@ -779,7 +785,7 @@ def pair_status(state, system_id, identified):
     if sys_info.get("kind") != "System":
         return "mismatch", f"s{record['system']} 不是 System 卷（识别为 {sys_info.get('kind') or '未知'}）"
     if VERSION_BY_BUILD.get(sys_info.get("build")) != record["version"]:
-        return "mismatch", f"s{record['system']} 的 build 为 {sys_info.get('build')}，不是 iOS {record['version']}"
+        return "mismatch", f"s{record['system']} 的 build 为 {sys_info.get('build')}，不是 {os_label(record['version'])}"
     if data_info.get("kind") is None and data_info.get("encrypted"):
         return "unknown", f"s{record['data']} 为加密卷且未能挂载，无法确认归属"
     if data_info.get("marker_locked"):                       # 读不出编号，靠上面核对过的卷名与卷号认
