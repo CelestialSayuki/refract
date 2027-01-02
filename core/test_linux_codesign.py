@@ -25,6 +25,10 @@ class LinuxCodesign(unittest.TestCase):
             codesign.main(["-s", "-", "-f", *args, "tool"])
         return calls[-1]
 
+    def test_requirements_are_always_passed(self):
+        # 不传 -Q 的话 ldid 会写出 ad-hoc 程序满足不了的 designated requirement
+        self.assertTrue([a for a in self.sign() if a.startswith("-Q")])
+
     def test_identifier_option_wins_over_preserved(self):
         for option in (["--identifier", "a.b"], ["--identifier=a.b"], ["-i", "a.b"]):
             self.assertIn("-Ia.b", self.sign("--preserve-metadata=identifier", *option, info="Identifier=old\n"))

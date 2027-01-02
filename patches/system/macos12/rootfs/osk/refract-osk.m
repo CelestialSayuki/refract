@@ -72,11 +72,26 @@ static void seedMenuBarDefaults(CFStringRef user) {
     CFPreferencesSynchronize(app, user, kCFPreferencesAnyHost);
 }
 
+// TCC 用的签名要求按 cdhash 写，不取签名里的 designated requirement：ldid 签出来的可能是
+// anchor apple generic 模板，ad-hoc 二进制满足不了，tccd 会拒绝授权，按键被静默丢掉
+static CFDataRef selfRequirement(void) {
+    NSURL *url = [NSURL fileURLWithPath:@SELF_PATH];
+    SecStaticCodeRef code; CFDictionaryRef info; SecRequirementRef req; CFDataRef csreq;
+    if (SecStaticCodeCreateWithPath((__bridge CFURLRef)url, 0, &code) || SecCodeCopySigningInformation(code, 0, &info))
+        return NULL;
+    NSData *cdhash = ((__bridge NSDictionary *)info)[(__bridge NSString *)kSecCodeInfoUnique];
+    if (!cdhash) return NULL;
+    NSMutableString *text = [NSMutableString stringWithString:@"cdhash H\""];
+    for (NSUInteger i = 0; i < cdhash.length; i++) [text appendFormat:@"%02x", ((const UInt8 *)cdhash.bytes)[i]];
+    [text appendString:@"\""];
+    if (SecRequirementCreateWithString((__bridge CFStringRef)text, 0, &req) || SecRequirementCopyData(req, 0, &csreq))
+        return NULL;
+    return csreq;
+}
+
 static int grant(BOOL menubar) {
-    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)SELF_PATH, strlen(SELF_PATH), false);
-    SecStaticCodeRef code; SecRequirementRef req; CFDataRef csreq;
-    if (SecStaticCodeCreateWithPath(url, 0, &code) || SecCodeCopyDesignatedRequirement(code, 0, &req) ||
-        SecRequirementCopyData(req, 0, &csreq)) {
+    CFDataRef csreq = selfRequirement();
+    if (!csreq) {
         fprintf(stderr, "refract-osk: 取签名要求失败\n");
         return 2;
     }

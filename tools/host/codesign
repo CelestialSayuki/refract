@@ -300,10 +300,11 @@ def sign_macho(path, opt):
 
     with tempfile.TemporaryDirectory(prefix="refract-codesign-") as temporary:
         directory = Path(temporary)
-        if requirements:
-            requirements_file = directory / "requirements"
-            requirements_file.write_bytes(requirements)
-            args.append(f"-Q{requirements_file}")
+        # 不给 requirements 时 ldid 签出的是 anchor apple generic 模板，ad-hoc 程序满足不了（TCC 据此拒绝授权）；
+        # 给一个空集合，系统就和 Apple codesign 一样按 cdhash 认
+        requirements_file = directory / "requirements"
+        requirements_file.write_bytes(requirements or EMPTY_REQUIREMENTS)
+        args.append(f"-Q{requirements_file}")
         # ldid's -s dereferences a missing LC_CODE_SIGNATURE on freshly linked
         # Mach-O files.  -S with an empty plist produces the same ad-hoc
         # signature safely, even when there are no entitlements to preserve.
