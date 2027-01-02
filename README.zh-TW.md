@@ -123,16 +123,7 @@ flowchart LR
 
 ## 作者
 
-**CelestialSayuki（Celestial紗雪）**，電子科技大學電子工程專業在讀，Apple 開發者。
-
-| 平台 | 帳號 |
-| --- | --- |
-| GitHub | [@CelestialSayuki](https://github.com/CelestialSayuki) |
-| X | [@CelestialSayuki](https://x.com/CelestialSayuki) |
-| Telegram | [@CelestialSayuki](https://t.me/CelestialSayuki) |
-| Bilibili | [Celestial紗雪](https://space.bilibili.com/514518697) |
-| 電子郵件 | [CelestialSayuki@qq.com](mailto:CelestialSayuki@qq.com) |
-| 個人首頁 | [infodrop.cn](https://infodrop.cn) |
+**CelestialSayuki（Celestial紗雪）** · [GitHub](https://github.com/CelestialSayuki) · [X](https://x.com/CelestialSayuki) · [Telegram](https://t.me/CelestialSayuki) · [Bilibili](https://space.bilibili.com/514518697) · [Email](mailto:CelestialSayuki@qq.com) · [infodrop.cn](https://infodrop.cn)
 
 ## 支持專案
 

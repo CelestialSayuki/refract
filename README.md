@@ -142,16 +142,7 @@ flowchart LR
 
 ## 作者
 
-**CelestialSayuki（Celestial紗雪）**，电子科技大学电子工程专业在读，Apple 开发者。
-
-| 平台 | 账号 |
-| --- | --- |
-| GitHub | [@CelestialSayuki](https://github.com/CelestialSayuki) |
-| X | [@CelestialSayuki](https://x.com/CelestialSayuki) |
-| Telegram | [@CelestialSayuki](https://t.me/CelestialSayuki) |
-| Bilibili | [Celestial紗雪](https://space.bilibili.com/514518697) |
-| 邮箱 | [CelestialSayuki@qq.com](mailto:CelestialSayuki@qq.com) |
-| 个人主页 | [infodrop.cn](https://infodrop.cn) |
+**CelestialSayuki（Celestial紗雪）** · [GitHub](https://github.com/CelestialSayuki) · [X](https://x.com/CelestialSayuki) · [Telegram](https://t.me/CelestialSayuki) · [Bilibili](https://space.bilibili.com/514518697) · [Email](mailto:CelestialSayuki@qq.com) · [infodrop.cn](https://infodrop.cn)
 
 ## 支持项目
 

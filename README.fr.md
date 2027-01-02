@@ -123,16 +123,7 @@ Nouveaux appareils, nouveaux systèmes et corrections sont les bienvenus. Lisez 
 
 ## Auteur
 
-**CelestialSayuki (Celestial紗雪)** étudie le génie électronique à l’Université des sciences et technologies électroniques de Chine (UESTC) et développe pour les plateformes Apple.
-
-| Plateforme | Compte |
-| --- | --- |
-| GitHub | [@CelestialSayuki](https://github.com/CelestialSayuki) |
-| X | [@CelestialSayuki](https://x.com/CelestialSayuki) |
-| Telegram | [@CelestialSayuki](https://t.me/CelestialSayuki) |
-| Bilibili | [Celestial紗雪](https://space.bilibili.com/514518697) |
-| E-mail | [CelestialSayuki@qq.com](mailto:CelestialSayuki@qq.com) |
-| Site web | [infodrop.cn](https://infodrop.cn) |
+**CelestialSayuki (Celestial紗雪)** · [GitHub](https://github.com/CelestialSayuki) · [X](https://x.com/CelestialSayuki) · [Telegram](https://t.me/CelestialSayuki) · [Bilibili](https://space.bilibili.com/514518697) · [Email](mailto:CelestialSayuki@qq.com) · [infodrop.cn](https://infodrop.cn)
 
 ## Soutenir le projet
 

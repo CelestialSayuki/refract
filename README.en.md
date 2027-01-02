@@ -123,16 +123,7 @@ New devices, new systems and fixes are welcome. Please read [CONTRIBUTING.md](CO
 
 ## Author
 
-**CelestialSayuki (Celestial紗雪)**, electronic engineering student at the University of Electronic Science and Technology of China (UESTC) and Apple developer.
-
-| Platform | Account |
-| --- | --- |
-| GitHub | [@CelestialSayuki](https://github.com/CelestialSayuki) |
-| X | [@CelestialSayuki](https://x.com/CelestialSayuki) |
-| Telegram | [@CelestialSayuki](https://t.me/CelestialSayuki) |
-| Bilibili | [Celestial紗雪](https://space.bilibili.com/514518697) |
-| Email | [CelestialSayuki@qq.com](mailto:CelestialSayuki@qq.com) |
-| Website | [infodrop.cn](https://infodrop.cn) |
+**CelestialSayuki (Celestial紗雪)** · [GitHub](https://github.com/CelestialSayuki) · [X](https://x.com/CelestialSayuki) · [Telegram](https://t.me/CelestialSayuki) · [Bilibili](https://space.bilibili.com/514518697) · [Email](mailto:CelestialSayuki@qq.com) · [infodrop.cn](https://infodrop.cn)
 
 ## Support the project
 
