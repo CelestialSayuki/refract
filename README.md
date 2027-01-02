@@ -159,6 +159,15 @@ flowchart LR
 
 说句心里话：为了把新系统一点一点跑起来，这个项目到现在光 AI 就用掉了 **3000 多美元额度** 的 token……如果它帮你省了时间，请我喝杯奶茶也好，一块两块都是莫大的鼓励 🥺🙏
 
+## Star 走势
+
+<a href="https://star-history.com/#CelestialSayuki/refract&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CelestialSayuki/refract&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=CelestialSayuki/refract&type=Date" alt="Star History">
+  </picture>
+</a>
+
 ## 许可证
 
 本项目以 [GPL-3.0](LICENSE) 授权。`tools/checkra1n-kpf/` 保留上游 PongoOS 的 MIT 协议，见各文件头；submodule 遵循各自上游的协议。仓库不包含 Apple 固件，IPSW 不在本协议授权范围内。

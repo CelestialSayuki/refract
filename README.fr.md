@@ -140,6 +140,15 @@ Si ce projet vous a aidé, [un don fait toujours plaisir](DONATE.md) 🥺
 
 En toute honnêteté : faire tourner ces systèmes plus récents, petit à petit, a déjà consommé **plus de 3 000 dollars de jetons d’IA**… Si cela vous a fait gagner du temps, même le prix d’un café compterait beaucoup 🥺🙏
 
+## Évolution des étoiles
+
+<a href="https://star-history.com/#CelestialSayuki/refract&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CelestialSayuki/refract&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=CelestialSayuki/refract&type=Date" alt="Star History">
+  </picture>
+</a>
+
 ## Licence
 
 Ce projet est sous licence [GPL-3.0](LICENSE). `tools/checkra1n-kpf/` garde la licence MIT de PongoOS, comme indiqué en tête de ses fichiers, et les sous-modules suivent leur propre licence. Le dépôt ne contient aucun micrologiciel d’Apple, et les IPSW ne sont pas couverts par cette licence.

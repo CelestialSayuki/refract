@@ -140,6 +140,15 @@ flowchart LR
 
 正直に言うと、新しいシステムを少しずつ動かすために、このプロジェクトは AI のトークンをこれまでに **3,000 ドル分以上の枠** 使っています……。時間の節約になったなら、コーヒー一杯分でも本当に励みになります 🥺🙏
 
+## Star の推移
+
+<a href="https://star-history.com/#CelestialSayuki/refract&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CelestialSayuki/refract&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=CelestialSayuki/refract&type=Date" alt="Star History">
+  </picture>
+</a>
+
 ## ライセンス
 
 本プロジェクトは [GPL-3.0](LICENSE) でライセンスされています。`tools/checkra1n-kpf/` は各ファイルの冒頭にあるとおり上流 PongoOS の MIT ライセンスを維持し、submodule はそれぞれの上流のライセンスに従います。リポジトリに Apple のファームウェアは含まれず、IPSW は本ライセンスの対象外です。

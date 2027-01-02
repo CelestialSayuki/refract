@@ -140,6 +140,15 @@ If this project helped you, [tips are welcome](DONATE.md) 🥺
 
 Honestly: getting newer systems running bit by bit has used **over US$3,000 worth of AI token quota** so far… If it saved you some time, even the price of a coffee would mean a lot 🥺🙏
 
+## Star history
+
+<a href="https://star-history.com/#CelestialSayuki/refract&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CelestialSayuki/refract&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=CelestialSayuki/refract&type=Date" alt="Star History">
+  </picture>
+</a>
+
 ## License
 
 This project is licensed under [GPL-3.0](LICENSE). `tools/checkra1n-kpf/` keeps the upstream PongoOS MIT license, as stated in its file headers, and submodules follow their own upstream licenses. The repository contains no Apple firmware, and IPSWs are not covered by this license.
