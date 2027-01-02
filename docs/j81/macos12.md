@@ -328,6 +328,8 @@ launchctl print gui/$UID/com.refract.homed | grep -E 'state|pid'
 
 助手只收白名单里的键和取值，只应答占着控制台的管理员；改 SSH 每次都要输管理员密码。SSH 的选择写在 `/usr/local/etc/refract/ssh-mode`（`all`、`usb`、`off`），`sshd.sh` 启动时读；`off` 时另外停用 `com.refract.sshd`，要在 App 里或 ramdisk 上才能重新打开。
 
+“Intel 应用”页：只有 x86_64 的应用交给 [Passerelle](https://github.com/TaoEffects/passerelle)（实验性的用户态翻译器，本项目不附带，要自己编译并放到 `/Users/Shared/rb`，连同 Apple 的 Intel 系统库约 3.5 GB）。没装时这一页只有一句说明。打开一个应用的开关，是把它的主程序换成 Passerelle 的 arm64 启动器，原来的留在旁边叫 `X.intel`；关上就换回来。换过之后开发者的签名不再有效，所以先弹窗确认。应用自己更新后要重新打开一次开关。
+
 命令行：`Refract.app/Contents/MacOS/Refract --read`、`--set touch.ScrollSpeed 0.15`、`--profile tablet`、`--restore`、`--diagnostic`；`--capture 目录 [宽 高] -AppleLanguages "(de)"` 不开窗口把各页画成 PNG，并报告放不下的文字和要滚动的页。
 
 屏幕键盘相关偏好（`com.refract.osk`，改完 `notifyutil -p com.refract.osk.config`）：`PasswordKeyboard` = `full`（默认，登录窗口和锁屏用贴底边的全键盘）或 `pad`（数字小键盘）；登录窗口读 `/Library/Preferences` 里的那份。`ButtonDrag` = `move`（默认）或 `scroll`（浮动按钮当摇杆滚动最前面的窗口，先按住 0.45 秒再拖是挪位置），`ButtonScrollSpeed` 调倍率。挪动按钮时屏幕下方出现 ✕，拖上去就藏起按钮（`LauncherMode` = `menubar`），从菜单栏图标打开键盘，右键菜单里可以叫回来。

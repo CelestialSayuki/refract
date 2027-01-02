@@ -1,6 +1,7 @@
 // Refract.app：把这台 iPad 当平板还是当电脑用，一处调好。界面全部原生绘制，不常驻。
 //   --keyboard 等：直接打开那一页；命令行（排错用）：--read，--set 键 值，--profile 名字，--restore，--diagnostic，--capture 目录
 #import "ui.h"
+#import "intel.h"
 #import "settings.h"
 #import "status.h"
 #import <QuartzCore/QuartzCore.h>
@@ -302,6 +303,11 @@ static void rr(NSRect r, CGFloat radius, NSColor *c) {
 static double toLog(double v, double lo, double hi) { return log(v / lo) / log(hi / lo); }
 static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo, t); }
 
+static NSString *appName(NSURL *app) {          // “显示所有扩展名”打开时，系统给的名字带 .app
+    NSString *n = [NSFileManager.defaultManager displayNameAtPath:app.path];
+    return [n.pathExtension isEqual:@"app"] ? n.stringByDeletingPathExtension : n;
+}
+
 @interface App : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @end
 @implementation App {
@@ -590,6 +596,60 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
     [_pane foot:L(@"Turning services off saves memory. Restart to apply everything.")];
 }
 
+- (void)intel {
+    [_pane head:L(@"Intel Apps")];
+    if (!IntelInstalled()) {
+        [_pane foot:L(@"Passerelle, which runs apps made for Intel Macs, is not installed. It takes about 3.5 GB and is added from the Mac.")];
+        return;
+    }
+    Card *c = [_pane card];
+    __weak App *me = self;
+    [self button:c title:L(@"Add an Intel app…") note:L(@"Choose an app made for Intel Macs. It then opens like any other.")
+          symbol:@"plus.circle" action:^{ [me chooseIntel]; }];
+    NSArray<NSURL *> *apps = IntelApps();
+    if (apps.count) {
+        [_pane section:L(@"IN APPLICATIONS")];
+        c = [_pane card];
+    }
+    for (NSURL *app in apps) {
+        Row *r = [self row:c title:appName(app) note:nil];
+        r.icon = [NSImageView imageViewWithImage:[NSWorkspace.sharedWorkspace iconForFile:app.path]];
+        [r addSubview:r.icon];
+        Switch *s = [Switch new];
+        s.spoken = r.title.stringValue;
+        r.accessory = s;
+        [r addSubview:s];
+        __weak Switch *ws = s;
+        r.action = s.action = ^{ [me setIntel:app on:!ws.on]; };
+        [_pane.refreshers addObject:^{ ws.on = IntelStateOf(app) == IntelReady; }];
+    }
+    [_pane foot:L(@"Switched on, the app opens with a double-click. Switched off, it is exactly as its maker shipped it.")];
+}
+- (void)setIntel:(NSURL *)app on:(BOOL)on {
+    if (on) {
+        NSAlert *a = [NSAlert new];
+        a.messageText = [NSString stringWithFormat:L(@"Open “%@” on this iPad?"), appName(app)];
+        a.informativeText = L(@"Its launcher is replaced, so its maker's signature no longer protects it. Do this only with an app you trust. You can undo it at any time.");
+        [a addButtonWithTitle:L(@"Continue")];
+        [a addButtonWithTitle:L(@"Cancel")];
+        if ([a runModal] != NSAlertFirstButtonReturn) return;
+    }
+    NSString *error = IntelPrepare(app, on);
+    [self toast:error ? L(error) : on ? L(@"Ready to open") : L(@"Back to its original state")];
+    [_pane refresh];
+}
+- (void)chooseIntel {
+    NSOpenPanel *o = [NSOpenPanel openPanel];
+    o.allowedFileTypes = @[@"app"];
+    o.directoryURL = [NSURL fileURLWithPath:@"/Applications"];
+    if ([o runModal] != NSModalResponseOK || !o.URL) return;
+    IntelState st = IntelStateOf(o.URL);
+    if (st == IntelFound) [self setIntel:o.URL on:YES];
+    else [self toast:st == IntelReady ? L(@"Ready to open") : L(@"This app already runs on this iPad.")];
+    _page = -1;
+    [self openNamed:@"intel"];
+}
+
 - (void)status {
     [_pane head:L(@"Status")];
     [_pane add:[StatusGrid new]];
@@ -654,6 +714,7 @@ static double fromLog(double t, double lo, double hi) { return lo * pow(hi / lo,
         @{@"id": @"screen", @"t": L(@"Screen & Sleep"), @"s": @"moon.fill", @"c": NSColor.systemPurpleColor, @"b": ^{ [self screen]; }},
         @{@"id": @"access", @"t": L(@"Remote Access"), @"s": @"lock.fill", @"c": NSColor.systemGreenColor, @"b": ^{ [self access]; }},
         @{@"id": @"services", @"t": L(@"Services"), @"s": @"gearshape.2.fill", @"c": NSColor.systemTealColor, @"b": ^{ [self services]; }},
+        @{@"id": @"intel", @"t": L(@"Intel Apps"), @"s": @"cpu", @"c": NSColor.systemTealColor, @"b": ^{ [self intel]; }},
         @{@"id": @"status", @"t": L(@"Status"), @"s": @"waveform.path.ecg", @"c": NSColor.systemPinkColor, @"b": ^{ [self status]; }},
         @{@"id": @"about", @"t": L(@"About"), @"s": @"info", @"c": NSColor.systemGrayColor, @"b": ^{ [self about]; }}];
     NSRect vf = NSScreen.mainScreen.visibleFrame;

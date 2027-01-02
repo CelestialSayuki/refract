@@ -150,3 +150,15 @@
 "Photo analysis" = "사진 분석";
 "Finds people and scenes in Photos. It can freeze the screen of this iPad." = "사진 속 인물과 장면을 인식합니다. 이 iPad의 화면이 멈출 수 있습니다.";
 "Turning services off saves memory. Restart to apply everything." = "서비스를 끄면 메모리가 절약됩니다. 재시동하면 모두 적용됩니다.";
+"Intel Apps" = "Intel 앱";
+"Passerelle, which runs apps made for Intel Macs, is not installed. It takes about 3.5 GB and is added from the Mac." = "Intel Mac용 앱을 실행하는 Passerelle이 설치되어 있지 않습니다. 약 3.5GB를 사용하며 Mac에서 추가합니다.";
+"Add an Intel app…" = "Intel 앱 추가…";
+"Choose an app made for Intel Macs. It then opens like any other." = "Intel Mac용 앱을 선택하면 다른 앱처럼 열 수 있습니다.";
+"IN APPLICATIONS" = "응용 프로그램";
+"Switched on, the app opens with a double-click. Switched off, it is exactly as its maker shipped it." = "켜면 이중 클릭으로 앱이 열립니다. 끄면 제작자가 배포한 상태 그대로입니다.";
+"Open “%@” on this iPad?" = "이 iPad에서 ‘%@’을(를) 열도록 할까요?";
+"Its launcher is replaced, so its maker's signature no longer protects it. Do this only with an app you trust. You can undo it at any time." = "실행 프로그램이 교체되어 제작자의 서명이 더 이상 앱을 보호하지 않습니다. 신뢰하는 앱에만 사용하세요. 언제든 되돌릴 수 있습니다.";
+"Ready to open" = "열 준비가 되었습니다";
+"Back to its original state" = "원래 상태로 되돌렸습니다";
+"This app already runs on this iPad." = "이 앱은 이미 이 iPad에서 작동합니다.";
+"The app could not be changed." = "앱을 변경할 수 없습니다.";

@@ -55,7 +55,7 @@ def build(ctx, root):
     resources = contents / "Resources"
     for d in (resources, (root / PLIST).parent):
         d.mkdir(parents=True)
-    compile_objc(["main.m", "ui.m", "settings.m", "status.m"], ["Cocoa", "QuartzCore", "IOKit", "Metal", "Security"], contents / "MacOS/Refract")
+    compile_objc(["main.m", "ui.m", "settings.m", "status.m", "intel.m"], ["Cocoa", "QuartzCore", "IOKit", "Metal", "Security"], contents / "MacOS/Refract")
     make_icon(root.parent, resources / "refract.icns")
     (contents / "Info.plist").write_bytes(plistlib.dumps(info()))
     for lang in languages():

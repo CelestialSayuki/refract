@@ -13,6 +13,7 @@ class SettingsAppStrings(unittest.TestCase):
         used = set(re.findall(r"\bL\(@" + STRING + r"\)", text))
         used |= set(re.findall(r"\b(?:failed|finish)\(@" + STRING, text))
         used |= set(re.findall(r'(?:return|\?|:) @"((?=[a-zA-Z ]* )[^"\\]*)"', (SRC / "helper.m").read_text(encoding="utf-8")))
+        used |= set(re.findall(r"return @" + STRING, (SRC / "intel.m").read_text(encoding="utf-8")))
         files = sorted((SRC / "strings").glob("*.strings"))
         self.assertGreaterEqual(len(files), 2)
         for f in files:
