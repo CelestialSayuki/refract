@@ -140,6 +140,11 @@ class Prepare(unittest.TestCase):
         self.assertNotIn("preboot", self.state["systems"]["15-1"])
         self.assertEqual([n for n, v in disk.items() if v[1] == 0x10], [4])
 
+    def test_vm_volume_is_emptied(self):
+        done, disk = self.run_with({**self.NATIVE, 6: ("VM", 0x8, False)}, 1, 2)
+        self.assertEqual([step for step in done if step[1] == 6], [("delete", 6), ("new", 6)])
+        self.assertEqual(disk[6], ("VM", 0x8, False))
+
     def test_other_volumes_are_never_touched(self):
         volumes = {**self.NATIVE, 4: ("Preboot", 0x10, False), 5: ("mystery", 0, False)}
         for bad in (3, 4, 5):

@@ -198,6 +198,16 @@ def wipe_slice(ctx, rd, slice_no, encrypted=False, on_deleted=None):
     return 0
 
 
+VM_ROLE = 0x8
+
+
+def wipe_vm(ctx, rd):
+    """清空 VM 卷。里面只有 macOS 的交换文件，不用保留；装别的系统时它还占着空间。卷和角色照旧。"""
+    for volume in Apfs(ctx).volumes():
+        if volume_role(volume) == VM_ROLE:
+            wipe_slice(ctx, rd, volume[0])
+
+
 def delete_slice(ctx, rd, slice_no):
     """删除一个卷：先卸载所有挂载点，再调用 apfs_deletefs。成功后核对卷已不在容器中。"""
     apfs = Apfs(ctx)
@@ -231,7 +241,7 @@ def snapshot_device(ctx, rd, dest, device_id, expected_build):
 
 
 __all__ = ["slot_volume_name", "volume_name", "validate_slot_volume_names", "rename_volumes",
-           "ensure_slot_volumes", "wipe_slice", "delete_slice",
+           "ensure_slot_volumes", "wipe_slice", "wipe_vm", "delete_slice",
            "identify_slice", "write_data_marker", "snapshot_device", "MOUNT"]
 
 

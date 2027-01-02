@@ -167,7 +167,7 @@ class Flow:
         每清空一个分区就记一次：中途失败时，记录不会再说它还是原内容。
         """
         from .slots_device import (check_replaceable, create_preboot, delete_preboot, delete_slice, ensure_slot_volumes,
-                                   slot_volume_name, volume_name, volume_role, wipe_slice)
+                                   slot_volume_name, volume_name, volume_role, wipe_slice, wipe_vm)
         from . import slots
         from .slots_cli import _state, state_path, workdir_of
         slot, state = self.ctx.slot, _state()
@@ -213,6 +213,7 @@ class Flow:
             del present[slot["system"]]
         elif current and volume_name(current) != slot_volume_name(slot, "Sys"):
             Apfs(self.ctx).update_superblocks({slot["system"]: {"name": slot_volume_name(slot, "Sys")}}, write=True)
+        wipe_vm(self.ctx, self.rd)
         ensure_slot_volumes(self.ctx, self.rd)
         if self.ctx.t["volumes"].get("preboot"):                # 分区号记进系统记录，设备树照它写卷表
             def record(index):
