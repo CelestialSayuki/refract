@@ -75,6 +75,13 @@ Linux（Ubuntu / Debian）上还需先装系统包：
 sudo apt install p7zip-full libusb-1.0-0-dev libssl-dev xxd usbmuxd libimobiledevice-utils usbutils libattr1-dev libbz2-dev zlib1g-dev clang lld llvm cmake libarchive-tools zstd
 ```
 
+Linux 上 `tools/setup.py` 会从 GitHub Releases 下载 iPhoneOS 16.5 SDK。它不读 git 的 `url.*.insteadOf`；网络慢时设置 `https_proxy`，或手动下载 [iPhoneOS16.5.sdk.tar.xz](https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz)，核对 SHA-256（见 [tools/host/fetch_ios_sdk.py](tools/host/fetch_ios_sdk.py)）后解压到 `tools/bin/`。`tools/bin/iPhoneOS16.5.sdk/` 已存在就不再下载。
+
+从 1.0.x 升级时：
+
+- 如果手动放过 `tools/SSHRD_Script/sshtars`，子模块更新会因目录非空而失败，先把它移到仓库外。
+- `git pull` 提示无法删除 `tools/DyldExtractor`、`tools/devicetree-parse`、`tools/img4lib` 不影响使用。这三个子模块已取消，确认里面没有要保留的文件后可以删掉。
+
 Python 依赖不入库：`tools/bin/pydeps/` 由 `tools/setup.py` 按当前系统、CPU 和 Python ABI 现场安装并校验（macOS 装 `libcapstone.dylib`，Linux 装 `libcapstone.so`），换机器或换 Python 后重新运行即可。只需重装依赖时可执行 `python3 tools/setup.py --deps-only`。
 
 `tools/setup.py` 会生成 `donors/`（checkra1n 用户态、apfs 工具等）并从源码构建 gaster；之后缺的 donor 和 IPSW 派生输入由 `refract.py init` 补齐（`all` 会自动先跑）。首次构建需设备处于 DFU，用于解密 iBSS、iBEC。
